@@ -1546,10 +1546,26 @@ class CharmapReportLines(unittest.TestCase):
         rec = self.record
         self.assertEqual(rec['changed'], [
             {'old': 'ISO-8859-1', 'new': 'ISO-8859-15', 'state': 'compared',
-             'added': 1, 'removed': 0, 'other': 2},
-            {'old': 'KOI8-R', 'new': 'KOI8-R', 'state': 'not compared'},
+             'added': 1, 'removed': 0, 'other': 2,
+             'text': 'ISO-8859-1 -> ISO-8859-15: 1 character added, 2 '
+                     'given other bytes.'},
+            {'old': 'KOI8-R', 'new': 'KOI8-R', 'state': 'not compared',
+             'text': 'KOI8-R: could not be compared (see below).'},
             {'old': 'UTF-8', 'new': 'UTF-8', 'state': 'compared',
-             'added': 2, 'removed': 0, 'other': 0}])
+             'added': 2, 'removed': 0, 'other': 0,
+             'text': 'UTF-8: 2 characters added.'}])
+        # Each sentence it printed, kept once, as printed: the head and
+        # the two headings (no line on builds that name none: two lists
+        # hold builds), each row its line.
+        self.assertEqual(sorted(rec['text']), ['anyway', 'head', 'listed'])
+        self.assertEqual([x['text'] for x in rec['listed']], [
+            'aa.UTF-8 (UTF-8): 2 characters, named in aa',
+            'bb.ISO-8859-15 (ISO-8859-15): 1 character, named in bb, cc'])
+        self.assertEqual([x['text'] for x in rec['anyway']], [
+            'dd.UTF-8 (UTF-8): could not be compared: dd uses `...`',
+            'ee (not in SUPPORTED in this charmap) (UTF-8): 3 characters, '
+            'named in ee'])
+        self.assertFalse(any('text' in x for x in rec['unsettled']))
         self.assertEqual([(x['entry'], x['codepoints'], x['via'])
                           for x in rec['listed']],
                          [('aa.UTF-8', [0x41, 0xe9], ['aa']),
@@ -1579,12 +1595,33 @@ class CharmapReportLines(unittest.TestCase):
                 ('listed', 1, 'via', ['bb']), ('listed', 0, 'codepoints',
                                                [0x41]),
                 ('anyway', 0, 'why', 'other'), ('anyway', 1, 'count', 2),
-                ('anyway', 1, 'entry', 'ee.UTF-8')):
+                ('anyway', 1, 'entry', 'ee.UTF-8'),
+                # A line kept otherwise than printed: a prefix of it, the
+                # line of another row, a row with none, a row of a `!!`
+                # with one.
+                ('changed', 0, 'text', 'ISO-8859-1 -> ISO-8859-15: 1 '
+                                       'character added'),
+                ('changed', 2, 'text', rec['changed'][0]['text']),
+                ('listed', 1, 'text', rec['listed'][0]['text']),
+                ('anyway', 0, 'text', None),
+                ('unsettled', 0, 'text', 'kk.KOI8-R (KOI8-R): bad koi')):
             with self.subTest(part=part, i=i, field=field):
                 bad = {**rec, part: [dict(x) for x in rec[part]]}
                 bad[part][i][field] = value
                 with self.assertRaises(AssertionError):
                     _harness.charmaps_held(out, bad, 'x')
+        # And a paragraph kept otherwise: a heading cut short, the head
+        # of the other wording, a line it did not print, one it did left
+        # out.
+        said = rec['text']
+        for text in (dict(said, listed=said['listed'][:-1]),
+                     dict(said, head=said['head'].replace('3 of', '2 of')),
+                     dict(said, none_named="No build's LC_COLLATE names one "
+                                           "of those characters."),
+                     {k: v for k, v in said.items() if k != 'anyway'}):
+            with self.subTest(text=text):
+                with self.assertRaises(AssertionError):
+                    _harness.charmaps_held(out, {**rec, 'text': text}, 'x')
 
     def test_a_name_broken_at_its_hyphen_is_read_whole(self):
         """textwrap breaks a charmap's name at its hyphen where it
@@ -1603,6 +1640,53 @@ class CharmapReportLines(unittest.TestCase):
                                    'new': 'EUC-KR'}]}
         with self.assertRaises(AssertionError):
             _harness.charmaps_held(out, bad, 'x')
+
+    def test_the_line_where_nothing_was_compared(self):
+        """The one line step 2 prints of the check where it compares
+        nothing, and each machine's reason under it (two), as
+        filter_lc_collate_changes prints them: held whole to the record's
+        line and reasons; a line cut short or longer, a reason left out
+        or the two the other way round, a transliteration record that
+        keeps a line, and a NOT RUN that keeps one, refused."""
+        line = ("Character sets and transliterations: not compared, a "
+                "machine's file holds no charmaps this reads.")
+        whys = ["The file of the machine that runs glibc-2.28-251.el8_10.40 "
+                "holds none, because its charmaps folder was left out of "
+                "the measurement.",
+                "The file of the machine that runs glibc-2.34-275.el9_8 "
+                "holds none, because it is of an earlier format."]
+        out = '\n'.join(['Rules: not compared, x.', f._fill(line, '', '   ')]
+                        + [f._fill(w, '  ') for w in whys]) + '\n'
+        self.assertGreater(out.count('\n'), 4)
+        rec = {'state': 'not read', 'why': whys, 'text': {'line': line}}
+        _harness.charmaps_held(out, rec, 'x')
+        _harness.translit_held(out, {'state': 'not read', 'why': whys}, 'x')
+        for bad in ({**rec, 'text': {'line': line[:-1]}},
+                    {**rec, 'text': {'line': line + ' x'}},
+                    {**rec, 'text': {}},
+                    {**rec, 'why': whys[:1]},
+                    {**rec, 'why': whys[::-1]}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(AssertionError):
+                    _harness.charmaps_held(out, bad, 'x')
+        with self.assertRaises(AssertionError):
+            _harness.translit_held(out, {'state': 'not read', 'why': whys,
+                                         'text': {'line': line}}, 'x')
+        one = f._fill("Character sets and transliterations: not compared, "
+                      "the two machines' files hold the same locale "
+                      "sources.", '', '   ')
+        rec = {'state': 'one tree', 'text': {'line': flat(one)}}
+        _harness.charmaps_held(one + '\n', rec, 'x')
+        for bad in ({'state': 'one tree', 'text': {'line': flat(one)[:-9]}},
+                    {'state': 'one tree', 'why': ['w'],
+                     'text': {'line': flat(one)}}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(AssertionError):
+                    _harness.charmaps_held(one + '\n', bad, 'x')
+        with self.assertRaises(AssertionError):
+            _harness.charmaps_held('', {'state': 'not run', 'why': 'w',
+                                        'not_compared': [],
+                                        'text': {'line': 'x'}}, 'x')
 
     def test_a_code_point_beyond_unicode_is_printed_as_a_number(self):
         found = ck.Found('loc', 'loc.UTF-8', ('UTF-8', 'UTF-8'),
@@ -2874,51 +2958,108 @@ class TranslitReportLines(unittest.TestCase):
              None),
             (None, [], 't2', {'state': 'no change'}, None, None),
         ]
-        for tr, skipped, new, want, field, other in cases:
+        # The sentences each case keeps as it prints them: its line where
+        # it prints one, the heading over its list, the line on those
+        # listed already where its line leaves them to it.
+        parts = [['line', 'listed', 'more'], ['line', 'listed', 'more'],
+                 ['line'], ['line', 'more'], ['line'], ['line'], ['line'],
+                 ['line'], ['more'], [], ['line']]
+        self.assertEqual(len(parts), len(cases))
+
+        def bare(rec):
+            return {k: ([{j: w for j, w in x.items() if j != 'text'}
+                         for x in v] if k == 'listed' else v)
+                    for k, v in rec.items() if k != 'text'}
+        # The message of each field's check (translit_held's no()).
+        WHY = {'changed': 'printed changed ', 'elements': 'printed elements ',
+               'builds': 'printed builds ', 'unmoved': 'printed unmoved ',
+               'skipped': 'printed (skipped |"more locale builds)'}
+        for (tr, skipped, new, want, field, other), said in zip(cases, parts):
             with self.subTest(want=want):
                 out = self.lines(tr, skipped=skipped, new=new)
-                self.assertEqual(self.rec, want)
+                self.assertEqual(bare(self.rec), want)
+                self.assertEqual(sorted(self.rec['text']), said)
                 if field:
-                    bad = dict(want, **{field: other})
-                    with self.assertRaises(AssertionError):
+                    # The record the run wrote, one field changed: refused
+                    # for that field, its sentences being right.
+                    bad = dict(self.rec, **{field: other})
+                    with self.assertRaisesRegex(AssertionError, WHY[field]):
                         _harness.translit_held(out, bad, 'x', ('t1', new),
                                                'tags')
+        # The line the record names another than the one printed, its
+        # sentences and counts the run's: elements read as a line with no
+        # counts, unmoved as the line on those listed already (backlog
+        # 16.427).
+        for case, line in ((cases[2], 'none'), (cases[3], 'listed already')):
+            with self.subTest(line=line):
+                out = self.lines(case[0], skipped=case[1], new=case[2])
+                with self.assertRaisesRegex(AssertionError,
+                                            'printed the line '):
+                    _harness.translit_held(out, dict(self.rec, line=line),
+                                           'x', ('t1', case[2]), 'tags')
         # A list changed in one field of one build, and the sides.
         out = self.lines(cases[0][0], skipped=cases[0][1], new=long)
+        self.assertEqual([x['text'] for x in self.rec['listed']], [
+            'aa_XX.UTF-8 (TEST): 1 element, defined in aa_XX',
+            'bb_XX.UTF-8 (TEST): 2 elements, defined in bb_XX, tr_x'])
+        # A sentence kept otherwise than printed: the line cut short, the
+        # heading of another list, the line on those listed already left
+        # out, a row's line another row's, a row of the `!!` with one.
+        rec, said = self.rec, self.rec['text']
+        rows = [dict(x) for x in rec['listed']]
+        rows[1]['text'] = rows[0]['text']
+        for bad in (dict(rec, text=dict(said, line=said['line'][:-1])),
+                    dict(rec, text=dict(said, listed=said['listed'].replace(
+                        '(2)', '(1)'))),
+                    dict(rec, text={k: v for k, v in said.items()
+                                    if k != 'more'}),
+                    dict(rec, listed=rows),
+                    dict(rec, unsettled=[dict(rec['unsettled'][0], text='x'),
+                                         rec['unsettled'][1]])):
+            with self.subTest(bad=bad['text']):
+                with self.assertRaises(AssertionError):
+                    _harness.translit_held(out, bad, 'x', ('t1', long),
+                                           'tags')
         for k, v in (('count', 3), ('codepoints', [0x2BB, 0x2BC]),
                      ('via', ['aa_XX', 'x']), ('entry', 'zz.UTF-8'),
                      ('new', 'UTF-8')):
             with self.subTest(k=k):
-                bad = dict(self.rec, listed=[dict(listed[0], **{k: v}),
-                                             listed[1]])
-                with self.assertRaises(AssertionError):
+                bad = dict(self.rec, listed=[
+                    dict(self.rec['listed'][0], **{k: v}),
+                    self.rec['listed'][1]])
+                with self.assertRaisesRegex(AssertionError,
+                                            'printed the builds it lists'):
                     _harness.translit_held(out, bad, 'x', ('t1', long),
                                            'tags')
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError, 'printed the new side'):
             _harness.translit_held(out, self.rec, 'x', ('t1', 't3'), 'tags')
         self.assertIn('with-a-\nvery', self.lines(cases[0][0],
                                                    skipped=cases[0][1],
                                                    new=long))
         out = self.lines(cases[3][0], skipped=cases[3][1])
         for word in ('builds', None):
-            with self.assertRaises(AssertionError):
+            with self.assertRaisesRegex(AssertionError,
+                                        'printed the sides as'):
                 _harness.translit_held(out, self.rec, 'x',
                                        machines=word is None, word=word)
         # Text printed where the record says only builds it could not
         # compare, whose `!!` is all it prints.
         out = self.lines(cases[5][0])
-        with self.assertRaises(AssertionError):
-            _harness.translit_held(out, cases[9][3], 'x')
+        with self.assertRaisesRegex(AssertionError,
+                                    'printed its transliteration lines'):
+            _harness.translit_held(out, dict(cases[9][3], text={}), 'x')
         out = self.lines(None)
         for word in ('builds', None):
-            with self.assertRaises(AssertionError):
-                _harness.translit_held(out, {'state': 'no change'}, 'x',
+            with self.assertRaisesRegex(AssertionError,
+                                        'printed the sides as'):
+                _harness.translit_held(out, self.rec, 'x',
                                        machines=word is None, word=word)
         # Where no build was compared, nothing is printed, and a record
         # that says otherwise is refused.
         self.assertEqual(self.lines(None, builds=0), '')
         self.assertEqual(self.rec['state'], 'not run')
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError,
+                                    'printed none of its transliteration'):
             _harness.translit_held('', want, 'x')
 
     def test_each_line(self):

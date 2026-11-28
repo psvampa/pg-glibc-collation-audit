@@ -4549,6 +4549,16 @@ def _ctype_phrases(kind, data, earlier):
                     f"machines{which}")
         return f"{d['locales']} locale(s): {names(d['names'])}"
 
+    def who(want):
+        # A group's locales as its head names them, kept in its data
+        # ('who'), which report_data reads whole from the head: the words
+        # this rebuilds from the rest of the data, which the head is then
+        # held to in its place.
+        if data.get('who') != want:
+            raise AssertionError(f'{kind}: who is {data.get("who")!r}, its '
+                                 f'data gives {want!r}')
+        return want
+
     def classified(d, head):
         known = d['classified']
         out = [f"holds one. {len(known)} of them the old machine already "
@@ -4579,13 +4589,14 @@ def _ctype_phrases(kind, data, earlier):
     if kind == 'ctype_characters_changed':
         other = data['count'] - len(data['classified'])
         return ([f"!! {c} CHANGE for {data['count']} character(s) in "
-                 f"{group(data, ' that a UTF8 database can use')}: each gets"]
+                 f"{who(group(data, ' that a UTF8 database can use'))}: "
+                 f"each gets"]
                 + classified(data, 'classified:')
                 + ([f"The other {other} it did not classify;"]
                    if other else []))
     if kind == 'ctype_bytes_changed':
         return [f"!! {c} CHANGE for {len(data['bytes'])} byte(s) in "
-                f"{group(data)}. A database",
+                f"{who(group(data))}. A database",
                 'in regular expressions: ' + listed(
                     [f"byte {x['byte']}: {x['change']}"
                      for x in data['bytes']])]
@@ -4598,14 +4609,15 @@ def _ctype_phrases(kind, data, earlier):
             for x in data['locales']) + '.']
     if kind == 'euc_sequences_changed':
         return [f"!! {euc}: CHANGE for {len(data['sequences'])} byte "
-                f"sequence(s) in {count(data['groups'])} locale(s) "
-                f"({codesets(data['groups'])}): glibc converts",
+                f"sequence(s) in " + who(
+                    f"{count(data['groups'])} locale(s) "
+                    f"({codesets(data['groups'])})") + ": glibc converts",
                 'text that holds one: ' + sequences(data, lo.character)]
     if kind == 'euc_characters_changed':
         other = data['count'] - len(data['classified'])
         return ([f"!! {euc}: CHANGE for {data['count']} character(s) in "
-                 f"{count(data['groups'])} locale(s) "
-                 f"({codesets(data['groups'])}): each gets"]
+                 + who(f"{count(data['groups'])} locale(s) "
+                       f"({codesets(data['groups'])})") + ": each gets"]
                 + classified(data, 'classified:')
                 + ([f"The other {other} it did not classify."]
                    if other else []))
@@ -4631,8 +4643,9 @@ def _ctype_phrases(kind, data, earlier):
             for r in data['reasons'])]
     if kind == 'utf8_changed':
         return [f"!! {utf8}: CHANGE for {len(data['sequences'])} byte "
-                f"sequence(s) in {data['locales']} locale(s) of UTF-8: glibc "
-                f"converts",
+                f"sequence(s) in "
+                + who(f"{data['locales']} locale(s) of UTF-8")
+                + ": glibc converts",
                 'text that holds one: ' + sequences(data, lo.wide)]
     if kind == 'utf8_one_side':
         other = 'old' if data['side'] == 'new' else 'new'
@@ -4642,8 +4655,8 @@ def _ctype_phrases(kind, data, earlier):
                 f"({data['why'][0]})")
         return [f"!! {utf8}: on the {data['side']} machine glibc reads "
                 f"{len(data['sequences'])} byte sequence(s) as another "
-                f"character than the one they encode, in {data['locales']} "
-                f"locale(s) of UTF-8,",
+                f"character than the one they encode, in "
+                + who(f"{data['locales']} locale(s) of UTF-8") + ",",
                 f"holds one; {said}, so whether it changed is not known: "
                 + sequences(data, lo.wide)]
     if kind == 'other_encoding':
@@ -4688,6 +4701,13 @@ def _ctype_phrases(kind, data, earlier):
     raise AssertionError(f'{kind}: no phrases for it')
 
 
+# The `!!` of step 11 whose data keeps the label the characters file gives
+# its group (locale_order: LC_CTYPE_group_N).
+LABELLED = ('ctype_characters_changed', 'ctype_bytes_changed',
+            'euc_sequences_changed', 'euc_characters_changed',
+            'utf8_changed', 'utf8_one_side')
+
+
 def data_in_text(kind, data, text):
     """Every name and reason a warning's data holds is in the block it was
     printed in, every count above 0 is a number of it, what
@@ -4698,7 +4718,9 @@ def data_in_text(kind, data, text):
     names them (FIRST_SIDE): so a value taken from another variable, or
     the two sides swapped, does not pass because its
     shape is right. Compared with every blank removed, as the block wraps
-    at 78 columns and may break a name at a hyphen."""
+    at 78 columns and may break a name at a hyphen. A group's label
+    (LABELLED) is the characters file's name of it, which the block does
+    not print: step11_ctype_held holds it there."""
     bare = re.sub(r'\s', '', text)
 
     def leaves(v, key=None):
@@ -4715,6 +4737,8 @@ def data_in_text(kind, data, text):
             # block leaves out, as "and N more" with none more).
             yield key, v
     for key, v in leaves(data):
+        if key == 'label' and kind in LABELLED:
+            continue
         if isinstance(v, int):
             if not re.search(rf'(?<![\d,]){v}(?![\d,])', text):
                 raise AssertionError(f'{kind}: {key} {v} is not a number '
@@ -5599,6 +5623,22 @@ def step11_ctype_held(r, s, files, c, warned, path, where):
                     sequence_rows(d, 'on both machines' if 'side' not in d
                                   else f"on the {d['side']} machine"))
                    for d in bangs.get(kind, [])]
+    # The label each group's `!!` keeps (locale_order) is the one this
+    # numbering gives it, of the same kind of group, in the order printed.
+    kept = [(item['data']['label'], item['kind'])
+            for item in (warned['items'] if warned['state'] == 'reported'
+                         else ()) if 'label' in item['data']]
+    of = {'ctype_characters_changed': 'character',
+          'ctype_bytes_changed': 'byte',
+          'euc_sequences_changed': 'byte sequence',
+          'euc_characters_changed': 'character',
+          'utf8_changed': 'byte sequence', 'utf8_one_side': 'byte sequence'}
+    if warned['state'] == 'reported' and \
+            [(lb, of.get(k)) for lb, k in kept] != [
+                (f'LC_CTYPE_group_{i}', what)
+                for i, (_, what, _) in enumerate(groups, 1)]:
+        raise AssertionError(f'{where}: the `!!` keep the labels {kept!r}, '
+                             f'{path} numbers {len(groups)} group(s)')
     for i, (names, what, said) in enumerate(groups, 1):
         label = f'LC_CTYPE_group_{i}'
         if files.ctype_groups.get(label) != (names, what):
@@ -6756,13 +6796,56 @@ def _cs_block(text):
     return out
 
 
+NOTHING_LINE = 'Character sets and transliterations: not compared, '
+NOTHING_WHY = 'The file of the machine that runs '
+
+
+def nothing_said(text):
+    """(line, [reason]) of step 2's route that compares nothing: its one
+    line on the character sets, from where it starts to its last
+    continued line (three blanks), joined as printed; and each reason
+    under it of a machine's file that holds no charmaps (two blanks),
+    from its first word to the next reason's or the end. Raises where
+    the line is not printed exactly once."""
+    lines = text.split('\n')
+    at = [i for i, x in enumerate(lines) if x.startswith(NOTHING_LINE)]
+    if len(at) != 1:
+        raise AssertionError(f'step 2 printed {NOTHING_LINE!r} '
+                             f'{len(at)} times')
+    i = at[0]
+    line = [lines[i]]
+    i += 1
+    while i < len(lines) and lines[i].startswith('   ') and \
+            not lines[i].startswith('    '):
+        line.append(lines[i].strip())
+        i += 1
+    whys = []
+    while i < len(lines) and lines[i].startswith('  ') and \
+            not lines[i].startswith('   '):
+        x = lines[i][2:]
+        if x.startswith(NOTHING_WHY):
+            whys.append(x)
+        elif whys:
+            whys[-1] += ' ' + x
+        else:
+            raise AssertionError(f'unexpected line: {lines[i]!r}')
+        i += 1
+    return ' '.join(line), whys
+
+
 def charmaps_read(text):
     """What step 2 printed of its character set check without `!!`, read
     strictly: None where it printed no "Character sets (" line, else
     {'n', 'builds', 'words', 'changed': [(name, state, added, removed,
     other)], 'none': None or 'compared ' or '', 'listed': [(entry,
     charmap, count, via, codepoints)], 'anyway': [(what, charmap, state,
-    why or (count, via))]}. A line it cannot place raises."""
+    why or (count, via))], 'said': each sentence as printed}. 'said'
+    holds the paragraph's lines joined as printed (a line ending in a
+    hyphen joined with none), cut where each part starts and where the
+    next one starts: 'head', 'sizes' [each pair's], 'none_named' where
+    printed, 'listed' and 'anyway' (their heading) where printed, and
+    'listed_rows', 'anyway_rows' [each build's line]. A line it cannot
+    place raises."""
     block = _cs_block(text)
     if block is None:
         return None
@@ -6785,10 +6868,12 @@ def charmaps_read(text):
         else:
             segs.append([x, []])
     got = {'changed': [], 'none': None, 'listed': [], 'anyway': []}
+    said = got['said'] = {'sizes': [], 'listed_rows': [], 'anyway_rows': []}
     t = segs[0][0]
     m = CS_HEAD.match(t)
     if not m:
         raise AssertionError(f'unreadable "Character sets" line: {t!r}')
+    said['head'] = m[0].rstrip(' ')
     if m['n'] is not None:
         got.update(n=int(m['n']), builds=int(m['b']), words=m['words'],
                    k=0, sides=(m['o'], m['w']))
@@ -6802,6 +6887,7 @@ def charmaps_read(text):
         m = CS_SIZE.match(t)
         if not m:
             break
+        said['sizes'].append(m[0].rstrip(' '))
         if m['none']:
             x = (m['name'], 'compared', 0, 0, 0)
         elif m['bad']:
@@ -6823,6 +6909,7 @@ def charmaps_read(text):
     m = CS_NONE.match(t)
     if m:
         got['none'] = m['c'] or ''
+        said['none_named'] = m[0].rstrip(' ')
         t = t[m.end():]
     heads = [t] + [x for x, _ in segs[1:]]
     rowss = [r for _, r in segs]
@@ -6837,7 +6924,9 @@ def charmaps_read(text):
             raise AssertionError(f'unreadable heading {head!r} over {rows!r}')
         if got[kind]:
             raise AssertionError(f'{kind} printed twice')
+        said[kind] = head
         for row in rows:
+            said[kind + '_rows'].append(row[0])
             if kind == 'listed':
                 m = re.fullmatch(r'(\S+) \((\S+)\): (.+)', row[0])
                 ph = CS_PHRASE.fullmatch(m[3]) if m else None
@@ -6875,11 +6964,15 @@ def charmaps_read(text):
 def charmaps_held(text, rec, where, sides=None, word=None):
     """What step 2 printed of its character set check without `!!`
     (charmaps_read) against REC, the record the same run wrote
-    (step2_character_sets) or the report's step2.character_sets: none of
-    its lines where the check did not compare, else each line field by
-    field; SIDES, the two sides' names, and WORD, what the builds are
-    said at both of (tags, builds or sides), where the caller has them.
-    Its `!!` are held to the run's warnings elsewhere
+    (step2_character_sets) or the report's step2.character_sets: where
+    it compared nothing, its one line and each machine's reason under it
+    (nothing_said), whole, as the record keeps them; a NOT RUN, none of
+    its lines and no sentence kept; else each line field by field, and
+    each sentence the record keeps (its text, each row's text) the whole
+    part of the paragraph it is printed as, from where it starts to
+    where the next starts; SIDES, the two sides' names, and WORD, what
+    the builds are said at both of (tags, builds or sides), where the
+    caller has them. Its `!!` are held to the run's warnings elsewhere
     (check_report), and report_data ties them to the record."""
     def no(what, a, b):
         raise AssertionError(f'{where}: step 2 printed {what} {a!r}, its '
@@ -6888,6 +6981,16 @@ def charmaps_held(text, rec, where, sides=None, word=None):
     if rec['state'] not in ('compared', 'reported'):
         if got is not None:
             no('"Character sets ("', got, rec)
+        if rec['state'] == 'not run':
+            # Only its `!!`, each held as a warning.
+            if 'text' in rec:
+                no('a NOT RUN, whose record keeps', rec['text'], None)
+            return
+        line, whys = nothing_said(text)
+        if rec.get('text') != {'line': line}:
+            no('the line', line, rec.get('text'))
+        if whys != rec.get('why', []):
+            no('the reasons', whys, rec.get('why'))
         return
     if got is None:
         no('no "Character sets (" line', None, rec)
@@ -6928,6 +7031,23 @@ def charmaps_held(text, rec, where, sides=None, word=None):
               for x in rec['anyway']]
     if got['anyway'] != anyway:
         no('the builds the summary lists anyway', got['anyway'], anyway)
+    # Each sentence kept as printed, whole: the paragraph's part from
+    # where it starts to where the next starts, never a fill() of the
+    # record (a build's commit is cut there before named() names it) nor
+    # a search inside the text (which any prefix passes).
+    said = got['said']
+    want = {k: said[k] for k in ('head', 'none_named', 'listed', 'anyway')
+            if k in said}
+    if rec.get('text') != want:
+        no('the sentences', want, rec.get('text'))
+    for k, rows in (('sizes', 'changed'), ('listed_rows', 'listed'),
+                    ('anyway_rows', 'anyway')):
+        if said[k] != [x.get('text') for x in rec[rows]]:
+            no(f'the lines of {rows}', said[k],
+               [x.get('text') for x in rec[rows]])
+    for k in ('unsettled', 'distro'):
+        if any('text' in x for x in rec[k]):
+            no(f'the `!!` of {k}, whose rows keep', rec[k], None)
 
 
 TR_HEAD = 'Transliteration (LC_CTYPE): '
@@ -6986,7 +7106,11 @@ def translit_read(text):
     strictly: None where it printed none of its lines, else {'line': one
     of node_charmaps.TRANSLIT_LINES or 'no change', its numbers and words,
     'listed': [(entry, charmap, count, via, codepoints)], 'more': N or
-    None}. A line it cannot place raises."""
+    None, 'said': each sentence as printed}. 'said' holds the lines joined
+    as printed (a line ending in a hyphen joined with none), cut where
+    each part starts and where the next one starts: 'line', 'listed'
+    (its heading) and 'more' where printed, and 'listed_rows' [each
+    build's line]. A line it cannot place raises."""
     block = _tr_block(text)
     if block is None:
         return None
@@ -7009,6 +7133,7 @@ def translit_read(text):
         else:
             segs.append([x, []])
     got = {'line': 'no line', 'listed': [], 'more': None}
+    said = got['said'] = {'listed_rows': []}
     t = segs[0][0]
     if t.startswith(TR_HEAD):
         t = t[len(TR_HEAD):]
@@ -7019,6 +7144,7 @@ def translit_read(text):
         else:
             raise AssertionError(f'unreadable transliteration line: {t!r}')
         got['line'] = name
+        said['line'] = TR_HEAD + m[0]
         d = m.groupdict()
         if name == 'elements':
             e, b = int(d['e']), int(d['b'])
@@ -7050,7 +7176,9 @@ def translit_read(text):
             if got['listed'] or int(m['n']) != len(rows) or not rows:
                 raise AssertionError(f'unreadable list {head!r} over '
                                      f'{rows!r}')
+            said['listed'] = m[0]
             for row in rows:
+                said['listed_rows'].append(row[0])
                 r = re.fullmatch(r'(\S+) \((\S+)\): (\d+) elements?, '
                                  r'defined in (.+)', row[0])
                 chars = ' '.join(row[1:])
@@ -7072,6 +7200,7 @@ def translit_read(text):
                     (m['verb'] == 'is') != (m['n'] == '1'):
                 raise AssertionError(f'unreadable line {head!r}')
             got['more'] = int(m['n'])
+            said['more'] = head
     return got
 
 
@@ -7079,12 +7208,14 @@ def translit_held(text, rec, where, sides=None, word=None, machines=False):
     """What step 2 printed of its transliterations without `!!`
     (translit_read) against REC, the record the same run wrote
     (step2_transliteration) or the report's step2.transliteration: none
-    of its lines where the check compared no build, or where all it has
-    are builds it could not compare (their `!!`), else each line field
-    by field; SIDES, the two sides' names, and WORD, what the sides are
-    (tags, builds or sides; MACHINES, two machines), where the caller has
-    them. Its `!!` is held to the run's warnings elsewhere (check_report),
-    and report_data ties it to the record."""
+    of its lines and no sentence kept where the check compared no
+    build, or where all it has are builds it could not compare (their
+    `!!`), else each line field by field, and each sentence the record
+    keeps (its text, each listed build's text) the whole part of the
+    lines it is printed as; SIDES, the two sides' names, and WORD, what
+    the sides are (tags, builds or sides; MACHINES, two machines), where
+    the caller has them. Its `!!` is held to the run's warnings elsewhere
+    (check_report), and report_data ties it to the record."""
     def no(what, a, b):
         raise AssertionError(f'{where}: step 2 printed {what} {a!r}, its '
                              f'record says {b!r}')
@@ -7092,6 +7223,10 @@ def translit_held(text, rec, where, sides=None, word=None, machines=False):
     if rec['state'] not in ('compared', 'reported', 'no change'):
         if got is not None:
             no('its transliteration lines', got, rec)
+        # Nothing printed of it: the character set check's line or `!!`
+        # says what became of both, and only its record keeps that line.
+        if 'text' in rec:
+            no('nothing, and its record keeps', rec['text'], None)
         return
     more = (len(rec['skipped']) if rec.get('skipped') and rec.get('line')
             in ('elements', 'unmoved', 'no line') else None)
@@ -7100,11 +7235,20 @@ def translit_held(text, rec, where, sides=None, word=None, machines=False):
         # Only builds it could not compare: their `!!` is all it prints.
         if got is not None:
             no('its transliteration lines', got, rec)
+        if rec.get('text') != {} or any('text' in x for x in
+                                        rec['unsettled'] + rec['skipped']):
+            no('nothing, and its record keeps', rec.get('text'), {})
         return
     if got is None:
         no('none of its transliteration lines', None, rec)
     between = ('between the machines' if machines else
                f'between the {word}' if word else None)
+    # Each sentence kept as printed, whole, from where it starts to where
+    # the next starts (never a fill() of the record, nor a search).
+    said = got['said']
+    want = {k: said[k] for k in ('line', 'listed', 'more') if k in said}
+    if rec.get('text') != want:
+        no('the sentences', want, rec.get('text'))
     if rec['state'] == 'no change':
         if got['line'] != 'no change' or got['listed'] or got['more'] \
                 is not None:
@@ -7112,6 +7256,9 @@ def translit_held(text, rec, where, sides=None, word=None, machines=False):
         if between and got['between'] != between:
             no('the sides as', got['between'], between)
         return
+    if said['listed_rows'] != [x.get('text') for x in rec['listed']] or \
+            any('text' in x for x in rec['unsettled'] + rec['skipped']):
+        no('the lines of its list', said['listed_rows'], rec['listed'])
     if got['line'] != rec['line']:
         no('the line', got['line'], rec['line'])
     want = {'elements': ('elements', 'builds', 'changed'),

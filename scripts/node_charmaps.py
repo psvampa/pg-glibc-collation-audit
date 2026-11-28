@@ -503,7 +503,10 @@ def charmap_record(report, old, new, words=STEP2_WORDS):
     skipped and the entries not compared. Each build keeps its source and
     its old charmap, which are not printed (entry '-' where no
     SUPPORTED entry builds it in that charmap), so that the run's data file
-    can tie it to the list and to the pairs."""
+    can tie it to the list and to the pairs. Every plain sentence it
+    prints of a compared check is worded once, here, and kept as printed
+    (_charmap_said); a NOT RUN prints only `!!`, each written as a
+    warning, and keeps none."""
     w = lambda field: _said(words, field, old, new)
     if report.not_run:
         return {'state': 'not run', 'why': report.not_run,
@@ -524,7 +527,7 @@ def charmap_record(report, old, new, words=STEP2_WORDS):
             {'old': p[0], 'new': p[1], 'state': 'compared',
              'added': size[1], 'removed': size[2],
              'other': size[0] - size[1] - size[2]})
-    return {
+    rec = {
         'state': 'compared',
         'basis': 'measured' if words.builds.startswith('measured')
         else 'SUPPORTED',
@@ -545,6 +548,73 @@ def charmap_record(report, old, new, words=STEP2_WORDS):
         'unsearched': [{'charmap': name, 'why': why}
                        for name, why in report.unsearched],
         'not_compared': list(report.not_compared)}
+    _charmap_said(rec, lambda field: _said(words, field, old, new))
+    return rec
+
+
+def _size(x):
+    """A pair that changed as the line of sizes says it."""
+    name = (x['new'] if x['old'] == x['new']
+            else f"{x['old']} -> {x['new']}")
+    if x['state'] == 'not compared':
+        return f"{name}: could not be compared (see below)."
+    parts = [f"{x['added']} added"] * bool(x['added']) + \
+        [f"{x['removed']} removed"] * bool(x['removed']) + \
+        [f"{x['other']} given other bytes"] * bool(x['other'])
+    if not parts:
+        # The file changed and no character's bytes did: a comment, a
+        # WIDTH line, the order of two lines.
+        return f"{name}: no character changed."
+    parts[0] = parts[0].replace(
+        ' ', ' character ' if parts[0].startswith('1 ')
+        else ' characters ', 1)
+    return f"{name}: {', '.join(parts)}."
+
+
+def _charmap_said(rec, w):
+    """Word, once, each plain sentence print_charmap_report prints of a
+    compared check, into REC: rec['text'] {'head'; 'none_named' where a
+    pair changed and none of the four lists has a build; 'listed' and
+    'anyway' over their lists}, and each row of changed, listed and
+    anyway its line as 'text'. W gives the Words of the two sides."""
+    changed, text = rec['changed'], {}
+    if not changed:
+        text['head'] = (f"Character sets ({w('label')}): the "
+                        f"{len(rec['charmaps'])} that the {rec['builds']} "
+                        f"locale builds {w('builds')} use {w('identical')}.")
+    else:
+        n = len(changed)
+        text['head'] = (f"Character sets ({w('label')}): {n} of the "
+                        f"{len(rec['charmaps'])} that the {rec['builds']} "
+                        f"locale builds {w('builds')} use "
+                        f"{'differs' if n == 1 else 'differ'} "
+                        f"{w('between')}.")
+        for x in changed:
+            x['text'] = _size(x)
+        if not (rec['listed'] or rec['anyway'] or rec['unsettled']
+                or rec['distro']):
+            text['none_named'] = (
+                f"No {'compared ' if rec['not_compared'] else ''}build's "
+                f"LC_COLLATE names one of those characters.")
+    if rec['listed']:
+        text['listed'] = (f"Locale builds whose LC_COLLATE names one of "
+                          f"those characters ({len(rec['listed'])}), "
+                          f"{w('listed_for')}:")
+        for x in rec['listed']:
+            x['text'] = (f"{x['entry']} ({x['new']}): "
+                         f"{_phrase(len(x['codepoints']), x['via'])}")
+    if rec['anyway']:
+        text['anyway'] = (f"Locale builds {w('lists_anyway')}, whose "
+                          f"LC_COLLATE names one of those characters or "
+                          f"could not be compared ({len(rec['anyway'])}):")
+        for x in rec['anyway']:
+            what = (x['entry'] if x['entry'] != '-' else
+                    f"{x['source']} (not in SUPPORTED in this charmap)")
+            x['text'] = (f"{what} ({x['new']}): "
+                         + (f"could not be compared: {x['why']}"
+                            if x['state'] == 'not compared'
+                            else _phrase(x['count'], x['via'])))
+    rec['text'] = text
 
 
 def _build(x):
@@ -573,59 +643,25 @@ def print_charmap_report(report, old, new, words=STEP2_WORDS,
                     f"collating elements they build out of "
                     f"transliterations. {rec['why']}", [],
                     'charmaps_not_run', {'why': rec['why']})
-    elif not changed:
-        print(textwrap.fill(
-            f"Character sets ({w('label')}): the "
-            f"{len(rec['charmaps'])} that the {rec['builds']} locale builds "
-            f"{w('builds')} use {w('identical')}.", width=78))
     else:
-        def size(x):
-            name = (x['new'] if x['old'] == x['new']
-                    else f"{x['old']} -> {x['new']}")
-            if x['state'] == 'not compared':
-                return f"{name}: could not be compared (see below)."
-            parts = [f"{x['added']} added"] * bool(x['added']) + \
-                [f"{x['removed']} removed"] * bool(x['removed']) + \
-                [f"{x['other']} given other bytes"] * bool(x['other'])
-            if not parts:
-                # The file changed and no character's bytes did: a comment,
-                # a WIDTH line, the order of two lines.
-                return f"{name}: no character changed."
-            parts[0] = parts[0].replace(
-                ' ', ' character ' if parts[0].startswith('1 ')
-                else ' characters ', 1)
-            return f"{name}: {', '.join(parts)}."
-        n = len(changed)
-        print(textwrap.fill(
-            f"Character sets ({w('label')}): {n} of the "
-            f"{len(rec['charmaps'])} that the {rec['builds']} locale "
-            f"builds {w('builds')} use {'differs' if n == 1 else 'differ'}"
-            f" {w('between')}.", width=78))
-        print(textwrap.fill(' '.join(size(x) for x in changed), width=78))
-        if not (rec['listed'] or rec['anyway'] or rec['unsettled']
-                or rec['distro']):
-            print(f"No {'compared ' if rec['not_compared'] else ''}build's "
-                  f"LC_COLLATE names one of those characters.")
-    if rec.get('listed'):
-        print(textwrap.fill(
-            f"Locale builds whose LC_COLLATE names one of those characters "
-            f"({len(rec['listed'])}), {w('listed_for')}:", width=78))
-        for x in rec['listed']:
-            print(f"  {x['entry']} ({x['new']}): "
-                  f"{_phrase(len(x['codepoints']), x['via'])}")
-            print('\n'.join(_cps_lines(x['codepoints'], '      ')))
-    if rec.get('anyway'):
-        print(textwrap.fill(
-            f"Locale builds {w('lists_anyway')}, whose LC_COLLATE names one "
-            f"of those characters or could not be compared "
-            f"({len(rec['anyway'])}):", width=78))
-        for x in rec['anyway']:
-            what = (x['entry'] if x['entry'] != '-' else
-                    f"{x['source']} (not in SUPPORTED in this charmap)")
-            print(f"  {what} ({x['new']}): "
-                  + (f"could not be compared: {x['why']}"
-                     if x['state'] == 'not compared'
-                     else _phrase(x['count'], x['via'])))
+        # Every plain line from the sentences the record keeps
+        # (_charmap_said), none worded here.
+        said = rec['text']
+        print(textwrap.fill(said['head'], width=78))
+        if changed:
+            print(textwrap.fill(' '.join(x['text'] for x in changed),
+                                width=78))
+        if 'none_named' in said:
+            print(said['none_named'])
+        if 'listed' in said:
+            print(textwrap.fill(said['listed'], width=78))
+            for x in rec['listed']:
+                print(f"  {x['text']}")
+                print('\n'.join(_cps_lines(x['codepoints'], '      ')))
+        if 'anyway' in said:
+            print(textwrap.fill(said['anyway'], width=78))
+            for x in rec['anyway']:
+                print(f"  {x['text']}")
     if rec.get('unsettled'):
         _warn_block(f"{len(rec['unsettled'])} locale build(s) could not be "
                     f"compared for what their character set does to the "
@@ -688,13 +724,18 @@ def translit_record(report, old, new, words=STEP2_WORDS):
     many elements, counted in the line's total) or not compared (why).
     Each build keeps its source and its old charmap, which are not
     printed, so that the run's data file can tie it to the list and to
-    the charmaps."""
+    the charmaps. Every plain sentence it prints is worded once
+    (_translit_said) and kept as printed; 'not run' prints nothing and
+    keeps none."""
+    w = lambda field: _said(words, field, old, new)
     if report.not_run or not report.builds:
         return {'state': 'not run',
                 'why': charmap_record(report, old, new, words)['why']}
     t = report.translit
     if t is None:
-        return {'state': 'no change'}
+        rec = {'state': 'no change'}
+        _translit_said(rec, w)
+        return rec
 
     def build(f):
         return {'entry': f.entry, 'source': f.source, 'old': f.charmaps[0],
@@ -721,7 +762,66 @@ def translit_record(report, old, new, words=STEP2_WORDS):
         rec.update(line='none' if not skipped else 'listed already')
     else:
         rec.update(line='no line')
+    _translit_said(rec, w)
     return rec
+
+
+def _translit_said(rec, w):
+    """Word, once, each plain sentence print_translit_report prints of a
+    record of translit_record that is not 'not run', into REC:
+    rec['text'] {'line' where it prints one ('no change' included);
+    'listed' over its list; 'more' where its line leaves builds to what
+    step 2 lists already}, each row of listed its line as 'text'. W gives
+    the Words of the two sides."""
+    if rec['state'] == 'no change':
+        rec['text'] = {'line': (
+            f"Transliteration (LC_CTYPE): no character set and no locale "
+            f"file's LC_CTYPE changed {w('changed_between')}, so no "
+            f"collating element is built differently.")}
+        return
+    text = {}
+    if rec['line'] == 'elements':
+        e, b, n = rec['elements'], rec['builds'], rec['changed']
+        text['line'] = (f"Transliteration (LC_CTYPE): {e} collating "
+                        f"element{'s' if e != 1 else ''} of {b} "
+                        f"locale build{'s' if b != 1 else ''} "
+                        f"depend{'' if e != 1 else 's'} on a "
+                        f"transliteration; "
+                        + (f"{n or 'none'} {'is' if n < 2 else 'are'} built "
+                           f"differently {w('at_new')}."))
+    elif rec['line'] == 'unmoved':
+        u = rec['unmoved']
+        text['line'] = (f"Transliteration (LC_CTYPE): {u} locale build"
+                        f"{'s' if u != 1 else ''} may build a collating "
+                        f"element out of a transliteration, and nothing "
+                        f"{'they read' if u != 1 else 'it reads'} changed "
+                        f"{w('changed_between')}.")
+    elif rec['line'] == 'none':
+        text['line'] = ("Transliteration (LC_CTYPE): no compared locale "
+                        "build builds a collating element out of a "
+                        "transliteration.")
+    elif rec['line'] == 'listed already':
+        k = len(rec['skipped'])
+        text['line'] = (f"Transliteration (LC_CTYPE): the {k} locale build"
+                        f"{'s' if k != 1 else ''} that may build a collating "
+                        f"element out of a transliteration "
+                        f"{'are' if k != 1 else 'is'} listed already, so "
+                        f"none was compared.")
+    if rec['listed']:
+        text['listed'] = (f"Locale builds whose collating elements are "
+                          f"built differently ({len(rec['listed'])}), "
+                          f"{w('listed_for')}:")
+        for x in rec['listed']:
+            x['text'] = (f"{x['entry']} ({x['new']}): {x['count']} "
+                         f"element{'s' if x['count'] != 1 else ''}, "
+                         f"defined in {', '.join(x['via'])}")
+    if rec['skipped'] and rec['line'] in ('elements', 'unmoved', 'no line'):
+        n = len(rec['skipped'])
+        text['more'] = (f"{n} more locale build{'s' if n != 1 else ''} "
+                        f"with collating elements built differently, or not "
+                        f"compared, {'are' if n != 1 else 'is'} listed "
+                        f"already.")
+    rec['text'] = text
 
 
 # The line print_translit_report opens with, by what point 6 found: some
@@ -743,60 +843,23 @@ def print_translit_report(report, new, words=STEP2_WORDS, old=None):
     rec = translit_record(report, old, new, words)
     if rec['state'] == 'not run':
         return rec
+    # Every plain line from the sentences the record keeps, none worded
+    # here.
+    said = rec['text']
+    if 'line' in said:
+        print(textwrap.fill(said['line'], width=78))
     if rec['state'] == 'no change':
-        print(textwrap.fill(
-            f"Transliteration (LC_CTYPE): no character set and no locale "
-            f"file's LC_CTYPE changed {w('changed_between')}, so no "
-            f"collating element is built differently.", width=78))
         return rec
-    plain, unsettled = rec['listed'], rec['unsettled']
-    if rec['line'] == 'elements':
-        e, b, n = rec['elements'], rec['builds'], rec['changed']
-        line = (f"Transliteration (LC_CTYPE): {e} collating "
-                f"element{'s' if e != 1 else ''} of {b} "
-                f"locale build{'s' if b != 1 else ''} "
-                f"depend{'' if e != 1 else 's'} on a "
-                f"transliteration; "
-                + (f"{n or 'none'} {'is' if n < 2 else 'are'} built "
-                   f"differently {w('at_new')}."))
-    elif rec['line'] == 'unmoved':
-        u = rec['unmoved']
-        line = (f"Transliteration (LC_CTYPE): {u} locale build"
-                f"{'s' if u != 1 else ''} may build a collating element out "
-                f"of a transliteration, and nothing "
-                f"{'they read' if u != 1 else 'it reads'} changed "
-                f"{w('changed_between')}.")
-    elif rec['line'] == 'none':
-        line = ("Transliteration (LC_CTYPE): no compared locale build "
-                "builds a collating element out of a transliteration.")
-    elif rec['line'] == 'listed already':
-        k = len(rec['skipped'])
-        line = (f"Transliteration (LC_CTYPE): the {k} locale build"
-                f"{'s' if k != 1 else ''} that may build a collating "
-                f"element out of a transliteration "
-                f"{'are' if k != 1 else 'is'} listed already, so none was "
-                f"compared.")
-    else:
-        line = None
-    if line:
-        print(textwrap.fill(line, width=78))
-    if plain:
-        print(textwrap.fill(
-            f"Locale builds whose collating elements are built differently "
-            f"({len(plain)}), {w('listed_for')}:", width=78))
-        for x in plain:
-            print(f"  {x['entry']} ({x['new']}): {x['count']} "
-                  f"element{'s' if x['count'] != 1 else ''}, defined in "
-                  f"{', '.join(x['via'])}")
+    unsettled = rec['unsettled']
+    if 'listed' in said:
+        print(textwrap.fill(said['listed'], width=78))
+        for x in rec['listed']:
+            print(f"  {x['text']}")
             print_characters([chr(c) if c < 0x110000 else c
                               for c in x['codepoints']],
                              indent='      ', label='transliterated characters')
-    if rec['skipped'] and rec['line'] in ('elements', 'unmoved', 'no line'):
-        n = len(rec['skipped'])
-        print(textwrap.fill(
-            f"{n} more locale build{'s' if n != 1 else ''} with collating "
-            f"elements built differently, or not compared, "
-            f"{'are' if n != 1 else 'is'} listed already.", width=78))
+    if 'more' in said:
+        print(textwrap.fill(said['more'], width=78))
     if unsettled:
         _warn_block(f"{len(unsettled)} locale build(s) could not be compared "
                     f"for the collating elements they build out of "
