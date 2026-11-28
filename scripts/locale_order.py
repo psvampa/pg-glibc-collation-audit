@@ -6812,9 +6812,11 @@ def refused_groups_of(partial, views, machines):
     each machine does with it (sequence_state, the answer the rows of an
     error read too), grouped per encoding and per what the machines do,
     its locales named once (a locale named on each row would make the file
-    many times larger): [{'names', 'encoding', 'sequences': [{'before',
-    'now', 'bytes': [hex, ...]}]}], the sequences grouped by what the two
-    machines do with them."""
+    many times larger): [{'names', 'encoding', 'label', 'sequences':
+    [{'before', 'now', 'bytes': [hex, ...]}]}], the sequences grouped by
+    what the two machines do with them; 'label' the name the characters
+    file gives the group (upper_lower_ILIKE_group_N, N its place),
+    written here once and printed from here (refused_rows_of)."""
     groups = {}
     for name, sides in partial.items():
         for enc in sorted({e for e, _ in sides.values()}):
@@ -6824,13 +6826,15 @@ def refused_groups_of(partial, views, machines):
                          for seq in refused)
             groups.setdefault((enc, rows), []).append(name)
     out = []
-    for (enc, rows), names in sorted(groups.items(), key=lambda g: sorted(g[1])):
+    for i, ((enc, rows), names) in enumerate(
+            sorted(groups.items(), key=lambda g: sorted(g[1])), 1):
         by = {}
         for seq, before, now in rows:
             by.setdefault((before, now), []).append(seq.hex())
-        out.append({'names': sorted(names), 'encoding': enc, 'sequences': [
-            {'before': b, 'now': n, 'bytes': got}
-            for (b, n), got in sorted(by.items())]})
+        out.append({'names': sorted(names), 'encoding': enc,
+                    'label': f'upper_lower_ILIKE_group_{i}', 'sequences': [
+                        {'before': b, 'now': n, 'bytes': got}
+                        for (b, n), got in sorted(by.items())]})
     return out
 
 
@@ -6840,8 +6844,8 @@ def refused_rows_of(groups):
     then a row each of its sequences, in their order, under the group's
     label."""
     out = []
-    for i, g in enumerate(groups, 1):
-        label = f'upper_lower_ILIKE_group_{i}'
+    for g in groups:
+        label = g['label']
         out.append({'names': g['names'], 'label': label, 'rows': [(
             'upper/lower/ILIKE group', '-', f'{label}: the byte sequence(s) a '
             f"database of these locale(s) accepts and glibc's converter of "
@@ -6860,8 +6864,10 @@ def back_groups_of(back_error):
     upper or lower case, a machine's converter refuses, with the functions
     that give what is refused and what each machine does (BACK_STATES),
     grouped per encoding and per what the machines do, its locales named
-    once: [{'names', 'encoding', 'characters': [{'char', 'through':
-    [{'fn', 'to'}], 'before', 'now'}]}]."""
+    once: [{'names', 'encoding', 'label', 'characters': [{'char',
+    'through': [{'fn', 'to'}], 'before', 'now'}]}]; 'label' the name the
+    characters file gives the group (upper_lower_back_group_N, N its
+    place), written here once and printed from here (back_rows_of)."""
     groups = {}
     for name, (sides, reads) in back_error.items():
         for enc in sorted({e for e, _ in sides.values()}):
@@ -6878,19 +6884,21 @@ def back_groups_of(back_error):
                     if (side, enc) in reads else 'not measured' for side in ('old', 'new'))
                 rows.append((c, fns) + states)
             groups.setdefault((enc, tuple(rows)), []).append(name)
-    return [{'names': sorted(names), 'encoding': enc, 'characters': [
-        {'char': c, 'through': [{'fn': f, 'to': t} for f, t in fns],
-         'before': before, 'now': now} for c, fns, before, now in rows]}
-        for (enc, rows), names in sorted(groups.items(),
-                                         key=lambda g: sorted(g[1]))]
+    return [{'names': sorted(names), 'encoding': enc,
+             'label': f'upper_lower_back_group_{i}', 'characters': [
+                 {'char': c, 'through': [{'fn': f, 'to': t} for f, t in fns],
+                  'before': before, 'now': now}
+                 for c, fns, before, now in rows]}
+            for i, ((enc, rows), names) in enumerate(
+                sorted(groups.items(), key=lambda g: sorted(g[1])), 1)]
 
 
 def back_rows_of(groups):
     """The characters file's rows of the line on what does not convert
     back, printed from back_groups_of's groups."""
     out = []
-    for i, g in enumerate(groups, 1):
-        label = f'upper_lower_back_group_{i}'
+    for g in groups:
+        label = g['label']
         enc = g['encoding']
         out.append({'names': g['names'], 'label': label, 'rows': [(
             'upper/lower back group', '-', f'{label}: the character(s) a database '
@@ -8458,7 +8466,8 @@ def ctype_texts(old, new, names, refused, model):
                 sql['groups'].append((members, {x: wide_of[x]
                                                 for x in members}))
                 found.append(ctype_character_finding(
-                    got, ctype_group_data(members, compared)))
+                    got, dict(ctype_group_data(members, compared),
+                              label=label)))
                 rows.append({'names': [label], 'rows': [
                     ('LC_CTYPE changed', f'U+{cp:04X}', exact, '-',
                      'classified' if known else 'not classified', '-',
@@ -8467,7 +8476,8 @@ def ctype_texts(old, new, names, refused, model):
                 got = [ctype_byte_said(x)
                        for x in ctype_ungrouped(g['changes'], 'byte')]
                 found.append(ctype_byte_finding(
-                    got, ctype_group_data(members, compared)))
+                    got, dict(ctype_group_data(members, compared),
+                              label=label)))
                 rows.append({'names': [label], 'rows': [
                     ('LC_CTYPE changed', f'byte {b:02X}', exact, '-', '-',
                      '-', 'on both machines') for b, _, exact in got]})
@@ -8546,7 +8556,9 @@ def euc_texts(model, euc, wide_of, rows):
     converter does not open converts ASCII alone, so only ASCII is
     compared; one that does not say is named with why, never read as the
     same. Each `!!` is a Bang with its kind and data, its counts and lists
-    printed from that data."""
+    printed from that data; a group's change keeps the label the
+    characters file gives it and 'who', its locales as the head names
+    them."""
     old, new = model.old.data, model.new.data
     changes_of, by, unknown, ascii_only = {}, {}, {}, {}
     data = {'character_groups': [], 'ascii_alone': [], 'not_checked': []}
@@ -8598,9 +8610,10 @@ def euc_texts(model, euc, wide_of, rows):
         listed = (f'{sum(len(g["names"]) for g in groups)} locale(s) '
                   f'({codeset_said(groups)})')
         if other:
-            d = {'groups': groups, 'sequences': sequences_data(
-                (spaced(s), a, b) for s, a, b in other)}
             label = f'LC_CTYPE_group_{sum(1 for r in rows if "label" in r) + 1}'
+            d = {'groups': groups, 'sequences': sequences_data(
+                (spaced(s), a, b) for s, a, b in other),
+                 'label': label, 'who': listed}
             rows.append({'names': sorted(group), 'label': label, 'rows': [
                 ('LC_CTYPE group', '-', f'{label}: the byte sequence(s) glibc '
                  'converts to another character in these locale(s), each a row '
@@ -8609,11 +8622,12 @@ def euc_texts(model, euc, wide_of, rows):
                 d['sequences'], 'on both machines')})
             found.append({
                 'head': Bang(f'!! {EUC_LINE}: CHANGE for {len(d["sequences"])} '
-                             f'byte sequence(s) in {listed}: glibc converts each '
-                             'to another character on the new machine than on '
-                             'the old one, so upper(), lower(), initcap(), ILIKE '
-                             'and full-text search can give other results for '
-                             'text that holds one:', 'euc_sequences_changed', d),
+                             f'byte sequence(s) in {d["who"]}: glibc converts '
+                             'each to another character on the new machine '
+                             'than on the old one, so upper(), lower(), '
+                             'initcap(), ILIKE and full-text search can give '
+                             'other results for text that holds one:',
+                             'euc_sequences_changed', d),
                 'items': sequences_items(d['sequences'], character),
                 'tail': ''})
         if changed:
@@ -8632,14 +8646,16 @@ def euc_texts(model, euc, wide_of, rows):
                  'classified' if k else 'not classified', '-',
                  'on both machines') for cp, k, _, exact in got]})
             d = {'groups': groups, 'count': len(got),
-                 'classified': classified_data(got)}
+                 'classified': classified_data(got), 'label': label,
+                 'who': listed}
             known = d['classified']
             other_count = d['count'] - len(known)
             found.append({
                 'head': Bang(f'!! {EUC_LINE}: CHANGE for {d["count"]} character(s) '
-                             f'in {listed}: each gets another upper case, lower '
-                             'case or class, and glibc converts the text of such '
-                             'a database to it alike on both machines. upper(), '
+                             f'in {d["who"]}: each gets another upper case, '
+                             'lower case or class, and glibc converts the '
+                             'text of such a database to it alike on both '
+                             'machines. upper(), '
                              'lower(), initcap(), ILIKE and full-text search read '
                              'these rules there, so they can give other results '
                              f'for text that holds one. {len(known)} of them the '
@@ -8754,9 +8770,11 @@ def utf8_texts(model, names, rows):
     machine cannot say, what the other measured is said as that machine's
     alone, with why (a side that cannot answer never hides what the other
     measured). The head is a Bang with its kind and data, its counts and
-    list printed from that data. The data: {'names'} of the locales its
-    rows are under, none where no line is printed; the rows are printed
-    from the names and the head's data."""
+    list printed from that data, which keeps the label the characters
+    file gives the group and 'who', its locales as the head names them.
+    The data: {'names'} of the locales its rows are under, none where no
+    line is printed; the rows are printed from the names and the head's
+    data."""
     members = [n for n in names
                if all(v.codeset == 'UTF-8' and v.state in ('accepted', 'unread')
                       for v in model.views[n])
@@ -8791,9 +8809,10 @@ def utf8_texts(model, names, rows):
     rows.append({'names': [label], 'rows': sequences_rows(d['sequences'],
                                                           measured)})
     n = len(d['sequences'])
+    d.update(label=label, who=f'{d["locales"]} locale(s) of UTF-8')
     if 'side' not in d:
         head = Bang(f'!! {UTF8_LINE}: CHANGE for {n} byte sequence(s) in '
-                    f'{d["locales"]} locale(s) of UTF-8: glibc converts each to '
+                    f'{d["who"]}: glibc converts each to '
                     'another character on the new machine than on the old one, so '
                     'upper(), lower(), initcap(), ILIKE and full-text search can '
                     'give other results for text that holds one:',
@@ -8804,7 +8823,7 @@ def utf8_texts(model, names, rows):
                 else f'the {other} machine could not measure this ({d["why"][0]})')
         head = Bang(f'!! {UTF8_LINE}: on the {d["side"]} machine glibc reads {n} '
                     'byte sequence(s) as another character than the one they '
-                    f'encode, in {d["locales"]} locale(s) of UTF-8, so upper(), '
+                    f'encode, in {d["who"]}, so upper(), '
                     'lower(), initcap(), ILIKE and full-text search can give other '
                     f'results for text that holds one; {said}, so whether it '
                     'changed is not known:', 'utf8_one_side', d)
@@ -8850,13 +8869,15 @@ def classified_items(known):
 def ctype_character_finding(got, group):
     """The finding of a group of locales whose wide tables change alike:
     a head, one item per character the old machine classified, a tail.
-    The head is a Bang whose data is the group's (ctype_group_data), how
-    many characters change and those classified (classified_data); all
-    of it is printed from that data."""
+    The head is a Bang whose data is the group's (ctype_group_data, with
+    the label the characters file gives it), how many characters change,
+    those classified (classified_data), and 'who', its locales as the
+    head names them (ctype_group); all of it is printed from that data."""
     d = dict(group, count=len(got), classified=classified_data(got))
+    d['who'] = ctype_group(d, UTF8_USE)
     known = d['classified']
     head = Bang(f'!! {CTYPE_LINE} CHANGE for {d["count"]} character(s) in '
-                f'{ctype_group(d, UTF8_USE)}: each gets another upper case, '
+                f'{d["who"]}: each gets another upper case, '
                 'lower case or class. upper(), lower(), initcap(), ILIKE, regular '
                 'expressions and full-text search read these rules in a UTF8 '
                 'database, so they can give other results there for text that '
@@ -8871,13 +8892,15 @@ def ctype_character_finding(got, group):
 
 def ctype_byte_finding(got, group):
     """The finding of a group of locales whose byte tables change alike: a
-    head, which is a Bang whose data is the group's (ctype_group_data) and
-    each byte with what the report says of it, and an item per byte, all
-    printed from that data."""
+    head, which is a Bang whose data is the group's (ctype_group_data, with
+    the label the characters file gives it), each byte with what the
+    report says of it and 'who', its locales as the head names them
+    (ctype_group), and an item per byte, all printed from that data."""
     d = dict(group, bytes=[{'byte': f'{b:02X}', 'change': words}
                            for b, words, _ in got])
+    d['who'] = ctype_group(d)
     head = Bang(f'!! {CTYPE_LINE} CHANGE for {len(d["bytes"])} byte(s) in '
-                f'{ctype_group(d)}. A database of one byte per '
+                f'{d["who"]}. A database of one byte per '
                 'character, SQL_ASCII too, reads them in upper(), lower(), '
                 'initcap(), ILIKE, regular expressions and full-text search. A '
                 'database of any other encoding, UTF8 too, reads every byte in '

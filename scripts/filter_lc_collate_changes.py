@@ -37,11 +37,14 @@ rules: the totals, the groups whose rules differ, the files only one side
 has, the entries of a machine's sources not read and the notes under its
 list, which it prints from that record: write_rules), and
 step2_character_sets.<pair>.json (what it prints of the character sets,
-printed from that record where the check ran: node_charmaps.charmap_record,
-write_character_sets), and step2_transliteration.<pair>.json (what it
-prints of the collating elements built out of transliterations, printed
-from that record where the check ran: node_charmaps.translit_record,
-write_transliteration). Under audit.sh,
+each sentence kept as printed, printed from that record where the check
+ran: node_charmaps.charmap_record, write_character_sets; where it
+compared nothing, what became of the check and the line it printed of
+it), and
+step2_transliteration.<pair>.json (what it prints of the collating
+elements built out of transliterations, each sentence kept as printed,
+printed from that record where the check ran:
+node_charmaps.translit_record, write_transliteration). Under audit.sh,
 each `!!` it prints is also written as
 data to the file PG_GLIBC_AUDIT_WARNINGS names
 (glibc_locale_data.record_warning).
@@ -940,8 +943,9 @@ def write_character_sets(slug, record):
     character set check (node_charmaps.charmap_record, or a NOT RUN in its
     shape where the check stopped before compare()), or, where it
     compared nothing, what became of the check (its state, with its
-    reason where it has one, as step2_rules_by_name says it). Written on
-    every route, through named(), as the screen."""
+    reason where it has one, as step2_rules_by_name says it, and the
+    sentence it printed of it as text.line). Written on every route,
+    through named(), as the screen."""
     import json
     g.write_list(f"step2_character_sets.{slug}.json",
                  [g.named(json.dumps(dict(record, step=2), sort_keys=True))])
@@ -1084,9 +1088,9 @@ def _main(opts):
             # Never "the same charmaps": a file without them left them out
             # of its commit, and none was read. Each file's own reason,
             # which no other line of the run carries for one tree.
-            print(_fill("Character sets and transliterations: not "
-                        "compared, a machine's file holds no charmaps this "
-                        "reads.", '', '   '))
+            cs_line = ("Character sets and transliterations: not compared, "
+                       "a machine's file holds no charmaps this reads.")
+            print(_fill(cs_line, '', '   '))
             said, whys = set(), []
             for sd in (old_side, new_side):
                 if sd.prov.get('charmaps') is None and g.label(sd) not in said:
@@ -1097,18 +1101,23 @@ def _main(opts):
                     print(_fill(whys[-1], '  '))
             charmaps = {'state': 'not read', 'why': whys}
         else:
-            print(_fill(f"Character sets and transliterations: not "
-                        f"compared, {what}.", '', '   '))
+            cs_line = (f"Character sets and transliterations: not compared, "
+                       f"{what}.")
+            print(_fill(cs_line, '', '   '))
         names, not_compared = [], []
         g.write_list(f"step2_rules_characters.{slug}.tsv",
                      characters_rows({}, []))
         write_rules_by_name(slug, noun, (old_name, new_name), machine,
                             charmaps, (old_side, new_side), nothing, what)
         write_rules(slug, {'state': 'not compared', 'why': what})
-        write_character_sets(
-            slug, {k: v for k, v in charmaps.items() if v is not None})
-        write_transliteration(
-            slug, {}, {k: v for k, v in charmaps.items() if v is not None})
+        # The sentence printed once, kept once: in the character set
+        # check's record, which it is printed for, and not in CHARMAPS,
+        # which step2_rules_by_name writes as the check's state and
+        # reason alone.
+        cs = dict({k: v for k, v in charmaps.items() if v is not None},
+                  text={'line': cs_line})
+        write_character_sets(slug, cs)
+        write_transliteration(slug, {}, cs)
     else:
         early = (predates_lr_getc_fix(repo, old),
                  predates_lr_getc_fix(repo, new))

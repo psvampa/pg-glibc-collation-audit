@@ -75,22 +75,39 @@ def step2_files(d, removed='en_US@ampm (deleted)\nxx (renamed to yy)\n',
          'not_ascii': []}) + '\n')
     cm = data['charmaps']
     write(d, f'step2_character_sets.{PAIR}.json', json.dumps(
-        {'step': 2, 'state': 'compared',
-         'basis': 'measured' if data['machines'] else 'SUPPORTED',
-         'builds': 1, 'charmaps': ['UTF-8'], 'changed': [],
-         'listed': [],
-         'anyway': [], 'unsettled': [], 'distro': [],
-         'unsearched': [], 'not_compared': []}
+        worded({'step': 2, 'state': 'compared',
+              'basis': 'measured' if data['machines'] else 'SUPPORTED',
+              'builds': 1, 'charmaps': ['UTF-8'], 'changed': [],
+              'listed': [],
+              'anyway': [], 'unsettled': [], 'distro': [],
+              'unsearched': [], 'not_compared': []})
         if cm['state'] == 'compared' else
         dict({k: v for k, v in cm.items() if v is not None}, step=2,
              **({'not_compared': []} if cm['state'] == 'not run'
-                else {}))) + '\n')
+                else {'text': {'line': 'Character sets and '
+                                       'transliterations: not compared.'}}
+                ))) + '\n')
     write(d, f'step2_transliteration.{PAIR}.json', json.dumps(
-        {'step': 2, 'state': 'compared', 'line': 'none', 'listed': [],
-         'unsettled': [], 'skipped': []}
+        worded({'step': 2, 'state': 'compared', 'line': 'none', 'listed': [],
+              'unsettled': [], 'skipped': []})
         if cm['state'] == 'compared' else
         dict({k: v for k, v in cm.items() if v is not None}, step=2))
         + '\n')
+
+
+def worded(rec):
+    """A record of step 2's character set check (it has 'charmaps') or of
+    its transliterations, with the sentences step 2 keeps of it worded as
+    step 2 words them (node_charmaps), the sides' words left as their
+    field names; a text it had is worded again."""
+    import node_charmaps as nc
+    rec = {k: ([{j: w for j, w in x.items() if j != 'text'} for x in v]
+               if isinstance(v, list) and v and isinstance(v[0], dict)
+               else v)
+           for k, v in rec.items() if k != 'text'}
+    (nc._charmap_said if 'charmaps' in rec else nc._translit_said)(
+        rec, lambda field: field)
+    return rec
 
 
 MACHINES = dict(
@@ -523,12 +540,14 @@ SAMPLES = {
         'earlier version)'),
     'ctype_characters_changed': (
         {'locales': 486, 'names': [], 'count': 6525, 'classified': [
-            {'character': 'U+0282', 'change': 'gains the capital'}]},
+            {'character': 'U+0282', 'change': 'gains the capital'}],
+         'label': 'LC_CTYPE_group_1', 'who': 'the 486 locale(s)'},
         'Character rules (LC_CTYPE) change for 6525 characters in 486 '
         'locales that a UTF8 database can use'),
     'ctype_bytes_changed': (
         {'locales': 2, 'names': ['tr_TR', 'tr_TR.iso88599'],
-         'bytes': [{'byte': 'FD', 'change': 'letter -> punctuation'}]},
+         'bytes': [{'byte': 'FD', 'change': 'letter -> punctuation'}],
+         'label': 'LC_CTYPE_group_2', 'who': '2 locale(s): tr_TR'},
         'Character rules (LC_CTYPE) change for 1 byte in 2 locales'),
     'ctype_not_checked': (
         {'locales': [{'name': 'a', 'side': 'old', 'why': 'w'},
@@ -536,11 +555,14 @@ SAMPLES = {
         'Character rules (LC_CTYPE) in 1 locale'),
     'euc_sequences_changed': (
         {'groups': [{'encoding': 'EUC-JP', 'names': ['ja_JP', 'japanese']}], 'sequences': [
-            {'bytes': 'A1 C1', 'old': 'U+301C', 'new': 'U+FF5E'}]},
+            {'bytes': 'A1 C1', 'old': 'U+301C', 'new': 'U+FF5E'}],
+         'label': 'LC_CTYPE_group_3', 'who': '2 locale(s) (EUC-JP)'},
         'In an EUC database glibc converts 1 byte sequence to another '
         'character in 2 locales'),
     'euc_characters_changed': (
-        {'groups': [{'encoding': 'EUC-JP', 'names': ['ja_JP', 'japanese']}], 'count': 3, 'classified': []},
+        {'groups': [{'encoding': 'EUC-JP', 'names': ['ja_JP', 'japanese']}],
+         'count': 3, 'classified': [],
+         'label': 'LC_CTYPE_group_4', 'who': '2 locale(s) (EUC-JP)'},
         'Character rules (LC_CTYPE) in an EUC database change for 3 '
         'characters in 2 locales'),
     'euc_same': (
@@ -558,12 +580,14 @@ SAMPLES = {
     'utf8_changed': (
         {'locales': 3, 'sequences': [
             {'bytes': 'EF BF BD', 'old': 'U+FFFD', 'new': 'U+0041'},
-            {'bytes': 'C2 80', 'old': 'U+0080', 'new': 'U+0041'}]},
+            {'bytes': 'C2 80', 'old': 'U+0080', 'new': 'U+0041'}],
+         'label': 'LC_CTYPE_group_5', 'who': '3 locale(s) of UTF-8'},
         'In a UTF8 database glibc converts 2 byte sequences to another '
         'character in 3 locales'),
     'utf8_one_side': (
         {'side': 'old', 'why': [], 'locales': 1, 'sequences': [
-            {'bytes': 'C2 80', 'old': 'U+0080', 'new': 'U+0041'}]},
+            {'bytes': 'C2 80', 'old': 'U+0080', 'new': 'U+0041'}],
+         'label': 'LC_CTYPE_group_6', 'who': '1 locale(s) of UTF-8'},
         'In a UTF8 database, whether 1 byte sequence glibc reads as another '
         'character on the old machine changed, in 1 locale'),
     'other_encoding': (
@@ -651,7 +675,10 @@ class EveryFileWritten(_Folder):
         self.assertEqual(r['compared']['state'], 'not reported')
         self.assertEqual(r['step2']['transliteration'], {
             'state': 'reported', 'line': 'none', 'listed': [],
-            'unsettled': [], 'skipped': []})
+            'unsettled': [], 'skipped': [], 'text': {
+                'line': 'Transliteration (LC_CTYPE): no compared locale '
+                        'build builds a collating element out of a '
+                        'transliteration.'}})
         self.assertEqual(r['step2']['rules']['totals'], {
             'names': 13, 'same': 10, 'differ': 1, 'not_compared': 2})
         self.assertEqual(r['warnings']['step11'], {
@@ -1100,7 +1127,11 @@ class Warnings(_Folder):
                  'whole': [], 'other': []}
         lack = {'encoding': 'E', 'alike': 'same', 'sides': [
             {'side': 'old', 'count': 1}, {'side': 'new', 'count': 1}]}
-        return (
+        # A group's label and its locales as its head names them, which
+        # every group's data keeps (locale_order).
+        lw = {'label': 'LC_CTYPE_group_1', 'who': 'w'}
+        return tuple((k, dict(d, **lw) if k in rd.CTYPE_GROUP_KINDS else d)
+                     for k, d in (
             ('ctype_characters_changed', {'locales': 1, 'names': [],
                                           'count': 1, 'classified': [cl, cl]}),
             ('ctype_characters_changed', {'locales': 2, 'names': ['a', 'b'],
@@ -1146,7 +1177,7 @@ class Warnings(_Folder):
             ('other_encoding', dict(other, unknown=[
                 {'side': 'old', 'groups': [{'encoding': 'E',
                                             'names': ['c']}]}])),
-        )
+        ))
 
     def test_step0_with_the_machines(self):
         step2_files(self.d, **MACHINES)
@@ -2764,10 +2795,12 @@ class TheReaderIsStrict(_Folder):
                           'now': 'error'}]}],
             'lines': {'C': 'one byte', 'sv_SE': 'error'}, 'added': {},
             'back': [],
-            'groups': [{'names': ['sv_SE'], 'encoding': 'UTF-8', 'sequences': [
+            'groups': [{'names': ['sv_SE'], 'encoding': 'UTF-8',
+                        'label': 'upper_lower_ILIKE_group_1', 'sequences': [
                 {'before': 'error', 'now': 'error', 'bytes': ['c3a5']},
                 {'before': 'error', 'now': 'not measured', 'bytes': ['c3a6']}]}],
             'back_groups': [{'names': ['sv_SE'], 'encoding': 'UTF-8',
+                             'label': 'upper_lower_back_group_1',
                              'characters': [
                 {'char': 0xC5, 'through': [{'fn': 'lower', 'to': 0xE5}],
                  'before': 'not turned back', 'now': 'turned back'},
@@ -2780,6 +2813,15 @@ class TheReaderIsStrict(_Folder):
             'back_not_checked': [{'name': 'sv_SE', 'utf8': True,
                                   'side': 'new'}],
             'converts': 0, 'one_byte': 1, 'left_out': [], 'elsewhere': 0}
+        # Each group's label row in the characters file, as step 11
+        # writes it (locale_order.refused_rows_of, back_rows_of).
+        r['step11']['characters']['rows'] += [
+            ['sv_SE', 'upper/lower/ILIKE group', '-',
+             'upper_lower_ILIKE_group_1: the byte sequence(s) a database of '
+             'these locale(s) accepts ...', '-', '-', '-', '-'],
+            ['sv_SE', 'upper/lower back group', '-',
+             'upper_lower_back_group_1: the character(s) a database of '
+             'these locale(s) holds ...', '-', '-', '-', '-']]
         bang('use_error_new', {'groups': utf8()})
         bang('use_error_partial', {'entries': [{
             'parts': [{'encoding': 'UTF-8', 'alike': 'within',
@@ -2839,6 +2881,10 @@ class TheReaderIsStrict(_Folder):
 
         def r_(before, now, b='c3a5', **k):
             return dict({'bytes': b, 'before': before, 'now': now}, **k)
+
+        def label_row(r, i):
+            return [x for x in r['step11']['characters']['rows']
+                    if x[1].endswith(' group')][i]
         keys, rows = 'has the keys', r'its line'
         cases = [
             # Every key and state.
@@ -3022,6 +3068,26 @@ class TheReaderIsStrict(_Folder):
             (r'back_not_checked is .* the `!!`', lambda r: bang(
                 r, 'use_back_not_checked')['encodings'][0].update(count=2,
                                                                  encoding='B')),
+            # Each group's label (refused_groups_of, back_groups_of): its
+            # place, and its row in the characters file of its kind and
+            # its locales, no row more and none less.
+            (r'groups\[0\] is labelled', lambda r: use(r)['groups'][0]
+             .update(label='upper_lower_ILIKE_group_2')),
+            (r'back_groups\[0\] is labelled', lambda r: use(r)[
+                'back_groups'][0].update(label='upper_lower_ILIKE_group_1')),
+            ('label rows', lambda r: label_row(r, 0).__setitem__(0, 'de_DE')),
+            ('label rows', lambda r: label_row(r, 1).__setitem__(
+                1, 'upper/lower/ILIKE group')),
+            ('label rows', lambda r: label_row(r, 0).__setitem__(
+                3, 'upper_lower_ILIKE_group_1, the byte sequence(s)')),
+            ('label rows', lambda r: r['step11']['characters']['rows']
+             .remove(label_row(r, 1))),
+            ('label row upper_lower_ILIKE_group_1 twice', lambda r: r[
+                'step11']['characters']['rows'].append(list(label_row(r, 0)))),
+            ('label rows', lambda r: r['step11']['characters']['rows']
+             .append(['sv_SE', 'LC_CTYPE group', '-', 'LC_CTYPE_group_1: '
+                      'the character(s) whose rules change ...', '-', '-',
+                      '-', '-'])),
         ]
         good = copy.deepcopy(self.good)
         self.use_rich(good)
@@ -3145,17 +3211,21 @@ class TheReaderIsStrict(_Folder):
             ('ctype_characters_changed', {
                 'locales': 1, 'names': ['sv_SE'], 'count': 4,
                 'classified': [{'character': 'U+0282', 'change': 'x'},
-                               {'character': 'U+1E9E', 'change': 'y'}]}),
+                               {'character': 'U+1E9E', 'change': 'y'}],
+                'label': 'LC_CTYPE_group_1', 'who': '1 locale(s): sv_SE'}),
             ('ctype_bytes_changed', {
                 'locales': 6, 'names': [], 'bytes': [
                     {'byte': 'A0', 'change': 'z'},
                     {'byte': 'AD', 'change': 'z'},
-                    {'byte': 'B5', 'change': 'z'}]}),
+                    {'byte': 'B5', 'change': 'z'}],
+                'label': 'LC_CTYPE_group_2',
+                'who': 'the 6 locale(s) compared on both machines'}),
             ('ctype_not_checked', {'locales': [
                 {'name': 'yy_YY', 'side': 'new', 'why': 'w'}]}),
             ('euc_characters_changed', {
                 'groups': [{'encoding': 'EUC-JP', 'names': ['ja_JP']}],
-                'count': 2, 'classified': []}),
+                'count': 2, 'classified': [], 'label': 'LC_CTYPE_group_3',
+                'who': '1 locale(s) (ja_JP: EUC-JP)'}),
             ('euc_same', {'other': True, 'groups': [
                 {'encoding': 'EUC-KR', 'names': ['ko_KR']}]}),
             ('euc_not_checked', {'reasons': [
@@ -3165,10 +3235,249 @@ class TheReaderIsStrict(_Folder):
                 {'why': 'The converter part holds no EUC-TW', 'side': 'new',
                  'groups': [{'encoding': 'EUC-TW', 'names': ['zh_TW']}]}]}),
             ('utf8_changed', {'locales': 1, 'sequences': [
-                {'bytes': 'C3 A9', 'old': 'U+00E9', 'new': 'U+00EA'}]})]
+                {'bytes': 'C3 A9', 'old': 'U+00E9', 'new': 'U+00EA'}],
+                'label': 'LC_CTYPE_group_4', 'who': '1 locale(s) of UTF-8'})]
+        # Each group's head as step 11 prints it, around its locales.
+        head = {
+            'ctype_characters_changed':
+                '!! Character rules (LC_CTYPE) CHANGE for 4 character(s) in '
+                '1 locale(s): sv_SE: each gets another upper case, lower\n'
+                '   case or class.',
+            'ctype_bytes_changed':
+                '!! Character rules (LC_CTYPE) CHANGE for 3 byte(s) in the 6\n'
+                '   locale(s) compared on both machines. A database of one '
+                'byte per character',
+            'euc_characters_changed':
+                '!! Character rules (LC_CTYPE) in an EUC database: CHANGE for '
+                '2 character(s) in\n   1 locale(s) (ja_JP: EUC-JP): each gets '
+                'another upper case',
+            'utf8_changed':
+                '!! Character rules (LC_CTYPE) in a UTF8 database: CHANGE for '
+                '1 byte sequence(s) in 1 locale(s) of UTF-8: glibc converts '
+                'each'}
         warned = {'state': 'reported',
-                  'items': [{'kind': k, 'data': d} for k, d in items]}
+                  'items': [{'kind': k, 'data': d,
+                             'text': head.get(k, f'!! {k}')}
+                            for k, d in items]}
         return data, counts, warned
+
+    def test_each_group_held_to_its_label_and_place(self):
+        """Step 11's groups of character rules, two of each kind whose
+        groups step 11's data holds (characters, bytes, characters in
+        EUC), each held to its
+        `!!` in the order both are printed (V1: two groups whose `!!` come
+        the other way round were read), each `!!` labelled by its place
+        (LC_CTYPE_group_N, as the characters file numbers them) and naming
+        its locales as its data's 'who', read whole between the fixed words
+        around it; and UTF-8's group in a file of an earlier format."""
+        data, counts, warned = self.ctype_rich()
+        letters = ['alpha', 'alnum', 'print', 'graph']
+        data['character_groups'].insert(0, {'names': ['de_DE'], 'changes': [
+            {'chars': ['U+0100'], 'classified': False,
+             'classes': {'old': [], 'new': letters}}]})
+        data['byte_groups'] = [
+            {'names': ['de_DE', 'ja_JP', 'ko_KR'], 'changes': [
+                {'bytes': ['A0', 'AD'], 'classes': {'old': ['print'],
+                                                    'new': []}}]},
+            {'names': ['sv_SE', 'th_TH', 'zh_TW'], 'changes': [
+                {'bytes': ['B5'], 'upper': {'old': 'B5', 'new': 'CC'}}]}]
+        data['euc']['character_groups'].append({
+            'names': ['ko_KR'], 'changes': [
+                {'chars': ['U+3002'], 'classified': False,
+                 'classes': {'old': [], 'new': ['punct', 'print',
+                                                'graph']}}]})
+        G = lambda e, n: [{'encoding': e, 'names': [n]}]  # noqa: E731
+        items = [
+            ('ctype_characters_changed', {
+                'locales': 1, 'names': ['de_DE'], 'count': 1,
+                'classified': [], 'who': '1 locale(s): de_DE'}),
+            ('ctype_characters_changed', {
+                'locales': 1, 'names': ['sv_SE'], 'count': 4,
+                'classified': [{'character': 'U+0282', 'change': 'x'},
+                               {'character': 'U+1E9E', 'change': 'y'}],
+                'who': '1 locale(s): sv_SE'}),
+            ('ctype_bytes_changed', {
+                'locales': 3, 'names': ['de_DE', 'ja_JP', 'ko_KR'],
+                'bytes': [{'byte': 'A0', 'change': 'z'},
+                          {'byte': 'AD', 'change': 'z'}],
+                'who': '3 locale(s): de_DE, ja_JP, ko_KR'}),
+            ('ctype_bytes_changed', {
+                'locales': 3, 'names': ['sv_SE', 'th_TH', 'zh_TW'],
+                'bytes': [{'byte': 'B5', 'change': 'z'}],
+                'who': '3 locale(s): sv_SE, th_TH, zh_TW'}),
+            ('ctype_not_checked', {'locales': [
+                {'name': 'yy_YY', 'side': 'new', 'why': 'w'}]}),
+            ('euc_characters_changed', {
+                'groups': G('EUC-JP', 'ja_JP'), 'count': 2, 'classified': [],
+                'who': '1 locale(s) (ja_JP: EUC-JP)'}),
+            ('euc_characters_changed', {
+                'groups': G('EUC-KR', 'ko_KR'), 'count': 1, 'classified': [],
+                'who': '1 locale(s) (ko_KR: EUC-KR)'}),
+            ('euc_not_checked', next(i['data'] for i in warned['items']
+                                     if i['kind'] == 'euc_not_checked')),
+            ('utf8_changed', {'locales': 1, 'sequences': [
+                {'bytes': 'C3 A9', 'old': 'U+00E9', 'new': 'U+00EA'}],
+                'who': '1 locale(s) of UTF-8'})]
+
+        def bangs(items, number=True):
+            out, n = [], 0
+            for kind, d in items:
+                d = copy.deepcopy(d)
+                text = f'!! {kind}'
+                if kind in rd.CTYPE_GROUP_KINDS:
+                    n += 1
+                    if number:
+                        d['label'] = f'LC_CTYPE_group_{n}'
+                    _, before, after = rd.CTYPE_GROUP_KINDS[kind]
+                    text = f'!! x {before(d)}{d["who"]}{after} y'
+                out.append({'kind': kind, 'data': d, 'text': text})
+            return {'state': 'reported', 'items': out}
+
+        def read(d, w):
+            rd._ctype('step11.checks.ctype', copy.deepcopy(d), counts, w)
+        read(data, bangs(items))
+        # Two groups of a kind whose `!!` come the other way round, each
+        # labelled by its place: the data's groups in order are refused.
+        for at, what in ((0, 'character_groups'), (2, 'byte_groups'),
+                         (5, r'euc\.character_groups')):
+            swapped = list(items)
+            swapped[at], swapped[at + 1] = swapped[at + 1], swapped[at]
+            with self.subTest(swapped=what):
+                with self.assertRaisesRegex(rd.ReportError, what + ' are'):
+                    read(data, bangs(swapped))
+        good = bangs(items)
+
+        def data_of(w, n):
+            return [i['data'] for i in w['items']
+                    if 'label' in i['data']][n]
+        cases = [
+            # A label not its place: two swapped, one missing, one more.
+            ('labelled', lambda w: (data_of(w, 0).update(
+                label='LC_CTYPE_group_2'), data_of(w, 1).update(
+                    label='LC_CTYPE_group_1'))),
+            ('labelled', lambda w: data_of(w, 6).update(
+                label='LC_CTYPE_group_8')),
+            ('labelled', lambda w: data_of(w, 3).pop('label')),
+            ('labelled', lambda w: data_of(w, 4).update(label=None)),
+            # Who: another group's, cut short, longer, or missing.
+            ('names its locales otherwise', lambda w: data_of(w, 0).update(
+                who='1 locale(s): sv_SE')),
+            ('names its locales otherwise', lambda w: data_of(w, 2).update(
+                who='3 locale(s): de_DE, ja_JP')),
+            ('names its locales otherwise', lambda w: data_of(w, 5).update(
+                who='1 locale(s)')),
+            ('names its locales otherwise', lambda w: data_of(w, 6).update(
+                who='1 locale(s) of UTF-8, and more')),
+            ('names its locales otherwise', lambda w: data_of(w, 4).update(
+                who='')),
+            ('names its locales otherwise', lambda w: data_of(w, 1).pop(
+                'who')),
+            # A head that names its locales otherwise than its who.
+            ('names its locales otherwise', lambda w: w['items'][1].update(
+                text=w['items'][1]['text'].replace('sv_SE', 'sv_SE, de_DE'))),
+            ('names its locales otherwise', lambda w: w['items'][0].update(
+                text=w['items'][0]['text'].replace(': each', ' each'))),
+        ]
+        for why, change in cases:
+            with self.subTest(why=why, line=change.__code__.co_firstlineno):
+                w = copy.deepcopy(good)
+                change(w)
+                with self.assertRaisesRegex(rd.ReportError, why):
+                    read(data, w)
+        # A file of an earlier format: UTF-8's group, labelled the first.
+        early = {'state': 'earlier format', 'utf8': {'names': ['sv_SE']}}
+        one = [('ctype_earlier_format', {'side': 'old'}),
+               ('utf8_one_side', {'side': 'new', 'why': [], 'locales': 1,
+                                  'sequences': [{'bytes': 'C3 A9',
+                                                 'old': 'U+00E9',
+                                                 'new': 'U+00EA'}],
+                                  'who': '1 locale(s) of UTF-8'})]
+        read(early, bangs(one))
+        for change in (
+                lambda w: data_of(w, 0).update(label='LC_CTYPE_group_2'),
+                lambda w: data_of(w, 0).update(who='2 locale(s)')):
+            w = bangs(one)
+            change(w)
+            with self.assertRaises(rd.ReportError):
+                read(early, w)
+
+    def test_each_label_row_of_a_group_of_character_rules(self):
+        """_ctype_labels_held over each of the six kinds of group of step
+        11's character rules (CTYPE_GROUP_KINDS): two of characters, two
+        of bytes (the first with the same locales as the first of
+        characters, so that only the word of what its rows are of tells
+        their label rows apart), of EUC the byte sequences and then the
+        characters of one group, and UTF-8's, measured on both machines or
+        on one; the rows as step 11 writes them are read, and each row
+        naming another group's locales, saying another kind, under
+        another label, or left out, refused. Where step 11 did not report
+        its warnings, its groups' label rows are not known and not held,
+        and the rows of upper(), lower() and ILIKE still are."""
+        t = {'character_groups': [{'names': ['de_DE']}, {'names': ['sv_SE']}],
+             'byte_groups': [{'names': ['de_DE']},
+                             {'names': ['ja_JP', 'sv_SE', 'th_TH']}],
+             'utf8': {'names': ['de_DE', 'sv_SE']}}
+        c = {'ctype': t, 'postgres_use': {'state': 'not checked'}}
+        euc = [{'encoding': 'EUC-JP', 'names': ['ja_JP']}]
+
+        def warned(utf8):
+            kinds = ['ctype_characters_changed', 'ctype_characters_changed',
+                     'ctype_bytes_changed', 'ctype_bytes_changed',
+                     'euc_sequences_changed', 'euc_characters_changed', utf8]
+            self.assertEqual(sorted(set(kinds)),
+                             sorted(set(rd.CTYPE_GROUP_KINDS) - (
+                                 {'utf8_changed', 'utf8_one_side'} - {utf8})))
+            return {'state': 'reported', 'items': [
+                {'kind': k, 'data': dict({'label': f'LC_CTYPE_group_{n}'},
+                                         **({'groups': euc} if 'euc' in k
+                                            else {}))}
+                for n, k in enumerate(kinds, 1)]}
+        said = [('de_DE', 'character'), ('sv_SE', 'character'),
+                ('de_DE', 'byte'), ('ja_JP,sv_SE,th_TH', 'byte'),
+                ('ja_JP', 'byte sequence'), ('ja_JP', 'character'),
+                ('de_DE,sv_SE', 'byte sequence')]
+
+        def rows(said):
+            return [[names, 'LC_CTYPE group', '-',
+                     f'LC_CTYPE_group_{n}: the {what}(s) whose rules change '
+                     'in these locale(s), each a row under that name', '-',
+                     '-', '-', '-'] for n, (names, what) in enumerate(said, 1)]
+        for utf8 in ('utf8_changed', 'utf8_one_side'):
+            w = warned(utf8)
+            rd._ctype_labels_held('w', c, w, rows(said))
+            for why, bad in (
+                    ('two labels swapped', [said[2], said[1], said[0]]
+                     + said[3:]),
+                    ('a byte group said of characters', said[:2]
+                     + [('de_DE', 'character')] + said[3:]),
+                    ('the byte sequences of EUC said of characters',
+                     said[:4] + [('ja_JP', 'character')] + said[5:]),
+                    ('the two groups of EUC swapped', said[:4]
+                     + [said[5], said[4]] + said[6:]),
+                    ('an EUC group with the locales of UTF-8', said[:5]
+                     + [('de_DE,sv_SE', 'character')] + said[6:]),
+                    ("UTF-8's group said of characters", said[:6]
+                     + [('de_DE,sv_SE', 'character')]),
+                    ("the second group of characters with the first one's "
+                     "locales", said[:1] + [('de_DE', 'character')]
+                     + said[2:]),
+                    ("the second group of bytes with the first one's",
+                     said[:3] + [('de_DE', 'byte')] + said[4:]),
+                    ('a group left out', said[:6])):
+                with self.subTest(utf8=utf8, why=why):
+                    with self.assertRaisesRegex(rd.ReportError,
+                                                'label rows'):
+                        rd._ctype_labels_held('w', c, w, rows(bad))
+        # Step 11's warnings not reported: its groups' rows, whatever
+        # they say, are not held; a row of upper(), lower() and ILIKE is.
+        unsaid = {'state': 'not reported', 'why': 'x'}
+        rd._ctype_labels_held('w', c, unsaid, rows(said))
+        rd._ctype_labels_held('w', c, unsaid, rows(said[:2]))
+        ilike = ['sv_SE', 'upper/lower/ILIKE group', '-',
+                 'upper_lower_ILIKE_group_1: the byte sequence(s) ...', '-',
+                 '-', '-', '-']
+        with self.assertRaisesRegex(rd.ReportError, 'label rows'):
+            rd._ctype_labels_held('w', c, unsaid, rows(said) + [ilike])
 
     def test_ctype_that_does_not_hang_together(self):
         """Step 11's data on the character rules (_ctype), each written
@@ -3400,6 +3709,9 @@ class TheReaderIsStrict(_Folder):
             {'character': 'U+0282', 'change': 'x'},
             {'character': 'U+0283', 'change': 'x'},
             {'character': 'U+1E9E', 'change': 'y'}])
+        for i in shared[2]['items']:
+            if i['kind'] == 'ctype_characters_changed':
+                i['text'] = i['text'].replace('for 4 ', 'for 5 ')
         add(shared, 'euc_ascii_same', {'side': 'new', 'groups': [
             {'encoding': 'EUC-JP', 'names': ['de_DE']}]})
         read(shared)
@@ -3411,7 +3723,13 @@ class TheReaderIsStrict(_Folder):
                      {'kind': 'utf8_one_side', 'data': {
                          'side': 'new', 'why': [], 'locales': 1,
                          'sequences': [{'bytes': 'C3 A9', 'old': 'U+00E9',
-                                        'new': 'U+00EA'}]}}]})
+                                        'new': 'U+00EA'}],
+                         'label': 'LC_CTYPE_group_1',
+                         'who': '1 locale(s) of UTF-8'},
+                      'text': '!! x: on the new machine glibc reads 1 byte '
+                              'sequence(s) as another character than the one '
+                              'they encode, in 1 locale(s) of UTF-8, so '
+                              'upper(), lower()'}]})
         read(early)
         early[0]['utf8']['names'] = []
         with self.assertRaisesRegex(rd.ReportError, r'utf8\.names are'):
@@ -3606,7 +3924,8 @@ class TheReaderIsStrict(_Folder):
             lists_where_nothing_was_compared(r)
             for part in ('listed', 'rules_characters', 'rules'):
                 r['step2'][part] = {'state': 'not compared', 'why': 'x'}
-            r['step2']['character_sets'] = {'state': 'one commit'}
+            r['step2']['character_sets'] = {'state': 'one commit',
+                                            'text': {'line': 'x'}}
             r['step2']['transliteration'] = {'state': 'one commit'}
         r = copy.deepcopy(self.good)
         all_three_kept(r)
@@ -3681,13 +4000,30 @@ class StepTwosRulesHangTogether(_Folder):
             with self.subTest(why=why, line=change.__code__.co_firstlineno):
                 r = copy.deepcopy(good)
                 change(r)
+                self.reworded(r)
                 with self.assertRaisesRegex(rd.ReportError, why):
                     self.read(r)
         for change in controls:
             with self.subTest(control=change.__code__.co_firstlineno):
                 r = copy.deepcopy(good)
                 change(r)
+                self.reworded(r)
                 self.assertEqual(self.read(r), r)
+
+    @staticmethod
+    def reworded(r):
+        """The sentences step 2 keeps of its character set check and of
+        its transliterations worded again from the records as a case left
+        them (worded), so that each case is refused for the fact it
+        changes; the sentences' own rule has cases of its own
+        (StepTwosSentences)."""
+        s2 = r['step2']
+        for k in ('character_sets', 'transliteration'):
+            if s2[k]['state'] in ('reported', 'no change'):
+                try:
+                    s2[k] = worded(s2[k])
+                except (TypeError, KeyError):
+                    pass        # a shape no wording reads: refused first
 
     def machines(self):
         step2_files(self.d, **MACHINES)
@@ -3934,6 +4270,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
 
     read = StepTwosRulesHangTogether.read
     check = StepTwosRulesHangTogether.check
+    reworded = staticmethod(StepTwosRulesHangTogether.reworded)
 
     def files(self, **by_name):
         """The check compared 3 builds in GB18030 and UTF-8, of which UTF-8
@@ -3942,7 +4279,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
         built differently, C not compared, and its `!!`."""
         step2_files(self.d, **by_name)
         machines = by_name.get('machines')
-        write(self.d, f'step2_character_sets.{PAIR}.json', json.dumps(
+        write(self.d, f'step2_character_sets.{PAIR}.json', json.dumps(worded(
             {'step': 2, 'state': 'compared',
              'basis': 'measured' if machines else 'SUPPORTED', 'builds': 3,
              'charmaps': ['GB18030', 'UTF-8'],
@@ -3950,17 +4287,17 @@ class StepTwosTransliterationHangsTogether(_Folder):
                           'state': 'compared', 'added': 2, 'removed': 0,
                           'other': 0}],
              'listed': [], 'anyway': [], 'unsettled': [], 'distro': [],
-             'unsearched': [], 'not_compared': []}) + '\n')
+             'unsearched': [], 'not_compared': []})) + '\n')
         sv, c = (('sv_SE', 'C.utf8') if machines
                  else ('sv_SE.UTF-8', 'C.UTF-8'))
-        write(self.d, f'step2_transliteration.{PAIR}.json', json.dumps(
+        write(self.d, f'step2_transliteration.{PAIR}.json', json.dumps(worded(
             {'step': 2, 'state': 'compared', 'line': 'elements',
              'elements': 5, 'builds': 2, 'changed': 3, 'skipped': [],
              'listed': [{'entry': sv, 'source': 'sv_SE', 'old': 'UTF-8',
                          'new': 'UTF-8', 'count': 3, 'codepoints': [699],
                          'via': ['sv_SE']}],
              'unsettled': [{'entry': c, 'source': 'C', 'old': 'UTF-8',
-                            'new': 'UTF-8', 'why': 'bad'}]}) + '\n')
+                            'new': 'UTF-8', 'why': 'bad'}]})) + '\n')
         write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
             {'kind': 'translit_unsettled', 'text': '!! translit_unsettled',
              'data': {'builds': [{'build': c, 'charmap': 'UTF-8',
@@ -4302,6 +4639,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
 
     read = StepTwosRulesHangTogether.read
     check = StepTwosRulesHangTogether.check
+    reworded = staticmethod(StepTwosRulesHangTogether.reworded)
 
     def cs(self, **over):
         """A record of the check that compared: UTF-8 changed and
@@ -4311,22 +4649,29 @@ class StepTwosCharacterSetsHangTogether(_Folder):
                'builds': 3, 'charmaps': ['GB18030', 'UTF-8'],
                'changed': [
                    {'old': 'UTF-8', 'new': 'UTF-8', 'state': 'compared',
-                    'added': 2, 'removed': 0, 'other': 0},
+                    'added': 2, 'removed': 0, 'other': 0,
+                    'text': 'UTF-8: 2 characters added.'},
                    {'old': 'GB18030', 'new': 'GB18030',
-                    'state': 'not compared'}],
+                    'state': 'not compared',
+                    'text': 'GB18030: could not be compared (see below).'}],
                'listed': [{'entry': 'sv_SE.UTF-8', 'source': 'sv_SE',
                            'old': 'UTF-8', 'new': 'UTF-8',
-                           'codepoints': [65], 'via': ['sv_SE']}],
+                           'codepoints': [65], 'via': ['sv_SE'],
+                           'text': 'sv_SE.UTF-8 (UTF-8): 1 character, ...'}],
                'anyway': [{'entry': 'or_IN', 'source': 'or_IN',
                            'old': 'UTF-8', 'new': 'UTF-8', 'state': 'named',
-                           'count': 2, 'via': ['or_IN']}],
+                           'count': 2, 'via': ['or_IN'],
+                           'text': 'or_IN (UTF-8): 2 characters, ...'}],
+               'text': {'head': 'Character sets (h): 2 of the 2 ...',
+                        'listed': 'Locale builds whose LC_COLLATE ...:',
+                        'anyway': 'Locale builds the summary lists ...:'},
                'unsettled': [{'entry': 'C.GB18030', 'source': 'C',
                               'old': 'GB18030', 'new': 'GB18030',
                               'why': 'bad gb'}],
                'distro': [], 'unsearched': [], 'not_compared': []}
         rec.update(over)
         write(self.d, f'step2_character_sets.{PAIR}.json',
-              json.dumps(rec) + '\n')
+              json.dumps(worded(rec)) + '\n')
         write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
             {'kind': 'charmap_builds_unsettled',
              'text': '!! charmap_builds_unsettled',
@@ -4371,11 +4716,12 @@ class StepTwosCharacterSetsHangTogether(_Folder):
             ('is no pair that changed', lambda r: at('listed')(
                 r, new='GB18030')),
             ('not compared, its builds', lambda r: C(r)['changed'].__setitem__(
-                0, {'old': 'UTF-8', 'new': 'UTF-8', 'state': 'not compared'})),
+                0, {'old': 'UTF-8', 'new': 'UTF-8', 'state': 'not compared',
+                    'text': 'x'})),
             ('not compared, its builds', lambda r: C(r)['anyway'].append(
                 {'entry': 'or_IN.GB18030', 'source': 'or_IN',
                  'old': 'GB18030', 'new': 'GB18030', 'state': 'not compared',
-                 'why': 'another reason'})),
+                 'why': 'another reason', 'text': 'x'})),
             ('unsettled .*the `!!`', lambda r: at('unsettled')(r, why='x')),
             ('built from', lambda r: at('unsettled')(r, source='zz')),
             ('built from', lambda r: at('listed')(r, source='zz')),
@@ -4406,11 +4752,11 @@ class StepTwosCharacterSetsHangTogether(_Folder):
                 C(r).update(charmaps=['GB18030', 'KOI8-R', 'UTF-8']),
                 C(r)['changed'].append(
                     {'old': 'KOI8-R', 'new': 'KOI8-R', 'state': 'compared',
-                     'added': 1, 'removed': 0, 'other': 0}),
+                     'added': 1, 'removed': 0, 'other': 0, 'text': 'x'}),
                 C(r)['anyway'].append(
                     {'entry': 'or_IN.KOI8-R', 'source': 'or_IN',
                      'old': 'KOI8-R', 'new': 'KOI8-R',
-                     'state': 'not compared', 'why': 'w'}),
+                     'state': 'not compared', 'why': 'w', 'text': 'x'}),
                 C(r)['unsearched'].append({'charmap': 'KOI8-R', 'why': 'w'}),
                 warning(r, 'charmap_search_not_run',
                         {'charmaps': [{'charmap': 'KOI8-R', 'why': 'w'}]}))),
@@ -4425,7 +4771,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
             (r'distro\[0\]: UTF-8 -> GB18030', lambda r: (
                 C(r)['changed'].append(
                     {'old': 'UTF-8', 'new': 'GB18030', 'state': 'compared',
-                     'added': 1, 'removed': 0, 'other': 0}),
+                     'added': 1, 'removed': 0, 'other': 0, 'text': 'x'}),
                 C(r)['distro'].append(
                     {'entry': '-', 'source': 'sv_SE', 'old': 'UTF-8',
                      'new': 'GB18030', 'codepoints': [66],
@@ -4758,6 +5104,275 @@ def builds_run(old=R8, new=R9, latest=None):
                              (t, b) for t, b in zip(latest, (old, new))
                              if t.startswith('latest-')).items()]}
     return r
+
+
+class StepTwosSentences(_Folder):
+    """The sentences step 2 keeps of its character set check and of its
+    transliterations (node_charmaps: text, and each printed row's text),
+    against the rule load() holds them to by their state and lists
+    (report_data._step2_said): each part and each row's line missing,
+    empty, of another part or more than printed, refused, on both
+    records (rows: the character set check's two of each printed list,
+    the transliterations' one listed build) and on every state that
+    keeps one; the parts a record's lists call for, read, two members of
+    each list."""
+
+    read = StepTwosRulesHangTogether.read
+
+    def refused(self, good, cases):
+        self.assertEqual(self.read(copy.deepcopy(good)), good)
+        for why, change in cases:
+            with self.subTest(why=why, line=change.__code__.co_firstlineno):
+                r = copy.deepcopy(good)
+                change(r)
+                with self.assertRaisesRegex(rd.ReportError, why):
+                    self.read(r)
+
+    def test_the_character_sets(self):
+        """Two pairs changed, two builds listed, two listed anyway and
+        one not settled: the head and the two headings, no line that no
+        build names a character, each row of the three printed lists its
+        line, none on the row of the `!!`."""
+        step2_files(self.d)
+        warnings_file(self.d, 1, [])
+        StepTwosCharacterSetsHangTogether.cs(
+            self, listed=[
+                {'entry': x + '.UTF-8', 'source': x, 'old': 'UTF-8',
+                 'new': 'UTF-8', 'codepoints': [65], 'via': [x]}
+                for x in ('sv_SE', 'de_DE')],
+            anyway=[{'entry': x, 'source': x, 'old': 'UTF-8',
+                     'new': 'UTF-8', 'state': 'named', 'count': 2,
+                     'via': [x]} for x in ('or_IN', 'ta_IN')])
+        with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
+                  encoding='utf-8') as f:
+            rules = json.load(f)
+        rules['differ'][0]['names'] += ['ta_IN']
+        rules['totals']['differ'] += 1
+        rules['totals']['names'] += 1
+        write(self.d, f'step2_rules.{PAIR}.json', json.dumps(rules) + '\n')
+        with open(os.path.join(self.d, f'step2_rules_characters.{PAIR}.tsv'),
+                  'a', encoding='utf-8') as f:
+            f.write('ta_IN\tdiffers\tyes\tU+0000 U+0001\n')
+        write(self.d, f'step2_changed_collate.{PAIR}.txt',
+              'C\nde_DE\nor_IN\nsv_SE\nta_IN\n')
+        write(self.d, f'step2_not_compared.{PAIR}.txt', 'de_DE\nsv_SE\n')
+        good = self.written()
+        C = StepTwosCharacterSetsHangTogether.C
+        self.assertEqual(sorted(C(good)['text']),
+                         ['anyway', 'head', 'listed'])
+        said = "which is not the sentences"
+
+        def text(**k):
+            def change(r):
+                t = C(r)['text']
+                t.update(k)
+                for x in [x for x, v in k.items() if v is None]:
+                    del t[x]
+            return change
+
+        def row(part, i, v):
+            def change(r):
+                if v is None:
+                    del C(r)[part][i]['text']
+                else:
+                    C(r)[part][i]['text'] = v
+            return change
+        self.refused(good, [
+            (said, text(head=None)),
+            (said, text(listed=None)),
+            (said, text(anyway=None)),
+            (said, text(none_named="No build's LC_COLLATE names one of "
+                                   "those characters.")),
+            (said, text(more='x')),
+            (said, text(head='')),
+            (said, text(anyway=5)),
+            (said, lambda r: C(r).update(text=C(r)['text']['head'])),
+            ('text is', lambda r: C(r).update(text=None)),
+            ('has the keys', row('changed', 0, None)),
+            (r'changed\[1\]\.text is', row('changed', 1, '')),
+            ('has the keys', row('listed', 0, None)),
+            (r'listed\[1\]\.text is', row('listed', 1, ['x'])),
+            (r'anyway\[0\]\.text is', row('anyway', 0, '')),
+            ('has the keys', row('anyway', 1, None)),
+            ('has the keys', lambda r: C(r)['unsettled'][0].update(
+                text='C.GB18030 (GB18030): bad gb')),
+            (said, lambda r: C(r).pop('text')),
+        ])
+
+    def test_the_parts_a_record_calls_for(self):
+        """Every part the rule calls for, from the record's own lists:
+        each list of the character set check alone, none, and two pairs
+        with none of the four lists (the line that no build names one of
+        the characters); each line of the transliterations with and
+        without its list and those left to the list. Each record worded
+        by step 2 is read, and refused with one part more or one less."""
+        import node_charmaps as nc
+        cs = {'state': 'reported', 'basis': 'SUPPORTED', 'builds': 3,
+              'charmaps': ['GB18030', 'UTF-8'], 'changed': [
+                  {'old': 'UTF-8', 'new': 'UTF-8', 'state': 'compared',
+                   'added': 2, 'removed': 0, 'other': 0},
+                  {'old': 'GB18030', 'new': 'GB18030', 'state': 'compared',
+                   'added': 1, 'removed': 0, 'other': 0}],
+              'listed': [], 'anyway': [], 'unsettled': [], 'distro': [],
+              'unsearched': [], 'not_compared': []}
+        b = {'entry': 'sv_SE.UTF-8', 'source': 'sv_SE', 'old': 'UTF-8',
+             'new': 'UTF-8'}
+        members = {'listed': dict(b, codepoints=[65], via=['sv_SE']),
+                   'anyway': dict(b, state='named', count=1, via=['sv_SE']),
+                   'unsettled': dict(b, why='w'),
+                   'distro': dict(b, entry='-', codepoints=[65],
+                                  via=['sv_SE'])}
+        records = [dict(cs), dict(cs, changed=[])]
+        records += [dict(cs, **{k: [v, dict(v, source='de_DE')]})
+                    for k, v in members.items()]
+        tr = {'state': 'reported', 'listed': [], 'unsettled': [],
+              'skipped': []}
+        t = dict(b, count=1, codepoints=[65], via=['sv_SE'])
+        s1 = dict(b, state='built differently', count=1)
+        lines = {'elements': {'elements': 2, 'builds': 1, 'changed': 1},
+                 'unmoved': {'unmoved': 2}, 'none': {},
+                 'listed already': {}, 'no line': {}}
+        for line, more in lines.items():
+            for listed, skipped in (([], []), ([], [s1, dict(s1, entry='y')]),
+                                    ([t, dict(t, entry='x')],
+                                     [s1, dict(s1, entry='y')])):
+                if line in ('none', 'listed already', 'no line') and listed:
+                    continue
+                records.append(dict(tr, line=line, listed=listed,
+                                    skipped=skipped, **more))
+        records.append({'state': 'no change'})
+        for rec in records:
+            kind = 'character_sets' if 'charmaps' in rec else \
+                'transliteration'
+            s2 = {'character_sets': {'state': 'not run'},
+                  'transliteration': {'state': 'not run'}}
+            s2[kind] = worded(rec)
+            with self.subTest(rec=rec):
+                rd._step2_said('step2', s2)
+                said = s2[kind]['text']
+                if kind == 'character_sets':
+                    want = ['head'] + ['listed'] * bool(rec['listed']) + \
+                        ['anyway'] * bool(rec['anyway']) + \
+                        ['none_named'] * bool(rec['changed'] and not any(
+                            rec[k] for k in members))
+                else:
+                    want = ['line'] * (rec.get('line') != 'no line') + \
+                        ['listed'] * bool(rec.get('listed')) + \
+                        ['more'] * bool(rec.get('skipped') and rec['line']
+                                        in ('elements', 'unmoved',
+                                            'no line'))
+                self.assertEqual(sorted(said), sorted(want))
+                for part in ('head', 'line', 'listed', 'anyway', 'more',
+                             'none_named'):
+                    bad = copy.deepcopy(s2)
+                    if part in said:
+                        del bad[kind]['text'][part]
+                    else:
+                        bad[kind]['text'][part] = 'x'
+                    with self.assertRaisesRegex(rd.ReportError,
+                                                'not the sentences'):
+                        rd._step2_said('step2', bad)
+        self.assertTrue(callable(nc._translit_said))
+
+    def test_the_rules_by_name_keep_the_check_alone(self):
+        """step2_rules_by_name's charmaps is the check's state and reason
+        alone: the line step 2 printed of it, kept there too (a second
+        copy), or any other key, refused."""
+        for extra in ({'text': {'line': 'Character sets and '
+                                         'transliterations: not compared.'}},
+                      {'basis': 'SUPPORTED'}):
+            for cm in ({'state': 'one commit', 'why': None},
+                       {'state': 'not read', 'why': ['w']}):
+                with self.subTest(cm=cm, extra=extra):
+                    nothing_files(self.d)
+                    p = os.path.join(self.d,
+                                     f'step2_rules_by_name.{PAIR}.json')
+                    with open(p, encoding='utf-8') as f:
+                        data = json.load(f)
+                    data['charmaps'] = dict(cm)
+                    write(self.d, f'step2_rules_by_name.{PAIR}.json',
+                          json.dumps(data) + '\n')
+                    rd.rules_by_name(p)
+                    data['charmaps'].update(extra)
+                    write(self.d, f'step2_rules_by_name.{PAIR}.json',
+                          json.dumps(data) + '\n')
+                    with self.assertRaisesRegex(rd.ReportError,
+                                                'with its reason alone'):
+                        rd.rules_by_name(p)
+
+    def test_the_characters_file_by_its_name(self):
+        """step11.characters names the file step 11 wrote: another name,
+        or none, refused."""
+        step2_files(self.d, **MACHINES)
+        step11_files(self.d)
+        for n in (0, 1, 2):
+            warnings_file(self.d, n, [])
+        warnings_file(self.d, 11, ['same_build', 'other_encoding',
+                                   'closing'])
+        good = self.written(**ON_MACHINES)
+        self.assertEqual(good['step11']['characters']['file'],
+                         f'measured_order_characters.{PAIR}.tsv')
+        self.refused(good, [
+            ('file is', lambda r: r['step11']['characters'].update(
+                file=f'measured_order_characters.{PAIR}.1.tsv')),
+            ('has the keys', lambda r: r['step11']['characters'].pop(
+                'file')),
+        ])
+
+    def test_the_transliterations_rows(self):
+        """The transliterations' list (one build listed, one not
+        compared): its row's line missing, empty, not a sentence, and the
+        row of the `!!` with one, refused."""
+        StepTwosTransliterationHangsTogether.files(self)
+        warnings_file(self.d, 1, [])
+        good = self.written()
+        T = StepTwosTransliterationHangsTogether.T
+        self.assertEqual(sorted(T(good)['text']), ['line', 'listed'])
+        self.assertTrue(T(good)['listed'][0]['text'])
+        self.refused(good, [
+            ('has the keys', lambda r: T(r)['listed'][0].pop('text')),
+            (r'listed\[0\]\.text is', lambda r: T(r)['listed'][0].update(
+                text='')),
+            (r'listed\[0\]\.text is', lambda r: T(r)['listed'][0].update(
+                text=['x'])),
+            ('has the keys', lambda r: T(r)['unsettled'][0].update(
+                text='C.UTF-8 (UTF-8): bad')),
+        ])
+
+    def test_where_nothing_was_compared(self):
+        """One commit: the character set check keeps its one line, the
+        transliterations none; the line missing, empty, or another part,
+        and a transliteration that keeps one, refused."""
+        nothing_files(self.d)
+        warnings_file(self.d, 1, [])
+        good = self.written(order_words='forward commit tag tag tags')
+        C = lambda r: r['step2']['character_sets']  # noqa: E731
+        T = lambda r: r['step2']['transliteration']  # noqa: E731
+        self.assertEqual(sorted(C(good)['text']), ['line'])
+        self.assertNotIn('text', T(good))
+        said = 'which is not the sentences'
+        self.refused(good, [
+            ('has the keys', lambda r: C(r).pop('text')),
+            (said, lambda r: C(r).update(text={})),
+            (said, lambda r: C(r).update(text={'head': 'x'})),
+            (said, lambda r: C(r).update(text={'line': ''})),
+            (said, lambda r: C(r)['text'].update(more='x')),
+            ('step2.transliteration is', lambda r: T(r).update(
+                text={'line': 'x'})),
+        ])
+        # The other two states that compare nothing keep it the same way.
+        for state, why in (('one tree', None), ('not read', ['w', 'v'])):
+            r = copy.deepcopy(good)
+            r['step2']['rules_by_name']['charmaps'] = dict(
+                {'state': state}, **({'why': why} if why else {}))
+            C(r)['state'] = T(r)['state'] = state
+            if why:
+                C(r)['why'] = T(r)['why'] = why
+            with self.subTest(state=state):
+                self.assertEqual(self.read(copy.deepcopy(r)), r)
+                C(r)['text'] = {'line': 'x', 'listed': 'y'}
+                with self.assertRaisesRegex(rd.ReportError, said):
+                    self.read(r)
 
 
 class WhatWasComparedHangsTogether(unittest.TestCase):

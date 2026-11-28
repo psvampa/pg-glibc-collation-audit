@@ -185,9 +185,12 @@ def rules_by_name(path):
     if not isinstance(data, dict) or set(data) != keys or data['step'] != 2:
         raise ReportError(f'{path} is not what step 2 writes')
     cm = data['charmaps']
-    if not isinstance(cm, dict) or cm.get('state') not in CHARMAPS_STATES:
+    # The check's state and reason alone (write_rules_by_name): the line
+    # step 2 printed of it is kept once, in step2_character_sets.
+    if not isinstance(cm, dict) or cm.get('state') not in CHARMAPS_STATES \
+            or set(cm) != {'state', 'why'}:
         raise ReportError(f'{path}: charmaps {cm!r} is none of '
-                          f'{CHARMAPS_STATES}')
+                          f'{CHARMAPS_STATES} with its reason alone')
     locales = data['locales']
     if locales is None:
         locales = {'state': 'not applicable',
@@ -312,10 +315,11 @@ def step2_rules(path, nothing):
 CS_STATES = ('reported', 'not run', 'one commit', 'one tree', 'not read')
 CS_KEYS = {'compared': ['anyway', 'basis', 'builds', 'changed', 'charmaps',
                         'distro', 'listed', 'not_compared', 'state', 'step',
-                        'unsearched', 'unsettled'],
+                        'text', 'unsearched', 'unsettled'],
            'not run': ['not_compared', 'state', 'step', 'why'],
-           'one commit': ['state', 'step'], 'one tree': ['state', 'step'],
-           'not read': ['state', 'step', 'why']}
+           'one commit': ['state', 'step', 'text'],
+           'one tree': ['state', 'step', 'text'],
+           'not read': ['state', 'step', 'text', 'why']}
 CS_BASES = ('SUPPORTED', 'measured')
 CS_PAIR_STATES = ('compared', 'not compared')
 CS_ANYWAY_STATES = ('named', 'not compared')
@@ -351,8 +355,8 @@ def step2_character_sets(path):
 # write_transliteration), its 'compared' given as 'reported'; the line it
 # opens with (node_charmaps.TRANSLIT_LINES) and the counts each line says.
 TR_KEYS = {'compared': ['line', 'listed', 'skipped', 'state', 'step',
-                        'unsettled'],
-           'no change': ['state', 'step'],
+                        'text', 'unsettled'],
+           'no change': ['state', 'step', 'text'],
            'not run': ['state', 'step', 'why'],
            'one commit': ['state', 'step'], 'one tree': ['state', 'step'],
            'not read': ['state', 'step', 'why']}
@@ -487,7 +491,7 @@ def step11_section(a, by_name):
             raise ReportError(f'{cpath} does not end with the count of its '
                               'rows and groups: cut short')
         characters = {'state': 'reported', 'columns': CHARACTER_COLUMNS,
-                      'rows': rows}
+                      'rows': rows, 'file': os.path.basename(cpath)}
     else:
         characters = not_reported(cpath)
     sql = sorted(glob.glob(glob.escape(
@@ -1180,7 +1184,7 @@ def _use_shape(where, u):
                    and all(map(_hex, v)) and v == sorted(set(v)))
     for i, g in enumerate(u['groups']):
         at = f'{where}.groups[{i}]'
-        _keys(at, g, ['names', 'encoding', 'sequences'])
+        _keys(at, g, ['names', 'encoding', 'label', 'sequences'])
         if not (_is_strs(g['names']) and _is_str(g['encoding'])
                 and seq(g['sequences'])):
             raise ReportError(f'{at} is {g!r}')
@@ -1192,7 +1196,7 @@ def _use_shape(where, u):
     through = _objects(fn=_one_of_f('upper', 'lower'), to=_is_count)
     for i, g in enumerate(u['back_groups']):
         at = f'{where}.back_groups[{i}]'
-        _keys(at, g, ['names', 'encoding', 'characters'])
+        _keys(at, g, ['names', 'encoding', 'label', 'characters'])
         if not (_is_strs(g['names']) and _is_str(g['encoding'])
                 and _objects(char=_is_count, through=through,
                              before=_one_of_f(*BACK_STATES),
@@ -1720,9 +1724,12 @@ def _ctype(where, c, counts, warned):
     database, as _ctype_euc reads them; the locales of UTF-8 under the
     rows of the line on UTF-8's converter, as _ctype_utf8 reads them;
     and, where step 11 reported its warnings, the earlier format exactly
-    where its `!!` is, each group exactly the `!!` printed of it (its
-    locales, all those compared or each by name, how many change, which
-    the old machine classified, which bytes), the locales not checked
+    where its `!!` is, each group exactly the `!!` printed of it, in the
+    order both are printed (its locales, all those compared or each by
+    name, how many change, which the old machine classified, which
+    bytes), each such `!!` labelled by its place and naming its locales
+    as its 'who' (_ctype_labels, the earlier format's too), the locales
+    not checked
     exactly those its `!!` names, those of EUC those the lines on EUC
     name that a UTF8 database cannot use, each group of EUC exactly its
     `!!` (its locales, how many change, which the old machine
@@ -1783,11 +1790,16 @@ def _ctype(where, c, counts, warned):
         raise ReportError(f'{where}.state is {c["state"]!r}, and step 11 '
                           f'printed the earlier format {early} time(s)')
     if c['state'] == 'earlier format':
+        # A file of an earlier format still prints UTF-8's group.
+        _ctype_labels(where, warned)
         return
 
     def tie(what, got, want):
-        got = sorted(json.dumps(x, sort_keys=True) for x in got)
-        want = sorted(json.dumps(x, sort_keys=True) for x in want)
+        # In order: the `!!` of the groups are printed in the order of
+        # the data's groups, so that each group goes with its `!!` by
+        # that order, and by its label.
+        got = [json.dumps(x, sort_keys=True) for x in got]
+        want = [json.dumps(x, sort_keys=True) for x in want]
         if got != want:
             raise ReportError(f'{where}.{what} are {want!r}, the `!!` say '
                               f'{got!r}')
@@ -1872,6 +1884,7 @@ def _ctype(where, c, counts, warned):
                                      for k, w in held.items()):
         raise ReportError(f'{where}.euc.not_checked are {held!r}, the `!!` '
                           f'say {told!r}')
+    _ctype_labels(where, warned)
 
 
 def _euc_ascii_sides(where, c, warned):
@@ -1909,6 +1922,122 @@ def _euc_ascii_sides(where, c, warned):
         raise ReportError(f'{where}.ctype.euc: the lines on EUC compare '
                           f'ASCII alone on {said!r}, the lines on upper(), '
                           f'lower() and ILIKE give an error on {use!r}')
+
+
+# The `!!` of a group of step 11's character rules, each with the label
+# the characters file gives the group (locale_order.ctype_texts, euc_texts,
+# utf8_texts: LC_CTYPE_group_N, numbered in the order they are printed),
+# the word its label row says the group's rows are of, and the fixed words
+# its head prints right before and right after 'who', its locales as the
+# head names them.
+CTYPE_GROUP_KINDS = {
+    'ctype_characters_changed': (
+        'character', lambda d: f"CHANGE for {d['count']} character(s) in ",
+        ': each gets another'),
+    'ctype_bytes_changed': (
+        'byte', lambda d: f"CHANGE for {len(d['bytes'])} byte(s) in ",
+        '. A database of one byte'),
+    'euc_sequences_changed': (
+        'byte sequence',
+        lambda d: f"CHANGE for {len(d['sequences'])} byte sequence(s) in ",
+        ': glibc converts each'),
+    'euc_characters_changed': (
+        'character', lambda d: f"CHANGE for {d['count']} character(s) in ",
+        ': each gets another'),
+    'utf8_changed': (
+        'byte sequence',
+        lambda d: f"CHANGE for {len(d['sequences'])} byte sequence(s) in ",
+        ': glibc converts each'),
+    'utf8_one_side': (
+        'byte sequence',
+        lambda d: "byte sequence(s) as another character than the one they "
+                  "encode, in ",
+        ', so upper()'),
+}
+
+
+def _ctype_labels(where, warned):
+    """The `!!` of step 11's groups of character rules (CTYPE_GROUP_KINDS),
+    in the order printed, labelled LC_CTYPE_group_1 to N, as the
+    characters file numbers them; each one's 'who' the words its own head
+    prints between the fixed words around it, read whole from the block
+    as printed (whitespace collapsed), so that neither a prefix nor the
+    locales of another group stand in for it."""
+    items = [i for i in warned['items'] if i['kind'] in CTYPE_GROUP_KINDS]
+    labels = [i['data'].get('label') for i in items]
+    want = [f'LC_CTYPE_group_{n}' for n in range(1, len(items) + 1)]
+    if labels != want:
+        raise ReportError(f'{where}: the `!!` of its groups are labelled '
+                          f'{labels!r}, not {want!r}')
+    for i in items:
+        _, before, after = CTYPE_GROUP_KINDS[i['kind']]
+        text = ' '.join(i['text'].split())
+        start = before(i['data'])
+        at = text.find(start)
+        end = text.find(after, at + len(start)) if at >= 0 else -1
+        who = i['data'].get('who')
+        if at < 0 or end < 0 or not _is_str(who) or \
+                text[at + len(start):end] != ' '.join(who.split()):
+            raise ReportError(f'{where}: the `!!` of {i["data"]["label"]} '
+                              f'names its locales otherwise than its who '
+                              f'{who!r}')
+
+
+def _ctype_labels_held(where, c, warned, rows):
+    """Each label of the `!!` of step 11's groups of character rules
+    (_ctype_labels) and of the groups of the lines on upper(), lower() and
+    ILIKE against the characters file's ROWS: one label row each, of that
+    kind, naming that group's locales, and no label row more; where step
+    11 did not report its warnings, the groups of character rules are not
+    known, and their label rows are not held. The locales
+    of a group: its data's names in step 11's data (a group of characters
+    or of bytes, of the locales of UTF-8, of the groups of upper(), lower()
+    and ILIKE), or those of its `!!`'s groups (EUC)."""
+    t, u = c['ctype'], c['postgres_use']
+    got = {}
+    for r in rows:
+        if r[1] in ('LC_CTYPE group', 'upper/lower/ILIKE group',
+                    'upper/lower back group'):
+            label = r[3].split(':', 1)[0]
+            if label in got:
+                raise ReportError(f'{where}: the label row {label} twice')
+            got[label] = (r[1], r[0], r[3][len(label):])
+    want = {}
+    seen = {'ctype_characters_changed': 0, 'ctype_bytes_changed': 0}
+    if warned['state'] == 'reported':
+        for i in warned['items']:
+            kind, d = i['kind'], i['data']
+            if kind not in CTYPE_GROUP_KINDS:
+                continue
+            what = CTYPE_GROUP_KINDS[kind][0]
+            if kind in seen:
+                key = ('character_groups' if kind == 'ctype_characters_changed'
+                       else 'byte_groups')
+                names = t[key][seen[kind]]['names']
+                seen[kind] += 1
+            elif kind.startswith('euc_'):
+                names = sorted(n for g in d['groups'] for n in g['names'])
+            else:
+                names = t['utf8']['names']
+            want[d['label']] = ('LC_CTYPE group', _label(names),
+                                f': the {what}(s) ')
+    if u['state'] != 'not checked':
+        for key, kind, name in (
+                ('groups', 'upper/lower/ILIKE group', 'upper_lower_ILIKE'),
+                ('back_groups', 'upper/lower back group',
+                 'upper_lower_back')):
+            for n, g in enumerate(u.get(key, ()), 1):
+                if g['label'] != f'{name}_group_{n}':
+                    raise ReportError(f'{where}: {key}[{n - 1}] is labelled '
+                                      f'{g["label"]!r}')
+                want[g['label']] = (kind, _label(g['names']), ': the ')
+    if warned['state'] != 'reported':
+        got = {k: v for k, v in got.items() if not k.startswith('LC_CTYPE_')}
+    if sorted(got) != sorted(want) or any(
+            got[k][:2] != want[k][:2] or not got[k][2].startswith(want[k][2])
+            for k in want):
+        raise ReportError(f'{where}: the characters file has the label rows '
+                          f'{got!r}, the groups give {want!r}')
 
 
 def _ctype_groups(where, gs, lines, kinds, unit, value):
@@ -2442,14 +2571,16 @@ KINDS = {
     'ctype_characters_changed': (
         'change',
         {'locales': _is_positive, 'names': _maybe(_is_strs),
-         'count': _is_positive, 'classified': _CLASSIFIED},
+         'count': _is_positive, 'classified': _CLASSIFIED,
+         'label': _is_str, 'who': _is_str},
         lambda d: f"{_C} change for "
                   f"{_n(d['count'], 'character', 'characters')} in "
                   f"{_locales_n(d['locales'])} that a UTF8 database can use"),
     'ctype_bytes_changed': (
         'change',
         {'locales': _is_positive, 'names': _maybe(_is_strs),
-         'bytes': _objects(byte=_is_byte, change=_is_str)},
+         'bytes': _objects(byte=_is_byte, change=_is_str),
+         'label': _is_str, 'who': _is_str},
         lambda d: f"{_C} change for {_n(len(d['bytes']), 'byte', 'bytes')} "
                   f"in {_locales_n(d['locales'])}"),
     'ctype_not_checked': (
@@ -2457,13 +2588,15 @@ KINDS = {
         {'locales': _objects(name=_is_str, side=_SIDES, why=_is_str)},
         lambda d: f"{_C} in {_locales({x['name'] for x in d['locales']})}"),
     'euc_sequences_changed': (
-        'change', {'groups': _GROUPS, 'sequences': _SEQUENCES},
+        'change', {'groups': _GROUPS, 'sequences': _SEQUENCES,
+                   'label': _is_str, 'who': _is_str},
         lambda d: f"In an EUC database glibc converts "
                   f"{_n(len(d['sequences']), 'byte sequence', 'byte sequences')}"
                   f" to another character in {_use_locales(d)}"),
     'euc_characters_changed': (
         'change',
-        {'groups': _GROUPS, 'count': _is_positive, 'classified': _CLASSIFIED},
+        {'groups': _GROUPS, 'count': _is_positive, 'classified': _CLASSIFIED,
+         'label': _is_str, 'who': _is_str},
         lambda d: f"{_EUC_DB} change for "
                   f"{_n(d['count'], 'character', 'characters')} in "
                   f"{_use_locales(d)}"),
@@ -2480,14 +2613,15 @@ KINDS = {
         {'reasons': _objects(why=_is_str, side=_SIDES, groups=_GROUPS)},
         lambda d: f"{_EUC_DB} in {_use_locales(d)}"),
     'utf8_changed': (
-        'change', {'locales': _is_positive, 'sequences': _SEQUENCES},
+        'change', {'locales': _is_positive, 'sequences': _SEQUENCES,
+                   'label': _is_str, 'who': _is_str},
         lambda d: f"In a UTF8 database glibc converts "
                   f"{_n(len(d['sequences']), 'byte sequence', 'byte sequences')}"
                   f" to another character in {_locales_n(d['locales'])}"),
     'utf8_one_side': (
         'not checked',
         {'side': _SIDE, 'why': _why, 'locales': _is_positive,
-         'sequences': _SEQUENCES},
+         'sequences': _SEQUENCES, 'label': _is_str, 'who': _is_str},
         lambda d: f"In a UTF8 database, whether "
                   f"{_n(len(d['sequences']), 'byte sequence', 'byte sequences')}"
                   f" glibc reads as another character on the {d['side']} "
@@ -3068,6 +3202,69 @@ def _rules(where, s2, some, run, pair, w, step11):
                                   f'among the names not ASCII')
 
 
+def _step2_said(where, s2):
+    """The sentences step 2 kept of its character set check and of its
+    transliterations, once each record's facts are held
+    (_character_sets, _transliteration): exactly those its state and its
+    lists say it printed (_said). The character set check: compared, its
+    head always; under it the line that no build names a changed
+    character exactly where a pair changed and none of the four lists
+    holds a build (print_charmap_report); each printed list's heading
+    over it; each row of the pairs and of the two printed lists its own
+    line, the rows of its two `!!` none (their block is the warning's
+    text); where it compared nothing, its one line (one commit, one
+    tree, not read); NOT RUN, only `!!`, none. The
+    transliterations: compared, their line where they print one, the
+    heading over their list, the line on those listed already where
+    their line leaves them to it, each row of the list its own line;
+    no change, their line; any other state prints nothing of them (the
+    character set check's line or `!!` covers both) and keeps none. A
+    text where none is kept, on a record or on a row of a `!!`, the
+    exact keys of each refuse (step2_character_sets, _character_sets,
+    _transliteration)."""
+    o = s2['character_sets']
+    w = f'{where}.character_sets'
+    if o['state'] == 'reported':
+        _said(w, o, ['head']
+              + ['none_named'] * bool(o['changed'] and not any(
+                  o[k] for k in ('listed', 'anyway', 'unsettled', 'distro')))
+              + ['listed'] * bool(o['listed'])
+              + ['anyway'] * bool(o['anyway']),
+              ('changed', 'listed', 'anyway'))
+    elif o['state'] in ('one commit', 'one tree', 'not read'):
+        _said(w, o, ['line'])
+    o = s2['transliteration']
+    w = f'{where}.transliteration'
+    if o['state'] == 'reported':
+        line = o['line']
+        _said(w, o, ['line'] * (line != 'no line')
+              + ['listed'] * bool(o['listed'])
+              + ['more'] * bool(o['skipped'] and line in (
+                  'elements', 'unmoved', 'no line')),
+              ('listed',))
+    elif o['state'] == 'no change':
+        _said(w, o, ['line'])
+
+
+def _said(where, o, parts, rows=()):
+    """The sentences step 2 kept as it printed them (node_charmaps,
+    filter_lc_collate_changes): o['text'] holds exactly PARTS, each a
+    sentence, no part more and none less; each row of the lists ROWS its
+    own line as 'text'. Which parts a record prints its caller says from
+    the record's own state and lists; the words are step 2's, and
+    tests/_harness holds each to the text as printed."""
+    t = o.get('text')
+    if not (isinstance(t, dict) and sorted(t) == sorted(parts)
+            and all(map(_is_str, t.values()))):
+        raise ReportError(f'{where}.text is {t!r}, which is not the '
+                          f'sentences {sorted(parts)}')
+    for part in rows:
+        for i, x in enumerate(o[part]):
+            if not _is_str(x.get('text')):
+                raise ReportError(f'{where}.{part}[{i}].text is '
+                                  f'{x.get("text")!r}')
+
+
 def _character_sets(where, s2, some, w):
     """step2.character_sets: its shape, then each fact tied to the others
     of the same run: its state and reason are step2_rules_by_name's; NOT
@@ -3099,10 +3296,10 @@ def _character_sets(where, s2, some, w):
         raise ReportError(f'{where} is {o["state"]!r} where step 2 compared '
                           f'{"something" if some else "nothing"}')
     if o['state'] in ('one commit', 'one tree'):
-        _keys(where, o, ['state'])
+        _keys(where, o, ['state', 'text'])
         return
     if o['state'] == 'not read':
-        _keys(where, o, ['state', 'why'])
+        _keys(where, o, ['state', 'why', 'text'])
         _strs(f'{where}.why', o['why'])
         return
     _strs(f'{where}.not_compared', o['not_compared'])
@@ -3145,8 +3342,9 @@ def _character_sets(where, s2, some, w):
     for i, x in enumerate(o['changed']):
         at = f'{where}.changed[{i}]'
         _stated(at, x, CS_PAIR_STATES,
-                {'compared': ['old', 'new', 'added', 'removed', 'other'],
-                 'not compared': ['old', 'new']})
+                {'compared': ['old', 'new', 'added', 'removed', 'other',
+                              'text'],
+                 'not compared': ['old', 'new', 'text']})
         if not (_is_str(x['old']) and _is_str(x['new'])):
             raise ReportError(f'{at} is {x!r}')
         if x['state'] == 'compared' and not all(
@@ -3160,7 +3358,7 @@ def _character_sets(where, s2, some, w):
         pairs[(x['old'], x['new'])] = x['state']
     # Every build it names.
     keys = ['entry', 'source', 'old', 'new']
-    shapes = {'listed': keys + ['codepoints', 'via'],
+    shapes = {'listed': keys + ['codepoints', 'via', 'text'],
               'unsettled': keys + ['why'],
               'distro': keys + ['codepoints', 'via']}
     rows = []
@@ -3171,8 +3369,8 @@ def _character_sets(where, s2, some, w):
             at = f'{where}.{part}[{i}]'
             if part == 'anyway':
                 _stated(at, x, CS_ANYWAY_STATES,
-                        {'named': keys + ['count', 'via'],
-                         'not compared': keys + ['why']})
+                        {'named': keys + ['count', 'via', 'text'],
+                         'not compared': keys + ['why', 'text']})
             else:
                 _keys(at, x, shapes[part])
             if not all(_is_str(x[k]) for k in keys):
@@ -3326,7 +3524,7 @@ def _transliteration(where, s2, w):
         raise ReportError(f'{where} is {o["state"]!r} where the character '
                           f'set check compared {cs["builds"]} build(s)')
     if o['state'] == 'no change':
-        _keys(where, o, ['state'])
+        _keys(where, o, ['state', 'text'])
         # Point 6 runs on every pair a charmap changed in
         # (collation_keys.compare).
         if cs['changed']:
@@ -3337,11 +3535,11 @@ def _transliteration(where, s2, w):
         return
     line = o.get('line')
     _one_of(f'{where}.line', line, TR_LINES)
-    _keys(where, o, ['state', 'line', 'listed', 'unsettled', 'skipped']
-          + TR_LINES[line])
+    _keys(where, o, ['state', 'line', 'listed', 'unsettled', 'skipped',
+                     'text'] + TR_LINES[line])
     keys = ['entry', 'source', 'old', 'new']
     rows = []
-    for part, more in (('listed', ['count', 'codepoints', 'via']),
+    for part, more in (('listed', ['count', 'codepoints', 'via', 'text']),
                        ('unsettled', ['why']), ('skipped', None)):
         if not isinstance(o[part], list):
             raise ReportError(f'{where}.{part} is not a list')
@@ -4661,6 +4859,7 @@ def load(path):
     _character_sets('step2.character_sets', s2, some, w)
     _transliteration('step2.transliteration', s2, w)
     _charmap_by_name('step2.rules_by_name.locales', s2, w)
+    _step2_said('step2', s2)
 
     def s11_not_run(where, o):
         _keys(where, o, ['state', 'why', 'not_done'])
@@ -4678,9 +4877,13 @@ def load(path):
                     VERDICTS)
 
         def chars(w, c):
-            _keys(w, c, ['state', 'columns', 'rows'])
+            _keys(w, c, ['state', 'columns', 'rows', 'file'])
             if c['columns'] != CHARACTER_COLUMNS:
                 raise ReportError(f'{w}.columns is {c["columns"]!r}')
+            # The name step 11 wrote it under, which the page names.
+            if c['file'] != ('measured_order_characters.'
+                             f"{r['pair']['slug']}.tsv"):
+                raise ReportError(f'{w}.file is {c["file"]!r}')
             _rows(f'{w}.rows', c['rows'], len(CHARACTER_COLUMNS))
         _stated(f'{where}.characters', o['characters'],
                 ('reported', 'not reported'), {'reported': chars, **nr})
@@ -4762,6 +4965,11 @@ def load(path):
                 {'reported': lambda w, c: _checks(
                     w, c, o['counts'], r['warnings']['step11']),
                  **nr})
+        if o['checks']['state'] == 'reported' and \
+                o['characters']['state'] == 'reported':
+            _ctype_labels_held(f'{where}.characters', o['checks'],
+                               r['warnings']['step11'],
+                               o['characters']['rows'])
         basis = _verdicts_held(f'{where}.verdicts', o['verdicts'],
                                r['warnings']['step11'])
         _closing_held(where, basis, r['warnings']['step11'])
