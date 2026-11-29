@@ -6130,16 +6130,19 @@ class TheSummaryPage(_Folder):
         return re.sub(r'\( ', '(', re.sub(r' ([.,;:)])', r'\1', text))
 
     def test_the_counts_and_not_measured(self):
-        """On the machines, step 11's counts under their words; on the
-        tags, NOT MEASURED with the reason, and no count of step 11."""
+        """On the machines, step 11's counts over their words, each
+        shown also at 0; on the tags, step 11's state over what it would
+        have counted, with the reason, and no count of step 11."""
         text = self.page(self.on_machines())
         self.assertIn('1 locales sort differently', text)
-        self.assertIn('1 locales unchanged 0 locales not compared', text)
-        self.assertNotIn('NOT MEASURED: how many', text)
+        self.assertIn('1 locales unchanged 0 unchanged locales not fully '
+                      'confirmed 0 locales cannot be compared 0 locales a '
+                      'machine could not measure 0 locales glibc cannot '
+                      'load on a machine', text)
+        self.assertNotIn('how many locales sort differently', text)
         text = self.page(self.on_tags())
-        self.assertIn('NOT MEASURED: how many locales sort differently, '
-                      "are gone or new the measured order NOT RUN - no "
-                      "machines' files", text)
+        self.assertIn('NOT RUN how many locales sort differently, are gone '
+                      "or new: no machines' files", text)
         self.assertNotIn('locales sort differently 0', text)
         self.assertIn('en_US@ampm deleted', text)
         self.assertIn('xx renamed to yy', text)
@@ -6152,10 +6155,12 @@ class TheSummaryPage(_Folder):
         cases = [
             ('on_machines', lambda r: r.__setitem__('step11', {
                 'state': 'not reported', 'why': 'no summary file'}),
-             ['NOT MEASURED', 'NOT REPORTED - no summary file']),
+             ['NOT REPORTED how many locales sort differently, are gone '
+              'or new: no summary file', 'NOT REPORTED - no summary file']),
             ('on_machines', lambda r: r['step11'].__setitem__('counts', {
                 'state': 'not reported', 'why': 'no data file'}),
-             ['NOT MEASURED', 'NOT REPORTED - no data file']),
+             ['NOT REPORTED how many locales sort differently, are gone '
+              'or new: no data file', 'NOT REPORTED - no data file']),
             ('on_machines', lambda r: r['compared']['machines'][0]
              .__setitem__('charmaps', {'state': 'none',
                                        'why': 'none in the file'}),
@@ -6169,7 +6174,8 @@ class TheSummaryPage(_Folder):
                 'state': 'not reported', 'why': 'no data file'}),
              ['Confirm in PostgreSQL NOT REPORTED - no data file']),
             ('on_machines_unreported', lambda r: None,
-             ['NOT MEASURED', 'NOT REPORTED - no summary file',
+             ['NOT REPORTED how many locales sort differently, are gone '
+              'or new: no summary file',
               'NOT REPORTED - no summary file 1 locale not on the new '
               'machine: a database that uses one cannot use it there Not on '
               'the new machine: xx_YY Locale source files between']),
@@ -6235,7 +6241,7 @@ class TheSummaryPage(_Folder):
         # REPORTED here, which no card says; and one for what the distros
         # add or drop, NOT CHECKED on two tags, which no card of
         # sides_read_as_tags says here (a run of real tags prints one).
-        self.assertIn('5 things NOT verified', text)
+        self.assertIn('5 checks this run could not do', text)
         self.assertIn('What each distro adds to its locale files or drops '
                       'NOT CHECKED - see Gone at, under Locales added and '
                       'removed.', text)
@@ -6249,8 +6255,34 @@ class TheSummaryPage(_Folder):
             'words': 'unchanged only as far as step 11 measured it'}
         r['step11']['counts']['unchanged_as_far_as_measured'] = 1
         text = self.page(r)
-        self.assertIn('1 locales unchanged of them only as far as '
-                      'measured: 1', text)  # the count, then its words
+        self.assertIn('1 locales unchanged 1 unchanged locales not fully '
+                      'confirmed', text)  # each count, then its words
+
+    def test_each_box_takes_the_colour_of_its_count(self):
+        """Each box's outline by its count (24.4-4a), with a locale only
+        on the new machine and one only on the old, which no other page
+        built here draws in the boxes: their boxes turn yellow and red.
+        Not read back by load(), which refuses them (step 2 gives no
+        rules for those names)."""
+        r = self.on_machines()
+        r['step11']['verdicts']['zz_ZZ'] = {
+            'verdict': 'only new', 'words': 'only on the new machine'}
+        r['step11']['counts']['only_new'] += 1
+        r['step11']['counts']['machines']['new']['locales'] += 1
+        r['step11']['verdicts']['yy_YY'] = {
+            'verdict': 'only old', 'words': 'not on the new machine'}
+        r['step11']['counts']['only_old'] += 1
+        r['step11']['counts']['machines']['old']['locales'] += 1
+        self.page(r, load=False)
+        import report_html
+        page = report_html.render(r)
+        got = dict((k, c) for c, k in re.findall(
+            r'<div class="tile (\w+)" data-l="([^"]*)"', page))
+        self.assertEqual(got, {
+            'changed': 'red', 'tile only old': 'red',
+            'tile only new': 'yellow', 'unchanged': 'green', 'far': 'green',
+            'not compared': 'green', 'not measured count': 'green',
+            'refused': 'green', 'not verified': 'yellow'})
 
     def test_the_groups_whose_order_changed(self):
         """Each group of locales whose order changed, in its section, said
@@ -6292,7 +6324,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('9 things NOT verified', text)
+        self.assertIn('9 checks this run could not do', text)
         # A list longer than the page draws: a sample of what draws, how
         # many more and where; and more undecided pairs than it shows.
         f = {x['kind']: x for x in r['step11']['findings']['groups'][0]
@@ -6348,7 +6380,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('10 things NOT verified', text)
+        self.assertIn('10 checks this run could not do', text)
         self.assertEqual(text.count('NOT VERIFIED in PostgreSQL'), 5)
         r['step11']['sql'] = {'state': 'not reported', 'why': 'no data file'}
         text = self.page(r)
@@ -6362,7 +6394,7 @@ class TheSummaryPage(_Folder):
         # NOT REPORTED here; one for step 11's SQL files, NOT
         # REPORTED; and one for the group step 11 could not settle in
         # part.
-        self.assertIn('8 things NOT verified', text)
+        self.assertIn('8 checks this run could not do', text)
         self.assertIn("Step 11's SQL files NOT REPORTED - no data file", text)
 
     def test_an_entry_of_a_group_names_it(self):
@@ -6391,7 +6423,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('8 things NOT verified', text)
+        self.assertIn('8 checks this run could not do', text)
 
     def test_a_short_list_of_bytes_and_every_string(self):
         """A run of strings named by their bytes in a list the page shows
@@ -6988,7 +7020,7 @@ class TheSummaryPage(_Folder):
              lambda m: 'data-l="cv new"><span data-t="">new side:'
              + m.group(1) + 'data-l="cv old"><span data-t="">old side:',
              'holds'),
-            ('on_machines', r'<div class="tile bad" data-l="changed">.*?'
+            ('on_machines', r'<div class="tile red" data-l="changed">.*?'
              r'</div>', lambda m: '', 'calls for'),
             ('on_machines_unreported', r'<details class="card" data-w='
              r'"warnings/step11/items#0">.*?</details>', lambda m: '',
@@ -6999,7 +7031,8 @@ class TheSummaryPage(_Folder):
             ('on_machines', r'<span class="badge warn">NOT SETTLED',
              lambda m: '<span class="badge ok">NOT SETTLED',
              "elements differ"),
-            ('on_tags', r'<div class="tile nm".*?</b></div>',
+            ('on_tags', r'<div class="tile yellow" data-l="not measured"'
+             r'.*?</div>',
              lambda m: '<div class="tile"><b>0</b></div>', 'outside'),
             ('on_tags', r'(<b data-p="step11/state">)NOT RUN(</b>)',
              lambda m: m.group(1) + '(none)' + m.group(2), 'shows'),
@@ -7025,7 +7058,8 @@ class TheSummaryPage(_Folder):
              'fixed sentences'),
             ('on_tags', r' <span data-p="step2/removed/rows#1/to">yy</span>',
              lambda m: '', 'where it went'),
-            ('on_machines', r'(<div class="tile ok" data-l="unchanged"><b>'
+            ('on_machines', r'(<div class="tile green" data-l="unchanged">'
+             r'<b>'
              r'<span data-p="step11/counts/)unchanged(">)1',
              lambda m: m.group(1) + 'unchanged_as_far_as_measured'
              + m.group(2) + '0', 'holds'),
@@ -7356,14 +7390,30 @@ class TheSummaryPage(_Folder):
              'elements differ'),
             ('on_machines', r'<div class="nd">', lambda m: '<div class="sub0">',
              'elements differ'),
-            ('on_machines', r'class="tile bad"', lambda m: 'class="tile ok"',
+            ('on_machines', r'class="tile red"', lambda m:
+             'class="tile green"', 'elements differ'),
+            ('on_machines', r'class="tile yellow"', lambda m: 'class="tile"',
              'elements differ'),
-            ('on_machines', r'class="tile warn"', lambda m: 'class="tile"',
-             'elements differ'),
-            ('on_machines_unreported', r'class="tile nm"', lambda m:
-             'class="tile"', 'elements differ'),
-            ('on_machines', r'class="tile ok"', lambda m: 'class="tile bad"',
-             'elements differ'),
+            ('on_machines_unreported', r'class="tile yellow"', lambda m:
+             'class="tile green"', 'elements differ'),
+            ('on_machines', r'class="tile green"', lambda m:
+             'class="tile red"', 'elements differ'),
+            # A box at 0 left out; a box at 0 in red or yellow.
+            ('on_machines', r'<div class="tile green" data-l="far".*?</div>',
+             lambda m: '', 'calls for'),
+            ('on_machines', r'class="tile green" data-l="refused"', lambda m:
+             'class="tile red" data-l="refused"', 'elements differ'),
+            ('on_machines', r'class="tile green" data-l="far"', lambda m:
+             'class="tile yellow" data-l="far"', 'elements differ'),
+            # The head: the title, when it was written, its words.
+            ('on_machines', r'(<h1 data-part="h1">)[^<]*', lambda m:
+             m.group(1) + 'Nothing to reindex', "part 'h1' says"),
+            ('on_machines', r'(data-d="generated">)[^<]*', lambda m:
+             m.group(1) + 'today', 'generated shows'),
+            ('on_machines', r'<span data-t="">Generated:', lambda m:
+             '<span data-t="">Checked:', 'label'),
+            ('on_machines', r'<div class="sumh" data-part="summary">Summary'
+             r'</div>', lambda m: '', 'calls for'),
             ('on_machines', r'<title>[^<]*</title>', lambda m: '<title>No '
              'change: nothing to reindex</title>', 'the title'),
             ('on_machines', r'<p class="disc"', lambda m: '<p title="Nothing '
@@ -7377,24 +7427,17 @@ class TheSummaryPage(_Folder):
              r'</span>', lambda m: m.group(0) * 2, 'says'),
             ('on_machines', r'(<span data-p="step11/counts/changed">)([^<]*)',
              lambda m: m.group(1) + ' ' + m.group(2) + ' ', 'shows'),
-            ('on_machines', r'(<span data-p="pair/old">[^<]*</span>)( to )'
-             r'(<span data-p="pair/new">[^<]*</span>)', lambda m: m.group(3)
-             + m.group(2) + m.group(1), 'says'),
             ('on_machines', r'(<span data-p="step11/counts/changed">[^<]*'
              r'</span>)(</b>.*?<b>)', lambda m: m.group(2) + m.group(1),
              'holds'),
-            ('on_machines', r'(What changes from )(<span data-p="pair/old">'
-             r'[^<]*</span>)', lambda m: m.group(1) + m.group(2) * 2, 'says'),
-            ('on_machines', r'(<span data-p="pair/old">[^<]*</span>) to ',
-             lambda m: m.group(1) + 'to ', "a value touches the word beside "
-             "it: '>to <glibc-2.34"),
             ('on_machines', r'(data-p="compared/tags#0/status" data-v="[^"]*">)'
              r'NOT VERIFIED', lambda m: m.group(1) + 'VERIFIED', 'says'),
             ('on_machines', r'(data-p="compared/tags#0/status" data-v="[^"]*">)'
              r'NOT VERIFIED', lambda m: m.group(1) + 'SIGNATURE GOOD', 'says'),
             # The parts only rare data reaches, each broken.
-            ('machines, a locale not measured', r'class="tile warn" data-l="'
-             r'not compared"', lambda m: 'class="tile" data-l="not compared"',
+            ('machines, a locale not measured', r'class="tile red" data-l="'
+             r'not compared"', lambda m: 'class="tile green" data-l="not '
+             'compared"',
              'elements differ'),
             ('machines, a run of strings named by their bytes', r'(<code>bytes '
              r'80\.\.)85', lambda m: m.group(1) + '86', 'group 0 said'),
@@ -8301,7 +8344,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (99, 436, 2113))
+        self.assertEqual((len(kinds), len(seen), cases), (101, 449, 2171))
 
 
 if __name__ == '__main__':
