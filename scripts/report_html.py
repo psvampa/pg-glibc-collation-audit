@@ -1494,9 +1494,14 @@ def changed_order(r):
         out.append(lines)
     else:
         out.append(part('changed:hint', fixed(
-            'changed', 'Indexes, ORDER BY, comparisons and range partitions '
-            'on text in these locales can give other results after the '
-            'upgrade. Open a group for its characters.', 'p', 'hint')))
+            'changed', 'Anything that compares or sorts text in these '
+            'locales can give other results after the upgrade, for example '
+            'indexes (including exclusion constraints), range partitions, '
+            'CHECK constraints, materialized views and generated columns '
+            'whose expressions compare text, ORDER BY and keyset pagination; '
+            'and rows written after it can break unique and exclusion '
+            'constraints and stay that way. Open a group for its '
+            'characters.', 'p', 'hint')))
         ch = s11['characters']
         out.append(part('changed:characters file', label(
             'characters file',

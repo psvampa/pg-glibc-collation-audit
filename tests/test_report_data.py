@@ -6295,9 +6295,13 @@ class TheSummaryPage(_Folder):
         text = self.page(r)
         self.assertIn(
             'Locales that sort differently (measured on both machines) '
-            'Indexes, ORDER BY, comparisons '
-            'and range partitions on text in these locales can give other '
-            'results after the upgrade. Open a group for its characters. '
+            'Anything that compares or sorts text in these locales can give '
+            'other results after the upgrade, for example indexes (including '
+            'exclusion constraints), range partitions, CHECK constraints, '
+            'materialized views and generated columns whose expressions '
+            'compare text, ORDER BY and keyset pagination; and rows written '
+            'after it can break unique and exclusion constraints and stay '
+            'that way. Open a group for its characters. '
             'Every character, other string and pair found: '
             f'measured_order_characters.{PAIR}.tsv sv_SE (ISO-8859-1) NOT '
             'SETTLED in part 1 character(s) moved; 2 pair(s) told apart '

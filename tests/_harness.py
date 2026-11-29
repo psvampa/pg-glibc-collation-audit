@@ -2582,9 +2582,14 @@ def parts_called_for(r):
         unmeasured_part()
     else:
         add('changed:hint', sec, _e(
-            'p', 'Indexes, ORDER BY, comparisons and range partitions on '
-            'text in these locales can give other results after the '
-            'upgrade. Open a group for its characters.', c='hint'))
+            'p', 'Anything that compares or sorts text in these locales can '
+            'give other results after the upgrade, for example indexes '
+            '(including exclusion constraints), range partitions, CHECK '
+            'constraints, materialized views and generated columns whose '
+            'expressions compare text, ORDER BY and keyset pagination; and '
+            'rows written after it can break unique and exclusion '
+            'constraints and stay that way. Open a group for its '
+            'characters.', c='hint'))
         add('changed:characters file', sec, file_line(
             'Every character, other string and pair found:',
             'characters file', 'step11/characters', s11['characters']))
@@ -3811,9 +3816,14 @@ def report_page_held(path, r):
                           'warnings are on this page.',
         'step2 heads': 'locales whose rules differ characters in the '
                        'changed rules',
-        'changed': 'Indexes, ORDER BY, comparisons and range partitions on '
-                   'text in these locales can give other results after the '
-                   'upgrade. Open a group for its characters.',
+        'changed': 'Anything that compares or sorts text in these '
+                   'locales can give other results after the upgrade, for '
+                   'example indexes (including exclusion constraints), range '
+                   'partitions, CHECK constraints, materialized views and '
+                   'generated columns whose expressions compare text, ORDER '
+                   'BY and keyset pagination; and rows written after it can '
+                   'break unique and exclusion constraints and stay that '
+                   'way. Open a group for its characters.',
         'sub unreported': "The two machines' files were given; what they "
                           'measured is not reported (see below).',
         'sub sources': 'Compared as ' + run['word'] + ' from their glibc '
