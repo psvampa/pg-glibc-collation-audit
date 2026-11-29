@@ -28,7 +28,7 @@ to the data file
     word of the file shown in the page's own words also carries the word
     (data-v); a name a map is keyed by carries the map (data-k);
   - a value the page works out of the file is marked data-d with its
-    rule;
+    rule, and so is when the page was written;
   - each group of values sits under a label (data-l, the label's words
     marked data-t), so the words beside a value can be held too;
   - a sentence the page says whole is marked data-f with its name;
@@ -52,11 +52,15 @@ to the data file
     they count as not compared, each of its groups of locales whose rules
     differ and its entries not read (parts of kind s2:..., with their
     place).
-The page's <title> repeats the two sides unmarked.
+The page's <title> and its <h1> are the tool's name; under them, when
+the page was written (local time, with its offset from UTC), the one
+value of the page that is not in the data file, marked
+data-d="generated".
 
 usage: report_html.py REPORT_JSON
 """
 
+import datetime
 import html
 import os
 import re
@@ -69,6 +73,12 @@ import report_data
 
 esc = html.escape
 
+# The titles of the two sections on sort order: what the machines
+# measured, and what changed in the rules of the locale files, which
+# explains a change and does not measure one (Pablo, 2026-11-29).
+CHANGED_TITLE = 'Locales that sort differently (measured on both machines)'
+RULES_TITLE = "Sort rule changes in glibc's locale files (likely cause, not measured)"
+
 
 def mark(path, value, tag='span', cls=''):
     """A value of the data file, marked with its place."""
@@ -78,7 +88,8 @@ def mark(path, value, tag='span', cls=''):
 
 
 def made(rule, value):
-    """A value the page works out of the file, marked with its rule."""
+    """A value the page works out of the file, or when the page was
+    written, marked with its rule."""
     shown = f'{value:,}' if isinstance(value, int) else str(value)
     return f'<span data-d="{esc(rule)}">{esc(shown)}</span>'
 
@@ -470,8 +481,8 @@ def nv_html(r, entry):
             '<div class="card nd-card"><b>NOT SETTLED in part</b>: '
             + esc(', '.join(x['locales'])) + ' &mdash; '
             + esc('; '.join(unsettled(x)))
-            + '. <span class="hint">Open the group under Locales whose '
-            'sort order changed.</span></div>'))
+            + '. <span class="hint">Open the group under Locales that '
+            'sort differently.</span></div>'))
     if kind == 'sql':
         return part('nv:not checked#' + path.rsplit('#', 1)[1], label(
             'nv not checked',
@@ -510,97 +521,82 @@ def nv_html(r, entry):
     )
 
 
-def tile(key, words, body, cls=''):
-    """A count over its words; NOT MEASURED (cls 'nm') under them."""
+def tile(key, words, body, colour):
+    """A box: its count, big, over its words, and an outline of COLOUR
+    (red, yellow or green)."""
     return part('tile:' + key, label(
         key,
         words,
         f'<b>{body}</b>',
-        cls=('tile ' + cls).strip(),
-        after=cls != 'nm',
+        cls=f'tile {colour}',
+        after=True,
     ))
 
 
+def red_or_green(n):
+    """A box whose count is a problem when it is not 0."""
+    return 'red' if n else 'green'
+
+
+def yellow_or_green(n):
+    """A box whose count is to look at when it is not 0."""
+    return 'yellow' if n else 'green'
+
+
 def tiles(r):
+    """The boxes at the top: what step 11 counted, every count shown,
+    also at 0, or its state where its counts are not reported; then how
+    many entries Not verified has."""
     s11, c = r['step11'], r['step11'].get('counts')
     if s11['state'] != 'reported' or c['state'] != 'reported':
         block = s11 if s11['state'] != 'reported' else c
         path = 'step11' if s11['state'] != 'reported' else 'step11/counts'
+        w = block.get('why')
+        why = ('' if w is None else ' ' + mark(f'{path}/why', w)
+               if not isinstance(w, list) else why_of(path, block))
         t = [
-            tile(
+            part('tile:not measured', label(
                 'not measured',
-                'NOT MEASURED: how many locales sort '
-                'differently, are gone or new',
-                f'the measured order <span data-p="{esc(path)}/state">'
-                f'{esc(block["state"].upper())}</span> {why_of(path, block)}',
-                'nm',
-            )
+                'how many locales sort differently, are gone or new'
+                + (':' if w is not None else ''),
+                f'<b><span data-p="{esc(path)}/state">'
+                f'{esc(block["state"].upper())}</span></b>',
+                cls='tile yellow',
+                after=True,
+            )[: -len('</div>')] + why + '</div>')
         ]
     else:
         p = 'step11/counts'
         far = c['unchanged_as_far_as_measured']
         nc = c['not_measured'] + c['refused']
         t = [
-            tile(
-                'changed',
-                'locales sort differently',
-                mark(p + '/changed', c['changed']),
-                'bad',
-            ),
-            tile(
-                'tile only old',
-                'locales gone on the new machine',
-                mark(p + '/only_old', c['only_old']),
-                'bad' if c['only_old'] else '',
-            ),
-            tile(
-                'tile only new',
-                'locales new on the new machine',
-                mark(p + '/only_new', c['only_new']),
-            ),
-            tile(
-                'unchanged',
-                'locales unchanged',
-                mark(p + '/unchanged', c['unchanged']),
-                'ok',
-            )
-            + (
-                part('tile:far', label(
-                    'far',
-                    'of them only as far as measured:',
-                    mark(p + '/unchanged_as_far_as_measured', far),
-                    cls='tile-note',
-                ))
-                if far
-                else ''
-            ),
-            tile(
-                'not compared',
-                'locales not compared',
-                made('not_measured+refused', nc),
-                'warn' if nc else '',
-            )
-            + part('tile:not measured count', label(
-                'not measured count',
-                'not measured:',
-                mark(p + '/not_measured', c['not_measured']),
-                cls='tile-note',
-            ))
-            + part('tile:refused', label(
-                'refused',
-                'refused by glibc:',
-                mark(p + '/refused', c['refused']),
-                cls='tile-note',
-            )),
+            tile('changed', 'locales sort differently',
+                 mark(p + '/changed', c['changed']),
+                 red_or_green(c['changed'])),
+            tile('tile only old', 'locales gone on the new machine',
+                 mark(p + '/only_old', c['only_old']),
+                 red_or_green(c['only_old'])),
+            tile('tile only new', 'locales new on the new machine',
+                 mark(p + '/only_new', c['only_new']),
+                 yellow_or_green(c['only_new'])),
+            tile('unchanged', 'locales unchanged',
+                 mark(p + '/unchanged', c['unchanged']), 'green'),
+            tile('far', 'unchanged locales not fully confirmed',
+                 mark(p + '/unchanged_as_far_as_measured', far),
+                 yellow_or_green(far)),
+            tile('not compared', 'locales cannot be compared',
+                 made('not_measured+refused', nc), red_or_green(nc)),
+            tile('not measured count', 'locales a machine could not measure',
+                 mark(p + '/not_measured', c['not_measured']),
+                 red_or_green(c['not_measured'])),
+            tile('refused', 'locales glibc cannot load on a machine',
+                 mark(p + '/refused', c['refused']),
+                 red_or_green(c['refused'])),
         ]
-    t.append(
-        tile(
-            'not verified',
-            'things NOT verified, listed below',
-            made('not_verified', len(not_verified(r))),
-            'warn',
-        )
-    )
+    nv = len(not_verified(r))
+    t.append(tile('not verified',
+                  'checks this run could not do (see Not verified)',
+                  made('not_verified', nv), yellow_or_green(nv)))
     return '<div class="tiles">' + ''.join(t) + '</div>'
 
 
@@ -667,8 +663,8 @@ def unread_note(r):
         + " of a machine's locale sources "
         + ('was' if one else 'were') + ' not read, so '
         + ('it is' if one else 'they are')
-        + " in neither list: see Which locales' sort rules changed"
-        ' (step 2).</p>'
+        + " in neither list: see Sort rule changes in glibc's locale "
+        'files.</p>'
     )
 
 
@@ -1472,16 +1468,16 @@ def changed_order(r):
     the run does not know: step 11 not run or not reported, its findings
     not reported."""
     s11 = r['step11']
-    out = ['<details class="sec" open><summary><h2>Locales whose sort order '
-           'changed</h2></summary><div class="secb">']
+    out = ['<details class="sec" open><summary><h2>'
+           + esc(CHANGED_TITLE) + '</h2></summary><div class="secb">']
     if s11['state'] != 'reported':
         out.append(part('changed:nd:step11', not_done(
             s11['state'], 'step11', why_of('step11', s11))))
         out.append(part('changed:not run hint', fixed(
             'changed not run', 'Only the measurements of the '
                          'two machines show which locales sort differently. '
-                         "Which locales' sort rules changed is in the next "
-                         'section.', 'p', 'hint')))
+                         "The sort rule changes in glibc's locale files are "
+                         'in the next section.', 'p', 'hint')))
     elif s11['findings']['state'] != 'reported':
         fi = s11['findings']
         out.append(part('changed:nd:step11/findings', not_done(
@@ -1498,9 +1494,14 @@ def changed_order(r):
         out.append(lines)
     else:
         out.append(part('changed:hint', fixed(
-            'changed', 'Indexes, ORDER BY, comparisons and range partitions '
-            'on text in these locales can give other results after the '
-            'upgrade. Open a group for its characters.', 'p', 'hint')))
+            'changed', 'Anything that compares or sorts text in these '
+            'locales can give other results after the upgrade, for example '
+            'indexes (including exclusion constraints), range partitions, '
+            'CHECK constraints, materialized views and generated columns '
+            'whose expressions compare text, ORDER BY and keyset pagination; '
+            'and rows written after it can break unique and exclusion '
+            'constraints and stay that way. Open a group for its '
+            'characters.', 'p', 'hint')))
         ch = s11['characters']
         out.append(part('changed:characters file', label(
             'characters file',
@@ -1564,19 +1565,20 @@ def rules_row(r, i, d):
 
 def sources(r):
     """What step 2 found of the sort rules in each locale's sources, under
-    the text's title for it, in the words it prints them: its totals (and,
-    in the page's own words, what their "not compared" counts), what it
-    does not compare and that of its comparison of the character sets
-    only its warnings are on this page, each group of locales whose rules
-    differ with the characters of the changed rules, and the entries of a
-    machine's sources it did not read, each with its reason; or its state
-    and reason where it compared nothing or its record is not reported;
+    the page's title for it (RULES_TITLE), in the words it prints them: its
+    totals (and, in the page's own words, what their "not compared"
+    counts), what it does not compare and that of its comparison of the
+    character sets only its warnings are on this page, each group of
+    locales whose rules differ with the characters of the changed rules,
+    and the entries of a machine's sources it did not read, each with its
+    reason; or its state and reason where it compared nothing or its
+    record is not reported;
     and the cards of its warnings of class "change". Its totals, what they
     count as not compared, its groups and its entries not read are parts
     of kind s2:... with their place, each said whole."""
     ru = r['step2']['rules']
-    out = ['<details class="sec" open><summary><h2>Which locales&#x27; '
-           'sort rules changed (step 2)</h2></summary><div class="secb">']
+    out = ['<details class="sec" open><summary><h2>'
+           + esc(RULES_TITLE) + '</h2></summary><div class="secb">']
     if ru['state'] != 'reported':
         out.append(part('s2:nd:step2/rules', not_done(
             ru['state'], 'step2/rules', why_of('step2/rules', ru))))
@@ -1689,8 +1691,8 @@ def other_changes(r):
 
 
 CSS = '''
-:root{--bg:#fff;--fg:#1d1d1f;--mute:#6b6b70;--line:#e3e3e6;--card:#f6f6f8;--bad:#b42318;--badbg:#fef3f2;--ok:#067647;--okbg:#ecfdf3;--warn:#b54708;--warnbg:#fffaeb}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151517;--fg:#ececee;--mute:#a0a0a8;--line:#2e2e33;--card:#1e1e22;--bad:#ff8a80;--badbg:#2a1715;--ok:#6ce9a6;--okbg:#10241a;--warn:#fdb022;--warnbg:#2a210f}}
+:root{--bg:#fff;--fg:#1d1d1f;--mute:#6b6b70;--line:#e3e3e6;--card:#f6f6f8;--bad:#b42318;--badbg:#fef3f2;--ok:#067647;--okbg:#ecfdf3;--warn:#b54708;--warnbg:#fffaeb;--red:#d92d20;--green:#17b26a;--yellow:#e0a800}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151517;--fg:#ececee;--mute:#a0a0a8;--line:#2e2e33;--card:#1e1e22;--bad:#ff8a80;--badbg:#2a1715;--ok:#6ce9a6;--okbg:#10241a;--warn:#fdb022;--warnbg:#2a210f;--red:#d92d20;--green:#17b26a;--yellow:#e0a800}}
 body{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif;margin:0}
 main{max-width:980px;margin:0 auto;padding:24px 16px 80px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0}h3{font-size:15px;margin:16px 0 4px}h4{margin:12px 0 4px;font-size:14px}
@@ -1698,12 +1700,11 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0}h3{font-size:15px;ma
 .disc{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px;margin:10px 0 18px}
 .banner{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0 22px}
-.tile{background:var(--card);border-radius:10px;padding:12px}
-.tile b{display:block;font-size:26px}.tile span{font-size:13px;color:var(--mute)}
-.tile-note{font-size:12px;color:var(--mute);margin-top:4px}.tile-note span{font-size:12px}.tile-note b{display:inline;font-size:12px}
+.tile{background:var(--card);border-radius:10px;padding:12px;border:2px solid var(--line)}
+.tile b{display:block;font-size:26px}.tile>span{font-size:13px}.tile ul{margin:2px 0;padding-left:18px;font-size:13px}
+.tile.red{border-color:var(--red)}.tile.green{border-color:var(--green)}.tile.yellow{border-color:var(--yellow)}
+.gen{color:var(--mute);margin:0 0 14px;font-size:14px}.sumh{font-size:18px;font-weight:600;margin:6px 0 4px}
 .side{margin:6px 0}.side ul{margin:2px 0}
-.tile.nm span[data-t]{display:block;font-weight:600;color:var(--warn);font-size:15px}.tile.nm>b{font-size:13px;font-weight:normal;color:var(--mute)}
-.tile.bad b{color:var(--bad)}.tile.ok b{color:var(--ok)}.tile.warn b{color:var(--warn)}
 details.sec{border:1px solid var(--line);border-radius:10px;margin:12px 0}
 details.sec>summary{padding:12px 14px;cursor:pointer;list-style:none;display:flex;gap:10px;align-items:baseline}
 details.sec>summary::before{content:"\\25B8";color:var(--mute)}details.sec[open]>summary::before{content:"\\25BE"}
@@ -1729,12 +1730,35 @@ pre{white-space:pre-wrap;font:12px/1.45 ui-monospace,Menlo,monospace;background:
 '''
 
 
-def render(r):
-    pair, run = r['pair'], r['run']
+TITLE = 'pg-glibc-collation-audit report'
+
+
+def generated_at(now):
+    """NOW (an aware datetime) as the page says when it was written: the
+    date and time to the minute, and the offset from UTC
+    ("2026-11-28 21:15 (UTC-03:00)")."""
+    off = int(now.utcoffset().total_seconds()) // 60
+    sign = '-' if off < 0 else '+'
+    return (now.strftime('%Y-%m-%d %H:%M')
+            + f' (UTC{sign}{abs(off) // 60:02d}:{abs(off) % 60:02d})')
+
+
+def render(r, now=None):
+    """The page of report R, written at NOW (an aware datetime; the
+    local time of the call where None)."""
+    if now is None:
+        now = datetime.datetime.now().astimezone()
+    run = r['run']
     head = [
-        '<h1 data-part="h1">What changes from '
-        f'{mark("pair/old", pair["old"])} to '
-        f'{mark("pair/new", pair["new"])}</h1>'
+        f'<h1 data-part="h1">{TITLE}</h1>',
+        part('generated', label(
+            'generated',
+            'Generated:',
+            ' ' + made('generated', generated_at(now)),
+            tag='p',
+            cls='gen',
+        )),
+        '<div class="sumh" data-part="summary">Summary</div>',
     ]
     c = r['step11'].get('counts', {})
     if r['step11']['state'] == 'reported' and c.get('state') == 'reported':
@@ -1824,7 +1848,7 @@ def render(r):
         compared(r),
         confirm(r),
     ]
-    title = f'{pair["old"]} to {pair["new"]}'
+    title = TITLE
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

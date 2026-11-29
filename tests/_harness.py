@@ -1187,17 +1187,11 @@ def page_group_said(r, i):
     return _tree_words(tree), folds
 
 
-def _step2_title():
-    """The title the text gives step 2 (audit.sh's banner), which the
-    summary page's section repeats with "(step 2)"."""
-    with open(os.path.join(REPO_ROOT, 'audit.sh'), encoding='utf-8') as f:
-        got = re.findall(r'^banner "STEP 2  (.+)"$', f.read(), re.M)
-    if len(got) != 1:
-        raise AssertionError(f"audit.sh's banner of step 2: {got!r}")
-    return got[0] + ' (step 2)'
-
-
-STEP2_SECTION = _step2_title()
+# The title of the page's section on step 2's rules: what changed in the
+# rules of the locale files, which explains a change and does not measure
+# one (Pablo, 2026-11-29); in this check's own words, not report_html's.
+STEP2_SECTION = ("Sort rule changes in glibc's locale files (likely cause, "
+                 'not measured)')
 # The tags a summary page is written with (report_html): any other could
 # keep words from a reader (a <template>, a <dialog> not open, a
 # <noscript>) while the check reads them.
@@ -1208,7 +1202,7 @@ PAGE_TAGS = {'b', 'body', 'code', 'details', 'div', 'h1', 'h2', 'h3', 'h4',
 # each list said empty (data-e) sits in: the section whose <details>
 # holds it, None above every section.
 _ADDED = 'Locales added and removed'
-_CHANGED = 'Locales whose sort order changed'
+_CHANGED = 'Locales that sort differently (measured on both machines)'
 _NV = 'Not verified'
 _HOW = 'How this was compared'
 _CONFIRM = 'Confirm in PostgreSQL'
@@ -1233,7 +1227,10 @@ STYLE_VALUES = {
     'border': rf'\d+px solid {_VAR}', 'border-bottom': rf'\d+px solid {_VAR}',
     'border-left': rf'\d+px solid {_VAR}',
     'border-top': rf'\d+px solid {_VAR}',
-    'border-collapse': r'collapse', 'border-radius': _LEN,
+    'border-collapse': r'collapse',
+    # A box's outline only, never a text: no contrast to check.
+    'border-color': r'var\(--(red|green|yellow)\)',
+    'border-radius': _LEN,
     'color': _VAR, 'columns': r'\d+ \d+px', 'content': r'"\\25B[0-9A-F]"',
     'cursor': r'pointer', 'display': r'block|flex|grid|inline|inline-flex',
     'flex-basis': r'100%', 'flex-wrap': r'wrap',
@@ -1268,8 +1265,8 @@ def _luminance(hexcolour):
 # style_hides must find nothing in it
 # (test_report_data.TheSummaryPage.test_the_pinned_style_hides_nothing).
 PAGE_STYLE = r'''
-:root{--bg:#fff;--fg:#1d1d1f;--mute:#6b6b70;--line:#e3e3e6;--card:#f6f6f8;--bad:#b42318;--badbg:#fef3f2;--ok:#067647;--okbg:#ecfdf3;--warn:#b54708;--warnbg:#fffaeb}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151517;--fg:#ececee;--mute:#a0a0a8;--line:#2e2e33;--card:#1e1e22;--bad:#ff8a80;--badbg:#2a1715;--ok:#6ce9a6;--okbg:#10241a;--warn:#fdb022;--warnbg:#2a210f}}
+:root{--bg:#fff;--fg:#1d1d1f;--mute:#6b6b70;--line:#e3e3e6;--card:#f6f6f8;--bad:#b42318;--badbg:#fef3f2;--ok:#067647;--okbg:#ecfdf3;--warn:#b54708;--warnbg:#fffaeb;--red:#d92d20;--green:#17b26a;--yellow:#e0a800}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#151517;--fg:#ececee;--mute:#a0a0a8;--line:#2e2e33;--card:#1e1e22;--bad:#ff8a80;--badbg:#2a1715;--ok:#6ce9a6;--okbg:#10241a;--warn:#fdb022;--warnbg:#2a210f;--red:#d92d20;--green:#17b26a;--yellow:#e0a800}}
 body{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif;margin:0}
 main{max-width:980px;margin:0 auto;padding:24px 16px 80px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0}h3{font-size:15px;margin:16px 0 4px}h4{margin:12px 0 4px;font-size:14px}
@@ -1277,12 +1274,11 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:0}h3{font-size:15px;ma
 .disc{font-size:13px;color:var(--mute);border-left:3px solid var(--line);padding-left:10px;margin:10px 0 18px}
 .banner{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;margin:10px 0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0 22px}
-.tile{background:var(--card);border-radius:10px;padding:12px}
-.tile b{display:block;font-size:26px}.tile span{font-size:13px;color:var(--mute)}
-.tile-note{font-size:12px;color:var(--mute);margin-top:4px}.tile-note span{font-size:12px}.tile-note b{display:inline;font-size:12px}
+.tile{background:var(--card);border-radius:10px;padding:12px;border:2px solid var(--line)}
+.tile b{display:block;font-size:26px}.tile>span{font-size:13px}.tile ul{margin:2px 0;padding-left:18px;font-size:13px}
+.tile.red{border-color:var(--red)}.tile.green{border-color:var(--green)}.tile.yellow{border-color:var(--yellow)}
+.gen{color:var(--mute);margin:0 0 14px;font-size:14px}.sumh{font-size:18px;font-weight:600;margin:6px 0 4px}
 .side{margin:6px 0}.side ul{margin:2px 0}
-.tile.nm span[data-t]{display:block;font-weight:600;color:var(--warn);font-size:15px}.tile.nm>b{font-size:13px;font-weight:normal;color:var(--mute)}
-.tile.bad b{color:var(--bad)}.tile.ok b{color:var(--ok)}.tile.warn b{color:var(--warn)}
 details.sec{border:1px solid var(--line);border-radius:10px;margin:12px 0}
 details.sec>summary{padding:12px 14px;cursor:pointer;list-style:none;display:flex;gap:10px;align-items:baseline}
 details.sec>summary::before{content:"\25B8";color:var(--mute)}details.sec[open]>summary::before{content:"\25BE"}
@@ -1372,10 +1368,11 @@ PAGE_ATTRS = {'charset', 'class', 'content', 'data-as', 'data-d', 'data-e',
               'data-f', 'data-k', 'data-l', 'data-p', 'data-part', 'data-t',
               'data-v', 'data-w', 'lang', 'name', 'open'}
 PAGE_CLASSES = {'bad', 'badge', 'banner', 'card', 'ch', 'chars', 'disc',
-                'enc', 'g', 'gap', 'grp', 'hint', 'how', 'loc', 'more',
-                'named', 'names', 'nd', 'nd-card', 'nm', 'none', 'ok',
-                'pairs', 'plain', 'sec', 'secb', 'side', 'sub', 'sub0',
-                'tile', 'tile-note', 'tiles', 'warn', 'what'}
+                'enc', 'g', 'gap', 'gen', 'green', 'grp', 'hint', 'how',
+                'loc', 'more', 'named', 'names', 'nd', 'nd-card', 'nm',
+                'none', 'ok', 'pairs', 'plain', 'red', 'sec', 'secb', 'side',
+                'sub', 'sub0', 'sumh', 'tile', 'tiles', 'warn', 'what',
+                'yellow'}
 PAGE_FIXED_ATTRS = {
     'lang': {('html', 'lang', 'en')},
     'charset': {('meta', 'charset', 'utf-8')},
@@ -1408,8 +1405,8 @@ HOME = {
                'block step1': _NV, 'block step2': _NV, 'block step11': _NV,
                'psql': _CONFIRM},
     'data-l': dict(
-        {k: None for k in ('changed', 'far', 'measured new', 'measured old',
-                           'not compared', 'not measured',
+        {k: None for k in ('changed', 'far', 'generated', 'measured new',
+                           'measured old', 'not compared', 'not measured',
                            'not measured count', 'not verified', 'refused',
                            'tile only new', 'tile only old', 'unchanged')},
         **{k: _ADDED for k in ('gone', 'new', 'only new', 'only old')},
@@ -2187,8 +2184,8 @@ def page_nv_called_for(r):
                     _e('b', 'NOT SETTLED in part'),
                     ': ' + ', '.join(g['locales']) + ' \u2014 '
                     + '; '.join(gaps) + '.',
-                    _e('span', 'Open the group under Locales whose sort '
-                       'order changed.', c='hint'))))
+                    _e('span', 'Open the group under Locales that sort '
+                       'differently.', c='hint'))))
     for p in nc_cards:
         out.append((f'card:{p}', _e(
             'details', _e('summary', _e('span', p=p + '/title')),
@@ -2375,8 +2372,10 @@ def parts_called_for(r):
     def none(words='(none)'):
         return _e('p', words, c='none')
     # The head.
-    add('h1', None, _e('h1', 'What changes from', _e('span', p='pair/old'),
-                       'to', _e('span', p='pair/new')))
+    add('h1', None, _e('h1', 'pg-glibc-collation-audit report'))
+    add('generated', None, _e('p', _e('span', 'Generated:'),
+                              _e('span', d='generated'), c='gen'))
+    add('summary', None, _e('div', 'Summary', c='sumh'))
     if measured:
         m = 'step11/counts/machines/'
 
@@ -2403,49 +2402,63 @@ def parts_called_for(r):
                          'your own servers, not a guarantee. What it could '
                          'not verify is listed under \u201cNot '
                          'verified\u201d.', c='disc'))
-    # The tiles: a count over its words, or what was not measured.
+    # The boxes: a count over its words, an outline of the colour its
+    # count calls for; or step 11's state where its counts are not
+    # reported.
+    def red_or_green(n):
+        return 'red' if n else 'green'
+
+    def yellow_or_green(n):
+        return 'yellow' if n else 'green'
+
+    def tile(value, words, colour):
+        return _e('div', _e('b', value), _e('span', words),
+                  c='tile ' + colour)
     if not measured:
         place = 'step11' if s11['state'] != 'reported' else 'step11/counts'
+        why = _place_value(r, place).get('why')
+        kids = _why_kids(r, place)
+        if why is not None and not isinstance(why, list):
+            kids = kids[1:]
         add('tile:not measured', None, _e(
-            'div', _e('span', 'NOT MEASURED: how many locales sort '
-                      'differently, are gone or new'),
-            _e('b', 'the measured order', _e('span', p=place + '/state'),
-               *_why_kids(r, place)), c='tile nm'))
+            'div', _e('b', _e('span', p=place + '/state')),
+            _e('span', 'how many locales sort differently, are gone or new'
+               + (':' if why is not None else '')),
+            *kids, c='tile yellow'))
     else:
         c = 'step11/counts/'
-
-        def tile(key, cls, value, words):
-            return _e('div', _e('b', value), _e('span', words),
-                      c='tile ' + cls)
-
-        def note(words, place):
-            return _e('div', _e('span', words), _e('span', p=place),
-                      c='tile-note')
         nc = counts['not_measured'] + counts['refused']
+        far = counts['unchanged_as_far_as_measured']
         add('tile:changed', None, tile(
-            'changed', 'bad', _e('span', p=c + 'changed'),
-            'locales sort differently'))
+            _e('span', p=c + 'changed'), 'locales sort differently',
+            red_or_green(counts['changed'])))
         add('tile:tile only old', None, tile(
-            'only old', 'bad' if counts['only_old'] else '',
-            _e('span', p=c + 'only_old'), 'locales gone on the new machine'))
+            _e('span', p=c + 'only_old'), 'locales gone on the new machine',
+            red_or_green(counts['only_old'])))
         add('tile:tile only new', None, tile(
-            'only new', '', _e('span', p=c + 'only_new'),
-            'locales new on the new machine'))
+            _e('span', p=c + 'only_new'), 'locales new on the new machine',
+            yellow_or_green(counts['only_new'])))
         add('tile:unchanged', None, tile(
-            'unchanged', 'ok', _e('span', p=c + 'unchanged'),
-            'locales unchanged'))
-        if counts['unchanged_as_far_as_measured']:
-            add('tile:far', None, note('of them only as far as measured:',
-                                       c + 'unchanged_as_far_as_measured'))
+            _e('span', p=c + 'unchanged'), 'locales unchanged', 'green'))
+        add('tile:far', None, tile(
+            _e('span', p=c + 'unchanged_as_far_as_measured'),
+            'unchanged locales not fully confirmed', yellow_or_green(far)))
         add('tile:not compared', None, tile(
-            'not compared', 'warn' if nc else '',
-            _e('span', d='not_measured+refused'), 'locales not compared'))
-        add('tile:not measured count', None,
-            note('not measured:', c + 'not_measured'))
-        add('tile:refused', None, note('refused by glibc:', c + 'refused'))
-    add('tile:not verified', None, _e(
-        'div', _e('b', _e('span', d='not_verified')),
-        _e('span', 'things NOT verified, listed below'), c='tile warn'))
+            _e('span', d='not_measured+refused'),
+            'locales cannot be compared', red_or_green(nc)))
+        add('tile:not measured count', None, tile(
+            _e('span', p=c + 'not_measured'),
+            'locales a machine could not measure',
+            red_or_green(counts['not_measured'])))
+        add('tile:refused', None, tile(
+            _e('span', p=c + 'refused'),
+            'locales glibc cannot load on a machine',
+            red_or_green(counts['refused'])))
+    nv = len(page_nv_called_for(r))
+    add('tile:not verified', None, tile(
+        _e('span', d='not_verified'),
+        'checks this run could not do (see Not verified)',
+        yellow_or_green(nv)))
     # Locales added and removed.
     sec = _ADDED
     add('added:machines head', sec, _e('h3', 'On the machines (what each '
@@ -2479,8 +2492,8 @@ def parts_called_for(r):
         'entry' if one else 'entries', "of a machine's locale sources",
         'was' if one else 'were', 'not read, so',
         'it is' if one else 'they are',
-        "in neither list: see Which locales' sort rules changed (step "
-        '2).')), c='hint') if unread else None
+        "in neither list: see Sort rule changes in glibc's locale "
+        'files.')), c='hint') if unread else None
     gone_head = _e('h4', 'Gone at', _e('span', p='pair/new'))
     if rm['state'] != 'reported':
         add('added:gone', sec, _e('div', gone_head,
@@ -2520,7 +2533,7 @@ def parts_called_for(r):
             _e('p', _e('span', p='run/old_class'),
                p='step2/rules/added/state', c='hint')
             if ru['added']['state'] == 'notice' else None))
-    # Locales whose sort order changed.
+    # Locales that sort differently (measured on both machines).
     sec = _CHANGED
 
     def file_line(words, rule, place, rec):
@@ -2557,8 +2570,8 @@ def parts_called_for(r):
         add('changed:nd:step11', sec, _nd_box(r, 'step11'))
         add('changed:not run hint', sec, _e(
             'p', 'Only the measurements of the two machines show which '
-            "locales sort differently. Which locales' sort rules changed is "
-            'in the next section.', c='hint'))
+            "locales sort differently. The sort rule changes in glibc's "
+            'locale files are in the next section.', c='hint'))
     elif s11['findings']['state'] != 'reported':
         add('changed:nd:step11/findings', sec,
             _nd_box(r, 'step11/findings'))
@@ -2569,9 +2582,14 @@ def parts_called_for(r):
         unmeasured_part()
     else:
         add('changed:hint', sec, _e(
-            'p', 'Indexes, ORDER BY, comparisons and range partitions on '
-            'text in these locales can give other results after the '
-            'upgrade. Open a group for its characters.', c='hint'))
+            'p', 'Anything that compares or sorts text in these locales can '
+            'give other results after the upgrade, for example indexes '
+            '(including exclusion constraints), range partitions, CHECK '
+            'constraints, materialized views and generated columns whose '
+            'expressions compare text, ORDER BY and keyset pagination; and '
+            'rows written after it can break unique and exclusion '
+            'constraints and stay that way. Open a group for its '
+            'characters.', c='hint'))
         add('changed:characters file', sec, file_line(
             'Every character, other string and pair found:',
             'characters file', 'step11/characters', s11['characters']))
@@ -2828,7 +2846,7 @@ def report_page_held(path, r):
       elements, their classes, its marks and its words in it, and around
       the parts the frame they call for (page_frame), compared element
       by element; every attribute and class is one the page is written
-      with (PAGE_ATTRS, PAGE_CLASSES), and the <title> is the two sides.
+      with (PAGE_ATTRS, PAGE_CLASSES), and the <title> is the tool's name.
     - Every value marked data-p in the body is the value at its place in
       `r`, in the page's spelling: a whole number with thousands
       separators; a state in capitals; step 2's file C as C.UTF-8; a
@@ -2849,7 +2867,9 @@ def report_page_held(path, r):
       in Not verified. So a value under the wrong words, the wrong side
       or in another order is refused.
     - The labels the data calls for are there, as many times as it calls
-      for each: the counts or NOT MEASURED, the locales on one machine
+      for each: when the page was written, every count or step 11's
+      state where its counts are not reported, the locales on one
+      machine
       only, step 2's files gone and new, each machine, build, latest-elN,
       tag, SQL file and entry no SQL file checks (in each of its two
       places), those last kinds each entry once and in the data's order,
@@ -2887,7 +2907,7 @@ def report_page_held(path, r):
       data's order, in their section, each saying, blanks collapsed,
       exactly the words page_rules_said rebuilds from the data.
     - The seven sections are there, once each, in the page's order, each
-      open; step 2's under the text's own title for it (audit.sh), with
+      open; step 2's under its own title (STEP2_SECTION), with
       nothing folded inside it but a warning's card. A part's section is
       the one whose <details>
       holds it; each sentence said whole, label and list said empty sits
@@ -3272,13 +3292,13 @@ def report_page_held(path, r):
         fail(f'{p.stack[-1]["tag"]} never closed')
     # Every section, once, in its order: "is in the next section" says
     # where step 2's is.
-    order = ['Locales added and removed', 'Locales whose sort order changed',
+    order = ['Locales added and removed', _CHANGED,
              STEP2_SECTION, _OTHER, 'Not verified', 'How this was compared',
              'Confirm in PostgreSQL']
     if p.sections != order:
         fail(f'sections {p.sections}, not {order}')
-    # The tab's title, in this check's words: the two sides.
-    if ''.join(p.titles) != f'{r["pair"]["old"]} to {r["pair"]["new"]}' or \
+    # The tab's title, in this check's words: the tool's name.
+    if ''.join(p.titles) != 'pg-glibc-collation-audit report' or \
             page.count('<title>') != 1:
         fail(f'the title {"".join(p.titles)!r}')
     # The styles: none that can keep a word out of sight.
@@ -3303,17 +3323,16 @@ def report_page_held(path, r):
         'encoding, then compare the two outputs:',
         "The SQL files that confirm a change are written from the "
         "machines' measurements.",
-        'Upstream tags', 'What changes from', 'its locale sources on',
+        'Upstream tags', 'its locale sources on',
         'its locale sources and charmaps on', 'latest-elN',
         'patches change them), as commit', 'renamed from',
-        'the measured order',
         'with localedata/ and locale/ from its source RPM (',
         '\u2014 no glibc version for', 'The warnings of',
         'Whatever that step warned about is not on this page.',
         "\u2014 a machine's file made both sides read their upstream tags; "
         'why is under Not verified', ', and its metadata gives',
         'this reads', 'test(s)', 'also, in PostgreSQL:',
-        'Locales whose sort order changed', STEP2_SECTION, _OTHER}
+        _CHANGED, STEP2_SECTION, _OTHER}
     for d in p.loose:
         d = re.sub(r'\s+', ' ', d).strip()
         if d and d not in loose_words:
@@ -3441,8 +3460,13 @@ def report_page_held(path, r):
     # The labels: the words this check gives each, the places it holds.
     new_at = r['pair']['new']
     words = {
-        'not measured': ('NOT MEASURED: how many locales sort differently, '
-                         'are gone or new',
+        'generated': ('Generated:', r'd:generated$'),
+        'not measured': ('how many locales sort differently, are gone or '
+                         'new' + (':' if _place_value(
+                             r, 'step11' if r['step11']['state'] !=
+                             'reported' else 'step11/counts').get('why')
+                             is not None
+                             else ''),
                          r'step11(/counts)?/(state|why.*)$'),
         'changed': ('locales sort differently', r'step11/counts/changed$'),
         'tile only old': ('locales gone on the new machine',
@@ -3450,14 +3474,15 @@ def report_page_held(path, r):
         'tile only new': ('locales new on the new machine',
                           r'step11/counts/only_new$'),
         'unchanged': ('locales unchanged', r'step11/counts/unchanged$'),
-        'far': ('of them only as far as measured:',
+        'far': ('unchanged locales not fully confirmed',
                 r'step11/counts/unchanged_as_far_as_measured$'),
-        'not compared': ('locales not compared',
+        'not compared': ('locales cannot be compared',
                          r'd:not_measured\+refused$'),
-        'not measured count': ('not measured:',
+        'not measured count': ('locales a machine could not measure',
                                r'step11/counts/not_measured$'),
-        'refused': ('refused by glibc:', r'step11/counts/refused$'),
-        'not verified': ('things NOT verified, listed below',
+        'refused': ('locales glibc cannot load on a machine',
+                    r'step11/counts/refused$'),
+        'not verified': ('checks this run could not do (see Not verified)',
                          r'd:not_verified$'),
         'gone': ('Gone at ' + new_at,
                  r'pair/new$|step2/removed/(state|why|source|rows#)'
@@ -3624,18 +3649,21 @@ def report_page_held(path, r):
                                          + counts['refused'])
     for m in p.marks:
         rule = m['a'].get('data-d')
+        if rule == 'generated':
+            if not re.fullmatch(r'\d{4}-\d\d-\d\d \d\d:\d\d '
+                                r'\(UTC[+-]\d\d:\d\d\)', text(m)):
+                fail(f'generated shows {text(m)!r}')
+            continue
         if rule is not None and (rule not in rules
                                  or text(m) != spelt(rules[rule])):
             fail(f'{rule} shows {text(m)!r}, worked out {rules.get(rule)!r}')
 
     # The labels the data calls for, once each.
-    need = ['not verified', 'gone', 'new']
+    need = ['generated', 'not verified', 'gone', 'new']
     if measured:
         need += ['changed', 'tile only old', 'tile only new', 'unchanged',
-                 'not compared', 'not measured count', 'refused',
+                 'far', 'not compared', 'not measured count', 'refused',
                  'measured old', 'measured new']
-        if counts['unchanged_as_far_as_measured']:
-            need.append('far')
     else:
         need.append('not measured')
     if s11['state'] == 'reported':
@@ -3707,7 +3735,7 @@ def report_page_held(path, r):
     if got != list(range(len(groups))):
         fail(f'groups shown {got}, the data gives {len(groups)} in order')
     for n in p.groups:
-        if n['section'] != 'Locales whose sort order changed':
+        if n['section'] != _CHANGED:
             fail(f'group {n["a"]["data-grp"]} shown under {n["section"]!r}')
         said = re.sub(r'\s+', ' ', text(n)).strip()
         want, folds = page_group_said(r, int(n['a']['data-grp']))
@@ -3779,17 +3807,23 @@ def report_page_held(path, r):
         'other step0': "the machines' files", 'other step1': 'the two sides',
         'other step2': 'step 2', 'other step11': 'step 11',
         'changed not run': 'Only the measurements of the two machines show '
-                           "which locales sort differently. Which locales' "
-                           'sort rules changed is in the next section.',
+                           'which locales sort differently. The sort rule '
+                           "changes in glibc's locale files are in the next "
+                           'section.',
         'step2 not here': __import__('filter_lc_collate_changes')
                           .CODE_NOT_COMPARED_HERE + "; of step 2's "
                           'comparison of the character sets, only its '
                           'warnings are on this page.',
         'step2 heads': 'locales whose rules differ characters in the '
                        'changed rules',
-        'changed': 'Indexes, ORDER BY, comparisons and range partitions on '
-                   'text in these locales can give other results after the '
-                   'upgrade. Open a group for its characters.',
+        'changed': 'Anything that compares or sorts text in these '
+                   'locales can give other results after the upgrade, for '
+                   'example indexes (including exclusion constraints), range '
+                   'partitions, CHECK constraints, materialized views and '
+                   'generated columns whose expressions compare text, ORDER '
+                   'BY and keyset pagination; and rows written after it can '
+                   'break unique and exclusion constraints and stay that '
+                   'way. Open a group for its characters.',
         'sub unreported': "The two machines' files were given; what they "
                           'measured is not reported (see below).',
         'sub sources': 'Compared as ' + run['word'] + ' from their glibc '
@@ -3857,7 +3891,7 @@ def report_page_held(path, r):
     if s11['state'] != 'reported':
         states += [('step11/state', s) for s in
                    (None, 'Locales added and removed',
-                    'Locales whose sort order changed', 'Not verified',
+                    _CHANGED, 'Not verified',
                     'Confirm in PostgreSQL')]
     else:
         if counts.get('state') != 'reported':
@@ -3865,11 +3899,9 @@ def report_page_held(path, r):
         if s11['sql']['state'] != 'reported':
             states.append(('step11/sql/state', 'Confirm in PostgreSQL'))
         if s11['findings']['state'] != 'reported':
-            states.append(('step11/findings/state',
-                           'Locales whose sort order changed'))
+            states.append(('step11/findings/state', _CHANGED))
         elif groups and s11['characters']['state'] != 'reported':
-            states.append(('step11/characters/state',
-                           'Locales whose sort order changed'))
+            states.append(('step11/characters/state', _CHANGED))
     for st in ('step0', 'step1', 'step2', 'step11'):
         if r['warnings'][st]['state'] == 'not reported':
             states.append((f'warnings/{st}/state', 'Not verified'))

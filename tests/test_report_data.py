@@ -6130,16 +6130,19 @@ class TheSummaryPage(_Folder):
         return re.sub(r'\( ', '(', re.sub(r' ([.,;:)])', r'\1', text))
 
     def test_the_counts_and_not_measured(self):
-        """On the machines, step 11's counts under their words; on the
-        tags, NOT MEASURED with the reason, and no count of step 11."""
+        """On the machines, step 11's counts over their words, each
+        shown also at 0; on the tags, step 11's state over what it would
+        have counted, with the reason, and no count of step 11."""
         text = self.page(self.on_machines())
         self.assertIn('1 locales sort differently', text)
-        self.assertIn('1 locales unchanged 0 locales not compared', text)
-        self.assertNotIn('NOT MEASURED: how many', text)
+        self.assertIn('1 locales unchanged 0 unchanged locales not fully '
+                      'confirmed 0 locales cannot be compared 0 locales a '
+                      'machine could not measure 0 locales glibc cannot '
+                      'load on a machine', text)
+        self.assertNotIn('how many locales sort differently', text)
         text = self.page(self.on_tags())
-        self.assertIn('NOT MEASURED: how many locales sort differently, '
-                      "are gone or new the measured order NOT RUN - no "
-                      "machines' files", text)
+        self.assertIn('NOT RUN how many locales sort differently, are gone '
+                      "or new: no machines' files", text)
         self.assertNotIn('locales sort differently 0', text)
         self.assertIn('en_US@ampm deleted', text)
         self.assertIn('xx renamed to yy', text)
@@ -6152,10 +6155,12 @@ class TheSummaryPage(_Folder):
         cases = [
             ('on_machines', lambda r: r.__setitem__('step11', {
                 'state': 'not reported', 'why': 'no summary file'}),
-             ['NOT MEASURED', 'NOT REPORTED - no summary file']),
+             ['NOT REPORTED how many locales sort differently, are gone '
+              'or new: no summary file', 'NOT REPORTED - no summary file']),
             ('on_machines', lambda r: r['step11'].__setitem__('counts', {
                 'state': 'not reported', 'why': 'no data file'}),
-             ['NOT MEASURED', 'NOT REPORTED - no data file']),
+             ['NOT REPORTED how many locales sort differently, are gone '
+              'or new: no data file', 'NOT REPORTED - no data file']),
             ('on_machines', lambda r: r['compared']['machines'][0]
              .__setitem__('charmaps', {'state': 'none',
                                        'why': 'none in the file'}),
@@ -6169,7 +6174,8 @@ class TheSummaryPage(_Folder):
                 'state': 'not reported', 'why': 'no data file'}),
              ['Confirm in PostgreSQL NOT REPORTED - no data file']),
             ('on_machines_unreported', lambda r: None,
-             ['NOT MEASURED', 'NOT REPORTED - no summary file',
+             ['NOT REPORTED how many locales sort differently, are gone '
+              'or new: no summary file',
               'NOT REPORTED - no summary file 1 locale not on the new '
               'machine: a database that uses one cannot use it there Not on '
               'the new machine: xx_YY Locale source files between']),
@@ -6235,7 +6241,7 @@ class TheSummaryPage(_Folder):
         # REPORTED here, which no card says; and one for what the distros
         # add or drop, NOT CHECKED on two tags, which no card of
         # sides_read_as_tags says here (a run of real tags prints one).
-        self.assertIn('5 things NOT verified', text)
+        self.assertIn('5 checks this run could not do', text)
         self.assertIn('What each distro adds to its locale files or drops '
                       'NOT CHECKED - see Gone at, under Locales added and '
                       'removed.', text)
@@ -6249,8 +6255,34 @@ class TheSummaryPage(_Folder):
             'words': 'unchanged only as far as step 11 measured it'}
         r['step11']['counts']['unchanged_as_far_as_measured'] = 1
         text = self.page(r)
-        self.assertIn('1 locales unchanged of them only as far as '
-                      'measured: 1', text)  # the count, then its words
+        self.assertIn('1 locales unchanged 1 unchanged locales not fully '
+                      'confirmed', text)  # each count, then its words
+
+    def test_each_box_takes_the_colour_of_its_count(self):
+        """Each box's outline by its count (24.4-4a), with a locale only
+        on the new machine and one only on the old, which no other page
+        built here draws in the boxes: their boxes turn yellow and red.
+        Not read back by load(), which refuses them (step 2 gives no
+        rules for those names)."""
+        r = self.on_machines()
+        r['step11']['verdicts']['zz_ZZ'] = {
+            'verdict': 'only new', 'words': 'only on the new machine'}
+        r['step11']['counts']['only_new'] += 1
+        r['step11']['counts']['machines']['new']['locales'] += 1
+        r['step11']['verdicts']['yy_YY'] = {
+            'verdict': 'only old', 'words': 'not on the new machine'}
+        r['step11']['counts']['only_old'] += 1
+        r['step11']['counts']['machines']['old']['locales'] += 1
+        self.page(r, load=False)
+        import report_html
+        page = report_html.render(r)
+        got = dict((k, c) for c, k in re.findall(
+            r'<div class="tile (\w+)" data-l="([^"]*)"', page))
+        self.assertEqual(got, {
+            'changed': 'red', 'tile only old': 'red',
+            'tile only new': 'yellow', 'unchanged': 'green', 'far': 'green',
+            'not compared': 'green', 'not measured count': 'green',
+            'refused': 'green', 'not verified': 'yellow'})
 
     def test_the_groups_whose_order_changed(self):
         """Each group of locales whose order changed, in its section, said
@@ -6262,9 +6294,14 @@ class TheSummaryPage(_Folder):
         r = self.on_machines()
         text = self.page(r)
         self.assertIn(
-            'Locales whose sort order changed Indexes, ORDER BY, comparisons '
-            'and range partitions on text in these locales can give other '
-            'results after the upgrade. Open a group for its characters. '
+            'Locales that sort differently (measured on both machines) '
+            'Anything that compares or sorts text in these locales can give '
+            'other results after the upgrade, for example indexes (including '
+            'exclusion constraints), range partitions, CHECK constraints, '
+            'materialized views and generated columns whose expressions '
+            'compare text, ORDER BY and keyset pagination; and rows written '
+            'after it can break unique and exclusion constraints and stay '
+            'that way. Open a group for its characters. '
             'Every character, other string and pair found: '
             f'measured_order_characters.{PAIR}.tsv sv_SE (ISO-8859-1) NOT '
             'SETTLED in part 1 character(s) moved; 2 pair(s) told apart '
@@ -6287,12 +6324,13 @@ class TheSummaryPage(_Folder):
             'U+0061 / A U+0041 Pairs compared only by letters and case; '
             'accents NOT COMPARED here. 1 more pair(s) may be told apart '
             'differently; what was measured cannot decide: a U+0061 and '
-            "bytes 80 Which locales' sort rules changed (step 2)", text)
+            "bytes 80 Sort rule changes in glibc's locale files (likely "
+            'cause, not measured)', text)
         # 24.4-3a-2: and an entry of its own for each tag's signature,
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('9 things NOT verified', text)
+        self.assertIn('9 checks this run could not do', text)
         # A list longer than the page draws: a sample of what draws, how
         # many more and where; and more undecided pairs than it shows.
         f = {x['kind']: x for x in r['step11']['findings']['groups'][0]
@@ -6311,8 +6349,9 @@ class TheSummaryPage(_Folder):
             'and 196 more, all listed in measured_order_characters.'
             f'{PAIR}.tsv Not settled', text)
         self.assertIn('J U+004A and K U+004B and 2 more, all listed in '
-                      f'measured_order_characters.{PAIR}.tsv Which '
-                      "locales' sort rules changed (step 2)",
+                      f'measured_order_characters.{PAIR}.tsv Sort rule '
+                      "changes in glibc's locale files (likely cause, not "
+                      'measured)',
                       text)
         # The characters file not reported: said once, and no list points
         # to it.
@@ -6339,8 +6378,8 @@ class TheSummaryPage(_Folder):
                       'SETTLED in part 1 character(s) moved', text)
         self.assertIn('NOT VERIFIED in PostgreSQL: no SQL file checks these '
                       'locales - PostgreSQL imports no collation of its '
-                      "encoding, ISO-8859-1. Which locales' sort rules "
-                      'changed (step 2)', text)
+                      "encoding, ISO-8859-1. Sort rule changes in glibc's "
+                      'locale files (likely cause, not measured)', text)
         self.assertIn('NOT VERIFIED in PostgreSQL: no SQL file checks sv_SE '
                       '- PostgreSQL imports no collation of its encoding, '
                       'ISO-8859-1 How this was compared', text)
@@ -6348,13 +6387,14 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('10 things NOT verified', text)
+        self.assertIn('10 checks this run could not do', text)
         self.assertEqual(text.count('NOT VERIFIED in PostgreSQL'), 5)
         r['step11']['sql'] = {'state': 'not reported', 'why': 'no data file'}
         text = self.page(r)
         self.assertIn('Whether an SQL file checks these locales: NOT '
-                      'REPORTED (see Confirm in PostgreSQL). Which '
-                      "locales' sort rules changed (step 2)",
+                      'REPORTED (see Confirm in PostgreSQL). Sort rule '
+                      "changes in glibc's locale files (likely cause, not "
+                      'measured)',
                       text)
         self.assertNotIn('NOT VERIFIED in PostgreSQL', text)
         # 24.4-3a-2: and an entry of its own for each tag's signature,
@@ -6362,7 +6402,7 @@ class TheSummaryPage(_Folder):
         # NOT REPORTED here; one for step 11's SQL files, NOT
         # REPORTED; and one for the group step 11 could not settle in
         # part.
-        self.assertIn('8 things NOT verified', text)
+        self.assertIn('8 checks this run could not do', text)
         self.assertIn("Step 11's SQL files NOT REPORTED - no data file", text)
 
     def test_an_entry_of_a_group_names_it(self):
@@ -6391,7 +6431,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('8 things NOT verified', text)
+        self.assertIn('8 checks this run could not do', text)
 
     def test_a_short_list_of_bytes_and_every_string(self):
         """A run of strings named by their bytes in a list the page shows
@@ -6421,18 +6461,21 @@ class TheSummaryPage(_Folder):
         an encoding a machine did not give, in capitals, and one that
         changed, old to new."""
         text = self.page(self.on_tags())
-        self.assertIn("Locales whose sort order changed NOT RUN - no "
-                      "machines' files Only the measurements of the two "
-                      "machines show which locales sort differently. Which "
-                      "locales' sort rules changed is in the next section. "
-                      "Which locales' sort rules changed (step 2)", text)
+        self.assertIn('Locales that sort differently (measured on both '
+                      "machines) NOT RUN - no machines' files Only the "
+                      'measurements of the two machines show which locales '
+                      "sort differently. The sort rule changes in glibc's "
+                      'locale files are in the next section. Sort rule '
+                      "changes in glibc's locale files (likely cause, not "
+                      'measured)', text)
         r = self.on_machines()
         r['step11']['findings'] = {'state': 'not reported',
                                    'why': 'no data file'}
         text = self.page(r)
-        self.assertIn('Locales whose sort order changed NOT REPORTED - no '
-                      "data file Which locales' sort rules changed (step "
-                      "2)", text)
+        self.assertIn('Locales that sort differently (measured on both '
+                      'machines) NOT REPORTED - no data file Sort rule '
+                      "changes in glibc's locale files (likely cause, not "
+                      'measured)', text)
         r = self.on_machines()
         r['step11']['findings']['groups'] = []
         r['step11']['verdicts']['sv_SE'] = {
@@ -6442,8 +6485,9 @@ class TheSummaryPage(_Folder):
         r['step11']['checks']['charmaps'] = {
             'state': 'not needed', 'by_table': 1, 'builtin': ['C']}
         text = self.page(r)
-        self.assertIn("Locales whose sort order changed (none) Which "
-                      "locales' sort rules changed (step 2)",
+        self.assertIn('Locales that sort differently (measured on both '
+                      "machines) (none) Sort rule changes in glibc's locale "
+                      'files (likely cause, not measured)',
                       text)
         r = self.on_machines()
         cs = r['step11']['findings']['groups'][0]['locales']['sv_SE'][
@@ -6501,7 +6545,8 @@ class TheSummaryPage(_Folder):
         "Rules differ: none."; nothing compared, its state and reason."""
         f = f'step2_rules_characters.{PAIR}.tsv'
         self.assertIn(
-            "Which locales' sort rules changed (step 2) 13 name(s), locale "
+            "Sort rule changes in glibc's locale files (likely cause, not "
+            'measured) 13 name(s), locale '
             'files and locale.alias aliases: 10 the same, 1 differ, 2 not '
             'compared. Of the 2 not compared: 2 only at glibc-2.28. '
             "Not compared here: the code that compiles and "
@@ -6543,7 +6588,8 @@ class TheSummaryPage(_Folder):
         self.assertIn('are on this page. Rules differ: none. Other changes '
                       'the run found',
                       self.page(r))
-        self.assertIn("Which locales' sort rules changed (step 2) NOT "
+        self.assertIn("Sort rule changes in glibc's locale files (likely "
+                      'cause, not measured) NOT '
                       'COMPARED - the two tags are one commit Other changes '
                       'the run found',
                       self.page(self.on_one_commit()))
@@ -6630,23 +6676,23 @@ class TheSummaryPage(_Folder):
         any, neither list says it; and the check's own registry refuses a
         bare "(none)" beside them."""
         line = ("2 entries of a machine's locale sources were not read, so "
-                "they are in neither list: see Which locales' sort rules "
-                'changed (step 2).')
+                "they are in neither list: see Sort rule changes in "
+                "glibc's locale files.")
         r = self.on_unread()
         page = self.page(r)
         self.assertIn('renamed to yy Each machine\'s locale files are its '
                       'own locale sources as its file holds them, checked '
                       'against no package. ' + line + ' New at', page)
         self.assertIn('(none among the files read) ' + line
-                      + ' Locales whose sort order changed', page)
+                      + ' Locales that sort differently', page)
         self.assertNotIn('(none)', page[page.index('Gone at'):
-                                        page.index('Locales whose sort')])
+                                        page.index('Locales that sort ')])
         # The first entry alone, the one step 2 counted as not compared.
         r['step2']['rules']['unread'] = r['step2']['rules']['unread'][:1]
         self.assertEqual(self.page(r).count(
             "1 entry of a machine's locale sources was not read, so it is "
-            "in neither list: see Which locales' sort rules changed "
-            '(step 2).'), 2)
+            "in neither list: see Sort rule changes in glibc's locale "
+            'files.'), 2)
         page = self.page(self.on_unread_none_gone())
         self.assertIn('(none among the files read) Each machine\'s locale '
                       'files are its own locale sources as its file holds '
@@ -6737,7 +6783,7 @@ class TheSummaryPage(_Folder):
         "(none)" beside one, and the check a page that says "(none)"
         there, leaves the line out, or renames a name."""
         import report_html
-        head = 'Locales whose sort order changed '
+        head = 'Locales that sort differently (measured on both machines) '
         line = ('Unchanged only as far as step 11 measured, so NOT known to '
                 'be unchanged: yy_YY. ')
         r = self.on_machines()
@@ -6745,17 +6791,17 @@ class TheSummaryPage(_Folder):
         self.far(r, ('yy_YY',))
         page = self.page(r, load=False)
         self.assertIn(head + '(none among the locales measured) ' + line
-                      + "Which locales' sort rules changed", page)
+                      + "Sort rule changes in glibc's locale files", page)
         # Two, each named, in step 11's order.
         r = self.on_machines()
         self.no_group(r)
         self.far(r, ('xx_XX', 'yy_YY'))
-        self.assertIn('so NOT known to be unchanged: xx_XX, yy_YY. Which',
+        self.assertIn('so NOT known to be unchanged: xx_XX, yy_YY. Sort rule',
                       self.page(r, load=False))
         r = self.on_machines()
         self.far(r, ('yy_YY',))
         page = self.page(r, load=False)
-        sec = page[page.index(head):page.index("Which locales' sort rules")]
+        sec = page[page.index(head):page.index("Sort rule changes in glibc")]
         self.assertTrue(sec.endswith(line), sec[-200:])
         self.assertNotIn('(none', sec)
         r = self.on_machines()
@@ -6795,7 +6841,7 @@ class TheSummaryPage(_Folder):
         refused, and the check a page that says "(none)" there, leaves the
         line out, or renames a name."""
         import report_html
-        head = 'Locales whose sort order changed '
+        head = 'Locales that sort differently (measured on both machines) '
         line = ('Refused by glibc, so NOT known to be unchanged: yy_YY. See '
                 'Locales added and removed. ')
         r = self.on_machines()
@@ -6803,7 +6849,7 @@ class TheSummaryPage(_Folder):
         self.refused(r, ('yy_YY',))
         page = self.page(r, load=False)
         self.assertIn(head + '(none among the locales measured) ' + line
-                      + "Which locales' sort rules changed", page)
+                      + "Sort rule changes in glibc's locale files", page)
         self.assertIn('Refused by glibc, so a database that uses one does '
                       'not open', page[page.index('Locales added and '
                                                   'removed'):
@@ -6821,7 +6867,7 @@ class TheSummaryPage(_Folder):
         r = self.on_machines()
         self.refused(r, ('yy_YY',))
         page = self.page(r, load=False)
-        sec = page[page.index(head):page.index("Which locales' sort rules")]
+        sec = page[page.index(head):page.index("Sort rule changes in glibc")]
         self.assertTrue(sec.endswith(line), sec[-200:])
         self.assertNotIn('(none', sec)
         r = self.on_machines()
@@ -6862,7 +6908,7 @@ class TheSummaryPage(_Folder):
         leaves out, swaps or renames a name or marks it with another
         verdict, or leaves out the line under the groups."""
         import report_html
-        head = 'Locales whose sort order changed '
+        head = 'Locales that sort differently (measured on both machines) '
         for names in (('zz_ZZ',), ('yy_YY', 'zz_ZZ')):
             with self.subTest(names=names):
                 r = self.on_machines()
@@ -6872,13 +6918,13 @@ class TheSummaryPage(_Folder):
                     head + '(none among the locales measured) Could not be '
                     'measured, so NOT known to be unchanged: '
                     + ', '.join(names) + '. Why is under Not verified. '
-                    "Which locales' sort rules changed", page)
+                    "Sort rule changes in glibc's locale files", page)
         r = self.on_machines()
         r['step11']['verdicts']['C']['verdict'] = 'unmeasured'
         r['step11']['counts']['unchanged'] -= 1
         r['step11']['counts']['not_measured'] += 1
         page = self.page(r, load=False)
-        sec = page[page.index(head):page.index("Which locales' sort rules")]
+        sec = page[page.index(head):page.index("Sort rule changes in glibc")]
         self.assertTrue(sec.endswith(
             'Could not be measured, so NOT known to be unchanged: C. Why is '
             'under Not verified. '), sec[-200:])
@@ -6896,7 +6942,8 @@ class TheSummaryPage(_Folder):
         r = self.on_machines()
         self.no_group(r)
         page = self.page(r)
-        self.assertIn(head + "(none) Which locales' sort rules changed", page)
+        self.assertIn(head + "(none) Sort rule changes in glibc's locale "
+                      'files', page)
         self.assertNotIn('among the locales measured', page)
         r = self.on_machines()
         self.not_measured(r, ('zz_ZZ',))
@@ -6988,7 +7035,7 @@ class TheSummaryPage(_Folder):
              lambda m: 'data-l="cv new"><span data-t="">new side:'
              + m.group(1) + 'data-l="cv old"><span data-t="">old side:',
              'holds'),
-            ('on_machines', r'<div class="tile bad" data-l="changed">.*?'
+            ('on_machines', r'<div class="tile red" data-l="changed">.*?'
              r'</div>', lambda m: '', 'calls for'),
             ('on_machines_unreported', r'<details class="card" data-w='
              r'"warnings/step11/items#0">.*?</details>', lambda m: '',
@@ -6999,7 +7046,8 @@ class TheSummaryPage(_Folder):
             ('on_machines', r'<span class="badge warn">NOT SETTLED',
              lambda m: '<span class="badge ok">NOT SETTLED',
              "elements differ"),
-            ('on_tags', r'<div class="tile nm".*?</b></div>',
+            ('on_tags', r'<div class="tile yellow" data-l="not measured"'
+             r'.*?</div>',
              lambda m: '<div class="tile"><b>0</b></div>', 'outside'),
             ('on_tags', r'(<b data-p="step11/state">)NOT RUN(</b>)',
              lambda m: m.group(1) + '(none)' + m.group(2), 'shows'),
@@ -7025,7 +7073,8 @@ class TheSummaryPage(_Folder):
              'fixed sentences'),
             ('on_tags', r' <span data-p="step2/removed/rows#1/to">yy</span>',
              lambda m: '', 'where it went'),
-            ('on_machines', r'(<div class="tile ok" data-l="unchanged"><b>'
+            ('on_machines', r'(<div class="tile green" data-l="unchanged">'
+             r'<b>'
              r'<span data-p="step11/counts/)unchanged(">)1',
              lambda m: m.group(1) + 'unchanged_as_far_as_measured'
              + m.group(2) + '0', 'holds'),
@@ -7129,7 +7178,8 @@ class TheSummaryPage(_Folder):
             ('on_rules', r'the lines that count name no character',
              lambda m: 'the lines that changed name no character',
              r'step 2 differ#1 said'),
-            ('on_tags', r'(<h2>Locales whose sort order changed</h2>'
+            ('on_tags', r'(<h2>Locales that sort differently \(measured on '
+             r'both machines\)</h2>'
              r'</summary><div class="secb">)(.*?)(<p data-s2="totals">.*?'
              r'</p>)', lambda m: m.group(1) + m.group(3) + m.group(2),
              'shown under'),
@@ -7146,15 +7196,16 @@ class TheSummaryPage(_Folder):
             ('on_rules', r'; listed in <code>[^<]*</code>(<p class="hint">'
              r'a changed line[^<]*</p></td></tr><tr data-s2="differ#1">)',
              lambda m: m.group(1), r'step 2 differ#0 said'),
-            ('on_one_commit', r'(<h2>Which locales&#x27; sort rules changed '
-             r'\(step 2\)</h2></summary><div class="secb">)<div class="nd">'
+            ('on_one_commit', r'(<h2>Sort rule changes in glibc&#x27;s locale '
+             r'files \(likely cause, not measured\)</h2></summary>'
+             r'<div class="secb">)<div class="nd">'
              r'.*?</div>', lambda m: m.group(1), 'not shown once'),
             ('on_rules_unlisted', r'<div class="nd"><b data-p="step2/'
              r'rules_characters/state">.*?</div>', lambda m: '',
              'not shown once'),
             ('on_tags', r'(<details class="sec" open><summary><h2>Locales '
-             r'whose sort order changed.*?</details>)(<details class="sec" '
-             r'open><summary><h2>Which locales&#x27; sort rules.*?'
+             r'that sort differently.*?</details>)(<details class="sec" '
+             r'open><summary><h2>Sort rule changes.*?'
              r'</details>)', lambda m: m.group(2) + m.group(1), 'sections'),
             ('on_rules', r'(<table>.*?</table>)', lambda m: '<details>'
              '<summary>locales whose rules differ</summary>' + m.group(1)
@@ -7217,10 +7268,11 @@ class TheSummaryPage(_Folder):
              '<details><summary>Machines</summary>' + m.group(0)
              + '</details>', 'no section, group'),
             ('on_tags', r'(</div></details>)(<details class="sec" open>'
-             r'<summary><h2>Which locales&#x27;.*?</details>)', lambda m:
+             r'<summary><h2>Sort rule changes.*?</details>)', lambda m:
              m.group(2) + m.group(1), 'of its own right in the page'),
-            ('on_one_commit', r'(<h2>Which locales&#x27; sort rules changed '
-             r'\(step 2\)</h2></summary><div class="secb"><div class="nd">'
+            ('on_one_commit', r'(<h2>Sort rule changes in glibc&#x27;s locale '
+             r'files \(likely cause, not measured\)</h2></summary>'
+             r'<div class="secb"><div class="nd">'
              r'<b data-p="step2/rules/state">NOT COMPARED</b>) &mdash; '
              r'<span data-p="step2/rules/why">[^<]*</span>',
              lambda m: m.group(1), 'step2/rules/why not shown once'),
@@ -7323,8 +7375,8 @@ class TheSummaryPage(_Folder):
             ('on_machines', r'(data-e="step2/rules/added/rows">\(none\)</p>)',
              lambda m: m.group(1) + '<p class="hint"><span data-d="unread">'
              "2</span> entries of a machine's locale sources were not read, "
-             "so they are in neither list: see Which locales' sort rules "
-             'changed (step 2).</p>', 'unread shows'),
+             "so they are in neither list: see Sort rule changes in "
+             "glibc's locale files.</p>", 'unread shows'),
             # A state word out of its emphasis (a state
             # out of its <b>, a <b> on other words, a badge emptied, names
             # out of their span).
@@ -7356,14 +7408,30 @@ class TheSummaryPage(_Folder):
              'elements differ'),
             ('on_machines', r'<div class="nd">', lambda m: '<div class="sub0">',
              'elements differ'),
-            ('on_machines', r'class="tile bad"', lambda m: 'class="tile ok"',
+            ('on_machines', r'class="tile red"', lambda m:
+             'class="tile green"', 'elements differ'),
+            ('on_machines', r'class="tile yellow"', lambda m: 'class="tile"',
              'elements differ'),
-            ('on_machines', r'class="tile warn"', lambda m: 'class="tile"',
-             'elements differ'),
-            ('on_machines_unreported', r'class="tile nm"', lambda m:
-             'class="tile"', 'elements differ'),
-            ('on_machines', r'class="tile ok"', lambda m: 'class="tile bad"',
-             'elements differ'),
+            ('on_machines_unreported', r'class="tile yellow"', lambda m:
+             'class="tile green"', 'elements differ'),
+            ('on_machines', r'class="tile green"', lambda m:
+             'class="tile red"', 'elements differ'),
+            # A box at 0 left out; a box at 0 in red or yellow.
+            ('on_machines', r'<div class="tile green" data-l="far".*?</div>',
+             lambda m: '', 'calls for'),
+            ('on_machines', r'class="tile green" data-l="refused"', lambda m:
+             'class="tile red" data-l="refused"', 'elements differ'),
+            ('on_machines', r'class="tile green" data-l="far"', lambda m:
+             'class="tile yellow" data-l="far"', 'elements differ'),
+            # The head: the title, when it was written, its words.
+            ('on_machines', r'(<h1 data-part="h1">)[^<]*', lambda m:
+             m.group(1) + 'Nothing to reindex', "part 'h1' says"),
+            ('on_machines', r'(data-d="generated">)[^<]*', lambda m:
+             m.group(1) + 'today', 'generated shows'),
+            ('on_machines', r'<span data-t="">Generated:', lambda m:
+             '<span data-t="">Checked:', 'label'),
+            ('on_machines', r'<div class="sumh" data-part="summary">Summary'
+             r'</div>', lambda m: '', 'calls for'),
             ('on_machines', r'<title>[^<]*</title>', lambda m: '<title>No '
              'change: nothing to reindex</title>', 'the title'),
             ('on_machines', r'<p class="disc"', lambda m: '<p title="Nothing '
@@ -7377,24 +7445,17 @@ class TheSummaryPage(_Folder):
              r'</span>', lambda m: m.group(0) * 2, 'says'),
             ('on_machines', r'(<span data-p="step11/counts/changed">)([^<]*)',
              lambda m: m.group(1) + ' ' + m.group(2) + ' ', 'shows'),
-            ('on_machines', r'(<span data-p="pair/old">[^<]*</span>)( to )'
-             r'(<span data-p="pair/new">[^<]*</span>)', lambda m: m.group(3)
-             + m.group(2) + m.group(1), 'says'),
             ('on_machines', r'(<span data-p="step11/counts/changed">[^<]*'
              r'</span>)(</b>.*?<b>)', lambda m: m.group(2) + m.group(1),
              'holds'),
-            ('on_machines', r'(What changes from )(<span data-p="pair/old">'
-             r'[^<]*</span>)', lambda m: m.group(1) + m.group(2) * 2, 'says'),
-            ('on_machines', r'(<span data-p="pair/old">[^<]*</span>) to ',
-             lambda m: m.group(1) + 'to ', "a value touches the word beside "
-             "it: '>to <glibc-2.34"),
             ('on_machines', r'(data-p="compared/tags#0/status" data-v="[^"]*">)'
              r'NOT VERIFIED', lambda m: m.group(1) + 'VERIFIED', 'says'),
             ('on_machines', r'(data-p="compared/tags#0/status" data-v="[^"]*">)'
              r'NOT VERIFIED', lambda m: m.group(1) + 'SIGNATURE GOOD', 'says'),
             # The parts only rare data reaches, each broken.
-            ('machines, a locale not measured', r'class="tile warn" data-l="'
-             r'not compared"', lambda m: 'class="tile" data-l="not compared"',
+            ('machines, a locale not measured', r'class="tile red" data-l="'
+             r'not compared"', lambda m: 'class="tile green" data-l="not '
+             'compared"',
              'elements differ'),
             ('machines, a run of strings named by their bytes', r'(<code>bytes '
              r'80\.\.)85', lambda m: m.group(1) + '86', 'group 0 said'),
@@ -7491,14 +7552,16 @@ class TheSummaryPage(_Folder):
             # Two entries of Not verified name a section by its title (a
             # group step 11 could not settle, what each distro adds or
             # drops): not a heading.
-            t = text.replace('Open the group under Locales whose sort '
-                             'order changed.', 'Open the group.').replace(
+            t = text.replace('Open the group under Locales that sort '
+                             'differently.', 'Open the group.').replace(
                 'see Gone at, under Locales added and removed.',
                 'see Gone at.')
             i = t.index(f'The title of {kind} ')
             heads = [h for h in (
-                'Locales added and removed', 'Locales whose sort order '
-                'changed', "Which locales' sort rules changed (step 2)",
+                'Locales added and removed', 'Locales that sort '
+                'differently (measured on both machines)', "Sort rule "
+                "changes in glibc's locale files (likely cause, not "
+                'measured)',
                 'Other changes the run found', 'Not verified', 'How this was '
                 'compared', 'Confirm in PostgreSQL')
                 if t.rfind(h, 0, i) >= 0]
@@ -7507,10 +7570,11 @@ class TheSummaryPage(_Folder):
                 ('not_on_new_machine', 'Locales added and removed'),
                 ('glibc_refused', 'Locales added and removed'),
                 ('collation_version_same', 'How this was compared'),
-                ('c_utf8_differs', "Which locales' sort rules changed "
-                                   '(step 2)'),
-                ('charmap_distro_buildable', "Which locales' sort rules "
-                                             'changed (step 2)'),
+                ('c_utf8_differs', "Sort rule changes in glibc's locale "
+                                   'files (likely cause, not measured)'),
+                ('charmap_distro_buildable', "Sort rule changes in glibc's "
+                                             'locale files (likely cause, '
+                                             'not measured)'),
                 ('use_error_new', 'Other changes the run found'),
                 ('ctype_characters_changed', 'Other changes the run found'),
                 ('libc_stale', 'Other changes the run found'),
@@ -7522,7 +7586,8 @@ class TheSummaryPage(_Folder):
         # And where the record of how it compared, or of step 2's rules,
         # is not reported: their cards are still in their section (the
         # locales gone, with step 11 not reported: on_machines_unreported).
-        step2 = "Which locales' sort rules changed (step 2)"
+        step2 = ("Sort rule changes in glibc's locale files (likely "
+                 'cause, not measured)')
         for part, kinds in (
                 ('compared', (('collation_version_same',
                                'How this was compared'),)),
@@ -8301,7 +8366,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (99, 436, 2113))
+        self.assertEqual((len(kinds), len(seen), cases), (101, 449, 2171))
 
 
 if __name__ == '__main__':
