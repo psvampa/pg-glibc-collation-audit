@@ -73,6 +73,12 @@ import report_data
 
 esc = html.escape
 
+# The titles of the two sections on sort order: what the machines
+# measured, and what changed in the rules of the locale files, which
+# explains a change and does not measure one (Pablo, 2026-11-29).
+CHANGED_TITLE = 'Locales that sort differently (measured on both machines)'
+RULES_TITLE = "Sort rule changes in glibc's locale files (likely cause, not measured)"
+
 
 def mark(path, value, tag='span', cls=''):
     """A value of the data file, marked with its place."""
@@ -475,8 +481,8 @@ def nv_html(r, entry):
             '<div class="card nd-card"><b>NOT SETTLED in part</b>: '
             + esc(', '.join(x['locales'])) + ' &mdash; '
             + esc('; '.join(unsettled(x)))
-            + '. <span class="hint">Open the group under Locales whose '
-            'sort order changed.</span></div>'))
+            + '. <span class="hint">Open the group under Locales that '
+            'sort differently.</span></div>'))
     if kind == 'sql':
         return part('nv:not checked#' + path.rsplit('#', 1)[1], label(
             'nv not checked',
@@ -657,8 +663,8 @@ def unread_note(r):
         + " of a machine's locale sources "
         + ('was' if one else 'were') + ' not read, so '
         + ('it is' if one else 'they are')
-        + " in neither list: see Which locales' sort rules changed"
-        ' (step 2).</p>'
+        + " in neither list: see Sort rule changes in glibc's locale "
+        'files.</p>'
     )
 
 
@@ -1462,16 +1468,16 @@ def changed_order(r):
     the run does not know: step 11 not run or not reported, its findings
     not reported."""
     s11 = r['step11']
-    out = ['<details class="sec" open><summary><h2>Locales whose sort order '
-           'changed</h2></summary><div class="secb">']
+    out = ['<details class="sec" open><summary><h2>'
+           + esc(CHANGED_TITLE) + '</h2></summary><div class="secb">']
     if s11['state'] != 'reported':
         out.append(part('changed:nd:step11', not_done(
             s11['state'], 'step11', why_of('step11', s11))))
         out.append(part('changed:not run hint', fixed(
             'changed not run', 'Only the measurements of the '
                          'two machines show which locales sort differently. '
-                         "Which locales' sort rules changed is in the next "
-                         'section.', 'p', 'hint')))
+                         "The sort rule changes in glibc's locale files are "
+                         'in the next section.', 'p', 'hint')))
     elif s11['findings']['state'] != 'reported':
         fi = s11['findings']
         out.append(part('changed:nd:step11/findings', not_done(
@@ -1554,19 +1560,20 @@ def rules_row(r, i, d):
 
 def sources(r):
     """What step 2 found of the sort rules in each locale's sources, under
-    the text's title for it, in the words it prints them: its totals (and,
-    in the page's own words, what their "not compared" counts), what it
-    does not compare and that of its comparison of the character sets
-    only its warnings are on this page, each group of locales whose rules
-    differ with the characters of the changed rules, and the entries of a
-    machine's sources it did not read, each with its reason; or its state
-    and reason where it compared nothing or its record is not reported;
+    the page's title for it (RULES_TITLE), in the words it prints them: its
+    totals (and, in the page's own words, what their "not compared"
+    counts), what it does not compare and that of its comparison of the
+    character sets only its warnings are on this page, each group of
+    locales whose rules differ with the characters of the changed rules,
+    and the entries of a machine's sources it did not read, each with its
+    reason; or its state and reason where it compared nothing or its
+    record is not reported;
     and the cards of its warnings of class "change". Its totals, what they
     count as not compared, its groups and its entries not read are parts
     of kind s2:... with their place, each said whole."""
     ru = r['step2']['rules']
-    out = ['<details class="sec" open><summary><h2>Which locales&#x27; '
-           'sort rules changed (step 2)</h2></summary><div class="secb">']
+    out = ['<details class="sec" open><summary><h2>'
+           + esc(RULES_TITLE) + '</h2></summary><div class="secb">']
     if ru['state'] != 'reported':
         out.append(part('s2:nd:step2/rules', not_done(
             ru['state'], 'step2/rules', why_of('step2/rules', ru))))

@@ -1187,17 +1187,11 @@ def page_group_said(r, i):
     return _tree_words(tree), folds
 
 
-def _step2_title():
-    """The title the text gives step 2 (audit.sh's banner), which the
-    summary page's section repeats with "(step 2)"."""
-    with open(os.path.join(REPO_ROOT, 'audit.sh'), encoding='utf-8') as f:
-        got = re.findall(r'^banner "STEP 2  (.+)"$', f.read(), re.M)
-    if len(got) != 1:
-        raise AssertionError(f"audit.sh's banner of step 2: {got!r}")
-    return got[0] + ' (step 2)'
-
-
-STEP2_SECTION = _step2_title()
+# The title of the page's section on step 2's rules: what changed in the
+# rules of the locale files, which explains a change and does not measure
+# one (Pablo, 2026-11-29); in this check's own words, not report_html's.
+STEP2_SECTION = ("Sort rule changes in glibc's locale files (likely cause, "
+                 'not measured)')
 # The tags a summary page is written with (report_html): any other could
 # keep words from a reader (a <template>, a <dialog> not open, a
 # <noscript>) while the check reads them.
@@ -1208,7 +1202,7 @@ PAGE_TAGS = {'b', 'body', 'code', 'details', 'div', 'h1', 'h2', 'h3', 'h4',
 # each list said empty (data-e) sits in: the section whose <details>
 # holds it, None above every section.
 _ADDED = 'Locales added and removed'
-_CHANGED = 'Locales whose sort order changed'
+_CHANGED = 'Locales that sort differently (measured on both machines)'
 _NV = 'Not verified'
 _HOW = 'How this was compared'
 _CONFIRM = 'Confirm in PostgreSQL'
@@ -2190,8 +2184,8 @@ def page_nv_called_for(r):
                     _e('b', 'NOT SETTLED in part'),
                     ': ' + ', '.join(g['locales']) + ' \u2014 '
                     + '; '.join(gaps) + '.',
-                    _e('span', 'Open the group under Locales whose sort '
-                       'order changed.', c='hint'))))
+                    _e('span', 'Open the group under Locales that sort '
+                       'differently.', c='hint'))))
     for p in nc_cards:
         out.append((f'card:{p}', _e(
             'details', _e('summary', _e('span', p=p + '/title')),
@@ -2498,8 +2492,8 @@ def parts_called_for(r):
         'entry' if one else 'entries', "of a machine's locale sources",
         'was' if one else 'were', 'not read, so',
         'it is' if one else 'they are',
-        "in neither list: see Which locales' sort rules changed (step "
-        '2).')), c='hint') if unread else None
+        "in neither list: see Sort rule changes in glibc's locale "
+        'files.')), c='hint') if unread else None
     gone_head = _e('h4', 'Gone at', _e('span', p='pair/new'))
     if rm['state'] != 'reported':
         add('added:gone', sec, _e('div', gone_head,
@@ -2539,7 +2533,7 @@ def parts_called_for(r):
             _e('p', _e('span', p='run/old_class'),
                p='step2/rules/added/state', c='hint')
             if ru['added']['state'] == 'notice' else None))
-    # Locales whose sort order changed.
+    # Locales that sort differently (measured on both machines).
     sec = _CHANGED
 
     def file_line(words, rule, place, rec):
@@ -2576,8 +2570,8 @@ def parts_called_for(r):
         add('changed:nd:step11', sec, _nd_box(r, 'step11'))
         add('changed:not run hint', sec, _e(
             'p', 'Only the measurements of the two machines show which '
-            "locales sort differently. Which locales' sort rules changed is "
-            'in the next section.', c='hint'))
+            "locales sort differently. The sort rule changes in glibc's "
+            'locale files are in the next section.', c='hint'))
     elif s11['findings']['state'] != 'reported':
         add('changed:nd:step11/findings', sec,
             _nd_box(r, 'step11/findings'))
@@ -2908,7 +2902,7 @@ def report_page_held(path, r):
       data's order, in their section, each saying, blanks collapsed,
       exactly the words page_rules_said rebuilds from the data.
     - The seven sections are there, once each, in the page's order, each
-      open; step 2's under the text's own title for it (audit.sh), with
+      open; step 2's under its own title (STEP2_SECTION), with
       nothing folded inside it but a warning's card. A part's section is
       the one whose <details>
       holds it; each sentence said whole, label and list said empty sits
@@ -3293,7 +3287,7 @@ def report_page_held(path, r):
         fail(f'{p.stack[-1]["tag"]} never closed')
     # Every section, once, in its order: "is in the next section" says
     # where step 2's is.
-    order = ['Locales added and removed', 'Locales whose sort order changed',
+    order = ['Locales added and removed', _CHANGED,
              STEP2_SECTION, _OTHER, 'Not verified', 'How this was compared',
              'Confirm in PostgreSQL']
     if p.sections != order:
@@ -3333,7 +3327,7 @@ def report_page_held(path, r):
         "\u2014 a machine's file made both sides read their upstream tags; "
         'why is under Not verified', ', and its metadata gives',
         'this reads', 'test(s)', 'also, in PostgreSQL:',
-        'Locales whose sort order changed', STEP2_SECTION, _OTHER}
+        _CHANGED, STEP2_SECTION, _OTHER}
     for d in p.loose:
         d = re.sub(r'\s+', ' ', d).strip()
         if d and d not in loose_words:
@@ -3736,7 +3730,7 @@ def report_page_held(path, r):
     if got != list(range(len(groups))):
         fail(f'groups shown {got}, the data gives {len(groups)} in order')
     for n in p.groups:
-        if n['section'] != 'Locales whose sort order changed':
+        if n['section'] != _CHANGED:
             fail(f'group {n["a"]["data-grp"]} shown under {n["section"]!r}')
         said = re.sub(r'\s+', ' ', text(n)).strip()
         want, folds = page_group_said(r, int(n['a']['data-grp']))
@@ -3808,8 +3802,9 @@ def report_page_held(path, r):
         'other step0': "the machines' files", 'other step1': 'the two sides',
         'other step2': 'step 2', 'other step11': 'step 11',
         'changed not run': 'Only the measurements of the two machines show '
-                           "which locales sort differently. Which locales' "
-                           'sort rules changed is in the next section.',
+                           'which locales sort differently. The sort rule '
+                           "changes in glibc's locale files are in the next "
+                           'section.',
         'step2 not here': __import__('filter_lc_collate_changes')
                           .CODE_NOT_COMPARED_HERE + "; of step 2's "
                           'comparison of the character sets, only its '
@@ -3886,7 +3881,7 @@ def report_page_held(path, r):
     if s11['state'] != 'reported':
         states += [('step11/state', s) for s in
                    (None, 'Locales added and removed',
-                    'Locales whose sort order changed', 'Not verified',
+                    _CHANGED, 'Not verified',
                     'Confirm in PostgreSQL')]
     else:
         if counts.get('state') != 'reported':
@@ -3894,11 +3889,9 @@ def report_page_held(path, r):
         if s11['sql']['state'] != 'reported':
             states.append(('step11/sql/state', 'Confirm in PostgreSQL'))
         if s11['findings']['state'] != 'reported':
-            states.append(('step11/findings/state',
-                           'Locales whose sort order changed'))
+            states.append(('step11/findings/state', _CHANGED))
         elif groups and s11['characters']['state'] != 'reported':
-            states.append(('step11/characters/state',
-                           'Locales whose sort order changed'))
+            states.append(('step11/characters/state', _CHANGED))
     for st in ('step0', 'step1', 'step2', 'step11'):
         if r['warnings'][st]['state'] == 'not reported':
             states.append((f'warnings/{st}/state', 'Not verified'))
