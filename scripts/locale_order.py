@@ -5119,6 +5119,16 @@ class Naming:
         c = self.names.code_point(s)
         return f'U+{c:04X}' if c is not None else self.bytes_of(s)
 
+    def text_of(self, s):
+        """A text of one or several characters, such as a test text read
+        from the sort tables: its code points ('U+00DC U+0057', as
+        SEVERAL_CHARACTERS says), or its bytes where they cannot be read
+        as characters (Names.points)."""
+        p = self.names.points(s)
+        if p is None:
+            return self.bytes_of(s)
+        return ' '.join(f'U+{c:04X}' for c in p)
+
     def glyph_of(self, s):
         """The character itself where it can be printed, else token_of."""
         c = self.names.code_point(s)
@@ -5296,6 +5306,12 @@ def report_lines(text, indent):
         break_on_hyphens=False, break_long_words=False)]
 
 
+# How many levels of a sort table step 11 names, from 1 (RELATION_WORDS'
+# 'table k'): as many as any locale has on the RHEL 8, 9 and 10 machines
+# this project measured. glibc takes up to 32 (ld-collate.c:1572
+# @glibc-2.34); a locale whose table has more on a machine is not
+# measured (table_levels_over).
+TABLE_LEVELS = 4
 RELATION_WORDS = {
     'not at all': 'not at all (the bytes decide)',
     'told apart': 'told apart',
@@ -5303,7 +5319,28 @@ RELATION_WORDS = {
        + ('a letter', 'an accent', 'case')[k] for k in range(3)},
     **{' or '.join(LEVEL_NAMES[a:b + 1]): ' or '.join(
         ('as different letters', 'like an accent', 'by case')[a:b + 1])
-       for a in range(3) for b in range(a, 3)}}
+       for a in range(3) for b in range(a, 3)},
+    # Read from the sort tables (table_state): the level, from 1, glibc
+    # tells the two strings apart at, and whether one is the beginning of
+    # the other there; a machine that compares bytes.
+    **{f'table {k}': f'at level {k}'
+       for k in range(1, TABLE_LEVELS + 1)},
+    **{f'table {k} start': f'at level {k}, one the beginning of the other'
+       for k in range(1, TABLE_LEVELS + 1)},
+    'bytes': 'by their bytes',
+    'bytes start': 'by their bytes, one the beginning of the other'}
+# A pair read the same on both machines whose test text sorts differently
+# (table_witness: text after or before them, or each beside the other).
+SAME_WORDS = 'the same on both machines'
+AFTER_WORDS = 'but text beside them sorts them differently'
+# A pair told apart the same way on both machines that text beside it
+# may sort otherwise (table_read_alike, table_turn_reaches), for which
+# no test text was found.
+READ_OTHERWISE = ('glibc compares the levels up to the one that tells them '
+                  'apart in another direction or by position on one '
+                  'machine, or splits them otherwise, or compares one of '
+                  'those levels from the end, and no test text found '
+                  'sorts them differently')
 
 
 def relation_state(rel, levels):
@@ -5387,7 +5424,8 @@ def test_bytes(x, y, before, now, probes, levels, strings):
 
 MEASURED = {'both': 'on both machines',
             'old': 'on the old machine; the new one by the characters between',
-            'new': 'on the new machine; the old one by the characters between'}
+            'new': 'on the new machine; the old one by the characters between',
+            'table': "read from both machines' sort tables"}
 
 
 # --- what a comparison found, and how each output prints it -------------------
@@ -5403,17 +5441,26 @@ MEASURED = {'both': 'on both machines',
 # the comparison that could say less than the report.
 
 
-def locale_findings(old, new, o, n, naming):
+def locale_findings(old, new, o, n, naming, tables=None, route=None):
     """[(kind, data)]: what changed between two measurements of a locale, in
     the order the report prints it, each data with the Naming its strings
     are named through.
 
     What moved and how many strings sort differently against another are
     found when the order changed; how pairs of strings are told apart,
-    when the records or the order changed. A pair the measurement cannot
-    decide is a finding of its own, never dropped: the locale changed either
-    way, and a reader of the list must know it is not the whole of what may
-    differ.
+    when the records or the order changed. A pair neither the measurement
+    nor the sort tables can decide is a finding of its own, never dropped:
+    the locale changed either way, and a reader of the list must know it
+    is not the whole of what may differ.
+
+    TABLES is table_gate's answer for the locale's group: read from the
+    two sort tables (table_pair_changes), or why not, which a line says
+    ('not from tables') before the pairs are compared as before by the
+    measured test pairs; never for 'code', which the run says once. None:
+    no answer was asked (a caller that compares no tables), as before.
+    ROUTE, a list where given, gets how the pairs were compared:
+    'tables', 'measured' (the line says why) or 'run' (the run's `!!`
+    says why, 'code'), from where it is decided here.
     """
     strings = strings_of(old, o['corpus'])
     old_seq = unpacked(old, 'order', o['order'], o['chars'], strings=strings)
@@ -5441,6 +5488,30 @@ def locale_findings(old, new, o, n, naming):
                                    'all': len(flagged) == len(old_seq),
                                    'runs': naming.runs(flagged),
                                    'naming': naming}))
+    unfit = tables if isinstance(tables, TableUnfit) else None
+    if isinstance(tables, tuple):
+        try:
+            changes, undecided, otherwise = table_pair_changes(
+                old_seq, new_seq, moves, tables[1], tables[2], strings[0],
+                o['codeset'], tables[3],
+                unpacked(old, 'pair', o['pairs'], probes=o['probes']),
+                unpacked(new, 'pair', n['pairs'], probes=n['probes']))
+        except TableUnfit as x:
+            unfit = x
+        else:
+            if route is not None:
+                route.append('tables')
+            return found + table_findings(
+                changes, undecided, otherwise, old_seq, new_seq, moves,
+                moved,
+                None if same_order else kept, naming)
+    if unfit is not None and unfit.key != 'code':
+        found.append(('not from tables', {
+            'unfit': unfit, 'text': table_unfit_text(unfit, naming),
+            'naming': naming}))
+    if route is not None:
+        route.append('run' if unfit is not None and unfit.key == 'code'
+                     else 'measured')
     probes_differ = o['probes'] != n['probes']
     if probes_differ:
         found.append(('probes changed', {'before': o['probes'],
@@ -5500,21 +5571,81 @@ def locale_findings(old, new, o, n, naming):
     return found
 
 
+def table_findings(changes, undecided, otherwise, old_seq, new_seq, moves,
+                   moved, kept, naming):
+    """locale_findings' told apart, did not move, undecided and read
+    otherwise of pairs read from the sort tables (table_pair_changes'
+    runs, undecided and otherwise)."""
+    found = []
+    count = sum(r[2] - r[1] + 1 for r in changes)
+    if count:
+        chains = []
+        for side, first, last, before, now, w in changes:
+            seq = new_seq if side == 'new' else old_seq
+            t = tb = None
+            if w is not None:
+                a, b, so, sn = w
+                sg = '<>'
+                t = (naming.text_of(a), naming.text_of(b),
+                     sg[so > 0], sg[sn > 0])
+                tb = ((a,), (b,), sg[so > 0], sg[sn > 0])
+            chains.append((naming.chain_runs(seq[first:last + 2]), before,
+                           now, t, tb, side))
+        pairs = None
+        if count <= LIST_LIMIT:
+            pairs = [(seq[i], seq[i + 1], before, now)
+                     for side, first, last, before, now, w in changes
+                     for seq in [new_seq if side == 'new' else old_seq]
+                     for i in range(first, last + 1)]
+        found.append(('told apart', {'count': count, 'pairs': pairs,
+                                     'chains': chains, 'levels': None,
+                                     'table': True, 'naming': naming}))
+        if moved:
+            old_at = moves[1]
+            named = bytearray(len(old_seq))
+            for side, first, last, b_, n_, w in changes:
+                if side == 'new':
+                    for i in range(first, last + 2):
+                        named[old_at[i]] = 1
+                else:
+                    named[first:last + 2] = ONE * (last - first + 2)
+            still = list(itertools.compress(
+                old_seq, bytes(map(operator.and_, named, kept))))
+            if still:
+                found.append(('did not move', {'still': still,
+                                               'runs': naming.runs(still),
+                                               'naming': naming}))
+    if undecided:
+        found.append(('undecided', {'pairs': undecided, 'naming': naming,
+                                    'table': True}))
+    if otherwise:
+        found.append(('read otherwise', {'pairs': otherwise,
+                                         'naming': naming}))
+    return found
+
+
 def change_data(found, naming, probes):
     """[{'kind', ...}]: the data of a locale's findings (locale_findings), in
     their order, each added to its finding as 'data', which its printers
     read (the strings are named through NAMING). Moved, reversed and did
     not move get how many strings each holds, of them characters and other
-    strings (Names.other), and their runs; undecided its pairs; each string
-    as string_token names it, and moved and did not move how the report
-    lists them (LIST_LIMIT). Probes changed gets each machine's probe pairs
+    strings (Names.other), and their runs; undecided its pairs and why (the
+    measurement cannot decide them, or each is the beginning of the other
+    on both sort tables); read otherwise its pairs; each string as
+    string_token names it, and moved and did not move how the report
+    lists them (LIST_LIMIT). Not from tables gets why the pairs were not
+    read from the sort tables (its TableUnfit's key) and the words its
+    line prints. Probes changed gets each machine's probe pairs
     (probe_data); left out the levels compared and those left out; told
     apart how many pairs, the levels compared, the pairs where the report
     lists them (LIST_LIMIT), and every chain of neighbours with how it was
     told apart before and now (relation_state), the machine it was measured
     on and its test pair (test_level, from PROBES, the old machine's: the
     pairs it is taken from are written once, the old machine's probe_data),
-    or 'none' where no level compared shows the change."""
+    or 'none' where no level compared shows the change. Read from the
+    sort tables, told apart compares ['table'], each chain's before and
+    now are table_state's, it is measured 'table', and its test is the
+    text table_witness found, at level 'table', or 'none'."""
     names = naming.names
 
     def split(elements):
@@ -5543,7 +5674,13 @@ def change_data(found, naming, probes):
                  else 'too many'}
         elif kind == 'undecided':
             x = {'kind': kind, 'count': len(d['pairs']),
+                 'pairs': runs(d['pairs']),
+                 'why': 'start on both' if d.get('table') else 'measured'}
+        elif kind == 'read otherwise':
+            x = {'kind': kind, 'count': len(d['pairs']),
                  'pairs': runs(d['pairs'])}
+        elif kind == 'not from tables':
+            x = {'kind': kind, 'why': d['unfit'].key, 'text': d['text']}
         elif kind == 'probes changed':
             x = {'kind': kind, 'before': probe_data(d['before'], names),
                  'now': probe_data(d['now'], names)}
@@ -5551,6 +5688,21 @@ def change_data(found, naming, probes):
             x = {'kind': kind,
                  'compared': [LEVEL_NAMES[k] for k in d['levels']],
                  'left_out': [LEVEL_NAMES[k] for k in d['left_out']]}
+        elif kind == 'told apart' and d.get('table'):
+            chains = [{'runs': runs(chain), 'before': before, 'now': now,
+                       'measured': 'table',
+                       'test': ({'state': 'none'} if t is None else
+                                {'state': 'pair', 'level': 'table',
+                                 'before': t[2], 'now': t[3]})}
+                      for chain, before, now, t, tb, side in d['chains']]
+            x = {'kind': kind, 'count': d['count'], 'compared': ['table'],
+                 'probes': probe_data(probes, names),
+                 'listed': 'too many' if d['pairs'] is None else 'each',
+                 'pairs': [{'strings': [string_token(names, a),
+                                        string_token(names, b)],
+                            'before': before, 'now': now}
+                           for a, b, before, now in d['pairs'] or []],
+                 'chains': chains}
         elif kind == 'told apart':
             lv = d['levels']
             chains = []
@@ -5589,10 +5741,14 @@ def names_bytes(found, naming, probes):
     11's findings, worked out from them, never from the printing. Every
     string the outputs name or count: what moved and the string each run is
     tested against, what sorts differently, what did not move, the pairs
-    no measurement decides, every string of a chain of neighbours told
-    apart differently and the two strings of the probe pair its test
-    takes (test_level), and the probe pairs that changed. describe_change
-    checks that the printing named no such string this misses."""
+    no measurement or sort table decides and those read otherwise, every
+    string of a chain of neighbours told apart differently and its test:
+    the two strings of the probe pair test_level takes or, read from the
+    sort tables, a test text that cannot be read as characters
+    (Naming.text_of), the strings the line of pairs not read from the
+    tables names (unfit_strings), and the probe pairs that changed.
+    describe_change checks that the printing named no such string this
+    misses."""
     names = naming.names
     other = names.other
 
@@ -5610,7 +5766,7 @@ def names_bytes(found, naming, probes):
         elif kind == 'did not move':
             if any(other[e] for e in d['still']):
                 return True
-        elif kind == 'undecided':
+        elif kind in ('undecided', 'read otherwise'):
             if any(other[a] or other[b] for a, b in d['pairs']):
                 return True
         elif kind == 'probes changed':
@@ -5620,10 +5776,20 @@ def names_bytes(found, naming, probes):
                             not_char(bytes.fromhex(h))
                             for h in token[:-1].split('.')):
                         return True
+        elif kind == 'not from tables':
+            if any(other[e] for e in unfit_strings(d['unfit'])):
+                return True
         elif kind == 'told apart':
             for chain, before, now, t, tb, side in d['chains']:
                 if any(other[e] for run in chain for e in run):
                     return True
+                if d.get('table'):
+                    # A test text is named by its bytes only where it
+                    # cannot be read as characters (Naming.text_of).
+                    if t is not None and (names.points(tb[0][0]) is None
+                                          or names.points(tb[1][0]) is None):
+                        return True
+                    continue
                 got = test_level(before, now, probes, d['levels'])
                 if got is not None and (not_char(got[0]) or not_char(got[1])):
                     return True
@@ -5778,23 +5944,30 @@ def told_apart_lines(d):
             + [line for (a, b, b_, n_), p in zip(d['pairs'], x['pairs'])
                for line in report_lines(
                 f'{nm.short(a).replace(" ", chr(0))} and '
-                f'{nm.short(b).replace(" ", chr(0))}: before '
-                f'{RELATION_WORDS[p["before"]]}, now '
-                f'{RELATION_WORDS[p["now"]]}', '  ')])
+                f'{nm.short(b).replace(" ", chr(0))}: '
+                + (f'{SAME_WORDS} ({RELATION_WORDS[p["now"]]}), {AFTER_WORDS}'
+                   if p['before'] == p['now'] else
+                   f'before {RELATION_WORDS[p["before"]]}, now '
+                   f'{RELATION_WORDS[p["now"]]}'), '  ')])
 
 
 def told_apart_brief(d):
     nm, x = d['naming'], d['data']
     if x['listed'] == 'too many':
         return [f'{x["count"]:,} pairs told apart differently']
+    # Each name's blanks held, so that wrapped() never cuts a character
+    # from its "(U+...)" (16.337).
     return [f'{x["count"]} pair(s) told apart differently: '
-            + ', '.join(f'{nm.short(a)} and {nm.short(b)}'
+            + ', '.join(f'{nm.short(a).replace(" ", chr(0))} and '
+                        f'{nm.short(b).replace(" ", chr(0))}'
                         for a, b, b_, n_ in d['pairs'])]
 
 
 def told_apart_rows(d):
-    """A chain of neighbours told apart differently, with the test pair of
-    its first two strings where a level compared shows the change."""
+    """A chain of neighbours told apart differently, with its test where
+    it has one: the test pair of its first two strings where a level
+    compared shows the change, or, read from the sort tables, the test
+    text table_witness found."""
     rows, nm = [], d['naming']
     if len(d['chains']) != len(d['data']['chains']):
         raise LookupError('told apart has its chains otherwise than its '
@@ -5802,8 +5975,10 @@ def told_apart_rows(d):
     for (runs, b_, n_, t, tb, s_), c in zip(d['chains'], d['data']['chains']):
         tested = c['test']['state'] == 'pair'
         rows.append(('told apart differently', nm.runs_text(runs),
-                     f'{RELATION_WORDS[c["before"]]} -> '
-                     f'{RELATION_WORDS[c["now"]]}',
+                     (f'{SAME_WORDS} ({RELATION_WORDS[c["now"]]}), '
+                      f'{AFTER_WORDS}' if c['before'] == c['now'] else
+                      f'{RELATION_WORDS[c["before"]]} -> '
+                      f'{RELATION_WORDS[c["now"]]}'),
                      ' / '.join(t[:2]) if tested else '-',
                      c['test']['before'] if tested else '-',
                      c['test']['now'] if tested else '-',
@@ -5812,16 +5987,24 @@ def told_apart_rows(d):
 
 
 def told_apart_sql(d):
-    """A test per chain whose change a level compared shows (told_apart_
-    rows' pair, in bytes); the others counted."""
+    """A test per chain that has one (told_apart_rows' test, in bytes):
+    the test pair a level compared shows, labelled by the machine(s)
+    it was measured on ('old', 'new' or 'both'), or the test text read
+    from the sort tables, labelled 'table'; the others counted."""
     tests, none = [], 0
     for runs, before, now, t, tb, side in d['chains']:
         if tb is None:
             none += 1
         else:
-            tests.append(('test',) + tb + (side,))
+            # A test read from both tables is the tables' answer, not a
+            # measurement of either machine.
+            tests.append(('test',) + tb + ('table' if d.get('table')
+                                            else side,))
     if none:
         tests.append(('untested', none, 'chain(s) of neighbours told apart '
+                      'differently for which no test text was found'
+                      if d.get('table') else
+                      'chain(s) of neighbours told apart '
                       'differently at no level a measured pair compares'))
     return tests
 
@@ -5855,12 +6038,21 @@ def still_sql(d):
 
 
 def undecided_lines(d):
+    if d.get('table'):
+        return report_lines(f'{d["data"]["count"]:,} more pair(s) may be '
+                            'told apart differently once text follows them: '
+                            'on both machines one sorts as the beginning of '
+                            'the other, and no test text found sorts them '
+                            'differently', '')
     return report_lines(f'{d["data"]["count"]:,} more pair(s) may be told '
                         'apart differently; what was measured cannot '
                         'decide', '')
 
 
 def undecided_brief(d):
+    if d.get('table'):
+        return [f'{d["data"]["count"]:,} more pair(s) the sort tables cannot '
+                'decide']
     return [f'{d["data"]["count"]:,} more pair(s) the measurement cannot '
             'decide']
 
@@ -5874,8 +6066,52 @@ def undecided_rows(d):
 
 
 def undecided_sql(d):
+    if d.get('table'):
+        return [('untested', len(d['pairs']), 'pair(s) of neighbours the '
+                 'sort tables cannot decide')]
     return [('untested', len(d['pairs']), 'pair(s) of neighbours the '
              'measurement cannot decide')]
+
+
+def otherwise_lines(d):
+    return report_lines(f'{d["data"]["count"]:,} more pair(s) may be '
+                        'told apart differently once text goes with them: '
+                        + READ_OTHERWISE, '')
+
+
+def otherwise_brief(d):
+    return [f'{d["data"]["count"]:,} more pair(s) read otherwise, not '
+            'decided']
+
+
+def otherwise_rows(d):
+    nm = d['naming']
+    return [('not decided', f'{nm.token(x)}, {nm.token(y)}',
+             'read otherwise', '-', '-', '-', '-')
+            for x, y in d['pairs']]
+
+
+def otherwise_sql(d):
+    return [('untested', len(d['pairs']), 'pair(s) of neighbours glibc '
+             'reads otherwise in longer text, which no test text was '
+             'found to show')]
+
+
+def unfit_lines(d):
+    return report_lines(f'{NOT_FROM_TABLES}: {d["data"]["text"]}', '')
+
+
+def unfit_brief(d):
+    return [f'{NOT_FROM_TABLES}: {d["data"]["text"]}']
+
+
+def unfit_rows(d):
+    return [(NOT_FROM_TABLES, '-', d['data']['text'], '-', '-', '-', '-')]
+
+
+def unfit_sql(d):
+    # The pairs compared as before give the SQL files what they give.
+    return []
 
 
 # kind: (lines of the report, phrases of the summary, rows of the file, what
@@ -5883,6 +6119,7 @@ def undecided_sql(d):
 LOCALE_KINDS = {
     'moved': (moved_lines, moved_brief, moved_rows, moved_sql),
     'reversed': (reversed_lines, reversed_brief, reversed_rows, reversed_sql),
+    'not from tables': (unfit_lines, unfit_brief, unfit_rows, unfit_sql),
     'probes changed': (probes_lines, probes_brief, probes_rows, probes_sql),
     'left out': (left_out_lines, left_out_brief, left_out_rows, left_out_sql),
     'told apart': (told_apart_lines, told_apart_brief, told_apart_rows,
@@ -5890,6 +6127,8 @@ LOCALE_KINDS = {
     'did not move': (still_lines, still_brief, still_rows, still_sql),
     'undecided': (undecided_lines, undecided_brief, undecided_rows,
                   undecided_sql),
+    'read otherwise': (otherwise_lines, otherwise_brief, otherwise_rows,
+                       otherwise_sql),
 }
 REPORT, SUMMARY, FILE, SQL = 0, 1, 2, 3
 
@@ -5902,7 +6141,8 @@ def printer(table, kind, part):
     return table[kind][part]
 
 
-def describe_change(old, new, o, n, charmaps=None):
+def describe_change(old, new, o, n, charmaps=None, tables=None,
+                    route=None):
     """(lines, phrase, rows, others, sql, data): what changed between two
     measurements of a locale, drawn from its findings for the report, the
     summary and the characters file, in which nothing is cut short; whether
@@ -5911,10 +6151,12 @@ def describe_change(old, new, o, n, charmaps=None):
     the SQL files (confirm_groups); and its findings as data (change_data),
     which the printers read. The strings are named under the old machine's
     encoding, the one a database made there holds, with the old machine's
-    charmaps (CHARMAPS, a MachineCharmaps, or None)."""
+    charmaps (CHARMAPS, a MachineCharmaps, or None). TABLES: table_gate's
+    answer for the locale's group, ROUTE what locale_findings says of
+    it."""
     naming = Naming(names_for(strings_of(old, o['corpus'])[0], o['codeset'],
                               charmap_table(charmaps, o['codeset'])))
-    found = locale_findings(old, new, o, n, naming)
+    found = locale_findings(old, new, o, n, naming, tables, route)
     data = change_data(found, naming, o['probes'])
     others = names_bytes(found, naming, o['probes'])
     lines, brief, rows, sql = [], [], [], []
@@ -9267,6 +9509,27 @@ NO_LEVELS_BOTH = ('no levels on either machine, so glibc compares bytes on '
                   'both')
 
 
+def table_levels_over(old, new, name):
+    """[(side, levels)] of each machine whose compiled sort table of NAME
+    has more levels than step 11 names (TABLE_LEVELS), [] where none has.
+    A table not read on a side has no number there, and table_route
+    says why. Neither the table nor the measured test pairs can then
+    say how two strings are told apart below the last level named: the
+    pairs name nothing below case (relation_state)."""
+    out = []
+    for side, d in (('old', old), ('new', new)):
+        e = d['collate']['locales'].get(name)
+        if e and e['state'] == 'file' and e['nrules'] > TABLE_LEVELS:
+            out.append((side, e['nrules']))
+    return out
+
+
+def levels_why(levels):
+    """Why a locale of that many levels is not measured."""
+    return (f'its sort table has {levels} levels, more than the '
+            f'{TABLE_LEVELS} step 11 reads')
+
+
 def table_route(old, new, name):
     """(route, why) of one locale measured on both machines, by its sort
     table alone, where table_sides_why_not() is None:
@@ -9319,8 +9582,8 @@ def table_route(old, new, name):
 def table_verdicts(old, new, both, refused, changed, same, unmeasured,
                    charmaps=None):
     """compare()'s lists after the sort tables: (changed, same, unmeasured,
-    firm, by_table, findings, naming). CHARMAPS: the old machine's
-    MachineCharmaps, which TableNaming names the sequences with.
+    firm, by_table, findings, naming, (routes, code)). CHARMAPS: the old
+    machine's MachineCharmaps, which TableNaming names the sequences with.
 
     firm: the unchanged locales whose table says so, for any text.
     by_table: {locale: (why, what step 11 said, named)} of the changed
@@ -9334,7 +9597,12 @@ def table_verdicts(old, new, both, refused, changed, same, unmeasured,
     not be compared leaves the code question open, and those locales are
     not compared either (TABLE_CODE_OPEN).
     findings: the run's findings
-    'tables not compared', 'tables disagree' and 'tables only'.
+    'tables not compared', 'tables disagree', 'tables only' and 'tables not
+    used'.
+    A locale whose table has more levels than step 11 names is
+    unmeasured, its route ('not measured', [(side, levels)]).
+    The last value, (routes, code): each locale's (route, why), and
+    'differs', 'open' or None, which table_gate reads.
     naming: the TableNaming that named them, whose tests() the SQL files
     of --sql-to take.
 
@@ -9361,10 +9629,17 @@ def table_verdicts(old, new, both, refused, changed, same, unmeasured,
         elif whole:
             routes[name] = 'not compared', whole
         else:
-            routes[name] = table_route(old, new, name)
+            over = table_levels_over(old, new, name)
+            routes[name] = (('not measured', over) if over
+                            else table_route(old, new, name))
+    # A locale not measured for its levels: its own table's route, which
+    # still answers whether the two machines compare with the same code.
+    over = {name: table_route(old, new, name)
+            for name, (route, why) in routes.items()
+            if route == 'not measured'}
     naming = TableNaming(old, new, [
-        name for name, (route, why) in routes.items()
-        if route == 'changed' and why is None], charmaps)
+        name for name, (route, why) in list(routes.items())
+        + list(over.items()) if route == 'changed'], charmaps)
     named = {name: naming(name) for name, (route, why) in routes.items()
              if route == 'changed' and why is None}
     # The same table, or a record that keeps every order, and a change step
@@ -9389,6 +9664,16 @@ def table_verdicts(old, new, both, refused, changed, same, unmeasured,
                if st in ('unread', 'levels')} | {
         name for name, (route, why) in routes.items()
         if route == 'not compared' and not whole and name not in same_items}
+    # Not measured for its levels, read the same on both machines or not
+    # compared, and changed in what step 11 measured: whether the code
+    # differs is left open (TABLE_CODE_OPEN: a table step 11 cannot read
+    # whole), never cleared, and no `!!` lists it as changed.
+    for name, (route, why) in over.items():
+        st = (json.loads(naming(name)[0])['state']
+              if route == 'changed' and why is None else None)
+        if route in ('identical', 'not compared') or st in (
+                'record', 'numbering', 'unread', 'levels'):
+            unknown.add(name)
     differs = any((route == 'identical' or name in alike
                    or name in same_items) and step11[name] == 'changed'
                   for name, (route, why) in routes.items())
@@ -9396,6 +9681,11 @@ def table_verdicts(old, new, both, refused, changed, same, unmeasured,
                                  for name in routes)
     for name, (route, why) in routes.items():
         s11 = step11[name]
+        if route == 'not measured':
+            # More levels than step 11 names: not measured, whatever
+            # its table or step 11's pairs say (table_levels_over).
+            lists['unmeasured'].append(name)
+            continue
         if (differs or unsure) and route == 'identical' and s11 != 'changed':
             route, why = 'not compared', (TABLE_CODE_DIFFERS if differs
                                           else TABLE_CODE_OPEN)
@@ -9427,8 +9717,15 @@ def table_verdicts(old, new, both, refused, changed, same, unmeasured,
         findings.append(('tables disagree', {'names': disagree}))
     if only:
         findings.append(('tables only', {'names': only}))
+    # Whether the two machines may compare with different code: then no
+    # pair is read from the tables either (table_gate), and the run says so
+    # once, under the line that says why ('tables disagree', which every
+    # locale of `differs` is in, and those that compare bytes on both).
+    code = 'differs' if disagree else 'open' if unsure else None
+    if code:
+        findings.append(('tables not used', {'code': code}))
     return (lists['changed'], lists['same'], lists['unmeasured'], firm,
-            by_table, findings, naming)
+            by_table, findings, naming, (routes, code))
 
 
 # What step 11 said of a locale whose table changed (TABLE_SAID), why a
@@ -9675,7 +9972,12 @@ class TableNaming:
         self.parsed = {}
         self.named = {}
         self.seqs = {}      # (o, n, table_sequences) by naming()'s key
-        self.wanted = [{d['collate']['locales'][n]['table'] for n in names}
+        self.relating = {}  # (side, table): TableRelations
+        # The tables of NAMES that a record holds (a machine that compares
+        # bytes has none to open).
+        self.wanted = [{e['table'] for n in names
+                        for e in [d['collate']['locales'].get(n)]
+                        if e and e['state'] == 'file' and e['nrules']}
                        for d in self.sides]
 
     def check(self, side, name):
@@ -9787,6 +10089,31 @@ class TableNaming:
                  else [])
         return tests, total - len(tests)
 
+    def relations(self, side, name):
+        """TableRelations of NAME's table on SIDE (0, 1): none to read on
+        a machine that compares bytes (built in, or a table of no levels);
+        else its record, after its control (record()), or CollateUnread."""
+        e = self.sides[side]['collate']['locales'][name]
+        if e['state'] == 'builtin' or not e['nrules']:
+            return TableRelations(None)
+        key = (side, e['table'])
+        got = self.relating.get(key)
+        if got is None:
+            got = self.relating[key] = TableRelations(self.record(side, name))
+        return got
+
+    def changed_sequences(self, name):
+        """The sequences NAME's tables name as changed (marked, or in one
+        record only), or None where nothing named them."""
+        a, b = (d['collate']['locales'][name] for d in self.sides)
+        codeset = self.sides[0]['locales'][name].get('codeset')
+        got = self.seqs.get((a.get('table'), a.get('nrules'), b.get('table'),
+                             b.get('nrules'), (codeset,)))
+        if got is None:
+            return None
+        marked, only_old, only_new, flips = got[2]
+        return set(marked) | set(only_old) | set(only_new)
+
 
 def table_sequences(o, n):
     """(marked, only_old, only_new, flips) of two parsed records of the same
@@ -9897,6 +10224,811 @@ class TableKeys:
         key."""
         ka, kb = self.key(a), self.key(b)
         return (ka > kb) - (ka < kb)
+
+
+# ------- step 11's pairs read from the two machines' sort tables (25.1)
+#
+# Where both machines' records of a changed locale's table can be read,
+# each pair of neighbours (in either machine's order) is read in each
+# record: the first level at which glibc's weights of the two strings
+# differ, how they sort there, and whether one's weights there are the
+# beginning of the other's. A pair whose reading differs between the
+# machines is told apart differently; one whose reading is the same,
+# where neither is the beginning of the other, glibc reads both strings
+# alike on the two machines (table_read_alike) and neither reaches a
+# level the two records may read in different directions
+# (table_turn_reaches), is unchanged, as is a tie on both; any other
+# read the same is decided only by a test text that sorts differently,
+# and without one is undecided (one the beginning of the other) or read
+# otherwise. Where
+# a locale's table was not compared or its record cannot be had, its
+# locales use more than one table on a machine, a reading contradicts
+# what the machine measured, or a string is not made of a record's
+# sequences, the group's pairs are compared as before, by the measured
+# test pairs, and the group's line says why; where the two machines may
+# compare with different code, every group's are, and the run says why
+# once (table_gate, table_pair_changes, TABLE_UNFIT).
+#
+# strcoll over a stored record: get_next_seq and do_compare are the
+# pesos-completos study's port of strcoll_l.c:64-368@2.39 (checked against
+# every stored answer of the three machines and 9.6 M strings judged on the
+# nodes, 0 wrong). A sequence's place is handed as (element, offset), never
+# packed into one number, so no record is too large for it.
+
+_TR_MAXU = (1 << 64) - 1
+
+
+class _TRSeq:
+    __slots__ = ('len', 'val', 'idxmax', 'idxcnt', 'backw', 'backw_stop',
+                 'us', 'rule', 'idx', 'save_idx', 'back_us', 'fi', 'n',
+                 'W', 'R')
+
+    def __init__(self, n, fi, W, R):
+        self.fi, self.n, self.W, self.R = fi, n, W, R
+        self.len = self.idxmax = self.rule = self.val = 0
+        self.save_idx = self.back_us = None
+
+
+def _tr_get_next_seq(seq, pass_, nrules):
+    W, rulesets = seq.W, seq.R
+    fi, n = seq.fi, seq.n
+    val = seq.val = 0
+    len_ = seq.len
+    backw_stop, backw = seq.backw_stop, seq.backw
+    idxcnt, idxmax, idx, us = seq.idxcnt, seq.idxmax, seq.idx, seq.us
+    while len_ == 0:
+        val += 1
+        if backw_stop != _TR_MAXU:
+            if backw == backw_stop:
+                if idxcnt < idxmax:
+                    idx = seq.save_idx
+                    backw_stop = _TR_MAXU
+                else:
+                    idx = 0
+                    break
+            else:
+                i = backw_stop
+                us = seq.back_us
+                while i < backw:
+                    _rule, idx, us = fi(us)
+                    i += 1
+                backw -= 1
+                us = seq.us
+        else:
+            backw_stop = idxmax
+            prev_idx = idx
+            while us < n:
+                rule, idx_, us = fi(us)
+                prev_idx = idx
+                idx = idx_
+                idxcnt = idxmax
+                idxmax += 1
+                if idxcnt == 0:
+                    seq.rule = rule
+                if (rulesets[rule * nrules + pass_] & 2) == 0:
+                    break
+                idxcnt += 1
+            if backw_stop >= idxcnt:
+                if idxcnt == idxmax or backw_stop > idxcnt:
+                    break
+                backw_stop = _TR_MAXU
+            else:
+                seq.back_us = seq.us
+                seq.us = us
+                backw = idxcnt
+                if idxmax > idxcnt:
+                    backw -= 1
+                    seq.save_idx = idx
+                    idx = prev_idx
+                if backw > backw_stop:
+                    backw -= 1
+        len_ = W[idx]
+        idx += 1
+        for _ in range(pass_):
+            idx += len_
+            len_ = W[idx]
+            idx += 1
+    seq.val, seq.len = val, len_
+    seq.backw_stop, seq.backw = backw_stop, backw
+    seq.idxcnt, seq.idxmax, seq.us, seq.idx = idxcnt, idxmax, us, idx
+
+
+def _tr_do_compare(q1, q2, position):
+    W1, W2 = q1.W, q2.W
+    l1, l2, i1, i2 = q1.len, q2.len, q1.idx, q2.idx
+    result = 0
+    if position and q1.val != q2.val:
+        result = 1 if q1.val > q2.val else -1
+    else:
+        while True:
+            if W1[i1] != W2[i2]:
+                result = W1[i1] - W2[i2]
+                break
+            i1 += 1
+            i2 += 1
+            l1 -= 1
+            l2 -= 1
+            if not (l1 > 0 and l2 > 0):
+                if position and l1 != l2:
+                    result = l1 - l2
+                break
+    q1.len, q2.len, q1.idx, q2.idx = l1, l2, i1, i2
+    return result
+
+
+class TableUnread(ValueError):
+    """A string a record cannot read: not made of its sequences."""
+
+    def __init__(self, text):
+        ValueError.__init__(self, text)
+        self.text = text
+
+
+class TableUnfit(Exception):
+    """Why a group's pairs are not read from the sort tables: KEY, one of
+    TABLE_UNFIT, and the values its words take (table_unfit_text)."""
+
+    def __init__(self, key, *values):
+        if key not in TABLE_UNFIT:
+            raise LookupError(f'no words for a table unfit as {key!r}')
+        Exception.__init__(self, key, *values)
+        self.key, self.values = key, values
+
+
+# Why a group's pairs are compared by the measured test pairs, not by the
+# sort tables; 'code' holds for the whole run and is said once, as its `!!`
+# (tables_not_used_lines), never on a group.
+TABLE_UNFIT = ('code', 'not compared', 'tables', 'order', 'tie',
+               'unsegmented')
+NOT_FROM_TABLES = ('pairs compared by the measured test pairs, not by the '
+                   'sort tables')
+
+
+class TableRelations:
+    """How strings are told apart under one machine's parsed record (None:
+    a machine that compares bytes, glibc's NRULES 0): relation(), the first
+    level at which glibc's weights of two strings differ, the sign there
+    and whether one's weights there are the beginning of the other's;
+    strcoll() itself."""
+
+    def __init__(self, parsed):
+        self.nrules = parsed['nrules'] if parsed else 0
+        self.map = parsed['map'] if parsed else {}
+        self.longest = max(map(len, self.map)) if self.map else 1
+        self.pos = [any(rv[p] & 4 for rv, _ in self.map.values())
+                    for p in range(self.nrules)]
+        # The levels at which some element reads backward or by position
+        # (table_read_alike).
+        self.read = [any(rv[p] & 6 for rv, _ in self.map.values())
+                     for p in range(self.nrules)]
+        self.cache = {}
+        self.layouts = {}
+
+    def segment(self, t):
+        """The sequences glibc reads T as, longest first (findidx), or
+        TableUnread."""
+        parts, i, m = [], 0, self.map
+        while i < len(t):
+            for k in range(min(self.longest, len(t) - i), 0, -1):
+                if t[i:i + k] in m:
+                    parts.append(t[i:i + k])
+                    i += k
+                    break
+            else:
+                raise TableUnread(t)
+        return parts
+
+    def layout(self, t):
+        got = self.layouts.get(t)
+        if got is None:
+            got = self.layouts[t] = self._layout(t)
+        return got
+
+    def _layout(self, t):
+        parts = self.segment(t)
+        many = _CollateMany(self.nrules, [self.map[x] for x in parts])
+        starts, pos = {}, 0
+        for i, part in enumerate(parts):
+            starts[pos] = (i, many.offs[i], pos + len(part))
+            pos += len(part)
+        return many.W, many.rulesets, starts.__getitem__
+
+    def streams(self, s):
+        """Per level: ('T', bytes) without position, ('I', ((val, bytes),
+        ...)) with it: glibc's weights as get_next_seq emits them."""
+        nrules = self.nrules
+        if not s:
+            return tuple(('I', ()) if self.pos[p] else ('T', b'')
+                         for p in range(nrules))
+        W, R, f = self.layout(s)
+        q = _TRSeq(len(s), f, W, R)
+        out = []
+        for p in range(nrules):
+            q.idxcnt = q.idx = q.len = q.us = 0
+            q.backw_stop = q.backw = _TR_MAXU
+            items = []
+            while True:
+                _tr_get_next_seq(q, p, nrules)
+                if q.len == 0:
+                    break
+                items.append((q.val, bytes(W[q.idx:q.idx + q.len])))
+                q.idx += q.len
+                q.len = 0
+            if self.pos[p]:
+                out.append(('I', tuple(items)))
+            else:
+                out.append(('T', b''.join(w for _, w in items)))
+        return tuple(out)
+
+    def data(self, s):
+        """streams(s): from the element weights directly where no level can
+        reorder them, else from the emitter."""
+        got = self.cache.get(s)
+        if got is not None:
+            return got
+        if self.nrules == 0:
+            got = s
+        else:
+            els = [self.map[p] for p in self.segment(s)]
+            slow = False
+            if len(els) > 1:
+                for p in range(self.nrules):
+                    bws = [e for e in els if e[0][p] & 2]
+                    if len(bws) > 1 and len({tuple(e[1][p]) for e in bws}) > 1:
+                        slow = True
+                        break
+            if slow:
+                got = self.streams(s)
+            else:
+                out = []
+                for p in range(self.nrules):
+                    if self.pos[p]:
+                        items, val = [], 0
+                        for rv, lv in els:
+                            val += 1
+                            if lv[p]:
+                                items.append((val, b''.join(
+                                    ct_utf8_encode(x) for x in lv[p])))
+                                val = 0
+                        out.append(('I', tuple(items)))
+                    else:
+                        out.append(('T', b''.join(ct_utf8_encode(x)
+                                                  for rv, lv in els
+                                                  for x in lv[p])))
+                got = tuple(out)
+        self.cache[s] = got
+        return got
+
+    def relation(self, a, b):
+        """(level, sign, beginning): the first level (0-based) at which a
+        and b differ, how a sorts against b there (-1, 1), and whether one's
+        weights there are the beginning of the other's; (None, 0, False)
+        where strcoll calls them equal. A machine that compares bytes
+        answers at level 0."""
+        da, db = self.data(a), self.data(b)
+        if self.nrules == 0:
+            if da == db:
+                return (None, 0, False)
+            return (0, (da > db) - (da < db),
+                    da.startswith(db) or db.startswith(da))
+        for p, (x, y) in enumerate(zip(da, db)):
+            if x[1] != y[1]:
+                return (p,) + _tr_cmp(x, y)
+        return (None, 0, False)
+
+    def strcoll(self, s1, s2):
+        nrules = self.nrules
+        if nrules == 0:
+            return (s1 > s2) - (s1 < s2)
+        if not s1 or not s2:
+            return (len(s1) > 0) - (len(s2) > 0)
+        W1, R1, f1 = self.layout(s1)
+        W2, R2, f2 = self.layout(s2)
+        q1, q2 = _TRSeq(len(s1), f1, W1, R1), _TRSeq(len(s2), f2, W2, R2)
+        result = rule = 0
+        for pass_ in range(nrules):
+            for q in (q1, q2):
+                q.idxcnt = q.idx = q.us = 0
+                q.backw_stop = q.backw = _TR_MAXU
+            position = R1[rule * nrules + pass_] & 4
+            while True:
+                _tr_get_next_seq(q1, pass_, nrules)
+                _tr_get_next_seq(q2, pass_, nrules)
+                if q1.len == 0 or q2.len == 0:
+                    if q1.len == q2.len:
+                        if pass_ == 0 and s1 == s2:
+                            return result
+                        break
+                    return -1 if q1.len == 0 else 1
+                result = _tr_do_compare(q1, q2, position)
+                if result != 0:
+                    return result
+            rule = q1.rule
+        return result
+
+    def pg_sign(self, a, b):
+        """How PostgreSQL orders a against b: strcoll, ties by the bytes."""
+        c = self.strcoll(a, b)
+        if c == 0:
+            c = (a > b) - (a < b)
+        return (c > 0) - (c < 0)
+
+
+def _tr_cmp(x, y):
+    """(sign, beginning) at one level where x and y differ."""
+    if x[0] == 'T':
+        a, b = x[1], y[1]
+        return ((a > b) - (a < b), a.startswith(b) or b.startswith(a))
+    i1, i2 = x[1], y[1]
+    start = i1[:len(i2)] == i2 or i2[:len(i1)] == i1
+    for (v1, w1), (v2, w2) in zip(i1, i2):
+        if v1 != v2:
+            return (1 if v1 > v2 else -1, start)
+        if w1 != w2:
+            return ((w1 > w2) - (w1 < w2), start)
+    return (-1 if len(i1) < len(i2) else 1, start)
+
+
+# The texts put after (or before) a pair to look for one that sorts
+# differently on the two machines: a fixed list, then up to
+# TABLE_CHANGED_SUFFIXES of the sequences the tables name as changed.
+TABLE_SUFFIXES_UTF8 = ['a', 'b', 'm', 'z', 'A', 'Z', '0', '5', '-', ' ', '.',
+                       '\u00e1', '\u00e0', '\u00e4', '\u00f1', '\u00e9',
+                       '\u0301', '\u0e01', '\u0e40', '\u0e48', '\u0b15',
+                       '\u0b3e', '\u4e00', '\u00df']
+TABLE_SUFFIXES_ASCII = TABLE_SUFFIXES_UTF8[:11]
+TABLE_WITNESS_TRIES = 160
+TABLE_CHANGED_SUFFIXES = 24
+
+
+def table_suffix_pairs(old_tr, new_tr, codeset, changed=None):
+    """[(s, t, level, sign)]: the pairs of texts of the suffix list whose
+    own relation is the same on both machines and not one the beginning of
+    the other (a suffix that itself changes would make every pair look
+    changed; 25.1 phase 0, witness2), equal ones first. A suffix a record
+    cannot read is not one."""
+    if codeset == 'UTF-8':
+        sufs = [s.encode('utf-8') for s in TABLE_SUFFIXES_UTF8]
+    else:
+        sufs = []
+        for s in TABLE_SUFFIXES_ASCII + TABLE_SUFFIXES_UTF8[11:]:
+            try:
+                b = s.encode(codeset)
+            except (LookupError, UnicodeError):
+                if s in TABLE_SUFFIXES_ASCII:
+                    b = s.encode('ascii')
+                else:
+                    continue
+            if b not in sufs:
+                sufs.append(b)
+    if changed:
+        for x in sorted(changed, key=lambda b: (len(b), b))[
+                :TABLE_CHANGED_SUFFIXES]:
+            if x not in sufs and x in old_tr.map and x in new_tr.map:
+                sufs.append(x)
+    out = []
+    for s in sufs:
+        for t in sufs:
+            try:
+                ro, rn = old_tr.relation(s, t), new_tr.relation(s, t)
+            except TableUnread:
+                continue
+            if ro == rn and not ro[2]:
+                out.append((s, t, ro[0], ro[1]))
+    out.sort(key=lambda st: st[0] != st[1])
+    return out
+
+
+def table_witness(old_tr, new_tr, x, y, suffix_pairs, ro=None, rn=None):
+    """(a, b, old sign, new sign): two test texts whose PostgreSQL order
+    differs between the machines, or None: x and y each with a text
+    after or before them, or, for a pair read the same on both machines
+    (no RO), x+y against y+x, tried first unless a machine reads them
+    across the join (table_joined). Where neither relation has one the
+    beginning of the other, only the suffix pairs that can decide are
+    tried: told apart between the two
+    levels (each machine's first differing level of x+s and y+t is the
+    stronger of the pair's and the suffixes'), or, against a tie, at the
+    pair's level or weaker."""
+    if ro is not None and not ro[2] and not rn[2] and ro[0] is not None \
+            and rn[0] is not None and ro[0] != rn[0]:
+        lo, hi = sorted((ro[0], rn[0]))
+        cands = [st for st in suffix_pairs if st[2] is not None
+                 and lo <= st[2] < hi and st[3] == -ro[1]][:4]
+    elif ro is not None and (ro[0] is None) != (rn[0] is None) and \
+            not (rn if ro[0] is None else ro)[2]:
+        r = rn if ro[0] is None else ro
+        by = (x > y) - (x < y)
+        cands = ([st for st in suffix_pairs if st[2] is None][:1]
+                 if by == -r[1] else []) + [
+            st for st in suffix_pairs if st[2] is not None
+            and st[2] >= r[0] and st[3] == -r[1]][:4]
+    else:
+        cands = suffix_pairs[:TABLE_WITNESS_TRIES]
+    if ro is None and not table_joined(old_tr, new_tr, x, y):
+        # Each beside the other, either way round: where glibc reads a
+        # level of the pair in another direction on one machine (th_TH
+        # 9->10: two tone marks, backward at level 2 on RHEL 10 only).
+        so = old_tr.pg_sign(x + y, y + x)
+        sn = new_tr.pg_sign(x + y, y + x)
+        if so != sn:
+            return x + y, y + x, so, sn
+    for s, t, _l, _s in cands:
+        for a, b in ((x + s, y + t), (s + x, t + y)):
+            try:
+                so, sn = old_tr.pg_sign(a, b), new_tr.pg_sign(a, b)
+            except TableUnread:
+                # Read across the join as a sequence a record lacks: not a
+                # test text, and the next one is tried.
+                continue
+            if so != sn:
+                return a, b, so, sn
+    return None
+
+
+def table_joined(old_tr, new_tr, x, y):
+    """Whether a machine reads x+y or y+x across the join of the two
+    (a sequence that holds the end of one and the start of the other),
+    or cannot read it: then x+y against y+x tests that sequence, not the
+    pair. A machine that compares bytes reads no sequences."""
+    for tr in (old_tr, new_tr):
+        if tr.nrules == 0:
+            continue
+        for a, b in ((x, y), (y, x)):
+            try:
+                if tr.segment(a + b) != tr.segment(a) + tr.segment(b):
+                    return True
+            except TableUnread:
+                return True
+    return False
+
+
+def table_read_alike(old_tr, new_tr, x, y, level):
+    """Whether glibc reads X and Y alike on the two machines up to
+    LEVEL (0-based), where both tell them apart the same way: for each
+    string, the direction (rule bit 2, get_next_seq's backward runs) and
+    the position (bit 4, do_compare) of each of its elements, as each
+    machine's table segments it, at every level from the first to
+    LEVEL. A string none of whose elements has either bit there, or on a
+    machine that compares bytes, is read forward without position;
+    otherwise both machines give its elements the same bits. Read
+    otherwise, text beside the pair can sort it differently although
+    each machine tells the two apart the same way (th_TH 9->10: the tone
+    marks, backward at level 2 on RHEL 10 only). Nor where an element of
+    either reads LEVEL backward on a machine: text after the pair can
+    make glibc skip an element of that backward run (get_next_seq,
+    strcoll_l.c:144-170) and a weaker level decide, whose reading this
+    does not compare; table_pair_changes takes only strings of unchanged
+    sequences as unchanged there. Nor does it compare text beside the
+    pair read in another direction (table_turn_reaches). Both strings
+    were read by relation() on both machines, so segment() reads
+    them."""
+    upto = range(level + 1)
+
+    def bits(tr, t):
+        if not any(tr.read[k] for k in upto if k < tr.nrules):
+            return None
+        got = tuple(tuple(tr.map[p][0][k] & 6 for k in upto)
+                    for p in tr.segment(t))
+        return got if any(map(any, got)) else None
+
+    for tr in (old_tr, new_tr):
+        if tr.nrules and tr.read[level] and any(
+                tr.map[p][0][level] & 2 for t in (x, y)
+                for p in tr.segment(t)):
+            return False
+    return all(bits(old_tr, t) == bits(new_tr, t) for t in (x, y))
+
+
+def table_turned(old_tr, new_tr):
+    """The levels (0-based) at which the two records may read some text
+    in different directions, of those at which either reads an element
+    backward (rule bit 2): a sequence held by both records whose bit 2
+    there differs, or a sequence held by one record only, which the
+    other machine reads as other sequences. No level where a machine
+    compares bytes: it reads no levels, and table_read_alike takes no
+    pair as alike where the other machine reads an element of either
+    string backward at a level up to the one that tells them apart."""
+    if old_tr.nrules == 0 or new_tr.nrules == 0:
+        return frozenset()
+    om, nm = old_tr.map, new_tr.map
+    n = min(old_tr.nrules, new_tr.nrules)
+    back = {p for p in range(n)
+            if any(rv[p] & 2 for m in (om, nm) for rv, _ in m.values())}
+    if not back:
+        return frozenset()
+    if om.keys() != nm.keys():
+        return frozenset(back)
+    got = set()
+    for q, (o, _) in om.items():
+        w = nm[q][0]
+        got.update(p for p in back if (o[p] ^ w[p]) & 2)
+        if got == back:
+            break
+    return frozenset(got)
+
+
+def table_turn_reaches(old_tr, new_tr, x, y, level, turned):
+    """Whether an element of X or Y, as either machine's record
+    segments it, reads backward a level up to LEVEL (0-based) that
+    TURNED (table_turned) holds. Text beside the pair that holds a
+    sequence read in another direction there joins that backward run
+    on one machine and not on the other (get_next_seq,
+    strcoll_l.c:144-170), and can sort the pair differently although
+    each machine tells the two apart the same way and reads them
+    alike. A string a record cannot segment counts as reaching."""
+    near = [p for p in turned if p <= level]
+    if not near:
+        return False
+    for tr in (old_tr, new_tr):
+        m = tr.map
+        for t in (x, y):
+            try:
+                parts = (t,) if t in m else tr.segment(t)
+            except TableUnread:
+                return True
+            if any(m[s][0][p] & 2 for s in parts for p in near):
+                return True
+    return False
+
+
+def table_state(rel, by_bytes=False):
+    """The RELATION_WORDS key of one machine's relation (by_bytes: a machine
+    that compares bytes)."""
+    lv, sign, start = rel
+    if lv is None:
+        return 'not at all'
+    return ('bytes' if by_bytes else f'table {lv + 1}') + (
+        ' start' if start else '')
+
+
+def _tr_measured_ok(r, tie):
+    """Whether relation R agrees with what the machine measured of a pair
+    whose first string sorts first there: TIE True or False where the two
+    are neighbours there (bit 0 of its record), None where they are not,
+    or no record says."""
+    if tie is None:
+        return r[1] <= 0
+    if tie:
+        return r[0] is None
+    return r[0] is not None and r[1] < 0
+
+
+def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
+                       codeset, changed_seqs=None, old_told=None,
+                       new_told=None):
+    """(runs, undecided, otherwise): the one place a pair of neighbours
+    (in either order) is decided from the two records. runs: [side,
+    first, last, before, now, witness] of the pairs whose relation
+    differs (witness: table_witness's, None for none), or whose relation
+    is the same and a witness was found; undecided: the pairs one the
+    beginning of the other on both machines, the same way, with no
+    witness; otherwise: the pairs whose relation is the same, neither the
+    beginning of the other, that glibc does not read alike on the two
+    machines (table_read_alike), or that reach a level at which the two
+    records may read text beside them in different directions
+    (table_turned, table_turn_reaches), with no witness. A pair whose
+    relation is the same, neither the beginning of the other, read alike
+    and reaching no such level, is unchanged: said of the two strings
+    whole, not of text beside them that glibc reads together with one
+    of them as one sequence (a Thai
+    leading vowel and the consonant after it), which compares that
+    sequence and is not read here. So is a tie on both machines, read or
+    measured (25.1 session 4: each of the 4.3 M tie pairs of the RHEL
+    pairs is the same table entry for both strings on each machine, so
+    no text tells them apart otherwise). A pair standing the other way
+    round in the other order is left to moved and reversed.
+
+    Every relation read is held to what that machine measured
+    (_tr_measured_ok): a reading that contradicts it raises TableUnfit
+    ('order' or 'tie'), and a string a record cannot read raises
+    TableUnfit('unsegmented'), so that the group is compared as before and
+    says why, never with a pair dropped. A tie the machine measured is its
+    relation, with nothing read; two strings of the same sequences, none of
+    them changed (stable), have the same relation on both machines and are
+    read once, and skipped only where neither is the beginning of the
+    other and they reach no such level: glibc reads them alike, since a
+    sequence whose rule vector changed is marked (table_marked)."""
+    suffix_pairs = table_suffix_pairs(old_tr, new_tr, codeset, changed_seqs)
+    runs, undecided, otherwise = [], [], []
+    om, nm = old_tr.map, new_tr.map
+    stable = (None if changed_seqs is None or old_tr.nrules == 0
+              or new_tr.nrules == 0 else {})
+    sides = ((old_tr, 'old'), (new_tr, 'new'))
+    turned = table_turned(old_tr, new_tr)
+
+    def reaches(a, b, level):
+        return (level is not None and bool(turned) and table_turn_reaches(
+            old_tr, new_tr, strings[a], strings[b], level, turned))
+
+    def is_stable(k):
+        got = stable.get(k)
+        if got is None:
+            t = strings[k]
+            if t in om and t in nm:
+                got = t not in changed_seqs
+            else:
+                try:
+                    po, pn = old_tr.segment(t), new_tr.segment(t)
+                except TableUnread:
+                    po, pn = None, ()
+                got = po == pn and not any(x in changed_seqs for x in po)
+            stable[k] = got
+        return got
+
+    def read(side, a, b):
+        tr, name = sides[side]
+        try:
+            return tr.relation(strings[a], strings[b])
+        except TableUnread as x:
+            raise TableUnfit('unsegmented', name,
+                             a if strings[a] == x.text else b)
+
+    def held(side, r, a, b, tie):
+        if not _tr_measured_ok(r, tie):
+            raise TableUnfit('tie' if tie and r[0] is not None else 'order',
+                             sides[side][1], a, b)
+        return r
+
+    TIE = (None, 0, False)
+    if moves is None:
+        positions = old_at = None
+    else:
+        positions, old_at = moves[0], moves[1]
+
+    def visit(side, seq, i, old_tie, new_tie):
+        a, b = seq[i], seq[i + 1]
+        if stable is not None and is_stable(a) and is_stable(b):
+            r = held(0, read(0, a, b), a, b, old_tie)
+            held(1, r, a, b, new_tie)
+            if not r[2] and not reaches(a, b, r[0]):
+                return
+            ro = rn = r
+        else:
+            ro = TIE if old_tie else held(0, read(0, a, b), a, b, old_tie)
+            rn = TIE if new_tie else held(1, read(1, a, b), a, b, new_tie)
+        if ro == rn:
+            if not ro[2] and (ro[0] is None or (table_read_alike(
+                    old_tr, new_tr, strings[a], strings[b], ro[0])
+                    and not reaches(a, b, ro[0]))):
+                return
+            w = table_witness(old_tr, new_tr, strings[a], strings[b],
+                              suffix_pairs)
+            if w is None:
+                (undecided if ro[2] else otherwise).append((a, b))
+                return
+        else:
+            # Held to what each machine measured, neither sign is +1 here:
+            # a pair the other way round was skipped before it was read.
+            w = False
+        before = table_state(ro, old_tr.nrules == 0)
+        now = table_state(rn, new_tr.nrules == 0)
+        last = runs[-1] if runs else None
+        if (last and last[0] == side and last[2] == i - 1
+                and last[3] == before and last[4] == now):
+            last[2] = i
+        else:
+            if w is False:
+                # One test per chain, of its first pair, as before.
+                w = table_witness(old_tr, new_tr, strings[a], strings[b],
+                                  suffix_pairs, ro, rn)
+            runs.append([side, i, i, before, now, w])
+
+    have = old_told is not None
+    size = len(old_seq) - 1
+    TIE1 = bytes(v & 1 for v in range(256))
+    # The old order's pairs read: not those both machines measured as a tie
+    # while neighbours in both orders, nor those standing the other way round
+    # in the new order. skip has one bit per pair, bit 0 of a byte each.
+    if positions is None:
+        both_tie = (int.from_bytes(old_told.translate(TIE1), 'big')
+                    & int.from_bytes(new_told.translate(TIE1), 'big')
+                    if have and size > 0 else 0)
+        skip = both_tie
+        steps = None
+    else:
+        steps = list(map(operator.sub, positions[1:], positions))
+        fwd1 = bytes(map((1).__eq__, steps))
+        back = bytes(map((0).__gt__, steps))
+        if have and size > 0:
+            aligned = bytes(map((new_told + bytes(1)).__getitem__,
+                                positions[:-1]))
+            both_tie = (int.from_bytes(old_told[:size].translate(TIE1), 'big')
+                        & int.from_bytes(aligned.translate(TIE1), 'big')
+                        & int.from_bytes(fwd1, 'big'))
+        else:
+            both_tie = 0
+        skip = both_tie | (int.from_bytes(back, 'big') if size > 0 else 0)
+    ones = int.from_bytes(bytes([1]) * size, 'big') if size > 0 else 0
+    mask = (~skip & ones).to_bytes(size, 'big') if size > 0 else b''
+    try:
+        i = mask.find(1)
+        while i >= 0:
+            ot = bool(old_told[i] & 1) if have else None
+            if positions is None:
+                side = 'both'
+                nt = bool(new_told[i] & 1) if have else None
+            else:
+                side = 'both' if steps[i] == 1 else 'old'
+                nt = (bool(new_told[positions[i]] & 1)
+                      if have and steps[i] == 1 else None)
+            visit(side, old_seq, i, ot, nt)
+            i = mask.find(1, i + 1)
+        if positions is not None:
+            apart = bytes(map((1).__lt__,
+                              map(operator.sub, old_at[1:], old_at)))
+            j = apart.find(1)
+            while j >= 0:
+                visit('new', new_seq, j, None,
+                      bool(new_told[j] & 1) if have else None)
+                j = apart.find(1, j + 1)
+    finally:
+        for tr in (old_tr, new_tr):
+            tr.cache.clear()
+            tr.layouts.clear()
+    return runs, undecided, otherwise
+
+
+def table_gate(old, new, names, naming, state):
+    """('tables', old TableRelations, new TableRelations, changed sequences
+    or None) where the pairs of the group NAMES are read from the sort
+    tables, else TableUnfit: the one place that decides. STATE is
+    table_verdicts' (routes, code); NAMING its TableNaming. Not read from
+    the tables: every group while the two machines may compare with
+    different code ('code'); a locale whose table was not compared, with
+    its reason ('not compared'); locales that use more than one table on a
+    machine ('tables'); a record that cannot be had ('not compared', with
+    TableNaming.record's reason)."""
+    routes, code = state
+    if code:
+        return TableUnfit('code', code)
+    whys = []
+    for name in names:
+        route, why = routes.get(name, ('not compared', 'no sort table entry'))
+        if route == 'not compared' and why not in whys:
+            whys.append(why)
+    if whys:
+        return TableUnfit('not compared', '; '.join(whys))
+    for side, d in enumerate((old, new)):
+        tables = {(d['collate']['locales'][x]['state'],
+                   d['collate']['locales'][x].get('table')) for x in names}
+        if len(tables) != 1:
+            return TableUnfit('tables', ('old', 'new')[side], len(tables))
+    trs = []
+    for side in (0, 1):
+        try:
+            trs.append(naming.relations(side, names[0]))
+        except CollateUnread as x:
+            return TableUnfit('not compared', str(x))
+    return ('tables', trs[0], trs[1], naming.changed_sequences(names[0]))
+
+
+def table_unfit_text(unfit, naming):
+    """The reason a group's line gives (after NOT_FROM_TABLES)."""
+    k, v = unfit.key, unfit.values
+    if k in ('code', 'not compared'):
+        return v[0]
+    if k == 'tables':
+        return f'its locales use {v[1]} sort tables on the {v[0]} machine'
+    if k == 'unsegmented':
+        return (f'{naming.short(v[1])} is not made of sequences of the '
+                f"{v[0]} machine's sort table")
+    a, b = naming.short(v[1]), naming.short(v[2])
+    if k == 'tie':
+        return (f"the {v[0]} machine's sort table tells {a} and {b} apart, "
+                'and that machine measured them as equal')
+    return (f"the {v[0]} machine's sort table orders {a} and {b} otherwise "
+            'than that machine measured them')
+
+
+def unfit_strings(unfit):
+    """The strings (their places in the measured list) a reason names."""
+    k, v = unfit.key, unfit.values
+    return (v[1],) if k == 'unsegmented' else v[1:3] if k in (
+        'order', 'tie') else ()
+
+
+# --- end of step 11's pairs read from the sort tables
 
 
 def table_contraction_tests(o, n, seqs):
@@ -10095,6 +11227,35 @@ def tables_disagree_notes(items):
                                           for d in items for x in d['names'])]
 
 
+TABLES_NOT_USED = {
+    'differs': ('the two machines may compare with different code (the line '
+                'above says why)'),
+    'open': ('step 11 found a change in a locale whose sort table could not '
+             'be compared, so whether the two machines compare with the same '
+             'code is not known')}
+
+
+def tables_not_used_text(d):
+    return ("Every locale's pairs were compared by the measured test "
+            'pairs, not by the sort tables: '
+            + TABLES_NOT_USED[d['code']])
+
+
+def tables_not_used_lines(items, ctx):
+    return [Bang(fill_columns('!! ' + tables_not_used_text(d), width=78,
+                              subsequent_indent='   '),
+                 'tables_not_used', {'code': d['code']}) for d in items]
+
+
+def tables_not_used_summary(items, ctx):
+    return [line for d in items
+            for line in wrapped('!! ' + tables_not_used_text(d), 5, 8)]
+
+
+def tables_not_used_notes(items):
+    return ['# !! ' + tables_not_used_text(d) for d in items]
+
+
 def tables_only_lines(items, ctx):
     names = [x for d in items for x in d['names']]
     return [fill_columns(
@@ -10161,7 +11322,8 @@ def closing_state(same, firm, by_tables):
 
 
 def run_findings(o, n, warnings, partly, unmeasured, only_old,
-                 checks=(), refused=None, beside=(), closing='plain'):
+                 checks=(), refused=None, beside=(), closing='plain', *,
+                 levels):
     """[(kind, data)]: what the run says beside the changed locales -- its
     warnings, the locales NOT known to be unchanged (glibc refused them, they
     could not be measured, or they are not on the new machine) and those
@@ -10183,7 +11345,10 @@ def run_findings(o, n, warnings, partly, unmeasured, only_old,
               for name in partly]
     found += [('refused', {'name': name, 'sides': sides})
               for name, sides in sorted((refused or {}).items())]
-    found += [('not measured', {'name': name, 'old': o[name], 'new': n[name]})
+    # LEVELS: {locale: [(side, levels)]} of those not measured for the
+    # levels of their table (table_levels_over).
+    found += [('not measured', {'name': name, 'old': o[name], 'new': n[name],
+                                'levels': levels.get(name, [])})
               for name in unmeasured]
     found += [('not on the new machine', {'name': name}) for name in only_old]
     found += list(beside)
@@ -10380,24 +11545,42 @@ def unchecked_charmaps_notes(items):
                     ).translate(TEXT_ESCAPES) for d in items]
 
 
+# Why a locale was not measured (unmeasured_data).
+UNMEASURED_REASONS = ('different strings', 'error', 'levels')
+
+
 def unmeasured_data(d):
     """The lines unmeasured_lines prints of one locale, as data: its
-    name, the kind of reason ('different strings' or 'error'), the side
-    the line names (both, old or new), or both for different strings,
-    whose line names none, and why it was not measured, whole."""
+    name, the kind of reason (UNMEASURED_REASONS), the side the line
+    names (both, old or new), or both for different strings, whose line
+    names none, and why it was not measured, whole. An error on a side,
+    or else different strings, comes first; then a table of more levels
+    than step 11 names, both where both machines' have as many."""
     name, o_, n_ = d['name'], d['old'], d['new']
     before, now = o_.get('error'), n_.get('error')
-    if not before and not now:
-        return [{'name': name, 'reason': 'different strings', 'side': 'both',
-                 'why': f'measured over different strings on the two '
-                        f'machines ({o_["chars"]:,} as {o_["codeset"]}, then '
-                        f'{n_["chars"]:,} as {n_["codeset"]}), so the orders '
-                        f'cannot be compared'}]
-    if before == now:
-        return [{'name': name, 'reason': 'error', 'side': 'both',
-                 'why': before}]
-    return [{'name': name, 'reason': 'error', 'side': side, 'why': error}
-            for side, error in (('old', before), ('new', now)) if error]
+    if before and before == now:
+        out = [{'name': name, 'reason': 'error', 'side': 'both',
+                'why': before}]
+    elif before or now:
+        out = [{'name': name, 'reason': 'error', 'side': side, 'why': error}
+               for side, error in (('old', before), ('new', now)) if error]
+    elif o_['corpus'] != n_['corpus']:
+        out = [{'name': name, 'reason': 'different strings', 'side': 'both',
+                'why': f'measured over different strings on the two '
+                       f'machines ({o_["chars"]:,} as {o_["codeset"]}, then '
+                       f'{n_["chars"]:,} as {n_["codeset"]}), so the orders '
+                       f'cannot be compared'}]
+    else:
+        out = []
+    over = d['levels']
+    if len(over) == 2 and over[0][1] == over[1][1]:
+        over = [('both', over[0][1])]
+    out += [{'name': name, 'reason': 'levels', 'side': side,
+             'why': levels_why(k)} for side, k in over]
+    if not out:
+        raise LookupError(f'{name} is not measured, and no reason says '
+                          'why')
+    return out
 
 
 def unmeasured_lines(items, ctx):
@@ -10431,16 +11614,16 @@ def unmeasured_summary(items, ctx):
 
 
 def unmeasured_rows(items):
+    """The characters file's row of each locale not measured, its
+    reasons read from unmeasured_data."""
     out = []
     for d in items:
-        before, now = d['old'].get('error'), d['new'].get('error')
-        if not before and not now:
-            why = 'measured over different strings on the two machines'
-        elif before == now:
-            why = f'both machines: {before}'
-        else:
-            why = '; '.join(f'{side} machine: {error}' for side, error
-                            in (('old', before), ('new', now)) if error)
+        why = '; '.join(
+            'measured over different strings on the two machines'
+            if x['reason'] == 'different strings' else
+            f'both machines: {x["why"]}' if x['side'] == 'both' else
+            f'{x["side"]} machine: {x["why"]}'
+            for x in unmeasured_data(d))
         out.append(([d['name']], [('not measured', '-',
                                    why.translate(TEXT_ESCAPES), '-', '-', '-',
                                    '-')]))
@@ -10569,6 +11752,8 @@ RUN_KINDS = {
     'tables disagree': (tables_disagree_lines, tables_disagree_summary,
                         tables_disagree_notes),
     'tables only': (tables_only_lines, tables_only_summary, tables_only_notes),
+    'tables not used': (tables_not_used_lines, tables_not_used_summary,
+                        tables_not_used_notes),
 }
 
 
@@ -10727,6 +11912,7 @@ def summary_lines(counts, groups, run, totals, o, n, characters_to=None,
     out = [f'   ({m["old"]["label"]} -> {m["new"]["label"]})']
     out += run('warning')
     out += run('tables disagree')
+    out += run('tables not used')
     out += run('control')
     out += run('postgres libc above')
     if groups:
@@ -11453,12 +12639,14 @@ def change_groups(measured, groups, entries):
     found it or its sort table alone, its findings (change_data), whether
     they name a string by its bytes (names_bytes), and its sort table
     (sort_table): table_data where its table changed, else {'state': 'no
-    line'}, its table the same or not compared, as the tables' `!!` say.
-    MEASURED is [(names, names_bytes, data or None for a change its sort
-    table alone found, the lines it prints, its sort_table)]."""
+    line'}, its table the same or not compared, as the tables' `!!` say;
+    and how its pairs were compared (pairs_by: locale_findings' route,
+    'none' where its sort table alone found it). MEASURED is [(names,
+    names_bytes, data or None for a change its sort table alone found,
+    the lines it prints, its sort_table, pairs_by)]."""
     printed = {lines: k for k, (lines, names) in enumerate(groups)}
     out = []
-    for names, named, data, lines, table in sorted(measured,
+    for names, named, data, lines, table, pairs_by in sorted(measured,
                                                    key=lambda m: m[0]):
         locales = {}
         for x in names:
@@ -11473,7 +12661,8 @@ def change_groups(measured, groups, entries):
                     'found_by': ('step 11' if data is not None
                                  else 'its sort table alone'),
                     'findings': data if data is not None else [],
-                    'names_bytes': named, 'sort_table': table})
+                    'names_bytes': named, 'sort_table': table,
+                    'pairs_by': pairs_by})
     return {'state': 'reported', 'groups': out}
 
 
@@ -11776,8 +12965,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # the old one's, for the names (Names, under the old encoding).
     machines = tuple(MachineCharmaps(c) for c in charmaps)
     (changed, same, unmeasured, firm, by_table, table_found,
-     table_names) = table_verdicts(old, new, both, refused, changed, same,
-                                   unmeasured, machines[0])
+     table_names, table_state) = table_verdicts(
+         old, new, both, refused, changed, same, unmeasured, machines[0])
 
     # Locales whose measurements are the same on both sides changed the same
     # way, so each change is worked out once; then every locale whose change
@@ -11805,12 +12994,16 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     #                   its sort table's data)
     for names in measured_alike.values():
         table = by_table.get(names[0])
+        route = []
         if table and table[1] != 'changed':
             lines, brief, found, named, sql = [], '', [], False, []
             data = None
+            route.append('none')
         else:
             lines, brief, found, named, sql, data = describe_change(
-                old, new, o[names[0]], n[names[0]], machines[0])
+                old, new, o[names[0]], n[names[0]], machines[0],
+                table_gate(old, new, names, table_names, table_state),
+                route)
         step11_named = named
         sort_table = {'state': 'no line'}
         if table:
@@ -11847,10 +13040,18 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
                                                                False)
             several = several or any(
                 tok.startswith('U+') and ' ' in tok for _, _, tok in items)
+        # A test text read from the sort tables named by several code
+        # points (Naming.text_of).
+        several = several or any(
+            r[0] == 'told apart differently' and r[6] == MEASURED['table']
+            and any(h.startswith('U+') and ' ' in h
+                    for h in r[3].split(' / '))
+            for r in found)
         others = others or named
         reads_alike.setdefault(tuple(lines), []).extend(names)
+        pairs_by, = route
         measured.append((sorted(names), step11_named, data, tuple(lines),
-                         sort_table))
+                         sort_table, pairs_by))
         briefs[tuple(lines)] = brief
         rows.append((sorted(names), found))
         confirm.append((sorted(names), o[names[0]].get('codeset'), sql))
@@ -11961,7 +13162,10 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # over the three say when.
     by_tables = any(r == 'identical' for r in routes.values())
     found = run_findings(o, n, warnings, partly, unmeasured, only_old, checks,
-                         refused, beside, closing_state(same, firm, by_tables))
+                         refused, beside, closing_state(same, firm, by_tables),
+                         levels={x: why for x, (r, why) in
+                                 table_state[0].items()
+                                 if r == 'not measured'})
     ctx = {'pg_names': pg_names, 'o': o, 'characters_to': characters_to,
            'changes': entries}
 
@@ -11970,6 +13174,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     run = Drawn(found, REPORT, ctx)
     report += run('warning')
     report += run('tables disagree')
+    report += run('tables not used')
     report += run('control')
     report += run('postgres libc above')
     report += ['', f'Sort order CHANGED in {counts["changed"]} locale(s):']
@@ -12041,6 +13246,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
                      'postgres use rows', 'ctype rows'):
             rows += run(kind)
         file_notes = (run('warning') + run('tables disagree')
+                      + run('tables not used')
                       + run('tables only') + run('control')
                       + run('charmaps not checked')
                       + run('postgres libc above') + run('money')

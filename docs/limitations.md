@@ -209,6 +209,11 @@ step 11's verdict, speak of glibc's file, not of the one you compiled. A
 compiled locale does not record which file it was compiled from. Step 11's
 verdict, and command 3, sort with the locale as you compiled it.
 
+Step 11 reads up to four levels of a locale's sort table: no locale on the
+RHEL 8, 9 and 10 machines this project measured has more. Where it reads a
+table with more, such as one compiled from a file of your own, it names the
+locale as not measured, with that reason.
+
 ---
 
 [Documentation index](README.md) · [Scope](scope.md) ·

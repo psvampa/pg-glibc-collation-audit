@@ -224,7 +224,7 @@ anything; how to choose them is in
 **With the two machines' files, step 11 writes the SQL itself.** One file
 per database encoding, `measured_order_confirm.<pair>.<ENCODING>.sql` in the
 output folder, with the test pairs step 11 found that a database of that
-encoding can store, in the bytes it measured, under every name such a
+encoding can store, under every name such a
 database knows the locale by. The UTF8 file also tests each string of
 several characters that a locale's compiled sort table names as changed,
 with a pair taken from the two machines' tables, and the characters whose

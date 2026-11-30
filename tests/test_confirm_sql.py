@@ -21,8 +21,9 @@ stdout and stderr merged by the server's own shell (`psql -X -d DB -f -
   rhel8-to-rhel9.LATIN{1,9}.{el8,el9}.out  an environment of this change's own,
                                            el8 with PostgreSQL 18.6 and el9 with
                                            Percona's 17.11, glibc brought to the
-                                           fixtures' builds by dnf downgrade,
-                                           in databases LATIN1 and LATIN9
+                                           fixtures' builds by dnf (el9's from
+                                           Rocky's vault of 9.8), in databases
+                                           LATIN1 and LATIN9
   rhel8-to-rhel9.UTF8.wrongdb.el8.out      the UTF8 file in that LATIN1 database
   rhel8-to-rhel9.UTF8.nolangpack.el8.out   that el8 with every langpack but
                                            English removed and PostgreSQL
@@ -241,35 +242,76 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                 got[pair, enc] = {name: len(tests) for name, (line, tests)
                                   in s.collations.items()}
         self.assertEqual(got, {
-            ('89', 'UTF8'): {'C.utf8': 1502, 'ko_KR': 1, 'ko_KR.utf8': 1,
-                             'or_IN': 5859, 'or_IN.utf8': 5859, 'sv_FI': 2,
-                             'sv_FI.utf8': 2, 'sv_SE': 2, 'sv_SE.utf8': 2,
+            ('89', 'UTF8'): {'C.utf8': 2141, 'ko_KR': 1, 'ko_KR.utf8': 1,
+                             'or_IN': 10518, 'or_IN.utf8': 10518, 'sv_FI': 10,
+                             'sv_FI.utf8': 10, 'sv_SE': 10, 'sv_SE.utf8': 10,
                              'en_US.utf8': 25531},
-            ('89', 'LATIN1'): {'sv_FI': 1, 'sv_FI.iso88591': 1, 'sv_SE': 1,
-                               'sv_SE.iso88591': 1, 'swedish': 1},
-            ('89', 'LATIN9'): {'sv_FI.iso885915@euro': 1, 'sv_FI@euro': 1,
-                               'sv_SE': 1, 'sv_SE.iso885915': 1},
-            ('910', 'UTF8'): {'th_TH': 4530, 'th_TH.utf8': 4530,
+            ('89', 'LATIN1'): {'sv_FI': 2, 'sv_FI.iso88591': 2, 'sv_SE': 2,
+                               'sv_SE.iso88591': 2, 'swedish': 2},
+            ('89', 'LATIN9'): {'sv_FI.iso885915@euro': 3, 'sv_FI@euro': 3,
+                               'sv_SE': 3, 'sv_SE.iso885915': 3},
+            ('910', 'UTF8'): {'th_TH': 8160, 'th_TH.utf8': 8160,
                               'en_US.utf8': 23814}})
 
     def notes(self, pair, enc):
         return c.Sql(self.written(pair)[enc]).notes
 
     def test_pairs_a_database_cannot_store_are_counted(self):
-        self.assertIn('not tested: C.utf8: 215 pair(s) whose strings a UTF8 '
+        self.assertIn('not tested: C.utf8: 264 pair(s) whose strings a UTF8 '
                       'database cannot store', self.notes('89', 'UTF8'))
 
     def test_a_change_without_a_pair_is_named_with_why(self):
+        """On the two RHEL pairs every such group is read from the sort
+        tables; the words of a group compared by the measured test pairs
+        are held in test_each_route_names_a_change_without_a_pair."""
         notes = self.notes('89', 'UTF8')
         for name, count, why in (
-                ('C.utf8', '2,721', 'pair(s) of neighbours the measurement '
+                ('ko_KR.utf8', '3', 'pair(s) of neighbours the sort tables '
                                     'cannot decide'),
-                ('or_IN, or_IN.utf8', '1,055', 'chain(s) of neighbours told '
-                 'apart differently at no level a measured pair compares'),
-                ('or_IN, or_IN.utf8', '8,406', 'pair(s) of neighbours the '
-                 'measurement cannot decide')):
+                ('or_IN, or_IN.utf8', '1', 'chain(s) of neighbours told '
+                 'apart differently for which no test text was found'),
+                ('sv_FI.utf8, sv_SE.utf8', '631', 'pair(s) of neighbours the '
+                 'sort tables cannot decide')):
             with self.subTest(name=name, why=why):
                 self.assertIn(f'not tested: {name}: {count} {why}', notes)
+
+    def test_a_chain_read_from_the_tables_is_labelled_so(self):
+        """Point 2 of the 25.1 review: a chain's test read from the two
+        sort tables is labelled 'table' (from both machines' compiled sort
+        tables), never 'both' (measured on both machines); one compared by
+        the measured test pairs keeps the machine it was measured on."""
+        tb = ((b'a',), (b'b',), '<', '>')
+        for table, side, want in ((True, 'both', 'table'),
+                                  (True, 'old', 'table'),
+                                  (False, 'new', 'new'),
+                                  (False, 'both', 'both')):
+            with self.subTest(table=table, side=side):
+                d = {'chains': [(None, None, None, None, tb, side)]}
+                if table:
+                    d['table'] = True
+                self.assertEqual(m.told_apart_sql(d),
+                                 [('test',) + tb + (want,)])
+
+    def test_each_route_names_a_change_without_a_pair(self):
+        """What the SQL files say of a chain with no test and of pairs not
+        decided, on each route of a group: its pairs read from the sort
+        tables, or compared by the measured test pairs, which no RHEL pair
+        takes since step 11 reads the tables (25.1)."""
+        chain = (None, None, None, None, None, 'both')
+        for table, chains, pairs in (
+                (True, 'for which no test text was found', 'sort tables'),
+                (False, 'at no level a measured pair compares',
+                 'measurement')):
+            with self.subTest(table=table):
+                d = {'chains': [chain, chain], 'pairs': [('a', 'b')] * 3}
+                if table:
+                    d['table'] = True
+                self.assertEqual(m.told_apart_sql(d), [(
+                    'untested', 2, 'chain(s) of neighbours told apart '
+                    f'differently {chains}')])
+                self.assertEqual(m.undecided_sql(d), [(
+                    'untested', 3, f'pair(s) of neighbours the {pairs} '
+                    'cannot decide')])
 
     def test_a_locale_postgresql_does_not_import_is_named_in_every_file(self):
         rc, stdout, stderr, prefix = self.runs['910']
@@ -348,6 +390,9 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                     continue
                 from_file.add((cols[0], a.hex(), b.hex(), cols[5], cols[6]))
         in_sql = set()
+        # The pairs of the strings a changed table names are 'table' too:
+        # the characters file has no test column for them.
+        several = self.named_several('89')
         with open(self.written('89')['UTF8']) as f:
             group = None
             for line in f:
@@ -355,12 +400,32 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                 if m_:
                     group = m_.group(2).replace(', ', ',')
                 m_ = re.match(r"\(\d+, '([0-9a-f]+)', '([0-9a-f]+)', "
-                              r"'([<>])', '([<>])', '(both|old|new)'", line)
-                if m_:
+                              r"'([<>])', '([<>])', '(both|old|new|table)'",
+                              line)
+                if m_ and not (m_.group(5) == 'table' and m_.group(1)
+                               in several.get(group, ())):
                     in_sql.add((group,) + m_.groups()[:4])
-        self.assertEqual(len(in_sql), 6493)
-        self.assertEqual(unstorable, 215)
+        # With the pairs read from the sort tables (25.1): their test texts
+        # are whole strings, each as its characters or its bytes.
+        self.assertEqual(len(in_sql), 11799)
+        # C.utf8 264, or_IN 2 and sv_FI.utf8 1, as the file's "not tested"
+        # lines count them.
+        self.assertEqual(unstorable, 267)
         self.assertEqual(in_sql, from_file)
+
+    def named_several(self, pair):
+        """{group: the hexadecimal of each string of several characters
+        its changed table names}, from the characters file: the strings
+        the SQL file pairs one each, labelled 'table' as the chains read
+        from the sort tables are."""
+        out = {}
+        for cols in self.characters_file(pair):
+            if cols[1] == 'sort table changed' and re.fullmatch(
+                    r'U\+\w+( U\+\w+)+', cols[2]):
+                out.setdefault(cols[0], set()).add(''.join(
+                    chr(int(x[2:], 16)) for x in cols[2].split(' ')).encode(
+                        'utf-8').hex())
+        return out
 
     def rows_of(self, pair):
         """{(collation, kind): [the VALUES lines]} of the UTF8 file, kind
@@ -401,15 +466,26 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                         and re.fullmatch(r'U\+\w+( U\+\w+)+', cols[2])):
                     several.add(''.join(chr(int(x[2:], 16)) for x in
                                         cols[2].split(' ')).encode('utf-8'))
+            chained = sum(
+                1 for cols in self.characters_file(pair)
+                if cols[0] == group and cols[1] == 'told apart differently'
+                and cols[4] != '-' and 'bytes' not in cols[4])
+            self.assertGreater(chained, 0)
             rows = self.rows_of(pair)
             for name in names:
                 with self.subTest(pair=pair, name=name):
                     got = [re.match(r"\(\d+, '(\w+)', '(\w+)'", x).groups()
                            for x in rows[name, 'table']]
-                    strings = [bytes.fromhex(a) for a, b in got]
+                    # The chains read from the sort tables are labelled
+                    # 'table' too, one test each: the strings the table
+                    # names, apart.
+                    named = [(a, b) for a, b in got
+                             if bytes.fromhex(a) in several]
+                    self.assertEqual(len(got) - len(named), chained)
+                    strings = [bytes.fromhex(a) for a, b in named]
                     self.assertEqual(len(strings), 871)
                     self.assertEqual(set(strings), several)
-                    for a, b in got:
+                    for a, b in named:
                         a_, b_ = (bytes.fromhex(x).decode() for x in (a, b))
                         self.assertTrue(len(b_) == 1 or (
                             len(b_) == 2 and b_[0] == a_[0]), (a_, b_))
@@ -439,7 +515,10 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                           int(runb.group(2).replace(' ', ''), 16)
                           - int(runb.group(1).replace(' ', ''), 16) + 1
                           if runb else 1)
-            tested = len(self.rows_of(pair).get((name, 'table'), ()))
+            several = self.named_several(pair).get(group, set())
+            tested = sum(
+                re.match(r"\(\d+, '(\w+)'", x).group(1) in several
+                for x in self.rows_of(pair).get((name, 'table'), ()))
             with self.subTest(group=group):
                 self.assertIn(f'not tested: {label}: {named - tested:,} '
                               'sequence(s) its compiled sort table names as '
@@ -879,7 +958,7 @@ class ReadsRealOutputs(unittest.TestCase):
         rc, stdout, stderr = read(sql('89', 'UTF8'), out('89', 'UTF8', 'el8'),
                                   out('89', 'UTF8', 'el9'))
         self.assertEqual((rc, refusals(stdout)), (0, None))
-        self.assertEqual(confirmed(stdout), (38761, 38761))
+        self.assertEqual(confirmed(stdout), (48750, 48750))
         # C.utf8: PostgreSQL gives no version, said for each output.
         self.assertEqual(len(re.findall(r'gives no glibc version for collation '
                                         r'C\.utf8', stdout)), 2)
@@ -894,7 +973,7 @@ class ReadsRealOutputs(unittest.TestCase):
         rc, stdout, stderr = read(sql('910', 'UTF8'),
                                   out('910', 'UTF8', 'el9'),
                                   out('910', 'UTF8', 'el10'))
-        self.assertEqual((rc, confirmed(stdout)), (0, (32874, 32874)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (40134, 40134)))
 
     def test_rhel8_to_rhel9_on_postgresql_14_to_17_with_warnings(self):
         """node1's collations were made on 2.28: PostgreSQL warns once per
@@ -904,7 +983,7 @@ class ReadsRealOutputs(unittest.TestCase):
                 rc, stdout, stderr = read(
                     sql('89', 'UTF8'), out('89', 'UTF8', f'node0.pg{pg}'),
                     out('89', 'UTF8', f'node1.pg{pg}'))
-                self.assertEqual((rc, confirmed(stdout)), (0, (38761, 38761)))
+                self.assertEqual((rc, confirmed(stdout)), (0, (48750, 48750)))
                 warned = re.findall(r'^!! .*node1\.pg\d+\.out: PostgreSQL '
                                     r'warned: psql:<stdin>:\d+: WARNING: +'
                                     r'01000: collation "([^"]+)" has version '
@@ -915,7 +994,7 @@ class ReadsRealOutputs(unittest.TestCase):
                     'sv_SE.utf8'])
 
     def test_latin1_and_latin9(self):
-        for enc, n in (('LATIN1', 5), ('LATIN9', 4)):
+        for enc, n in (('LATIN1', 10), ('LATIN9', 12)):
             with self.subTest(encoding=enc):
                 rc, stdout, stderr = read(sql('89', enc), out('89', enc, 'el8'),
                                           out('89', enc, 'el9'))
@@ -946,7 +1025,7 @@ class ReadsRealOutputs(unittest.TestCase):
         psql said before the file ran repeated."""
         rc, stdout, stderr = read(sql('89', 'UTF8'), out('89', 'UTF8', 'el8'),
                                   out('89', 'UTF8', 'es.el9'))
-        self.assertEqual((rc, confirmed(stdout)), (0, (38761, 38761)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (48750, 48750)))
         warned = re.findall(r'^!! .*es\.el9\.out: PostgreSQL warned: '
                             r'psql:/tmp/confirm 8\.1\.sql:\d+: WARNING: +'
                             r'01000: el ordenamiento \(collation\) .([^ ]+). '
@@ -1177,7 +1256,7 @@ class Refuses(unittest.TestCase):
             return text[:len(text) // 2].rsplit('\n', 1)[0] + '\n'
         why = self.refused(mutant(self.OLD, cut, 'cut.out'), self.NEW,
                            r'cut\.out: is cut short: it lacks the last line$')
-        self.assertTrue(any(re.search(r'cut\.out: collation en_US\.utf8: '
+        self.assertTrue(any(re.search(r'cut\.out: collation or_IN\.utf8: '
                                       r'test\(s\) \d+ to \d+ missing$', x)
                             for x in why), why)
 
@@ -1224,7 +1303,7 @@ class Refuses(unittest.TestCase):
             fields[3] = '<' if fields[3] == '>' else '>'
             return text.replace(line, '|'.join(fields), 1)
         self.refused(mutant(self.OLD, other, 'other.out'), self.NEW,
-                     r'38760 of 38761 test\(s\) answer like the OLD machine '
+                     r'48749 of 48750 test\(s\) answer like the OLD machine '
                      r'and 1 like the NEW machine')
 
     def test_the_two_outputs_given_the_other_way_round(self):
@@ -1353,7 +1432,7 @@ class Refuses(unittest.TestCase):
                                      fields[4]).group(2)
             return text.replace(line, '|'.join(fields), 1)
         self.refused(mutant(self.OLD, other, 'ctype-other.out'), self.NEW,
-                     r'38760 of 38761 test\(s\) answer like the OLD machine '
+                     r'48749 of 48750 test\(s\) answer like the OLD machine '
                      r'and 1 like the NEW machine')
 
     def test_a_table_pair_like_the_other_machine(self):
@@ -1367,7 +1446,7 @@ class Refuses(unittest.TestCase):
             fields[3] = line.group(1)
             return text.replace(line.group(0), '|'.join(fields), 1)
         self.refused(self.OLD, mutant(self.NEW, other, 'table-other.out'),
-                     r'38760 of 38761 test\(s\) answer like the NEW machine '
+                     r'48749 of 48750 test\(s\) answer like the NEW machine '
                      r'and 1 like the OLD machine')
 
     def test_a_test_the_file_does_not_hold(self):
@@ -1391,7 +1470,7 @@ class NullVersion(unittest.TestCase):
                                          'NULL'), 'null.out')
         rc, stdout, stderr = read(sql('89', 'UTF8'), old,
                                   out('89', 'UTF8', 'el9'))
-        self.assertEqual((rc, confirmed(stdout)), (0, (38761, 38761)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (48750, 48750)))
         said = re.findall(r'null\.out: PostgreSQL gives no glibc version for '
                           r'collation (\S+) ', stdout)
         self.assertEqual(len(said), 10)
@@ -1414,7 +1493,7 @@ class NullVersion(unittest.TestCase):
             old_id, new_id).replace('glibc 2.34', 'glibc 2.28'),
             f'same-version.{side}.out') for side in ('el8', 'el9')]
         rc, stdout, stderr = read(path, *outs)
-        self.assertEqual((rc, confirmed(stdout)), (0, (38761, 38761)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (48750, 48750)))
         self.assertIn('!! Both machines run glibc 2.28: two builds of one '
                       'version cannot be told apart from SQL', stdout)
         rc, stdout, stderr = read(sql('89', 'UTF8'), out('89', 'UTF8', 'el8'),

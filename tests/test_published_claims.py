@@ -1994,6 +1994,24 @@ def recorded_measurements():
     return {'rhel8': t.RHEL8, 'rhel9': t.RHEL9, 'rhel10': t.RHEL10}
 
 
+class TheLevelsStep11ReadsAreTheCodes(unittest.TestCase):
+    """docs/limitations.md says in words how many levels of a sort table
+    step 11 reads: held to locale_order.TABLE_LEVELS (25.1 session 4,
+    point 5), so that the limit cannot move without the sentence."""
+
+    def test_the_word_is_the_number(self):
+        import locale_order as m
+        words = dict(enumerate('zero one two three four five six seven '
+                               'eight nine ten'.split()))
+        text = ' '.join(read(os.path.join(REPO_ROOT, 'docs',
+                                          'limitations.md')).split())
+        found = re.findall(r'Step 11 reads up to (\w+) levels of a locale',
+                           text)
+        self.assertEqual(len(found), 1, 'docs/limitations.md: the sentence '
+                         f'appears {len(found)} time(s)')
+        self.assertEqual(found[0], words[m.TABLE_LEVELS])
+
+
 class TheLimitationNamesTheLocalesStep11Names(unittest.TestCase):
     """docs/limitations.md names, by encoding, every locale whose encoding
     PostgreSQL does not know on the RHEL 8, 9 and 10 machines measured. A

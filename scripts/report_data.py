@@ -2219,6 +2219,8 @@ CLOSING_TITLES = {
     'mixed': "Whether the two machines compare strings with the same glibc "
              "code, and rules of several letters",
 }
+# Why a locale was not measured (locale_order.UNMEASURED_REASONS).
+UNMEASURED_REASONS = ('different strings', 'error', 'levels')
 # Every kind of `!!` the steps write as data: its list, the exact keys of
 # its data with a check for each value, and its short title, made from the
 # data alone. A kind not here, or data of another shape, is refused.
@@ -2386,6 +2388,13 @@ KINDS = {
         lambda d: f"Sort tables of "
                   f"{_n(sum(map(_listed, d['groups'])), 'locale', 'locales')}"
                   f" not compared"),
+    'tables_not_used': (
+        'not checked', {'code': _one_of_f('differs', 'open')},
+        lambda d: "No locale's pairs read from the sort tables: "
+                  + ("the machines may compare with different code"
+                     if d['code'] == 'differs' else
+                     "whether the machines compare with the same code is "
+                     "not known")),
     'partly_measured': (
         'not checked', {'locales': _objects(name=_is_str, count=_is_positive)},
         lambda d: f"{_n(len(d['locales']), 'locale', 'locales')} unchanged "
@@ -2422,7 +2431,7 @@ KINDS = {
     'not_measured': (
         'not checked',
         {'locales': _objects(name=_is_str,
-                             reason=_one_of_f('different strings', 'error'),
+                             reason=_one_of_f(*UNMEASURED_REASONS),
                              side=_one_of_f('both', 'old', 'new'),
                              why=_is_str)},
         lambda d: f"{_locales({x['name'] for x in d['locales']})} that "
@@ -4060,10 +4069,27 @@ def _compared(r):
 # (locale_order.LOCALE_KINDS), each written as data; the levels a pair is
 # told apart at (locale_order.LEVEL_NAMES); the machine a chain of
 # neighbours is measured on (locale_order.MEASURED).
-FINDING_KINDS = ('moved', 'reversed', 'probes changed', 'left out',
-                 'told apart', 'did not move', 'undecided')
+FINDING_KINDS = ('moved', 'reversed', 'not from tables', 'probes changed',
+                 'left out', 'told apart', 'did not move', 'undecided',
+                 'read otherwise')
 LEVELS = ('letters', 'accents', 'case')
 SIDES = ('both', 'old', 'new')
+# Pairs read from the two sort tables (locale_order.table_findings): told
+# apart compares ['table'], each chain is measured 'table' and is in one of
+# these states (locale_order.table_state), its test at level 'table'.
+# How many levels of a sort table step 11 names (locale_order.
+# TABLE_LEVELS).
+TABLE_LEVELS = 4
+TABLE_STATES = ({'not at all', 'bytes', 'bytes start'}
+                | {f'table {k}' for k in range(1, TABLE_LEVELS + 1)}
+                | {f'table {k} start' for k in range(1, TABLE_LEVELS + 1)})
+# Why a group's pairs were not read from the sort tables
+# (locale_order.TABLE_UNFIT but 'code', which the run says once, as its
+# `!!` tables_not_used); why pairs are undecided: the measured test pairs
+# cannot decide them, or each is the beginning of the other on both
+# machines' tables, the same way, and no test text sorts them differently.
+UNFIT_WHYS = ('not compared', 'tables', 'order', 'tie', 'unsegmented')
+UNDECIDED_WHYS = ('measured', 'start on both')
 # How many pairs told apart differently the report lists one by one
 # (locale_order.LIST_LIMIT).
 LIST_LIMIT = 20
@@ -4163,13 +4189,17 @@ def _minus(a, b):
 def _told_apart(where, x):
     _keys(where, x, ['kind', 'count', 'compared', 'probes', 'listed',
                      'pairs', 'chains'])
-    compared = _levels(f'{where}.compared', x['compared'])
+    table = x['compared'] == ['table']
     _probes(f'{where}.probes', x['probes'])
-    paired = [e['level'] for e in x['probes'] if e['state'] == 'pair']
-    if not set(compared) <= set(paired):
-        raise ReportError(f'{where} compares {compared!r}, a level with no '
-                          'probe pair')
-    allowed = relations(compared)
+    if table:
+        compared, allowed = ['table'], TABLE_STATES
+    else:
+        compared = _levels(f'{where}.compared', x['compared'])
+        paired = [e['level'] for e in x['probes'] if e['state'] == 'pair']
+        if not set(compared) <= set(paired):
+            raise ReportError(f'{where} compares {compared!r}, a level with '
+                              'no probe pair')
+        allowed = relations(compared)
     if not _is_positive(x['count']):
         raise ReportError(f'{where}.count is {x["count"]!r}')
     _one_of(f'{where}.listed', x['listed'], ('each', 'too many'))
@@ -4193,13 +4223,18 @@ def _told_apart(where, x):
         held += size - 1
         _one_of(f'{w}.before', c['before'], sorted(allowed))
         _one_of(f'{w}.now', c['now'], sorted(allowed))
-        if c['before'] == c['now']:
-            raise ReportError(f'{w} is told apart alike before and now')
-        _one_of(f'{w}.measured', c['measured'], SIDES)
+        _one_of(f'{w}.measured', c['measured'],
+                ('table',) if table else SIDES)
         t = c['test']
         if not isinstance(t, dict):
             raise ReportError(f'{w}.test is {t!r}')
         _one_of(f'{w}.test.state', t.get('state'), ('pair', 'none'))
+        # Read alike from both tables, a chain is told apart differently
+        # only where a test text sorts them differently
+        # (locale_order.table_pair_changes).
+        if c['before'] == c['now'] and not (
+                table and t['state'] == 'pair'):
+            raise ReportError(f'{w} is told apart alike before and now')
         if t['state'] == 'pair':
             _keys(f'{w}.test', t, ['state', 'level', 'before', 'now'])
             _one_of(f'{w}.test.level', t['level'], compared)
@@ -4231,6 +4266,11 @@ def _told_apart(where, x):
         raise ReportError(f'{where} lists its pairs otherwise than its '
                           'chains')
 FOUND_BY = ('step 11', 'its sort table alone')
+# How a group's pairs were compared (locale_order.locale_findings): read
+# from the sort tables, by the measured test pairs with the group's line
+# that says why, or with the run's `!!` that says why; none where its
+# sort table alone found the change.
+PAIRS_BY = ('tables', 'measured', 'run', 'none')
 REACHES = ('imported', 'anywhere', 'superuser')
 STRING = re.compile(r'U\+([0-9A-F]{4,6})|bytes ([0-9A-F]{2}(?: [0-9A-F]{2})*)')
 
@@ -4279,8 +4319,21 @@ def _finding(where, x):
     if kind == 'told apart':
         _told_apart(where, x)
         return
-    if kind == 'undecided':
-        _keys(where, x, ['kind', 'count', 'pairs'])
+    if kind == 'not from tables':
+        _keys(where, x, ['kind', 'why', 'text'])
+        _one_of(f'{where}.why', x['why'], UNFIT_WHYS)
+        if not (_is_str(x['text']) and x['text']):
+            raise ReportError(f'{where}.text is {x["text"]!r}')
+        return
+    if kind in ('undecided', 'read otherwise'):
+        # read otherwise: pairs told apart the same way on both tables
+        # that text beside them may sort otherwise, with no test text
+        # found (locale_order.READ_OTHERWISE says why).
+        if kind == 'undecided':
+            _keys(where, x, ['kind', 'count', 'pairs', 'why'])
+            _one_of(f'{where}.why', x['why'], UNDECIDED_WHYS)
+        else:
+            _keys(where, x, ['kind', 'count', 'pairs'])
         if not (_is_positive(x['count']) and isinstance(x['pairs'], list)
                 and len(x['pairs']) == x['count']):
             raise ReportError(f'{where} counts {x["count"]!r} pairs and '
@@ -4546,6 +4599,78 @@ def _tables_held(where, groups, warned):
                                   "tables' warnings")
 
 
+def _table_route_held(where, groups, warned):
+    """How each group's pairs were compared (locale_order.table_gate),
+    against the `!!` of the same run (WARNED, step 11's warnings): read from
+    the sort tables (told apart compares ['table'], undecided 'start on
+    both', read otherwise) or by the measured test pairs (told apart by
+    levels, undecided
+    'measured', probes changed, left out), never both in one group; a group
+    whose line says why the tables were not read ('not from tables') is
+    not read from them. With the `!!` tables_not_used no group is read from
+    them and none says why on its own line, the run saying it once; without
+    it, a group compared by the measured test pairs says why on that line.
+    'differs' is said exactly where the `!!` tables_disagree is
+    (table_verdicts). Where the warnings were not reported, only what the
+    groups say of themselves is held."""
+    used = None
+    if warned['state'] == 'reported':
+        items = warned['items']
+        said = [it['data']['code'] for it in items
+                if it['kind'] == 'tables_not_used']
+        if len(said) > 1:
+            raise ReportError(f'{where}: tables_not_used said {len(said)} '
+                              'times')
+        used = said[0] if said else None
+        dis = any(it['kind'] == 'tables_disagree' for it in items)
+        if (used == 'differs') != dis:
+            raise ReportError(f'{where}: tables_not_used says {used!r} and '
+                              f'tables_disagree is said: {dis}')
+    for i, g in enumerate(groups):
+        w = f'{where}.groups[{i}]'
+        f = {x['kind']: x for x in g['findings']}
+        routes = set()
+        ta, ud = f.get('told apart'), f.get('undecided')
+        if ta:
+            routes.add('table' if ta['compared'] == ['table'] else 'measured')
+        if ud:
+            routes.add('table' if ud['why'] == 'start on both'
+                       else 'measured')
+        if 'read otherwise' in f:
+            routes.add('table')
+        if 'probes changed' in f or 'left out' in f:
+            routes.add('measured')
+        if len(routes) > 1:
+            raise ReportError(f'{w} compares its pairs both by the sort '
+                              'tables and by the measured test pairs')
+        unfit = 'not from tables' in f
+        if unfit and 'table' in routes:
+            raise ReportError(f'{w} says why its pairs were not read from '
+                              'the sort tables, and reads them there')
+        pb = g['pairs_by']
+        if warned['state'] != 'reported':
+            # Without the run's `!!`, what the group's findings say.
+            if pb != 'none' and (unfit != (pb == 'measured') or (
+                    'table' in routes and pb != 'tables') or (
+                    'measured' in routes and pb == 'tables')):
+                raise ReportError(f'{w}: pairs by {pb!r}, and its '
+                                  'findings say otherwise')
+            continue
+        if used is not None and ('table' in routes or unfit):
+            raise ReportError(f'{w}: no pair is read from the sort tables '
+                              f'({used!r}), and the group says otherwise')
+        if used is None and 'measured' in routes and not unfit:
+            raise ReportError(f'{w} compares its pairs by the measured test '
+                              'pairs and says not why')
+        # How step 11 says it compared them (pairs_by): with the run's
+        # `!!` 'run', else with the group's line 'measured', else 'tables'.
+        want = ('run' if used is not None else 'measured' if unfit
+                else 'tables')
+        if pb != 'none' and pb != want:
+            raise ReportError(f'{w}: pairs by {pb!r}, and its findings and '
+                              f'the run say {want!r}')
+
+
 def _findings(where, f, verdicts):
     """step 11's findings (locale_order.change_groups, and compare()'s
     tables_only): each changed locale
@@ -4565,7 +4690,7 @@ def _findings(where, f, verdicts):
     for i, g in enumerate(f['groups']):
         w = f'{where}.groups[{i}]'
         _keys(w, g, ['locales', 'printed_under', 'found_by', 'findings',
-                     'names_bytes', 'sort_table'])
+                     'names_bytes', 'sort_table', 'pairs_by'])
         if not (isinstance(g['locales'], dict) and g['locales']):
             raise ReportError(f'{w}.locales is {g["locales"]!r}')
         names = sorted(g['locales'])
@@ -4590,6 +4715,11 @@ def _findings(where, f, verdicts):
             raise ReportError(f'{w}.printed_under is {g["printed_under"]!r}')
         printed.add(g['printed_under'])
         _one_of(f'{w}.found_by', g['found_by'], FOUND_BY)
+        _one_of(f'{w}.pairs_by', g['pairs_by'], PAIRS_BY)
+        if (g['pairs_by'] == 'none') != (
+                g['found_by'] == 'its sort table alone'):
+            raise ReportError(f'{w}: pairs by {g["pairs_by"]!r}, found '
+                              f'by {g["found_by"]!r}')
         if not _is_bool(g['names_bytes']):
             raise ReportError(f'{w}.names_bytes is {g["names_bytes"]!r}')
         found = g['findings']
@@ -4653,6 +4783,12 @@ def _levels_held(w, fk):
     pc, lo, ta = (fk.get(k) for k in ('probes changed', 'left out',
                                       'told apart'))
     out = lo['left_out'] if lo else []
+    if ta and ta['compared'] == ['table']:
+        if pc or lo:
+            raise ReportError(f'{w}: pairs read from the sort tables, and '
+                              'the measured test pairs said changed or left '
+                              'out beside them')
+        return
     if ta:
         want = [e['level'] for e in ta['probes']
                 if e['state'] == 'pair' and e['level'] not in out]
@@ -4960,6 +5096,8 @@ def load(path):
         if o['findings']['state'] == 'reported':
             _tables_held(f'{where}.findings', o['findings']['groups'],
                          r['warnings']['step11'])
+            _table_route_held(f'{where}.findings', o['findings']['groups'],
+                              r['warnings']['step11'])
         _stated(f'{where}.checks', o['checks'],
                 ('reported', 'not reported'),
                 {'reported': lambda w, c: _checks(

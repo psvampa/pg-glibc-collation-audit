@@ -7,8 +7,10 @@ Step 11 (locale_order.py --compare) finds, for each locale whose sort order
 changed, pairs of strings the two machines' glibc sort the other way round.
 `locale_order.py --compare ... --sql-to PREFIX` hands those pairs here, and
 sql_text() turns them into PREFIX.<ENCODING>.sql, one file per database
-encoding (UTF8, LATIN1, LATIN9...), each holding the pairs a database of that
-encoding can store, with the bytes step 11 measured. The UTF8 file also
+encoding (UTF8, LATIN1, LATIN9...), each holding the pairs a database of
+that encoding can store: the bytes step 11 measured, or, for a chain of
+neighbours it read from the two machines' compiled sort tables, the test
+text it found there, labelled as from the tables. The UTF8 file also
 holds a pair for each string of several characters a changed compiled sort
 table names, taken from the two machines' tables, and every LC_CTYPE answer
 (upper(), lower(), initcap(), the character classes) that differs between
