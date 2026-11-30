@@ -178,12 +178,14 @@ FINDINGS = {'state': 'reported', 'groups': [{
         'codeset': {'old': 'ISO-8859-1', 'new': 'ISO-8859-1'},
         'postgres': {'alias': 'none', 'spelling': 'none',
                      'reach': 'imported'}}},
-    'printed_under': 0, 'found_by': 'step 11',
+    'printed_under': 0, 'found_by': 'step 11', 'pairs_by': 'measured',
     'findings': [
         {'kind': 'moved', 'count': 1, 'characters': 1, 'other_strings': 0,
          'runs': [['U+00E5', 'U+00E5']], 'listed': 'each'},
         {'kind': 'reversed', 'count': 2, 'characters': 2,
          'other_strings': 0, 'all': False, 'runs': [['U+00E4', 'U+00E5']]},
+        {'kind': 'not from tables', 'why': 'tables',
+         'text': 'its locales use 2 sort tables on the old machine'},
         {'kind': 'probes changed',
          'before': [{'level': 'letters', 'state': 'pair',
                      'pair': ['U+0061', 'U+0062'], 'from_the_end': False},
@@ -221,7 +223,8 @@ FINDINGS = {'state': 'reported', 'groups': [{
         {'kind': 'did not move', 'count': 1, 'characters': 1,
          'other_strings': 0, 'runs': [['U+00E4', 'U+00E4']],
          'listed': 'runs'},
-        {'kind': 'undecided', 'count': 1, 'pairs': [['U+0061', 'bytes 80']]}],
+        {'kind': 'undecided', 'count': 1, 'pairs': [['U+0061', 'bytes 80']],
+         'why': 'measured'}],
     'names_bytes': True, 'sort_table': {
         'state': 'changed', 'step11': 'changed',
         'reason': 'no levels on one machine'}}], 'tables_only': []}
@@ -378,6 +381,10 @@ SAMPLES = {
         {'names': ['a', 'b'], 'more': 3},
         '5 locales changed whose sort tables find no change: the machines '
         'compare with different code'),
+    'tables_not_used': (
+        {'code': 'open'},
+        "No locale's pairs read from the sort tables: whether the machines "
+        'compare with the same code is not known'),
     'tables_not_compared': (
         {'groups': [{'why': 'w', 'names': ['a'], 'more': 0},
                     {'why': 'v', 'names': ['b', 'c'], 'more': 1}]},
@@ -1300,6 +1307,24 @@ class TheLogAgainstTheFile(_Folder):
             with self.subTest(data=data):
                 with self.assertRaises(AssertionError):
                     _harness.data_in_text(kind, data, text)
+        # The run's `!!` on pairs not read from the sort tables: its own
+        # why, and not the other's beside it.
+        head = ("!! Every locale's pairs were compared by the measured "
+                'test pairs, not by the sort tables: ')
+        why = {'differs': 'the two machines may compare with different '
+                          'code (the line above says why)',
+               'open': 'step 11 found a change in a locale whose sort '
+                       'table could not be compared, so whether the two '
+                       'machines compare with the same code is not known'}
+        for code, other in (('open', 'differs'), ('differs', 'open')):
+            _harness.data_in_text('tables_not_used', {'code': code},
+                                  head + why[code])
+            for said in (head + why[other],
+                         head + why[code] + '; ' + why[other]):
+                with self.subTest(code=code, said=said):
+                    with self.assertRaises(AssertionError):
+                        _harness.data_in_text('tables_not_used',
+                                              {'code': code}, said)
 
     def test_a_step_not_reported_is_refused(self):
         write(self.d, f'step1.{PAIR}.log', self.LOG)
@@ -1797,10 +1822,12 @@ class TheReaderIsStrict(_Folder):
             ('bytes and no note', lambda r: group(r).update(
                 names_bytes=False), 'says it names none'),
             ('a table change with findings', lambda r: group(r).update(
-                found_by='its sort table alone', names_bytes=False),
+                found_by='its sort table alone', names_bytes=False,
+                pairs_by='none'),
              'its sort table alone'),
             ('a table change naming bytes', lambda r: group(r).update(
-                found_by='its sort table alone', findings=[]),
+                found_by='its sort table alone', findings=[],
+                pairs_by='none'),
              'its sort table alone'),
             ('in two groups', two, 'is in two groups'),
             ('in no group', lambda r: group(r).update(locales={
@@ -1850,6 +1877,196 @@ class TheReaderIsStrict(_Folder):
                 with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
                     rd.load(p)
 
+    def test_pairs_read_from_the_tables_that_do_not_hang_together(self):
+        """A group whose pairs were read from the sort tables (told apart
+        compares ['table'], each chain measured 'table' in a table state,
+        undecided 'start on both'), read whole; then it, the sample group
+        (compared by the measured test pairs, with why the tables were not
+        read) and the run's `!!` on the tables, each written wrong alone,
+        refused for the reason named, each check and each half of a check
+        of two parts with its own case."""
+        def group(r):
+            return r['step11']['findings']['groups'][0]
+
+        def found(r, kind):
+            return next(x for x in group(r)['findings']
+                        if x['kind'] == kind)
+
+        def drop(r, kind):
+            group(r)['findings'].remove(found(r, kind))
+
+        def chain(r, i):
+            return found(r, 'told apart')['chains'][i]
+
+        def add(r, kind, before):
+            x = copy.deepcopy(next(y for y in group(self.good)['findings']
+                                   if y['kind'] == kind))
+            f = group(r)['findings']
+            f.insert([y['kind'] for y in f].index(before), x)
+
+        def warn(r, kind, data):
+            r['warnings']['step11']['items'].append(rd.warning_item(
+                os.path.join(self.d, 'warned.jsonl'), kind, data, '!! x'))
+
+        def tables(r):
+            group(r)['pairs_by'] = 'tables'
+            for kind in ('not from tables', 'probes changed', 'left out'):
+                drop(r, kind)
+            t = found(r, 'told apart')
+            t.update(compared=['table'], pairs=[
+                {'strings': ['U+00E4', 'U+00E5'], 'before': 'table 2',
+                 'now': 'table 1'},
+                {'strings': ['U+00E5', 'U+00E4'], 'before': 'not at all',
+                 'now': 'table 3 start'}])
+            t['chains'][0].update(before='table 2', now='table 1',
+                                  measured='table', test={
+                                      'state': 'pair', 'level': 'table',
+                                      'before': '>', 'now': '<'})
+            t['chains'][1].update(before='not at all', now='table 3 start',
+                                  measured='table')
+            found(r, 'undecided')['why'] = 'start on both'
+            return r
+
+        def on_tables(change):
+            return lambda r: (tables(r), change(r))
+
+        def otherwise(r, count=1, **more):
+            group(r)['findings'].append(dict(
+                {'kind': 'read otherwise', 'count': count,
+                 'pairs': [['U+00E4', 'U+00E5']]}, **more))
+
+        def bang(r, code):
+            warn(r, 'tables_not_used', {'code': code})
+
+        def no_pairs(r):
+            drop(r, 'told apart')
+            drop(r, 'did not move')
+
+        def bare(r):
+            # No finding that says how the pairs were compared.
+            no_pairs(r)
+            for kind in ('not from tables', 'probes changed', 'left out',
+                         'undecided'):
+                drop(r, kind)
+
+        cases = [
+            # told apart, read from the tables
+            ('a relation of the measured test pairs', on_tables(
+                lambda r: chain(r, 0).update(before='letters')),
+             '.chains[0].before is'),
+            ('a chain measured on both machines', on_tables(
+                lambda r: chain(r, 0).update(measured='both')),
+             '.chains[0].measured is'),
+            ('alike, not one the beginning of the other, with no test',
+             on_tables(lambda r: chain(r, 0).update(
+                 before='table 1', test={'state': 'none'})),
+             'alike before and now'),
+            # read otherwise, not decided
+            ('read otherwise, counted otherwise', on_tables(
+                lambda r: otherwise(r, 2)), 'counts 2 pairs and lists'),
+            ('read otherwise, with a why', on_tables(
+                lambda r: otherwise(r, why='start on both')),
+             "has the keys ['count', 'kind', 'pairs', 'why']"),
+            ('read otherwise, undecided by the measurement',
+             on_tables(
+                lambda r: (no_pairs(r), found(r, 'undecided').update(
+                    why='measured'), otherwise(r))),
+             'both by the sort tables and by the measured test pairs'),
+            ('alike, one the beginning of the other, with no test',
+             on_tables(lambda r: chain(r, 1).update(before='table 3 start')),
+             'alike before and now'),
+            ('the measured test pairs beside', on_tables(
+                lambda r: add(r, 'left out', 'told apart')),
+             'the measured test pairs said changed or left out beside them'),
+            # not from tables, undecided
+            ('a why of the run', lambda r: found(
+                r, 'not from tables').update(why='code'), '.why is'),
+            ('no why', lambda r: found(r, 'not from tables').update(text=''),
+             '.text is'),
+            ('a why that is no text', lambda r: found(
+                r, 'not from tables').update(text=5), '.text is'),
+            ('undecided for another why', lambda r: found(
+                r, 'undecided').update(why='tables'), '.why is'),
+            # the run's `!!` on pairs not read from the tables
+            ('a code of no why', lambda r: (
+                drop(r, 'not from tables'), bang(r, 'open'),
+                r['warnings']['step11']['items'][-1]['data'].update(
+                    code='unknown')), "data code is 'unknown'"),
+            ('said twice', on_tables(lambda r: (bang(r, 'open'),
+                                                bang(r, 'open'))),
+             'tables_not_used said 2 times'),
+            ('differs, the tables agreeing', lambda r: (
+                drop(r, 'not from tables'), bang(r, 'differs')),
+             "tables_not_used says 'differs' and tables_disagree is said: "
+             'False'),
+            ('the tables disagreeing, no `!!`', on_tables(lambda r: warn(
+                r, 'tables_disagree', {'names': ['xx'], 'more': 0})),
+             'tables_not_used says None and tables_disagree is said: True'),
+            # how a group's pairs were compared
+            ('read from the tables, undecided by the measurement',
+             on_tables(lambda r: found(r, 'undecided').update(
+                 why='measured')),
+             'both by the sort tables and by the measured test pairs'),
+            ('undecided from the tables, probes changed', on_tables(
+                lambda r: (no_pairs(r),
+                           add(r, 'probes changed', 'undecided'))),
+             'both by the sort tables and by the measured test pairs'),
+            ('undecided from the tables, a level left out', on_tables(
+                lambda r: (no_pairs(r), add(r, 'left out', 'undecided'))),
+             'both by the sort tables and by the measured test pairs'),
+            ('read from the tables, and why not', on_tables(
+                lambda r: add(r, 'not from tables', 'told apart')),
+             'and reads them there'),
+            ('the `!!`, and pairs read from the tables', on_tables(
+                lambda r: bang(r, 'open')),
+             "no pair is read from the sort tables ('open')"),
+            ('the `!!`, and a group that says why', lambda r: bang(
+                r, 'open'), "no pair is read from the sort tables ('open')"),
+            ('no `!!`, and a group that says not why', lambda r: drop(
+                r, 'not from tables'), 'says not why'),
+            # how step 11 says it compared the pairs (pairs_by)
+            ('by the measured test pairs, no line and nothing else',
+             lambda r: (bare(r), group(r).update(pairs_by='measured')),
+             "pairs by 'measured', and its findings and the run say "
+             "'tables'"),
+            ('by the run, with no `!!`', lambda r: (
+                bare(r), group(r).update(pairs_by='run')),
+             "pairs by 'run', and its findings and the run say 'tables'"),
+            ('by the tables, with the line that says why', lambda r: group(
+                r).update(pairs_by='tables'),
+             "pairs by 'tables', and its findings and the run say "
+             "'measured'"),
+            ('by the tables, with the line, no `!!` reported', lambda r: (
+                group(r).update(pairs_by='tables'), r['warnings'].update(
+                    step11={'state': 'not reported', 'why': 'x'})),
+             "pairs by 'tables', and its findings say otherwise"),
+            ('none, found by step 11', lambda r: group(r).update(
+                pairs_by='none'), "pairs by 'none', found by 'step 11'"),
+            ('another way', lambda r: group(r).update(pairs_by='x'),
+             '.pairs_by is'),
+        ]
+        p = os.path.join(self.d, 'changed.json')
+        r = tables(copy.deepcopy(self.good))
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        self.assertEqual(rd.load(p), r)
+        # Read alike, not one the beginning of the other, with a test
+        # text; and pairs read otherwise with none: both read whole.
+        chain(r, 0).update(before='table 1')
+        found(r, 'told apart')['pairs'][0]['before'] = 'table 1'
+        otherwise(r)
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        self.assertEqual(rd.load(p), r)
+        for name, change, msg in cases:
+            with self.subTest(case=name):
+                r = copy.deepcopy(self.good)
+                change(r)
+                with open(p, 'w', encoding='utf-8') as f:
+                    json.dump(r, f)
+                with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
+                    rd.load(p)
+
     def sort_table(self, r, table, rows=(), found_by='step 11'):
         """R with its one group's sort table TABLE, found by FOUND_BY,
         and ROWS of the characters file under the line of its table
@@ -1857,7 +2074,8 @@ class TheReaderIsStrict(_Folder):
         g = r['step11']['findings']['groups'][0]
         g['sort_table'] = table
         if found_by != 'step 11':
-            g.update(found_by=found_by, findings=[], names_bytes=False)
+            g.update(found_by=found_by, findings=[], names_bytes=False,
+                     pairs_by='none')
         old = r['step11']['characters']['rows']
         rest = [x for x in old if x[1] != 'sort table changed']
         head = []
@@ -1878,6 +2096,15 @@ class TheReaderIsStrict(_Folder):
         if disagree:
             items.append(rd.warning_item(p, 'tables_disagree', {
                 'names': list(disagree), 'more': more}, '!! x'))
+            # Then no pair is read from the tables (table_verdicts), and no
+            # group says why on its own line: the run says it once.
+            items.append(rd.warning_item(p, 'tables_not_used', {
+                'code': 'differs'}, '!! x'))
+            for g in r['step11']['findings']['groups']:
+                g['findings'] = [x for x in g['findings']
+                                 if x['kind'] != 'not from tables']
+                if g['pairs_by'] != 'none':
+                    g['pairs_by'] = 'run'
         if not_compared:
             items.append(rd.warning_item(p, 'tables_not_compared', {
                 'groups': [{'why': 'x', 'names': list(not_compared),
@@ -2415,7 +2642,8 @@ class TheReaderIsStrict(_Folder):
             with self.subTest(words=args), self.assertRaises(ValueError):
                 lo.verdict_words(*args)
         with self.assertRaises(ValueError):
-            lo.run_findings({}, {}, [], [], [], [], closing='x')
+            lo.run_findings({}, {}, [], [], [], [], closing='x',
+                            levels={})
 
     def test_the_sort_table_constants_are_locale_orders(self):
         """What step 11 said, the reasons, the states of what a table
@@ -2425,7 +2653,8 @@ class TheReaderIsStrict(_Folder):
         added and the reader did not would refuse a real run."""
         import locale_order as lo
         for name in ('TABLE_STEP11', 'TABLE_REASONS', 'TABLE_NAMED',
-                     'NAMED_HOW', 'TSV_ESCAPES'):
+                     'NAMED_HOW', 'TSV_ESCAPES', 'TABLE_LEVELS',
+                     'UNMEASURED_REASONS'):
             with self.subTest(name=name):
                 self.assertEqual(getattr(rd, name), getattr(lo, name))
         for args in (({'state': 'same'}, ()),
@@ -6284,6 +6513,43 @@ class TheSummaryPage(_Folder):
             'not compared': 'green', 'not measured count': 'green',
             'refused': 'green', 'not verified': 'yellow'})
 
+    def test_pairs_read_otherwise_on_the_page(self):
+        """25.1 session 4: a group whose pairs are read from the sort
+        tables, one of them read otherwise on one machine with no test
+        text: its entry under Not settled with its pair, and its words in
+        the group's closed line, held by report_page_held."""
+        r = self.on_machines()
+        g = r['step11']['findings']['groups'][0]
+        g['findings'] = [x for x in g['findings'] if x['kind'] not in (
+            'not from tables', 'probes changed', 'left out', 'undecided')]
+        g['names_bytes'] = False
+        g['pairs_by'] = 'tables'
+        t = next(x for x in g['findings'] if x['kind'] == 'told apart')
+        t.update(compared=['table'], pairs=[
+            {'strings': ['U+00E4', 'U+00E5'], 'before': 'table 2',
+             'now': 'table 1'},
+            {'strings': ['U+00E5', 'U+00E4'], 'before': 'not at all',
+             'now': 'table 3 start'}])
+        t['chains'][0].update(before='table 2', now='table 1',
+                              measured='table', test={
+                                  'state': 'pair', 'level': 'table',
+                                  'before': '>', 'now': '<'})
+        t['chains'][1].update(before='not at all', now='table 3 start',
+                              measured='table')
+        g['findings'].append({'kind': 'read otherwise', 'count': 1,
+                              'pairs': [['U+0061', 'U+0062']]})
+        text = self.page(r)
+        self.assertIn(
+            'Not settled for this group 1 more pair(s) may be told apart '
+            'differently once text goes with them: glibc compares the '
+            'levels up to the one that tells them apart in another '
+            'direction or by position on one machine, or splits them '
+            'otherwise, or compares one of those levels from the end, and '
+            'no test text found sorts them differently: a U+0061 and b '
+            'U+0062',
+            text)
+        self.assertIn('1 pair(s) read otherwise, not decided', text)
+
     def test_the_groups_whose_order_changed(self):
         """Each group of locales whose order changed, in its section, said
         whole: its names and encoding, its sort table, what moved drawn
@@ -6307,7 +6573,9 @@ class TheSummaryPage(_Folder):
             'SETTLED in part 1 character(s) moved; 2 pair(s) told apart '
             'differently Its '
             'compiled sort table changed: on one machine it has no levels, so '
-            'glibc compares bytes there. Moved: 1 They now sort in another '
+            'glibc compares bytes there. Pairs compared by the measured test '
+            'pairs, not by the sort tables: its locales use 2 sort tables on '
+            'the old machine. Moved: 1 They now sort in another '
             'place. \u00e5 U+00E5 LATIN SMALL LETTER A WITH RING ABOVE Pairs '
             'told apart differently: 2 one other before now \u00e4 U+00E4 '
             'LATIN SMALL LETTER A WITH DIAERESIS \u00e5 U+00E5 LATIN SMALL '
@@ -7822,6 +8090,7 @@ class TheSummaryPage(_Folder):
                                         'items differ'}, **st)
                 if st['step11'] != 'changed':
                     g['found_by'] = 'its sort table alone'
+                    g['pairs_by'] = 'none'
             return f
 
         def nv(text):
@@ -8136,6 +8405,7 @@ class TheSummaryPage(_Folder):
                                         'items differ'}, **st)
                 if st['step11'] != 'changed':
                     g['found_by'] = 'its sort table alone'
+                    g['pairs_by'] = 'none'
             return f
         out.append(('machines, a table not measured nor named', self.on_states(
             table(step11='unmeasured', naming={'state': 'unread',

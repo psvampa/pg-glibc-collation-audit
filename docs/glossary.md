@@ -83,11 +83,18 @@ under a `libc` collation, so it sees what a source comparison cannot, such as
 `ko_KR` between glibc 2.28 and 2.34.
 
 **level** — in most locales glibc compares two strings in stages, the levels
-of ISO 14651: first by letter, then by accent, then by case. Step 11 records
-at which of them each two neighbours are told apart: as different letters,
-like an accent, by case, by something smaller than case, or not at all, when
-only the bytes decide. A character glibc ignores at some level counts for
-nothing there.
+of ISO 14651: first by letter, then by accent, then by case, then by
+something smaller than case. Step 11 says at which of them two strings are
+told apart. Where it reads both machines' sort tables, it gives the level's
+number in the locale's table, counted from 1 ("at level 2"), and adds "one
+the beginning of the other" when, at that level, the weights of one string
+are the start of the other's, so the text that follows them can decide which
+sorts first; a machine whose locale has no levels compares bytes ("by their
+bytes"). Where it does not read the tables, and the run says so, it names
+the level by what it usually holds: as different letters, like an accent, by
+case, or by something smaller than case. Either way, "not at all" means
+glibc calls the two equal and only the bytes decide. A character glibc
+ignores at some level counts for nothing there.
 
 **contraction** — a rule that sorts a combination of letters as one, such as
 `ch` sorted as a single letter after `h` in Czech. It belongs to the

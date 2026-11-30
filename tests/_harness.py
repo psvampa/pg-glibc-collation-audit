@@ -945,7 +945,8 @@ def check_report(returncode, out, out_dir):
 def page_unsettled(g):
     """What step 11 could not settle for group G, in this check's words:
     each of its findings of kind 'probes changed', 'left out' and
-    'undecided', in that order (report_data.FINDING_KINDS), then what its
+    'undecided' and 'read otherwise', in that order
+    (report_data.FINDING_KINDS), then what its
     compiled sort table changed where step 11 could not measure it, and
     which sequences that table changed where they cannot be named; []
     where it has none of these five."""
@@ -958,6 +959,9 @@ def page_unsettled(g):
             out.append((1, ' and '.join(x['left_out']) + ' NOT COMPARED'))
         elif x['kind'] == 'undecided':
             out.append((2, f'{x["count"]:,} pair(s) not decided'))
+        elif x['kind'] == 'read otherwise':
+            out.append((2, f'{x["count"]:,} pair(s) read otherwise, '
+                           'not decided'))
     st = g['sort_table']
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
         out.append((3, 'what its compiled sort table changed NOT MEASURED '
@@ -975,8 +979,9 @@ def page_group_tree(r, i):
     encodings, NOT VERIFIED in PostgreSQL where no SQL file checks its
     order, NOT SETTLED in part where step 11 left something of it
     unsettled, what changed) and what opening it shows: what else
-    PostgreSQL calls its locales, its compiled sort table, what moved,
-    the pairs told apart differently, the lists folded in it, and what
+    PostgreSQL calls its locales, its compiled sort table, why its pairs
+    were not read from the sort tables, what moved, the pairs told apart
+    differently, the lists folded in it, and what
     step 11 could not settle for it. Only the words of the text that the
     page repeats are taken from it: how two strings are told apart
     (locale_order.RELATION_WORDS), what a changed sort table is
@@ -1074,6 +1079,10 @@ def page_group_tree(r, i):
     if g['sort_table']['state'] == 'changed':
         t = lo.table_change_lines(g['sort_table'])[2]
         body.append(_e('p', t[:1].upper() + t[1:] + '.', c='hint'))
+    if 'not from tables' in f:
+        body.append(_e('p', 'Pairs compared by the measured test pairs, not '
+                       'by the sort tables: '
+                       + f['not from tables']['text'] + '.', c='hint'))
     if 'moved' in f:
         m = f['moved']
         if m['count']:
@@ -1090,8 +1099,13 @@ def page_group_tree(r, i):
                 'one', 'other', 'before', 'now')]), *[_e(
                     'tr', _e('td', one(x['strings'][0], True)),
                     _e('td', one(x['strings'][1], True)),
-                    _e('td', lo.RELATION_WORDS[x['before']]),
-                    _e('td', lo.RELATION_WORDS[x['now']]))
+                    *((_e('td', lo.RELATION_WORDS[x['now']]
+                          + ', the same on both machines'),
+                       _e('td', 'but text beside them sorts them '
+                          'differently'))
+                      if x['before'] == x['now'] else
+                      (_e('td', lo.RELATION_WORDS[x['before']]),
+                       _e('td', lo.RELATION_WORDS[x['now']]))))
                     for x in t['pairs']]))
         else:
             body.append(_e('p', 'Too many to list here', *all_in(), '.',
@@ -1134,7 +1148,24 @@ def page_group_tree(r, i):
         u = f['undecided']
         gaps.append(_e(
             'li', f'{u["count"]:,} more pair(s) may be told apart '
-            'differently; what was measured cannot decide:',
+            'differently' + (' once text follows them: on both machines one '
+                             'sorts as the beginning of the other, and no '
+                             'test text found sorts them differently:'
+                             if u['why'] == 'start on both' else
+                             '; what was measured cannot decide:'),
+            _e('ul', *[_e('li', one(a), 'and', one(b))
+                       for a, b in u['pairs'][:pairs_shown]], c='pairs'),
+            _e('p', f'and {u["count"] - pairs_shown:,} more', *all_in(),
+               c='more') if u['count'] > pairs_shown else None))
+    if 'read otherwise' in f:
+        u = f['read otherwise']
+        gaps.append(_e(
+            'li', f'{u["count"]:,} more pair(s) may be told apart '
+            'differently once text goes with them: glibc compares the '
+            'levels up to the one that tells them apart in another '
+            'direction or by position on one machine, or splits them '
+            'otherwise, or compares one of those levels from the end, and '
+            'no test text found sorts them differently:',
             _e('ul', *[_e('li', one(a), 'and', one(b))
                        for a, b in u['pairs'][:pairs_shown]], c='pairs'),
             _e('p', f'and {u["count"] - pairs_shown:,} more', *all_in(),
@@ -1621,9 +1652,12 @@ PAGE_STATES = {
     'step11/findings/groups#/found_by': {'step 11': 'done',
                                          'its sort table alone': 'done'},
     'step11/findings/groups#/findings#/kind': {
-        'moved': 'done', 'reversed': 'done', 'probes changed': 'group',
-        'left out': 'group', 'told apart': 'done', 'did not move': 'done',
-        'undecided': 'group'},
+        'moved': 'done', 'reversed': 'done', 'not from tables': 'done',
+        'probes changed': 'group', 'left out': 'group', 'told apart': 'done',
+        'did not move': 'done', 'undecided': 'group',
+        'read otherwise': 'group'},
+    'step11/findings/groups#/findings#/why:undecided': {
+        'measured': 'done', 'start on both': 'done'},
     'step11/findings/groups#/findings#/listed:moved': {
         'none': 'done', 'each': 'done', 'runs': 'done', 'too many': 'done'},
     'step11/findings/groups#/findings#/listed:told apart': {
@@ -1684,6 +1718,8 @@ PAGE_STATE_SITES = {
                                           'too many')),
     'step11/findings/groups#/findings#/listed:told apart': (
         '_told_apart', "f'{where}.listed'"),
+    'step11/findings/groups#/findings#/why:undecided': (
+        '_finding', "f'{where}.why'", ('measured', 'start on both')),
     'step11/findings/groups#/sort_table/state': ('_sort_table',
                                                  "f'{where}.state'"),
     'step11/findings/groups#/sort_table/step11': ('_sort_table',
@@ -1731,6 +1767,8 @@ PAGE_NOT_READ = {
     ('_use_shape', "f'{at}.kind'"): _LATER,
     ('_ctype', "f'{where}.state'"): _LATER,
     ('_finding', "f'{where}.listed'", ('runs', 'too many')): _TEXT,
+    ('_finding', "f'{where}.why'", ('not compared', 'tables', 'order',
+                                    'tie', 'unsegmented')): _TEXT,
     ('_told_apart', "f'{w}.before'"): _TEXT,
     ('_told_apart', "f'{w}.now'"): _TEXT,
     ('_told_apart', "f'{w}.measured'"): _TEXT,
@@ -1739,6 +1777,7 @@ PAGE_NOT_READ = {
     ('_told_apart', "f'{w}.test.before'"): _TEXT,
     ('_told_apart', "f'{w}.test.now'"): _TEXT,
     ('_findings', "f'{lw}.postgres.reach'"): _TEXT,
+    ('_findings', "f'{w}.pairs_by'"): _TEXT,
 }
 # Where each not-done state is said besides its home part: its own entry
 # of Not verified, unless a card of class "not checked" there already
@@ -1883,9 +1922,14 @@ def page_not_done(r):
                         one('step11/findings/groups#/findings#/listed:'
                             + y['kind'], f'{gp}/findings#{f}/listed',
                             y['listed'])
+                    if y['kind'] == 'undecided':
+                        one('step11/findings/groups#/findings#/why:'
+                            'undecided', f'{gp}/findings#{f}/why', y['why'])
                     # The probe pairs of each machine where they changed,
-                    # and those told apart is measured by (its levels
-                    # left out are its group's "NOT COMPARED here").
+                    # and those told apart carries, which measure it
+                    # where it is not read from the sort tables (its
+                    # levels left out are its group's "NOT COMPARED
+                    # here").
                     for k in {'probes changed': ('before', 'now'),
                               'told apart': ('probes',)}.get(y['kind'], ()):
                         for i, z in enumerate(y[k]):
@@ -4174,7 +4218,7 @@ def check_summary_warnings(r, out, path):
 # report_data.KINDS, not as a name of the text; step 11's kinds hold each
 # such word to its block too (closed_phrases).
 CLOSED_WORDS = {'status', 'classes', 'ask', 'side', 'state', 'reason',
-                'alike', 'unknown_on'}
+                'alike', 'unknown_on', 'code'}
 # The side each kind's block names first: "{old} and {new} ...", or "the
 # new side ... against the old side ..." (the direction's and the reversed
 # pair's). Only same_commit names one side twice.
@@ -4296,6 +4340,19 @@ def _closed_words(kind, data, lo, on):
         return [('either machine' if data['side'] == 'either'
                  else f"the {data['side']} machine", True),
                 (lo.NAMED_BY_BYTES_MACHINE, data['named_by_bytes'])]
+    if kind == 'tables_not_used':
+        # Each why of no pair read from the sort tables, written out here
+        # (locale_order.TABLES_NOT_USED): the block says its own, whole,
+        # and not the other.
+        said = {'differs': 'the two machines may compare with different '
+                           'code (the line above says why)',
+                'open': 'step 11 found a change in a locale whose sort table '
+                        'could not be compared, so whether the two machines '
+                        'compare with the same code is not known'}
+        return [("!! Every locale's pairs were compared by the measured test "
+                 'pairs, not by the sort tables: ' + said[data['code']],
+                 True)] + [(w, False) for k, w in said.items()
+                           if k != data['code']]
     if kind == 'closing':
         # Written out here, not read from lo.CLOSINGS: the map the block was
         # written with is what this checks.
@@ -5028,7 +5085,9 @@ def step11_counts_held(report, summary, path, where, *, warnings,
     report (a test whose locale names they cannot split): then the text
     is not read, and the file only by report_data's reader and by
     step11_sql_files_held. Its readers of each group's
-    sort table run in either case: _sort_table and _tables_held, and,
+    findings, of how its pairs were compared and of its sort table run in
+    either case: _finding, _table_route_held, _sort_table and
+    _tables_held, and,
     where the characters file was written, _table_rows_held against its
     rows; and so do its readers of the verdicts, the closing, the tables
     alone and the line on the character sets."""
@@ -5058,6 +5117,12 @@ def step11_counts_held(report, summary, path, where, *, warnings,
                 if ln and not ln.startswith('# ')]
         rd._table_rows_held(where, fnd['groups'], rows)
     rd._tables_held(where, fnd['groups'], warnings)
+    # report_data's reader of each finding and of how each group's pairs
+    # were compared, against the run's `!!`, on every comparison too.
+    for i, g in enumerate(fnd['groups']):
+        for k, x in enumerate(g['findings']):
+            rd._finding(f'{where}: groups[{i}].findings[{k}]', x)
+    rd._table_route_held(where, fnd['groups'], warnings)
     cm = rd.step11_data(path)['checks']['charmaps']
     # report_data's readers of the verdicts' words, the closing, the
     # locales the tables alone decided and the line on the character sets,
@@ -5794,12 +5859,19 @@ RELATION_SAID = {
     'letters or accents': 'as different letters or like an accent',
     'accents or case': 'like an accent or by case',
     'letters or accents or case':
-        'as different letters or like an accent or by case'}
+        'as different letters or like an accent or by case',
+    # Read from the sort tables (locale_order.table_state).
+    **{f'table {k}': f'at level {k}' for k in range(1, 5)},
+    **{f'table {k} start': f'at level {k}, one the beginning of the other'
+       for k in range(1, 5)},
+    'bytes': 'by their bytes',
+    'bytes start': 'by their bytes, one the beginning of the other'}
 SIDE_SAID = {'both': 'on both machines',
              'old': 'on the old machine; the new one by the characters '
                     'between',
              'new': 'on the new machine; the old one by the characters '
-                    'between'}
+                    'between',
+             'table': "read from both machines' sort tables"}
 
 
 def _probes_said(levels, text, escapes=None):
@@ -5826,7 +5898,18 @@ def _probes_said(levels, text, escapes=None):
     return re.fullmatch(', '.join(parts), text) is not None
 
 
-def step11_levels_held(f, details, brief, rows, where):
+def _in_bytes(e, codeset, where):
+    """A string of the characters file (an int, a code point, or its
+    bytes) as bytes in CODESET."""
+    if isinstance(e, bytes):
+        return e
+    try:
+        return chr(e).encode(codeset)
+    except (LookupError, UnicodeError, TypeError) as x:
+        raise AssertionError(f'{where}: U+{e:04X} in {codeset!r}: {x}')
+
+
+def step11_levels_held(f, details, brief, rows, where, codeset=None):
     """Step 11's probes changed, left out and told apart of one change
     (F, {kind: data}) against what test_locale_order's readers take from
     its text: DETAILS, parse_details of its lines in the report (or the
@@ -5838,7 +5921,9 @@ def step11_levels_held(f, details, brief, rows, where):
     apart before and now where the report lists them; and in the
     characters file every chain of neighbours whole and in order, with
     its test pair rebuilt from its level and the old machine's probe
-    pairs."""
+    pairs, or, for a chain read from the sort tables, its test of two
+    whole strings, each the chain's first pair with one text after it or
+    before it, in bytes of CODESET, the group's on the old machine."""
     import test_locale_order as t
     import locale_order as lo
     pc, left, ta = (f.get(k) for k in ('probes changed', 'left out',
@@ -5849,10 +5934,16 @@ def step11_levels_held(f, details, brief, rows, where):
         want['compared'] = left['compared']
         if not pc:
             want['not_measured'] = left['left_out']
+    table = bool(ta) and ta['compared'] == ['table']
+    if table and (left or pc):
+        raise AssertionError(f'{where}: pairs read from the sort tables, '
+                             'and the measured test pairs changed or left '
+                             'out beside them')
     if ta:
         # What told apart compares is printed only where a level is left
-        # out; else it is every level the old machine has a pair for.
-        compared = (left['compared'] if left else
+        # out; else it is every level the old machine has a pair for; read
+        # from the sort tables, the tables.
+        compared = (['table'] if table else left['compared'] if left else
                     [e['level'] for e in ta['probes'] if e['state'] == 'pair'])
         if ta['compared'] != compared:
             raise AssertionError(f'{where}: told apart compares '
@@ -5871,6 +5962,12 @@ def step11_levels_held(f, details, brief, rows, where):
     if got != want:
         raise AssertionError(f'{where}: the report prints the levels and '
                              f'pairs as {got!r}, the data hold {want!r}')
+    # The pairs listed say which way they were read, in that way's words.
+    if ta and ta['listed'] == 'each' and \
+            details.get('from_tables') is not table:
+        raise AssertionError(f'{where}: the report lists pairs read '
+                             f'{"from the tables" if table else "by the probes"}'
+                             f' in the words of the other way')
     said = details.get('probes')
     if (said is not None) != bool(pc) or pc and not all(
             _probes_said(pc[k], x) for k, x in zip(('before', 'now'), said)):
@@ -5904,6 +6001,29 @@ def step11_levels_held(f, details, brief, rows, where):
         x = c['test']
         if x['state'] == 'none':
             test = before = now = None
+        elif table:
+            # Two whole strings, the chain's first pair each with one text
+            # after it, or each with one before it (table_witness): the
+            # texts are in no data, so the file's own are taken where they
+            # fit.
+            got = next((r['test'] for r in rows
+                        if r['finding'] == 'told apart differently'
+                        and r['chars'] == s), None)
+            if codeset is None:
+                raise AssertionError(f'{where}: a chain read from the '
+                                     'tables, and no codeset to read its '
+                                     'test in')
+            a_, b_ = (_in_bytes(e, codeset, where) for e in s[:2])
+            h = ([b''.join(_in_bytes(e, codeset, where) for e in half)
+                  for half in got] if got is not None else None)
+            if x['level'] != 'table' or h is None or not (
+                    (h[0].startswith(a_) and h[1].startswith(b_)
+                     and h[0] != a_ and h[1] != b_)
+                    or (h[0].endswith(a_) and h[1].endswith(b_)
+                        and h[0] != a_ and h[1] != b_)):
+                raise AssertionError(f'{where}: the characters file tests '
+                                     f'the chain {s[:2]!r} with {got!r}')
+            test, before, now = got, x['before'], x['now']
         else:
             probe = ta['probes'][lo.LEVEL_NAMES.index(x['level'])]
             if probe['state'] != 'pair':
@@ -5929,7 +6049,9 @@ def step11_levels_held(f, details, brief, rows, where):
 # The rows of the characters file that step 11's findings of a change
 # write (locale_order.LOCALE_KINDS' rows), not those of its sort table.
 STEP11_ROWS = ('moved', 'sorts differently', 'pairs changed',
-               'not compared', 'told apart differently', 'not decided')
+               'not compared', 'told apart differently', 'not decided',
+               'pairs compared by the measured test pairs, not by the sort '
+               'tables')
 
 
 def _table_said(t):
@@ -6123,7 +6245,10 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                 'moved_others': None, 'reversed': None,
                 'reversed_others': None, 'all_reversed': False,
                 'still_count': None, 'still_others': None, 'still': None,
-                'undecided': 0}
+                'undecided': 0, 'undecided_why': None, 'otherwise': 0,
+                'unfit': None}
+        if 'not from tables' in f:
+            want['unfit'] = flat(f['not from tables']['text'])
         if m['listed'] == 'none':
             want['moved'] = []
         elif m['listed'] == 'each':
@@ -6144,7 +6269,12 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                 want['still'] = runs(d)
         if 'undecided' in f:
             want['undecided'] = f['undecided']['count']
+            want['undecided_why'] = f['undecided']['why']
+        if 'read otherwise' in f:
+            want['otherwise'] = f['read otherwise']['count']
         got = {k: ch.get(k) for k in want}
+        if got['unfit'] is not None:
+            got['unfit'] = flat(got['unfit'])
         if m['listed'] == 'each':
             got['moved_others'] = None
             if sum(isinstance(e, bytes) for e in ch['moved']) != \
@@ -6167,7 +6297,16 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                            ([t.element(a), t.element(b)]
                             for a, b in (f['undecided']['pairs']
                                          if 'undecided' in f else [])),
-                           key=pair_key)}
+                           key=pair_key),
+                       'read otherwise': sorted(
+                           ([t.element(a), t.element(b)]
+                            for a, b in (f['read otherwise']['pairs']
+                                         if 'read otherwise' in f
+                                         else [])),
+                           key=pair_key),
+                       'not from tables': (
+                           [f['not from tables']['text']]
+                           if 'not from tables' in f else [])}
             in_rows = {'moved': [x for r_ in rows if r_['finding'] == 'moved'
                                  for x in r_['runs']],
                        'sorts differently': [
@@ -6176,8 +6315,17 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                            for x in r_['runs']],
                        'not decided': sorted(
                            (r_['chars'] for r_ in rows
-                            if r_['finding'] == 'not decided'),
-                           key=pair_key)}
+                            if r_['finding'] == 'not decided'
+                            and not r_['otherwise']),
+                           key=pair_key),
+                       'read otherwise': sorted(
+                           (r_['chars'] for r_ in rows
+                            if r_['finding'] == 'not decided'
+                            and r_['otherwise']),
+                           key=pair_key),
+                       'not from tables': [
+                           r_['why'] for r_ in rows
+                           if r_['finding'] == STEP11_ROWS[-1]]}
             if in_rows != in_data:
                 raise AssertionError(f'{where}: the characters file names '
                                      f'what changed in {names} otherwise '
@@ -6207,17 +6355,24 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                     'reversed': want['reversed'],
                     'still_count': want['still_count'],
                     'still_others': want['still_others'],
-                    'still': want['still'], 'undecided': want['undecided']}
+                    'still': want['still'], 'undecided': want['undecided'],
+                    'undecided_why': want['undecided_why'],
+                    'otherwise': want['otherwise'],
+                    'unfit': want['unfit']}
             got = {k: b.get(k) for k in want}
+            if got['unfit'] is not None:
+                got['unfit'] = flat(got['unfit'])
             if got != want:
                 raise AssertionError(f'{where}: the summary prints what '
                                      f'changed in {names} as {got!r}, {path} '
                                      f'holds {want!r}')
+        codesets = {e['codeset']['old'] for e in g['locales'].values()}
         step11_levels_held(
             f, ch, t.parse_brief(s['changes'][names[0]]['brief'])
             if s is not None else None,
             files.get(tuple(names), []) if files is not None else None,
-            f'{where}: {names} in {path}')
+            f'{where}: {names} in {path}',
+            codesets.pop() if len(codesets) == 1 else None)
     if any(g['names_bytes'] for g in groups):
         for text, said in (('report', r.get('others_note')),
                            ('summary', s and s.get('others_note'))):
