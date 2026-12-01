@@ -4087,7 +4087,8 @@ TABLE_STATES = ({'not at all', 'bytes', 'bytes start'}
 # (locale_order.TABLE_UNFIT but 'code', which the run says once, as its
 # `!!` tables_not_used); why pairs are undecided: the measured test pairs
 # cannot decide them, or each is the beginning of the other on both
-# machines' tables, the same way, and no test text sorts them differently.
+# machines' tables, the same way, with no test text found that sorts them
+# differently and not proven unchanged (locale_order.table_decided_witness).
 UNFIT_WHYS = ('not compared', 'tables', 'order', 'tie', 'unsegmented')
 UNDECIDED_WHYS = ('measured', 'start on both')
 # How many pairs told apart differently the report lists one by one

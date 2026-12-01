@@ -118,6 +118,7 @@ import codecs
 import collections
 import ctypes
 import functools
+import gc
 import ctypes.util
 import gzip
 import hashlib
@@ -10238,9 +10239,10 @@ class TableKeys:
 # alike on the two machines (table_read_alike) and neither reaches a
 # level the two records may read in different directions
 # (table_turn_reaches), is unchanged, as is a tie on both; any other
-# read the same is decided only by a test text that sorts differently,
-# and without one is undecided (one the beginning of the other) or read
-# otherwise. Where
+# read the same is a change where a test text sorts it differently,
+# unchanged where the exact decision proves it so
+# (table_decided_witness), and otherwise undecided (one the beginning of
+# the other) or read otherwise. Where
 # a locale's table was not compared or its record cannot be had, its
 # locales use more than one table on a machine, a reading contradicts
 # what the machine measured, or a string is not made of a record's
@@ -10772,6 +10774,1161 @@ def table_turn_reaches(old_tr, new_tr, x, y, level, turned):
     return False
 
 
+# ---------------------------------------------------------------------------
+# The exact decision (28.1) of a pair of neighbours whose relation is the
+# same on both machines: is there a text p before and a text s after, the
+# same on both sides, such that PostgreSQL (strcoll, ties by the bytes)
+# orders p+x+s and p+y+s differently on the two machines?
+#
+# Basis, glibc string/strcoll_l.c@2.39 (the same at 2.28 and 2.34 but for
+# comments and the type of nrules): STRCOLL (:257-368) compares level by
+# level, each string's weights handed by get_next_seq and compared by
+# do_compare as one stream across elements (:227-243), the string that runs
+# out first the smaller (:340-357); NRULES 0 is strcmp (:269-270).
+# get_next_seq (:64-204) hands the elements in text order but a maximal run
+# read backward at the level (rule bit 2), handed in reverse; when a
+# forward element follows the run, the element before the run's last is
+# not handed (:144-170). findidx takes the longest key of the table at
+# each place.
+#
+# Models (ExactDecision._decide_one):
+# - Joins first. A key of either table that starts in the text before the
+#   pair and ends inside it, or starts inside the pair and ends in the text
+#   after it, gives a derived pair (B+x, B+y) or (x+u, y+u), decided the
+#   same way (depth <= EXACT_MAX_DEPTH, at most EXACT_MAX_SUB pairs).
+# - Every element of x and y read forward at every level up to the deciding
+#   one L on both machines, and where a level k <= L holds backward
+#   elements in either table, or k < L is read by position, x and y end
+#   with the same number of elements weighing nothing at k (exact_c1):
+#   neither the beginning of the other: unchanged; one the beginning of the
+#   other: on each machine x+s against y+s is S against R+S at L, whose sign
+#   is S against R repeated, and a breadth-first search over the texts
+#   after the pair decides it: over every sequence of keys where every key
+#   is read the same way at L on both machines (exact_elem_bfs), else unit
+#   by unit (exact_automaton).
+# - Neither the beginning of the other, not under exact_c1: the pairwise
+#   rule (exact_pairwise).
+# - A tie on both machines, under exact_c1: unchanged.
+# - Anything else: not decided, with the reason.
+# A witness is checked whole on both machines before it is used
+# (ExactDecision.decide); a search that reaches EXACT_MAX_STATES, a text a
+# table cannot read and a witness that does not hold are not decided.
+#
+# Units of a text: in a UTF-8 table whose multi-byte keys are all whole
+# characters, a character or a lone byte (Python's decoding with
+# surrogateescape, which is findidx's segmentation then); otherwise every
+# byte. A machine that compares bytes is a one-level table of bytes.
+
+EXACT_MAX_STATES = 10000
+EXACT_MAX_DEPTH = 12
+EXACT_MAX_SUB = 400
+EXACT_TICK = 2000
+# What table_decided_witness returns for a pair proven unchanged.
+TABLE_UNCHANGED = 'unchanged'
+
+
+class ExactCostly(Exception):
+    """Raised, while the decision is cheap (ExactDecision.cheap), where it
+    would read the whole alphabet of both tables, or read a UTF-8 table by
+    bytes; table_decided_witness then tries what main tries first and
+    decides only where that finds no witness."""
+
+
+def exact_weights(lv):
+    """b''.join(ct_utf8_encode(v) for v in lv), by Python's own UTF-8
+    codec: the same bytes for every value 0..0x10FFFF (surrogates through
+    'surrogatepass'); ct_utf8_encode for a list holding a larger value."""
+    try:
+        return ''.join(map(chr, lv)).encode('utf-8', 'surrogatepass')
+    except (ValueError, OverflowError):
+        return b''.join(ct_utf8_encode(v) for v in lv)
+
+
+def exact_units(b, mode):
+    if mode == 'byte':
+        return [bytes([c]) for c in b]
+    return [c.encode('utf-8', 'surrogateescape')
+            for c in b.decode('utf-8', 'surrogateescape')]
+
+
+def exact_whole_chars(tr):
+    """Whether every multi-byte key of a UTF-8 table is whole characters."""
+    for k in tr.map:
+        if len(k) > 1:
+            try:
+                k.decode('utf-8')
+            except UnicodeDecodeError:
+                return False
+    return True
+
+
+def exact_final(j):
+    return j if isinstance(j, str) else '-'
+
+
+def exact_joinable_lone(t):
+    """Whether t holds a lone byte that, with bytes beside the pair, can be
+    part of a valid UTF-8 character: a lone continuation byte at its start,
+    a lone lead byte (C2-F4) at its end."""
+    us = exact_units(t, 'char')
+    if not us:
+        return False
+    a, b = us[0], us[-1]
+    return ((len(a) == 1 and 0x80 <= a[0] <= 0xBF)
+            or (len(b) == 1 and 0x80 <= b[0] <= 0xF4))
+
+
+class ExactPhases:
+    """Moves on R of one machine: per weight a function phase -> phase or
+    sign, as a tuple; composition; identity."""
+
+    def __init__(self, R):
+        self.R = R
+        self.ID = tuple(range(len(R)))
+        self.cache = {}
+        self.r = len(R)
+        self.T = None
+
+    def move(self, w):
+        got = self.cache.get(w)
+        if got is None:
+            # Where w falls against R repeated from each place j: a prefix
+            # of it advances the place, else the first byte that differs
+            # gives the sign.
+            r = self.r
+            if self.T is None or len(self.T[0]) < len(w):
+                k = (len(w) // r) + 2
+                rr = self.R * k
+                self.T = [rr[j:j + len(w) + r] for j in range(r)]
+            out = []
+            for j in range(r):
+                t = self.T[j]
+                if t.startswith(w):
+                    out.append((j + len(w)) % r)
+                else:
+                    out.append('-' if w < t else '+')
+            got = self.cache[w] = tuple(out)
+        return got
+
+    @staticmethod
+    def comp(f, g):
+        """f after g: apply g first."""
+        return tuple(f[x] if isinstance(x, int) else x for x in g)
+
+    @staticmethod
+    def apply(f, j):
+        return f[j] if isinstance(j, int) else j
+
+
+class ExactRun:
+    """The state of one machine at level L while reading text after the
+    pair: pending prefix, open backward run (G, a1, a2), place in R."""
+
+    def __init__(self, m, L, ph):
+        self.m, self.L, self.ph = m, L, ph
+
+    def elements(self, st, els):
+        return exact_run_sig(self, st, (
+            (self.m.bit(e, self.L), self.ph.move(self.m.w(e, self.L)))
+            for e in els))
+
+    def unit(self, st, u):
+        B, run, j = st
+        els, B2 = self.m.feed(B, u)
+        return self.elements((B2, run, j), els)
+
+    def end(self, st):
+        B, run, j = st
+        st = self.elements((b'', run, j), self.m.flush(B))
+        _, run, j = st
+        if run is not None:
+            g, a1, a2 = run
+            if a1 is not None:
+                g = ExactPhases.comp(g, a1)
+            j = ExactPhases.apply(ExactPhases.comp(g, a2), j)
+        return exact_final(j)
+
+
+def exact_run_sig(run, st, sig):
+    """ExactRun.elements for elements given as (bit, move)."""
+    B, rs, j = st
+    for bit, mv in sig:
+        if bit & 2:
+            if rs is None:
+                rs = (run.ph.ID, None, mv)
+            else:
+                g, a1, a2 = rs
+                if a1 is not None:
+                    g = ExactPhases.comp(g, a1)
+                rs = (g, a2, mv)
+        else:
+            if rs is not None:
+                g, a1, a2 = rs
+                # A forward element follows: a1 is skipped
+                # (strcoll_l.c:144-170).
+                j = ExactPhases.apply(ExactPhases.comp(g, a2), j)
+                rs = None
+            j = ExactPhases.apply(mv, j)
+    return (B, rs, j)
+
+
+class ExactMach:
+    """One machine's table as the models read it."""
+
+    def __init__(self, tr, mode):
+        self.tr = tr
+        self.mode = mode
+        self.bytes_only = tr.nrules == 0
+        if self.bytes_only:
+            self.map = {bytes([b]): None for b in range(1, 256)}
+            self.nrules = 1
+        else:
+            self.map = tr.map
+            self.nrules = tr.nrules
+        self.longest = max(map(len, self.map))
+        self.prefixes = set()
+        self.multi = []
+        # A key of one byte, or in 'char' mode of one character, is one
+        # unit; each proper prefix of the others as a slice of the key.
+        for k in self.map:
+            if len(k) == 1:
+                continue
+            if mode == 'char' and len(
+                    k.decode('utf-8', 'surrogateescape')) == 1:
+                continue
+            us = exact_units(k, mode)
+            if len(us) > 1:
+                self.multi.append(us)
+                pos = 0
+                for u in us[:-1]:
+                    pos += len(u)
+                    self.prefixes.add(k[:pos])
+        self._w = {}
+        if self.bytes_only:
+            self.posuni = [True]
+            self.poslevels = set()
+            self.backlevels = set()
+        else:
+            rvs = {rv for rv, _ in self.map.values()}
+            self.posuni = [len({rv[p] & 4 for rv in rvs}) == 1
+                           for p in range(self.nrules)]
+            self.poslevels = {p for p in range(self.nrules)
+                              if any(rv[p] & 4 for rv in rvs)}
+            self.backlevels = {p for p in range(self.nrules)
+                               if any(rv[p] & 2 for rv in rvs)}
+
+    def bit(self, k, L):
+        if self.bytes_only:
+            return 0
+        return self.map[k][0][L] & 6
+
+    def w(self, k, L):
+        got = self._w.get((k, L))
+        if got is None:
+            got = self.w_raw(k, L)
+            self._w[(k, L)] = got
+        return got
+
+    def w_raw(self, k, L):
+        if self.bytes_only:
+            return k
+        return exact_weights(self.map[k][1][L])
+
+    def feed(self, B, u):
+        """(elements, new pending) after unit U with pending B: findidx's
+        longest match, waiting while what is read may still grow into a
+        key."""
+        s = B + u
+        out = []
+        while s:
+            if s in self.prefixes:
+                return out, s
+            for k in range(min(len(s), self.longest), 0, -1):
+                if s[:k] in self.map:
+                    break
+            else:
+                raise TableUnread(s)
+            out.append(s[:k])
+            s = s[k:]
+        return out, b''
+
+    def flush(self, B):
+        out = []
+        s = B
+        while s:
+            for k in range(min(len(s), self.longest), 0, -1):
+                if s[:k] in self.map:
+                    break
+            else:
+                raise TableUnread(s)
+            out.append(s[:k])
+            s = s[k:]
+        return out
+
+    def segment(self, t):
+        if self.bytes_only:
+            return [bytes([b]) for b in t]
+        return self.tr.segment(t)
+
+
+class ExactGroup:
+    """Both machines' tables read in one mode, with what the models keep
+    per group; the alphabet only when a model asks for it, and never while
+    the decision is cheap (ExactCostly)."""
+
+    def __init__(self, dec, o_tr, n_tr, codeset, force=None):
+        self.dec = dec
+        if force:
+            self.mode = force
+        elif codeset == 'UTF-8' and all(tr.nrules == 0 or exact_whole_chars(tr)
+                                        for tr in (o_tr, n_tr)):
+            self.mode = 'char'
+        else:
+            self.mode = 'byte'
+        self.o, self.n = ExactMach(o_tr, self.mode), ExactMach(n_tr, self.mode)
+        self.codeset = codeset
+        self.posuni = [self.o.posuni, self.n.posuni]
+        cont, starters = set(), set()
+        self.cont_next = {}
+        for m in (self.o, self.n):
+            for ks in m.multi:
+                cont.update(ks)
+                starters.add(ks[0])
+                for i in range(1, len(ks)):
+                    self.cont_next.setdefault(b''.join(ks[:i]),
+                                              set()).add(ks[i])
+        self.cont = cont
+        self._starters_set = starters
+        self.starters = sorted(starters)
+        # Units after the first place of some multi-unit key: only such a
+        # unit, first in x or y, can be read with text before.
+        self.later_any = set()
+        for nxt in self.cont_next.values():
+            self.later_any |= nxt
+        self.poslevels = [self.o.poslevels, self.n.poslevels]
+        self.backlevels = [self.o.backlevels, self.n.backlevels]
+        self._wpairs = {}
+        self._rawsig = {}
+        self._elemidx = {}
+        self._units = None
+        self._emis = None
+        self._elem_ok = {}
+        # The units a table cannot read alone (emis): texts holding them
+        # are not read by the automaton, which then decides nothing.
+        self.unread = []
+
+    @property
+    def units(self):
+        """Every unit: single-unit keys, units of contractions, every
+        single byte."""
+        if self._units is None:
+            if self.dec.cheap:
+                raise ExactCostly('alphabet')
+            us = set(bytes([b]) for b in range(1, 256))
+            multi = set()
+            for m in (self.o, self.n):
+                for ks in m.multi:
+                    multi.add(b''.join(ks))
+            for m in (self.o, self.n):
+                for k in m.map:
+                    if k not in multi:
+                        us.add(k)
+            us |= self.cont
+            self._units = sorted(us, key=lambda b: (len(b), b))
+        return self._units
+
+    @property
+    def emis(self):
+        """Each plain unit's elements on each machine, read alone."""
+        if self._emis is None:
+            if self.dec.cheap:
+                raise ExactCostly('alphabet')
+            emis, unread = {}, []
+            for u in self.units:
+                if u in self._starters_set:
+                    continue
+                try:
+                    eo = _exact_els(self.o, u)
+                    en = _exact_els(self.n, u)
+                except TableUnread:
+                    unread.append(u)
+                    continue
+                emis[u] = (tuple(eo), tuple(en))
+            self._emis, self.unread = emis, unread
+        return self._emis
+
+    def wpairs(self, L):
+        """{(weight old, weight new): a key} at L, every key."""
+        got = self._wpairs.get(L)
+        if got is None:
+            got = {}
+            ow, nw = self.o.w_raw, self.n.w_raw
+            for k in self.o.map:
+                got.setdefault((ow(k, L), nw(k, L)), k)
+            self._wpairs[L] = got
+        return got
+
+    def rawsig(self, L):
+        """{((bit, weight) per element old, ... new): units} at L."""
+        got = self._rawsig.get(L)
+        if got is None:
+            got = {}
+            for u, (eo, en) in self.emis.items():
+                key = (tuple((self.o.bit(e, L), self.o.w(e, L)) for e in eo),
+                       tuple((self.n.bit(e, L), self.n.w(e, L)) for e in en))
+                got.setdefault(key, []).append(u)
+            self._rawsig[L] = got
+        return got
+
+    def elem_ok(self, L):
+        """The same keys on both machines and every key read in the same
+        direction at L and weighing something there on both or on neither:
+        any text is then the same elements on both, handed at L in the same
+        order (get_next_seq's path at L depends on each element's bit 2 and
+        on whether it weighs there: strcoll_l.c:79-116, :159-160, :202)."""
+        got = self._elem_ok.get(L)
+        if got is None:
+            o, n = self.o, self.n
+            if o.bytes_only or n.bytes_only:
+                got = (o.bytes_only == n.bytes_only
+                       and o.map.keys() == n.map.keys()
+                       and all(o.bit(k, L) & 2 == n.bit(k, L) & 2
+                               and bool(o.w(k, L)) == bool(n.w(k, L))
+                               for k in o.map))
+            else:
+                nm = n.map
+                got = o.map.keys() == nm.keys()
+                if got:
+                    for k, (rv, lv) in o.map.items():
+                        rn, ln = nm[k]
+                        if ((rv[L] & 2) != (rn[L] & 2)
+                                or bool(lv[L]) != bool(ln[L])):
+                            got = False
+                            break
+            self._elem_ok[L] = got
+        return got
+
+
+def _exact_els(m, u):
+    els, B = m.feed(b'', u)
+    return els + m.flush(B)
+
+
+def exact_c1(g, x, y, L, tie=False):
+    """The failures of: every element of x and y read forward at every
+    level up to L on both machines; and where a level k <= L holds
+    backward elements in either table (a run in the text after is re-read
+    from where get_next_seq's call began, before the pair's last
+    weightless elements), or k < L is read by position, x and y end with
+    the same number of elements weighing nothing at k."""
+    why = []
+    for name, m in (('old', g.o), ('new', g.n)):
+        if m.bytes_only:
+            continue
+        top = min(L, m.nrules - 1)
+        for t in (x, y):
+            if any(m.bit(e, k) & 2 for e in m.segment(t)
+                   for k in range(top + 1)):
+                why.append(f'{name}: an element of the pair is read backward '
+                           'at a level up to the deciding one')
+                break
+    levels = set()
+    for i in (0, 1):
+        levels |= {k for k in g.backlevels[i] if k <= L}
+        levels |= {k for k in g.poslevels[i] if k < L or (tie and k <= L)}
+    for name, m in (('old', g.o), ('new', g.n)):
+        if m.bytes_only:
+            continue
+        for k in sorted(levels):
+            if k >= m.nrules:
+                continue
+            if _exact_tail_zero(m, x, k) != _exact_tail_zero(m, y, k):
+                why.append(f'{name}: level {k + 1}: the pair ends with a '
+                           'different number of elements weighing nothing '
+                           'there')
+    return why
+
+
+def _exact_tail_zero(m, t, k):
+    n = 0
+    for e in reversed(m.segment(t)):
+        if m.w(e, k):
+            return ('weighs', n)
+        n += 1
+    return ('nothing', n)
+
+
+def exact_pos_guard(g, L):
+    why = []
+    for name, uni in (('old', g.posuni[0]), ('new', g.posuni[1])):
+        if not all(uni[:L + 1]):
+            why.append(f'{name}: position differs between rules at a level '
+                       'up to the deciding one')
+    return why
+
+
+def exact_pairwise(g, x, y, L):
+    """The failures of: on each machine the same number of elements, each
+    pair with the same direction and position bits at every level up to L
+    and the same weights before L, read forward at L."""
+    why = []
+    for name, m in (('old', g.o), ('new', g.n)):
+        if m.bytes_only:
+            continue
+        sx, sy = m.segment(x), m.segment(y)
+        if len(sx) != len(sy):
+            why.append(f'{name}: the two strings are a different number of '
+                       'elements')
+            continue
+        for ex, ey in zip(sx, sy):
+            (bx, wx), (by, wy) = m.map[ex], m.map[ey]
+            for k in range(L):
+                if (bx[k] & 6) != (by[k] & 6) or wx[k] != wy[k]:
+                    why.append(f'{name}: an element of x and of y differ '
+                               'before L')
+                    break
+            if (bx[L] & 6) != (by[L] & 6):
+                why.append(f'{name}: an element of x and of y differ in bits '
+                           'at L')
+            if (bx[L] & 2) or (by[L] & 2):
+                why.append(f'{name}: an element of the pair is read backward '
+                           'at L')
+    return sorted(set(why))
+
+
+def exact_spans(m, a, b):
+    """Whether glibc can read a then b with an element holding bytes of
+    both: an element read so far crosses the boundary, or what is still
+    pending (a proper prefix of some key) began before it (findidx's
+    longest match over the whole text)."""
+    st, els = b'', []
+    for u in exact_units(a + b, m.mode):
+        e, st = m.feed(st, u)
+        els += e
+    pos = 0
+    for e in els:
+        if pos < len(a) < pos + len(e):
+            return True
+        pos += len(e)
+    if st and pos < len(a):
+        return True
+    for e in m.flush(st):
+        if pos < len(a) < pos + len(e):
+            return True
+        pos += len(e)
+    return False
+
+
+def exact_heads(g, x, y):
+    """Pending prefixes B (proper prefixes of a key) that some machine
+    reads together with the start of x or y; one a table cannot read so is
+    kept too."""
+    out = set()
+    firsts = set()
+    for t in (x, y):
+        us = exact_units(t, g.mode)
+        if us:
+            firsts.add(us[0])
+    # Text before joins the pair only through a key that continues past a
+    # pending prefix with the pair's first unit.
+    if not firsts & g.later_any:
+        return out
+    for m in (g.o, g.n):
+        if m.bytes_only:
+            continue
+        for B in m.prefixes:
+            for t in (x, y):
+                try:
+                    if exact_spans(m, B, t):
+                        out.add(B)
+                        break
+                except TableUnread:
+                    out.add(B)
+                    break
+    return out
+
+
+def exact_tails(g, x, y):
+    """Units u that some machine reads together with the end of x or y;
+    one a table cannot read so is kept too."""
+    out = set()
+    for m in (g.o, g.n):
+        if m.bytes_only:
+            continue
+        for t in (x, y):
+            st = b''
+            for u in exact_units(t, g.mode):
+                _, st = m.feed(st, u)
+            if not st:
+                continue
+            # Only a unit of some multi-unit key can be read with what
+            # precedes it.
+            for u in g.cont:
+                try:
+                    if exact_spans(m, t, u):
+                        out.add(u)
+                except TableUnread:
+                    out.add(u)
+    return out
+
+
+def _exact_brel(a, b):
+    if a == b:
+        return (None, 0, False)
+    return (0, (a > b) - (a < b), a.startswith(b) or b.startswith(a))
+
+
+def _exact_stream(m, t, L):
+    if m.bytes_only:
+        return t
+    d = m.tr.data(t)[L]
+    return d[1] if d[0] == 'T' else None
+
+
+def exact_remainders(g, x, y, ro, L):
+    o, n = g.o, g.n
+    sxo, syo, sxn, syn = (_exact_stream(o, x, L), _exact_stream(o, y, L),
+                          _exact_stream(n, x, L), _exact_stream(n, y, L))
+    if None in (sxo, syo, sxn, syn):
+        return None
+    if ro[1] < 0:
+        return syo[len(sxo):], syn[len(sxn):]
+    return sxo[len(syo):], sxn[len(syn):]
+
+
+class ExactElemIndex:
+    """Every key's weights at L as a point (rank of its old weight, rank of
+    its new weight) among the sorted distinct weights, with a merge-sort
+    tree for counting points in a rectangle. A key's move from place j on
+    R depends only on where its weight falls against R repeated from j: a
+    prefix of it advances the place; below it gives '-', above it '+'. So
+    the moves a state can take are found by counting points in a few
+    rectangles, not by visiting every key."""
+
+    def __init__(self, g, L):
+        wp = g.wpairs(L)
+        self.WO = sorted({wo for wo, _ in wp})
+        self.WN = sorted({wn for _, wn in wp})
+        self.ro = {w: i for i, w in enumerate(self.WO)}
+        self.rn = {w: i for i, w in enumerate(self.WN)}
+        self.maxo = max(map(len, self.WO)) if self.WO else 0
+        self.maxn = max(map(len, self.WN)) if self.WN else 0
+        pts = sorted((self.ro[wo], self.rn[wn], k)
+                     for (wo, wn), k in wp.items())
+        self.pset = {(a, b): k for a, b, k in pts}
+        self.by_o, self.by_n = {}, {}
+        for a, b, k in pts:
+            self.by_o.setdefault(a, []).append((b, k))
+            self.by_n.setdefault(b, []).append((a, k))
+        self.A = [a for a, _, _ in pts]
+        n = len(pts)
+        # The bottom-up tree over exactly n leaves, built with the cyclic
+        # garbage collector paused: it allocates one list per node, and each
+        # collection it triggers walks step 11's whole heap.
+        size = max(n, 1)
+        self.size = size
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            tree = [None] * (2 * size)
+            for i, (_, b, _) in enumerate(pts):
+                tree[size + i] = [b]
+            if n == 0:
+                tree[1] = []
+            for i in range(size - 1, 0, -1):
+                tree[i] = sorted(tree[2 * i] + tree[2 * i + 1])
+            tree[0] = []
+        finally:
+            if enabled:
+                gc.enable()
+        self.tree = tree
+
+    def count(self, a0, a1, b0, b1):
+        """Points with a0 <= a < a1 and b0 <= b < b1."""
+        if a0 >= a1 or b0 >= b1:
+            return 0
+        lo_ = bisect.bisect_left(self.A, a0) + self.size
+        hi_ = bisect.bisect_left(self.A, a1) + self.size
+        c = 0
+        while lo_ < hi_:
+            if lo_ & 1:
+                t = self.tree[lo_]
+                c += bisect.bisect_left(t, b1) - bisect.bisect_left(t, b0)
+                lo_ += 1
+            if hi_ & 1:
+                hi_ -= 1
+                t = self.tree[hi_]
+                c += bisect.bisect_left(t, b1) - bisect.bisect_left(t, b0)
+            lo_ //= 2
+            hi_ //= 2
+        return c
+
+    @staticmethod
+    def cats(W, rank, maxlen, R, j, total):
+        """[(kind, value, left out, outcome)]: kind 'range' with (lo, hi)
+        and the prefix ranks inside it to leave out, or 'rank' for one
+        prefix."""
+        if not isinstance(j, int):
+            return [('range', (0, total), frozenset(), j)]
+        r = len(R)
+        T = (R * (maxlen // r + 2))[j:j + maxlen + 1]
+        cut = bisect.bisect_left(W, T)
+        pre = {}
+        for m in range(0, maxlen + 1):
+            got = rank.get(T[:m])
+            if got is not None:
+                pre[got] = (j + m) % r
+        out = [('rank', p, frozenset(), ph) for p, ph in pre.items()]
+        out.append(('range', (0, cut),
+                    frozenset(p for p in pre if p < cut), '-'))
+        out.append(('range', (cut, total),
+                    frozenset(p for p in pre if p >= cut), '+'))
+        return out
+
+    def moves(self, Ro, Rn, jo, jn):
+        """{(next old place or sign, next new): a key or None}."""
+        co = self.cats(self.WO, self.ro, self.maxo, Ro, jo, len(self.WO))
+        cn = self.cats(self.WN, self.rn, self.maxn, Rn, jn, len(self.WN))
+        out = {}
+        for ko, vo, xo, oo in co:
+            for kn, vn, xn, on in cn:
+                nxt = (oo, on)
+                if nxt in out:
+                    continue
+                k = self._exists(ko, vo, xo, kn, vn, xn)
+                if k is not False:
+                    out[nxt] = k
+        return out
+
+    def _exists(self, ko, vo, xo, kn, vn, xn):
+        """A key in the cell (False: none; None: some, not named)."""
+        if ko == 'rank' and kn == 'rank':
+            return self.pset.get((vo, vn), False)
+        if ko == 'rank':
+            lo_, hi_ = vn
+            for b, k in self.by_o.get(vo, ()):
+                if lo_ <= b < hi_ and b not in xn:
+                    return k
+            return False
+        if kn == 'rank':
+            lo_, hi_ = vo
+            for a, k in self.by_n.get(vn, ()):
+                if lo_ <= a < hi_ and a not in xo:
+                    return k
+            return False
+        (a0, a1), (b0, b1) = vo, vn
+        c = self.count(a0, a1, b0, b1)
+        for p in xo:
+            c -= sum(1 for b, _ in self.by_o.get(p, ()) if b0 <= b < b1)
+        for q in xn:
+            c -= sum(1 for a, _ in self.by_n.get(q, ()) if a0 <= a < a1)
+        for p in xo:
+            for q in xn:
+                if (p, q) in self.pset:
+                    c += 1
+        return None if c > 0 else False
+
+
+def exact_elem_bfs(g, Ro, Rn, L):
+    """('proven' | 'witness' | 'too many states', states, keys of the
+    witness): breadth-first over every sequence of keys after the pair,
+    in any order, the moves of each state counted in ExactElemIndex."""
+    idx = g._elemidx.get(L)
+    if idx is None:
+        idx = g._elemidx[L] = ExactElemIndex(g, L)
+    start = (0, 0)
+    parent = {start: None}
+    q = collections.deque([start])
+    while q:
+        if len(parent) > EXACT_MAX_STATES:
+            return 'too many states', len(parent), None
+        st = q.popleft()
+        jo, jn = st
+        if exact_final(jo) != exact_final(jn):
+            path = []
+            cur = st
+            while parent[cur] is not None:
+                prev, k = parent[cur]
+                if k is None:
+                    k = _exact_key_for(g, L, Ro, Rn, prev, cur)
+                path.append(k)
+                cur = prev
+            return 'witness', len(parent), list(reversed(path))
+        if not isinstance(jo, int) and not isinstance(jn, int):
+            continue
+        for nst, k in idx.moves(Ro, Rn, jo, jn).items():
+            if nst not in parent:
+                parent[nst] = (st, k)
+                q.append(nst)
+    return 'proven', len(parent), None
+
+
+def _exact_key_for(g, L, Ro, Rn, prev, cur):
+    pho, phn = ExactPhases(Ro), ExactPhases(Rn)
+    for (wo, wn), k in g.wpairs(L).items():
+        if (ExactPhases.apply(pho.move(wo), prev[0]),
+                ExactPhases.apply(phn.move(wn), prev[1])) == cur:
+            return k
+    raise AssertionError('no key for a move the index counted')
+
+
+def exact_automaton(dec, g, x, y, Ro, Rn, L, first_excl):
+    """Under exact_c1 and where L has no backward element in either table:
+    breadth-first over texts after the pair, unit by unit, both machines:
+    findidx's pending prefix and the place in R. Plain units merged by what
+    they do read alone (elements' bit and move on R on each machine); a
+    unit that begins a multi-unit key, or (while text is pending) that
+    appears after the first place of some key, on its own. ('proven' |
+    'witness' | 'too many states' | 'unsure', states, detail): 'unsure'
+    where a text the search reaches cannot be read by a table, or a
+    witness of the automaton does not hold as text."""
+    o, n = g.o, g.n
+    pho, phn = ExactPhases(Ro), ExactPhases(Rn)
+    ro_, rn_ = ExactRun(o, L, pho), ExactRun(n, L, phn)
+    plain = {}
+    for (ro_raw, rn_raw), us in g.rawsig(L).items():
+        sig = (tuple((b, pho.move(w)) for b, w in ro_raw),
+               tuple((b, phn.move(w)) for b, w in rn_raw))
+        plain.setdefault(sig, []).extend(us)
+    if g.unread:
+        return 'unsure', 0, {'unread units': len(g.unread)}
+    start = ((b'', None, 0), (b'', None, 0))
+    parent = {start: None}
+    q = collections.deque([start])
+    spurious = unread = 0
+    while q:
+        if len(parent) > EXACT_MAX_STATES:
+            return 'too many states', len(parent), None
+        st = q.popleft()
+        so, sn = st
+        first = parent[st] is None
+        if not first:
+            try:
+                fo, fn = ro_.end(so), rn_.end(sn)
+            except TableUnread:
+                fo = fn = None
+                unread += 1
+            if fo is not None and fo != fn:
+                path, cur = [], st
+                while parent[cur] is not None:
+                    cur, u = parent[cur]
+                    path.append(u)
+                s = b''.join(reversed(path))
+                got = dec.pg2(o, n, x + s, y + s)
+                if got and got[0] != got[1]:
+                    return 'witness', len(parent), (b'', s, got)
+                spurious += 1
+        if (not isinstance(so[2], int) and not isinstance(sn[2], int)
+                and so[1] is None and sn[1] is None):
+            continue
+        moves = []
+        indiv = set(g.starters)
+        indiv |= g.cont_next.get(so[0], set()) | g.cont_next.get(sn[0], set())
+        if so[0] or sn[0]:
+            # A unit may complete a key that begins inside what is pending,
+            # not at its start (U+0F71 U+0F72 after U+0FB2 U+0F71).
+            indiv |= g.later_any
+        for u in sorted(indiv):
+            if first and u in first_excl:
+                continue
+            try:
+                moves.append((u, ro_.unit(so, u), rn_.unit(sn, u)))
+            except TableUnread:
+                unread += 1
+        for (sigo, sign), members in plain.items():
+            u = next((v for v in members if v not in indiv
+                      and not (first and v in first_excl)), None)
+            if u is None:
+                continue
+            try:
+                a = exact_run_sig(ro_, ro_.elements((b'', so[1], so[2]),
+                                                    o.flush(so[0])), sigo)
+                b = exact_run_sig(rn_, rn_.elements((b'', sn[1], sn[2]),
+                                                    n.flush(sn[0])), sign)
+            except TableUnread:
+                unread += 1
+                continue
+            moves.append((u, a, b))
+        for u, a, b in moves:
+            nst = (a, b)
+            if nst not in parent:
+                parent[nst] = (st, u)
+                q.append(nst)
+    if spurious or unread:
+        return 'unsure', len(parent), {'spurious': spurious,
+                                       'unread': unread}
+    return 'proven', len(parent), 0
+
+
+def exact_realise(dec, g, x, y, keys):
+    for cand in (b''.join(keys), b''.join(reversed(keys))):
+        got = dec.pg2(g.o, g.n, x + cand, y + cand)
+        if got and got[0] != got[1]:
+            return cand, got
+    return None
+
+
+class ExactDecision:
+    """The decision for one group's pair of tables (one call of
+    table_pair_changes): the groups of the two tables in each mode, built
+    when first needed; the pairs derived from joins, kept per top-level
+    pair; and the count of readings after which the tables' caches are
+    emptied (every EXACT_TICK)."""
+
+    def __init__(self, old_tr, new_tr, codeset):
+        self.old_tr, self.new_tr, self.codeset = old_tr, new_tr, codeset
+        self.cheap = False
+        self.mode = None
+        self.g = self.gb = None
+        self.memo = {}
+        self.calls = 0
+
+    def tick(self):
+        self.calls += 1
+        if self.calls % EXACT_TICK == 0:
+            for tr in (self.old_tr, self.new_tr):
+                tr.cache.clear()
+                tr.layouts.clear()
+
+    def pg2(self, o, n, a, b):
+        """PostgreSQL's sign of a against b on both machines, None where a
+        table cannot read a text."""
+        try:
+            return o.tr.pg_sign(a, b), n.tr.pg_sign(a, b)
+        except TableUnread:
+            return None
+        finally:
+            self.tick()
+
+    def relation2(self, g, a, b):
+        try:
+            ro = (g.o.tr.relation(a, b) if not g.o.bytes_only
+                  else _exact_brel(a, b))
+            rn = (g.n.tr.relation(a, b) if not g.n.bytes_only
+                  else _exact_brel(a, b))
+        except TableUnread:
+            return None
+        finally:
+            self.tick()
+        return ro, rn
+
+    def group(self, x, y):
+        """The group the pair is read in: by bytes where the UTF-8 tables
+        are read by characters and the pair holds a lone byte that text
+        beside it can join; ExactCostly where that, or a UTF-8 table read
+        by bytes, is needed while cheap."""
+        utf8 = self.codeset == 'UTF-8'
+        if self.mode is None:
+            self.mode = ('char' if utf8 and all(
+                tr.nrules == 0 or exact_whole_chars(tr)
+                for tr in (self.old_tr, self.new_tr)) else 'byte')
+        byte = self.mode == 'char' and (exact_joinable_lone(x)
+                                        or exact_joinable_lone(y))
+        if utf8 and (byte or self.mode == 'byte') and self.cheap:
+            raise ExactCostly('a UTF-8 table read by bytes')
+        if byte:
+            if self.gb is None:
+                self.gb = ExactGroup(self, self.old_tr, self.new_tr,
+                                     self.codeset, force='byte')
+            return self.gb
+        if self.g is None:
+            self.g = ExactGroup(self, self.old_tr, self.new_tr, self.codeset)
+        return self.g
+
+    def decide(self, x, y, cheap):
+        """('unchanged' | 'changed' | 'undecided', detail) of the pair
+        (x, y); ExactCostly while CHEAP where the decision would read the
+        whole alphabet, or read a UTF-8 table by bytes. A 'changed' holds a
+        witness p+x+s against p+y+s checked whole on both machines; one
+        that does not hold, or that a table cannot read, is 'undecided'
+        with the reason."""
+        self.cheap = cheap
+        try:
+            g = self.group(x, y)
+            self.memo.clear()
+            try:
+                v, d = self._decide(g, x, y, 0, False)
+            except TableUnread as e:
+                return 'undecided', {'reasons': [
+                    'a table cannot read the text ' + e.text.hex()]}
+        finally:
+            self.cheap = False
+        if v == 'changed':
+            p, s = bytes.fromhex(d.get('p', '')), bytes.fromhex(d.get('s', ''))
+            a, b = p + x + s, p + y + s
+            try:
+                so, sn = self.old_tr.pg_sign(a, b), self.new_tr.pg_sign(a, b)
+            except TableUnread:
+                return 'undecided', {'reasons': [
+                    'a table cannot read the witness ' + a.hex() + ' / '
+                    + b.hex()]}
+            if so == sn:
+                return 'undecided', {'reasons': [
+                    'the witness ' + a.hex() + ' / ' + b.hex()
+                    + ' sorts the same on both machines']}
+        return v, d
+
+    def _decide(self, g, x, y, depth, head_fixed):
+        key = (x, y, head_fixed)
+        if key in self.memo:
+            return self.memo[key]
+        if len(self.memo) > EXACT_MAX_SUB:
+            return 'undecided', {'reasons': [
+                'more than %d pairs derived from joins' % EXACT_MAX_SUB]}
+        self.memo[key] = ('undecided', {'reasons': [
+            'a join leads back to the same pair']})
+        self.memo[key] = got = self._decide_one(g, x, y, depth, head_fixed)
+        return got
+
+    def _decide_one(self, g, x, y, depth, head_fixed):
+        if depth > EXACT_MAX_DEPTH:
+            return 'undecided', {'reasons': [
+                'joins deeper than %d' % EXACT_MAX_DEPTH]}
+        rr = self.relation2(g, x, y)
+        if rr is None:
+            return 'undecided', {'reasons': ['a table cannot read a text']}
+        ro, rn = rr
+        got = self.pg2(g.o, g.n, x, y)
+        if got and got[0] != got[1]:
+            return 'changed', {'p': '', 's': '', 'port': list(got),
+                               'model': 'derived pair alone'}
+        if ro != rn:
+            return 'undecided', {'reasons': [
+                'derived pair told apart differently'], 'ro': ro, 'rn': rn}
+        L = ro[0]
+        nsub = 0
+        if not head_fixed:
+            for B in sorted(exact_heads(g, x, y)):
+                # B is pending on the machine whose key joins it to the
+                # pair; what precedes B may still join B on the other
+                # machine, so the derived pair looks for joins before it in
+                # turn. Its witness's text before goes before B.
+                v, d = self._decide(g, B + x, B + y, depth + 1, False)
+                nsub += 1
+                if v == 'changed':
+                    d = dict(d)
+                    d['p'] = d.get('p', '') + B.hex()
+                    return 'changed', d
+                if v != 'unchanged':
+                    return 'undecided', {'reasons': [
+                        'text before joins the pair (' + B.hex() + '): '
+                        + '; '.join(d.get('reasons', []))]}
+        top = L if L is not None else max(g.o.nrules, g.n.nrules) - 1
+        why = exact_pos_guard(g, top)
+        if why:
+            return 'undecided', {'reasons': why}
+        excl = exact_tails(g, x, y)
+        for u in sorted(excl):
+            v, d = self._decide(g, x + u, y + u, depth + 1, True)
+            nsub += 1
+            if v == 'changed':
+                d = dict(d)
+                d['s'] = u.hex() + d.get('s', '')
+                return 'changed', d
+            if v != 'unchanged':
+                return 'undecided', {'reasons': [
+                    'the pair is read together with the text after ('
+                    + u.hex() + '): ' + '; '.join(d.get('reasons', []))]}
+        why = exact_c1(g, x, y, top, tie=L is None)
+        if L is None:
+            if why:
+                return 'undecided', {'reasons': ['tie; ' + w for w in why]}
+            return 'unchanged', {'model': 'tie', 'sub': nsub}
+        if not ro[2]:
+            if not why:
+                return 'unchanged', {'model': 'B-c1', 'sub': nsub}
+            pw = exact_pairwise(g, x, y, L)
+            if not pw:
+                return 'unchanged', {'model': 'B-pairwise', 'sub': nsub}
+            return 'undecided', {'reasons': sorted(set(why + pw))}
+        if why:
+            return 'undecided', {'reasons': why}
+        R = exact_remainders(g, x, y, ro, L)
+        if R is None:
+            return 'undecided', {'reasons': [
+                'the deciding level is read by position']}
+        Ro, Rn = R
+        res = None
+        if g.elem_ok(L):
+            res, states, extra = exact_elem_bfs(g, Ro, Rn, L)
+            if res == 'proven':
+                return 'unchanged', {'model': 'A-elem', 'states': states,
+                                     'classes': extra, 'sub': nsub}
+            if res == 'witness':
+                r = exact_realise(self, g, x, y, extra)
+                if r:
+                    return 'changed', {'p': '', 's': r[0].hex(),
+                                       'port': list(r[1]), 'model': 'A-elem',
+                                       'states': states}
+        if L in g.backlevels[0] or L in g.backlevels[1]:
+            if res == 'too many states':
+                return 'undecided', {'reasons': [
+                    'the element model reached %d states'
+                    % EXACT_MAX_STATES]}
+            return 'undecided', {'reasons': [
+                'the deciding level has backward elements and the two tables '
+                'differ in keys, direction or what weighs nothing there (or '
+                'a witness of the element model could not be written as '
+                'text)']}
+        elem = res
+        res, states, extra = exact_automaton(self, g, x, y, Ro, Rn, L, excl)
+        if res == 'proven':
+            return 'unchanged', {'model': 'A-automaton', 'states': states,
+                                 'spurious': extra, 'sub': nsub}
+        if res == 'witness':
+            p, s, got = extra
+            return 'changed', {'p': p.hex(), 's': s.hex(), 'port': list(got),
+                               'model': 'A-automaton', 'states': states}
+        why = ['automaton ' + res]
+        if elem == 'too many states':
+            why.insert(0, 'the element model reached %d states'
+                       % EXACT_MAX_STATES)
+        return 'undecided', {'reasons': why, 'automaton': extra}
+
+
+def table_decided_witness(dec, x, y, suffix_pairs):
+    """For a pair (x, y) whose relation is the same on both machines and
+    that table_pair_changes does not take as unchanged by itself: a witness
+    (a, b, old sign, new sign), TABLE_UNCHANGED, or None (not decided). The
+    texts are tried in main's order (table_witness: x+y against y+x, then
+    suffix_pairs[:TABLE_WITNESS_TRIES], the equal pairs first), less those
+    a pair proven unchanged cannot change; the decision (DEC) runs first
+    cheap, and where it would read the whole alphabet or read a UTF-8
+    table by bytes, the equal pairs are tried first and it decides only
+    where they find no witness. A pair proven unchanged with no witness of
+    the list is unchanged; a pair decided 'changed' with no witness of the
+    list takes the decision's own, checked whole on both machines
+    (ExactDecision.decide); any other is not decided (None), and the
+    decision's reason is not kept."""
+    old_tr, new_tr = dec.old_tr, dec.new_tr
+    first = suffix_pairs[:TABLE_WITNESS_TRIES]
+    try:
+        v, d = dec.decide(x, y, True)
+    except ExactCostly:
+        w = table_witness(old_tr, new_tr, x, y,
+                          [st for st in first if st[0] == st[1]])
+        if w is not None:
+            return w
+        v, d = dec.decide(x, y, False)
+        w = table_witness(old_tr, new_tr, x, y,
+                          [st for st in first if st[0] != st[1]])
+    else:
+        if v == 'unchanged':
+            w = table_witness(old_tr, new_tr, x, y,
+                              [st for st in first if st[0] != st[1]])
+        else:
+            w = table_witness(old_tr, new_tr, x, y, suffix_pairs)
+    if w is not None:
+        return w
+    if v == 'unchanged':
+        return TABLE_UNCHANGED
+    if v == 'changed':
+        p, s = bytes.fromhex(d.get('p', '')), bytes.fromhex(d.get('s', ''))
+        a, b = p + x + s, p + y + s
+        return a, b, old_tr.pg_sign(a, b), new_tr.pg_sign(a, b)
+    return None
+
+
 def table_state(rel, by_bytes=False):
     """The RELATION_WORDS key of one machine's relation (by_bytes: a machine
     that compares bytes)."""
@@ -10800,14 +11957,17 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
     """(runs, undecided, otherwise): the one place a pair of neighbours
     (in either order) is decided from the two records. runs: [side,
     first, last, before, now, witness] of the pairs whose relation
-    differs (witness: table_witness's, None for none), or whose relation
+    differs (witness: table_witness's, or the exact decision's where the
+    relation is the same; None for none), or whose relation
     is the same and a witness was found; undecided: the pairs one the
     beginning of the other on both machines, the same way, with no
     witness; otherwise: the pairs whose relation is the same, neither the
     beginning of the other, that glibc does not read alike on the two
     machines (table_read_alike), or that reach a level at which the two
     records may read text beside them in different directions
-    (table_turned, table_turn_reaches), with no witness. A pair whose
+    (table_turned, table_turn_reaches), with no witness; of both, those
+    the exact decision does not prove unchanged and gives no witness for
+    (table_decided_witness). A pair whose
     relation is the same, neither the beginning of the other, read alike
     and reaching no such level, is unchanged: said of the two strings
     whole, not of text beside them that glibc reads together with one
@@ -10830,6 +11990,7 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
     other and they reach no such level: glibc reads them alike, since a
     sequence whose rule vector changed is marked (table_marked)."""
     suffix_pairs = table_suffix_pairs(old_tr, new_tr, codeset, changed_seqs)
+    dec = ExactDecision(old_tr, new_tr, codeset)
     runs, undecided, otherwise = [], [], []
     om, nm = old_tr.map, new_tr.map
     stable = (None if changed_seqs is None or old_tr.nrules == 0
@@ -10892,8 +12053,10 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
                     old_tr, new_tr, strings[a], strings[b], ro[0])
                     and not reaches(a, b, ro[0]))):
                 return
-            w = table_witness(old_tr, new_tr, strings[a], strings[b],
-                              suffix_pairs)
+            w = table_decided_witness(dec, strings[a], strings[b],
+                                      suffix_pairs)
+            if w is TABLE_UNCHANGED:
+                return
             if w is None:
                 (undecided if ro[2] else otherwise).append((a, b))
                 return

@@ -1,4 +1,4 @@
-pg-glibc-audit confirmation|6aff0453da3f9dfc3931b59fc39c22a1944683d59bae92f60aaadb53a3635f75|LATIN1
+pg-glibc-audit confirmation|66063be1906bcb860036344ad7f7544e424c543a7672cd1ea6b45d853c09847b|LATIN1
 database encoding|LATIN1
 server|17.11 - Percona Server for PostgreSQL 17.11.1
 collation|sv_FI|usable|glibc 2.34
@@ -16,4 +16,4 @@ test|2|sv_SE.iso88591|>|old <, new >|from both machines' compiled sort tables|li
 collation|swedish|usable|glibc 2.34
 test|1|swedish|<|old >, new <|from both machines' compiled sort tables|like the NEW machine
 test|2|swedish|>|old <, new >|from both machines' compiled sort tables|like the NEW machine
-end|6aff0453da3f9dfc3931b59fc39c22a1944683d59bae92f60aaadb53a3635f75|10 tests
+end|66063be1906bcb860036344ad7f7544e424c543a7672cd1ea6b45d853c09847b|10 tests
