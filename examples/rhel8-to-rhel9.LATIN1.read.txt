@@ -14,8 +14,6 @@ Confirmed in PostgreSQL: 10 of 10 tests answer like the old machine in
      collation en_US@ampm: en_US@ampm
 !! This file confirms only the changes it tests; it does not say that anything
    else is unchanged. Not tested by it:
-     not tested: sv_FI, sv_FI.iso88591, sv_SE, sv_SE.iso88591, swedish: 14
-       pair(s) of neighbours the sort tables cannot decide
      not tested: sv_FI, sv_FI.iso88591, sv_SE, sv_SE.iso88591, swedish: 4
        sequence(s) its compiled sort table names as changed, which no test
        here takes one by one

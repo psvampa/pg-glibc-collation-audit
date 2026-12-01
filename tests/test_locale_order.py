@@ -2743,14 +2743,14 @@ class Rhel8ToRhel9(unittest.TestCase):
         self.assertNotIn('ko_KR', self.changes)
 
     def test_swedish_in_utf8_moves_W_and_w(self):
-        """W and w move; read from the two sort tables, nine pairs are told
+        """W and w move; read from the two sort tables, ten pairs are told
         apart differently, each in the tables' words, and no probe pair is
         printed (pairs compared by the tables need none)."""
         sv = self.changes['sv_SE.utf8']
         self.assertEqual(set(sv['names']), {'sv_FI.utf8', 'sv_SE.utf8'})
         self.assertEqual(sv['moved'], [0x57, 0x77])
         self.assertEqual((sv['pairs_count'], sv['probes'], sv['from_tables']),
-                         (9, None, True))
+                         (10, None, True))
 
     def test_swedish_outside_utf8_changes_with_no_character_moving(self):
         """Every character keeps its place and V and w are told apart
@@ -2780,7 +2780,7 @@ class Rhel8ToRhel9(unittest.TestCase):
                 (b'\xfc', b'\xff', start.format(4), start.format(4))]
                 + extra)
             self.assertEqual((c['undecided'], c['undecided_why']),
-                             (14, 'start on both'))
+                             (0, None))
 
     def test_a_rewritten_order_is_counted(self):
         """C.utf8: 135,360 characters and 8,531 strings that are not one
@@ -4182,11 +4182,11 @@ class SummaryForTheAudit(unittest.TestCase):
         included, which can fake it as well. Not a change, not nothing:
         counted in the report and the summary, named in the file."""
         # Read from the sort tables, its group (sv_FI.utf8 with it) tells
-        # 9 pairs apart differently and leaves 631 each the beginning of
-        # the other on both machines with no test text found.
+        # 10 pairs apart differently and leaves 12 each the beginning of
+        # the other on both machines, neither decided nor with a test text.
         now = by_name(self.reports['8-9'])['sv_SE.utf8']
         self.assertEqual((now['pairs_count'], now['undecided'],
-                          now['undecided_why']), (9, 631, 'start on both'))
+                          now['undecided_why']), (10, 12, 'start on both'))
         change = by_name(self.reports['8-9 v1'])['sv_SE.utf8']
         self.assertEqual((change['pairs_count'], change['undecided']), (None, 7))
         rows = self.rows('8-9 v1', 'sv_SE.utf8')
@@ -18652,8 +18652,14 @@ class TablePairsDecided(unittest.TestCase):
         self.assertEqual(self.decide(same, dict(same)), ([], [], []))
 
     def test_one_the_beginning_of_the_other_on_both_with_no_text(self):
-        """Neither a change nor no change: undecided, never dropped."""
+        """Neither a change nor no change: undecided, never dropped. With
+        the same table on both machines the exact decision proves it
+        unchanged; with x and y read backward at the level that decides,
+        it cannot (28.1)."""
         table = {b'x': [[5]], b'y': [[5, 5]], b'a': [[3]]}
+        self.assertEqual(self.decide(table, dict(table)), ([], [], []))
+        b1, f1 = bytes([self.B]), bytes([self.F])
+        table = {b'x': (b1, [[5]]), b'y': (b1, [[5, 5]]), b'a': (f1, [[3]])}
         self.assertEqual(self.decide(table, dict(table)), ([], [(0, 1)], []))
 
     def test_one_the_beginning_of_the_other_on_both_with_a_text(self):
@@ -18770,21 +18776,30 @@ class TablePairsDecided(unittest.TestCase):
 
     def test_read_otherwise_with_no_text_is_its_own_finding(self):
         """Told apart at level 1 on both machines, read by position there
-        on the new one only (or_IN 8->9, the control characters at level
-        4): no text found sorts them differently; not decided, in a list
-        of its own, never dropped."""
+        on the new one only. With every sequence read so, the exact
+        decision proves it unchanged (28.1); with one read without it, no
+        text found sorts them differently and the decision cannot: not
+        decided, in a list of its own, never dropped."""
+        f1, fp = bytes([self.F]), bytes([self.F | self.P])
+        got = self.decide({b'x': (f1, [[1]]), b'y': (f1, [[2]])},
+                          {b'x': (fp, [[1]]), b'y': (fp, [[2]])})
+        self.assertEqual(got, ([], [], []))
         got = self.decide(
-            {b'x': (bytes([self.F]), [[1]]), b'y': (bytes([self.F]), [[2]])},
-            {b'x': (bytes([self.F | self.P]), [[1]]),
-             b'y': (bytes([self.F | self.P]), [[2]])})
+            {b'x': (f1, [[1]]), b'y': (f1, [[2]]), b'a': (f1, [[3]])},
+            {b'x': (fp, [[1]]), b'y': (fp, [[2]]), b'a': (f1, [[3]])})
         self.assertEqual(got, ([], [], [(0, 1)]))
 
     def test_read_otherwise_at_a_level_before_the_one_that_decides(self):
-        """Backward at level 1, where the two tie, on the new machine only;
-        told apart at level 2 on both: read otherwise."""
+        """Told apart at level 2 on both machines, read backward at level
+        1, where the two tie, on the new one only: with both strings read
+        so, the exact decision proves it unchanged (28.1); with y alone
+        read so, it cannot: read otherwise."""
         old, new = bytes([self.F, self.F]), bytes([self.B, self.F])
         got = self.decide({b'x': (old, [[5], [1]]), b'y': (old, [[5], [2]])},
                           {b'x': (new, [[5], [1]]), b'y': (new, [[5], [2]])})
+        self.assertEqual(got, ([], [], []))
+        got = self.decide({b'x': (old, [[5], [1]]), b'y': (old, [[5], [2]])},
+                          {b'x': (old, [[5], [1]]), b'y': (new, [[5], [2]])})
         self.assertEqual(got, ([], [], [(0, 1)]))
 
     def test_a_deciding_level_read_backward_on_both(self):
@@ -18822,6 +18837,698 @@ class TablePairsDecided(unittest.TestCase):
         self.assertEqual([r[3:] for r in got[0]],
                          [['table 2 start', 'table 2 start',
                            (b'xy', b'yx', -1, 1)]])
+
+
+def every_byte(levels, nlev=1, rv=None):
+    """LEVELS ({sequence: weights} or {sequence: (rule vector, weights)})
+    with a sequence for each byte 01-FF it lacks, as every RHEL table has
+    (28.1 phase 0, tablefacts): weight 200 + the byte at level 1 and 1 at
+    every other, read with rule vector RV (every level forward by
+    default)."""
+    rv = rv or bytes([m.CT_SORT_FORWARD]) * nlev
+    out = {}
+    for k, v in levels.items():
+        out[k] = v if isinstance(v, tuple) else (rv, v)
+    for b in range(1, 256):
+        out.setdefault(bytes([b]), (rv, [[200 + b]] + [[1]] * (nlev - 1)))
+    return out
+
+
+class ExactDecisionOfAPair(unittest.TestCase):
+    """ExactDecision.decide and table_decided_witness (28.1): for a pair
+    whose relation is the same on both machines, is there a text p before
+    and s after, the same on both sides, that PostgreSQL orders otherwise
+    on the two machines? One case per family of the phase 0 report (28.1,
+    section 2) and per route of table_pair_changes, on small tables whose
+    answer is worked out by hand; each asserts the verdict and the
+    witness, or the reason it is not decided.
+
+    Freezes: a pair proven unchanged that a text changes; a change named
+    with a witness that does not hold; a pair the decision cannot settle
+    (a search past its cap, a text a table cannot read, a level read by
+    position or backward) called unchanged; text before a join put after
+    the text joined; a witness of the decision dropped where the fixed
+    list finds none."""
+
+    F, B, P = m.CT_SORT_FORWARD, m.CT_SORT_BACKWARD, m.CT_SORT_POSITION
+
+    def decide(self, old, new, x=b'x', y=b'y', codeset='UTF-8',
+               cheap=False):
+        dec = m.ExactDecision(relations(old), relations(new), codeset)
+        return dec.decide(x, y, cheap)
+
+    def witness(self, old, new, x=b'x', y=b'y', codeset='UTF-8'):
+        """table_decided_witness with no list of texts: the decision's."""
+        dec = m.ExactDecision(relations(old), relations(new), codeset)
+        return m.table_decided_witness(dec, x, y, [])
+
+    def pairs(self, old, new, strings=(b'x', b'y'), codeset='UTF-8',
+              changed=None, told=True, old_seq=None, new_seq=None,
+              moves=None):
+        """table_pair_changes over STRINGS in that order on both machines
+        (or OLD_SEQ and NEW_SEQ with MOVES), every pair measured as told
+        apart (TOLD False: no record of ties)."""
+        old_seq = list(old_seq or range(len(strings)))
+        new_seq = list(new_seq or old_seq)
+        rec = ties(*[0] * len(strings)) if told else None
+        return m.table_pair_changes(old_seq, new_seq, moves, relations(old),
+                                    relations(new), strings, codeset,
+                                    changed, rec, rec)
+
+    # ---------------------------------------------- one the beginning
+
+    def test_the_same_tables_prove_it_unchanged(self):
+        table = every_byte({b'x': [[5]], b'y': [[5, 5]]})
+        v, d = self.decide(table, dict(table))
+        self.assertEqual((v, d['model']), ('unchanged', 'A-elem'))
+        self.assertEqual(self.pairs(table, dict(table)), ([], [], []))
+
+    def test_a_text_after_that_moves_is_the_witness(self):
+        """q (not in the fixed list of texts) sorts below y's remainder on
+        the old machine and above it on the new: the decision's witness
+        is the pair's test text."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]]})
+        new = dict(old)
+        new[b'q'] = (old[b'q'][0], [[7]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['s'], d['p'], d['port']),
+                         ('changed', '71', '', [-1, 1]))
+        self.assertEqual(self.pairs(old, new), (
+            [['both', 0, 0, 'table 1 start', 'table 1 start',
+              (b'xq', b'yq', -1, 1)]], [], []))
+
+    def test_a_sparse_table_reads_what_it_holds(self):
+        """A table without every byte: the element model reads only its
+        keys, and proves the same table unchanged."""
+        table = {b'x': [[5]], b'y': [[5, 5]], b'q': [[3]]}
+        self.assertEqual(self.decide(table, dict(table))[0], 'unchanged')
+
+    # ---------------------------------------------- neither the beginning
+
+    def test_read_forward_neither_the_beginning_is_unchanged(self):
+        table = every_byte({b'x': [[5]], b'y': [[6]]})
+        v, d = self.decide(table, dict(table))
+        self.assertEqual((v, d['model']), ('unchanged', 'B-c1'))
+
+    def test_read_backward_the_same_way_element_by_element(self):
+        """Told apart at level 2 on both machines, the pair read backward
+        at level 1, where it ties: the same number of elements, each pair
+        with the same bits and the same weights before level 2, read
+        forward there, is unchanged by the pairwise rule; a different
+        number of elements is not decided (or_IN)."""
+        bf = bytes([self.B, self.F])
+        table = every_byte({b'x': (bf, [[5], [1]]), b'y': (bf, [[5], [2]]),
+                            b'u': (bf, [[], [1]])}, nlev=2)
+        v, d = self.decide(table, dict(table))
+        self.assertEqual((v, d['model']), ('unchanged', 'B-pairwise'))
+        v, d = self.decide(table, dict(table), b'xu', b'y')
+        self.assertEqual(v, 'undecided')
+        self.assertIn('old: the two strings are a different number of '
+                      'elements', d['reasons'])
+
+    def test_a_weightless_end_where_a_level_reads_backward(self):
+        """z weighs nothing at level 1, where q is read backward: text
+        after xz is re-read from z, after y from y, so the text after is
+        not a common continuation; with z after both it is."""
+        table = every_byte({b'x': [[5]], b'y': [[6]], b'z': [[]],
+                            b'q': (bytes([self.B]), [[9]])})
+        v, d = self.decide(table, dict(table), b'xz', b'y')
+        self.assertEqual(v, 'undecided')
+        self.assertIn('old: level 1: the pair ends with a different number '
+                      'of elements weighing nothing there', d['reasons'])
+        v, d = self.decide(table, dict(table), b'xz', b'yz')
+        self.assertEqual((v, d['model']), ('unchanged', 'B-c1'))
+
+    # ---------------------------------------------- backward, position
+
+    def test_the_pair_read_backward_at_the_deciding_level(self):
+        b1 = bytes([self.B])
+        table = every_byte({b'x': (b1, [[5]]), b'y': (b1, [[5, 5]])})
+        v, d = self.decide(table, dict(table))
+        self.assertEqual(v, 'undecided')
+        self.assertIn('old: an element of the pair is read backward at a '
+                      'level up to the deciding one', d['reasons'])
+
+    def test_text_after_read_backward_by_the_element_model(self):
+        """q is read backward at the deciding level on both machines, the
+        pair forward: every key read the same way on both, so the element
+        model decides, and finds q when q moves."""
+        q = (bytes([self.B]), [[3]])
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': q})
+        v, d = self.decide(old, dict(old))
+        self.assertEqual((v, d['model']), ('unchanged', 'A-elem'))
+        new = dict(old)
+        new[b'q'] = (bytes([self.B]), [[7]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['s'], d['model']), ('changed', '71', 'A-elem'))
+
+    def test_text_after_read_backward_on_one_machine_only(self):
+        """q read backward at the deciding level on one machine and
+        forward on the other: no model follows glibc's re-reading
+        there."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]],
+                          b'q': (bytes([self.B]), [[3]])})
+        new = dict(old)
+        new[b'q'] = (bytes([self.F]), [[3]])
+        for pair in ((old, new), (new, old)):
+            v, d = self.decide(*pair)
+            self.assertEqual(v, 'undecided')
+            self.assertTrue(d['reasons'][0].startswith(
+                'the deciding level has backward elements'), d['reasons'])
+
+    def test_the_deciding_level_read_by_position(self):
+        """x the beginning of xx at level 1, read by position there: not
+        decided."""
+        table = every_byte({b'x': [[5]]}, rv=bytes([self.F | self.P]))
+        self.assertEqual(self.decide(table, dict(table), b'x', b'xx'),
+                         ('undecided', {'reasons': [
+                             'the deciding level is read by position']}))
+
+    def test_position_that_differs_between_rules(self):
+        table = every_byte({b'x': (bytes([self.F | self.P]), [[5]]),
+                            b'y': (bytes([self.F | self.P]), [[5, 5]])})
+        v, d = self.decide(table, dict(table))
+        self.assertEqual((v, d['reasons']), ('undecided', [
+            'old: position differs between rules at a level up to the '
+            'deciding one', 'new: position differs between rules at a '
+            'level up to the deciding one']))
+
+    # ---------------------------------------------- joins
+
+    def test_a_key_that_joins_the_text_before(self):
+        """cx is one key: c before the pair is read with x, not with y.
+        The same key on both machines: unchanged; weighed otherwise on the
+        new one: changed, with c before."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'c': [[3]],
+                          b'cx': [[3, 5]]})
+        v, d = self.decide(old, dict(old))
+        self.assertEqual((v, d['sub']), ('unchanged', 1))
+        new = dict(old)
+        new[b'cx'] = (old[b'cx'][0], [[9]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['p'], d['s']), ('changed', '63', ''))
+        self.assertEqual(self.pairs(old, new)[0][0][5],
+                         (b'cx', b'cy', -1, 1))
+
+    def test_a_key_that_joins_the_text_after(self):
+        old = every_byte({b'x': [[5]], b'y': [[6]], b'd': [[3]],
+                          b'xd': [[5, 3]]})
+        v, d = self.decide(old, dict(old))
+        self.assertEqual((v, d['sub']), ('unchanged', 1))
+        new = dict(old)
+        new[b'xd'] = (old[b'xd'][0], [[7]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['p'], d['s']), ('changed', '', '64'))
+
+    def test_joins_before_a_join_keep_the_text_in_order(self):
+        """cdx is one key on both machines; ec only on the old one. With
+        cd before the pair, then e before that, the old machine reads ec,
+        d, x and the new e, cdx: the witness is ecd before the pair, the
+        inner text first."""
+        old = every_byte({b'x': [[5]], b'y': [[6]], b'c': [[3]],
+                          b'd': [[3]], b'e': [[3]], b'cdx': [[7]],
+                          b'ec': [[3, 3]]})
+        new = dict(old)
+        del new[b'ec']
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['p'], d['s']), ('changed', '656364', ''))
+        self.assertEqual(self.witness(old, new), (b'ecdx', b'ecdy', -1, 1))
+
+    def test_a_derived_pair_told_apart_otherwise(self):
+        """cx is a key; c before x and y gives cx against c, y, told apart
+        at level 1 on the old machine and at level 2 on the new, the same
+        sign: not decided."""
+        f2 = bytes([self.F, self.F])
+        old = every_byte({b'x': [[5], [1]], b'y': [[5], [1, 1]],
+                          b'c': [[3], [1]], b'cx': (f2, [[3, 4], [2]])},
+                         nlev=2)
+        new = dict(old)
+        new[b'cx'] = (f2, [[3, 5], [1]])
+        v, d = self.decide(old, new)
+        self.assertEqual(v, 'undecided')
+        self.assertEqual(d['reasons'], [
+            'text before joins the pair (63): derived pair told apart '
+            'differently'])
+
+    def test_a_join_a_table_cannot_read(self):
+        """cxq is a key and neither c nor cx is: c before x is a text the
+        table cannot read, never a join dropped."""
+        table = {b'x': [[5]], b'y': [[5, 5]], b'q': [[3]], b'cxq': [[4]]}
+        v, d = self.decide(table, dict(table))
+        self.assertEqual((v, d['reasons']), ('undecided', [
+            'text before joins the pair (63): a table cannot read a text']))
+
+    def test_joins_deeper_than_the_cap(self):
+        """EUC-JP read by bytes: A4 is the first byte of every key and the
+        second of A4A4, so A4 before the pair joins it again at every
+        depth, read one way at even depths and another at odd ones."""
+        old = every_byte({b'\xa4\xa2': [[5]], b'\xa4\xa4': [[5, 5]],
+                          b'\xa4\xa6': [[3]]})
+        v, d = self.decide(old, dict(old), b'\xa4\xa2', b'\xa4\xa4',
+                           'EUC-JP')
+        self.assertEqual(v, 'undecided')
+        self.assertTrue(d['reasons'][0].endswith(
+            'joins deeper than %d' % m.EXACT_MAX_DEPTH), d['reasons'])
+
+    def test_more_derived_pairs_than_the_cap(self):
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'c': [[3]],
+                          b'cx': [[3, 5]]})
+        with unittest.mock.patch.object(m, 'EXACT_MAX_SUB', 0):
+            v, d = self.decide(old, dict(old))
+        self.assertEqual((v, d['reasons']), ('undecided', [
+            'text before joins the pair (63): more than 0 pairs derived '
+            'from joins']))
+
+    # ---------------------------------------------- the automaton
+
+    def test_keys_of_one_table_only_read_by_the_automaton(self):
+        """qr is a key on the new machine only: the element model does
+        not hold, the automaton reads both machines unit by unit."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]],
+                          b'r': [[3]]})
+        new = dict(old)
+        new[b'qr'] = (old[b'q'][0], [[3, 3]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['model'], d['spurious']),
+                         ('unchanged', 'A-automaton', 0))
+        new[b'qr'] = (old[b'q'][0], [[7]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['s'], d['model']),
+                         ('changed', '7172', 'A-automaton'))
+        self.assertEqual(self.pairs(old, new)[0][0][5],
+                         (b'xqr', b'yqr', -1, 1))
+
+    def test_the_automaton_on_a_table_that_cannot_read_a_byte(self):
+        old = {b'x': [[5]], b'y': [[5, 5]], b'q': [[3]], b'r': [[3]]}
+        new = dict(old)
+        new[b'qr'] = [[3, 3]]
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['reasons']), ('undecided', [
+            'automaton unsure']))
+        self.assertEqual(self.pairs(old, new), ([], [(0, 1)], []))
+
+    def test_a_witness_of_the_automaton_that_does_not_hold(self):
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]],
+                          b'r': [[3]]})
+        new = dict(old)
+        new[b'qr'] = (old[b'q'][0], [[7]])
+        with unittest.mock.patch.object(m.ExactDecision, 'pg2',
+                                        lambda self, o, n, a, b: (1, 1)):
+            v, d = self.decide(old, new)
+        self.assertEqual((v, d['reasons'], d['automaton']['spurious']),
+                         ('undecided', ['automaton unsure'], 1))
+
+    def test_more_states_than_the_cap(self):
+        """With a cap of one state: the automaton alone, the element model
+        at a level read backward, and the element model then the
+        automaton, each says which search reached it."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]],
+                          b'r': [[3]]})
+        new = dict(old)
+        new[b'qr'] = (old[b'q'][0], [[3, 3]])
+        back = every_byte({b'x': [[5]], b'y': [[5, 5]],
+                           b'q': (bytes([self.B]), [[3]])})
+        same = every_byte({b'x': [[5]], b'y': [[5, 5]]})
+        with unittest.mock.patch.object(m, 'EXACT_MAX_STATES', 1):
+            self.assertEqual(self.decide(old, new)[1]['reasons'],
+                             ['automaton too many states'])
+            self.assertEqual(self.decide(back, dict(back))[1]['reasons'],
+                             ['the element model reached 1 states'])
+            self.assertEqual(self.decide(same, dict(same))[1]['reasons'],
+                             ['the element model reached 1 states',
+                              'automaton too many states'])
+
+    # ---------------------------------------------- encodings, machines
+
+    def test_an_encoding_of_one_byte(self):
+        old = every_byte({b'\xe9': [[5]], b'\xea': [[5, 5]], b'q': [[3]]})
+        new = dict(old)
+        new[b'q'] = (old[b'q'][0], [[7]])
+        v, d = self.decide(old, new, b'\xe9', b'\xea', 'ISO-8859-1', True)
+        self.assertEqual((v, d['s']), ('changed', '71'))
+
+    def test_an_encoding_of_several_bytes_read_by_bytes(self):
+        old = every_byte({b'\xb0\xa1': [[5]], b'\xb0\xa2': [[5, 5]],
+                          b'\xb0\xa3': [[3]]})
+        new = dict(old)
+        new[b'\xb0\xa3'] = (old[b'\xb0\xa3'][0], [[7]])
+        v, d = self.decide(old, new, b'\xb0\xa1', b'\xb0\xa2', 'EUC-JP',
+                           True)
+        self.assertEqual((v, d['s']), ('changed', 'b0a3'))
+
+    def test_a_utf8_table_whose_keys_are_not_whole_characters(self):
+        """q C3 is a key, not whole characters: the table is read by
+        bytes, which the cheap decision leaves to the list of texts
+        first."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]],
+                          b'q\xc3': [[3, 4]]})
+        new = dict(old)
+        new[b'q'] = (old[b'q'][0], [[7]])
+        with self.assertRaisesRegex(m.ExactCostly, 'read by bytes'):
+            self.decide(old, new, cheap=True)
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['s']), ('changed', '71'))
+        self.assertEqual(self.pairs(old, new)[0][0][5],
+                         (b'xq', b'yq', -1, 1))
+
+    def test_a_lone_byte_that_the_text_after_completes(self):
+        """C3 alone is a key, and C3 A9 (e acute): A9 after C3 is e acute,
+        weighed below C3 on the old machine and above it on the new. The
+        pair C3, C3 C3 is decided by bytes, with A9 after; its witness is
+        no text a UTF-8 database stores, nor is the one the list of texts
+        finds first (e acute after both)."""
+        old = every_byte({b'\xc3\xa9': [[200]]})
+        new = every_byte({b'\xc3\xa9': [[500]]})
+        x, y = b'\xc3', b'\xc3\xc3'
+        with self.assertRaisesRegex(m.ExactCostly, 'read by bytes'):
+            self.decide(old, new, x, y, cheap=True)
+        v, d = self.decide(old, new, x, y)
+        self.assertEqual((v, d['s']), ('changed', 'a9'))
+        a, b, so, sn = self.witness(old, new, x, y)
+        self.assertEqual((a, b, so, sn), (x + b'\xa9', y + b'\xa9', -1, 1))
+        self.assertEqual((m.stores(a, 'UTF-8'), m.stores(b, 'UTF-8')),
+                         (True, False))
+        (run,), _, _ = self.pairs(old, new, (x, y))
+        a, b, so, sn = run[5]
+        self.assertEqual((a, b, so, sn), (x + b'\xc3\xa9', y + b'\xc3\xa9',
+                                          -1, 1))
+        self.assertEqual((m.stores(a, 'UTF-8'), m.stores(b, 'UTF-8')),
+                         (False, False))
+
+    def test_a_machine_that_compares_bytes(self):
+        """Bytes against a table of one level whose keys are the bytes in
+        their order: unchanged; with q moved in the table: changed."""
+        table = every_byte({})
+        table = {k: (v[0], [[k[0]]]) for k, v in table.items()}
+        v, d = self.decide(None, table, b'x', b'xy')
+        self.assertEqual(v, 'unchanged')
+        table[b'q'] = (table[b'q'][0], [[0xff]])
+        v, d = self.decide(None, table, b'x', b'xy')
+        self.assertEqual((v, d['s']), ('changed', '71'))
+
+    def test_tables_of_a_different_number_of_levels(self):
+        one = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]]})
+        two = every_byte({b'x': [[5], [1]], b'y': [[5, 5], [1, 1]],
+                          b'q': [[3], [1]]}, nlev=2)
+        self.assertEqual(self.decide(one, two)[0], 'unchanged')
+        two[b'q'] = (two[b'q'][0], [[7], [1]])
+        v, d = self.decide(one, two)
+        self.assertEqual((v, d['s']), ('changed', '71'))
+
+    def test_a_tie(self):
+        """Two keys of the same weights tie on both machines: unchanged;
+        with a weightless end where a level reads backward, or where the
+        last level is read by position: not decided."""
+        table = every_byte({b'x': [[5]], b'y': [[5]]})
+        v, d = self.decide(table, dict(table))
+        self.assertEqual((v, d['model']), ('unchanged', 'tie'))
+        table = every_byte({b'x': [[5]], b'y': [[5]], b'z': [[]],
+                            b'q': (bytes([self.B]), [[9]])})
+        v, d = self.decide(table, dict(table), b'xz', b'y')
+        self.assertEqual(v, 'undecided')
+        self.assertTrue(all(w.startswith('tie; ') for w in d['reasons']))
+        table = every_byte({b'x': [[5]], b'y': [[5]], b'z': [[]]},
+                           rv=bytes([self.F | self.P]))
+        v, d = self.decide(table, dict(table), b'xz', b'y')
+        self.assertEqual(v, 'undecided')
+        self.assertIn('tie; old: level 1: the pair ends with a different '
+                      'number of elements weighing nothing there',
+                      d['reasons'])
+
+    # ---------------------------------------------- the witness, checked
+
+    def test_a_witness_that_does_not_hold_is_not_a_change(self):
+        table = every_byte({b'x': [[5]], b'y': [[5, 5]]})
+        with unittest.mock.patch.object(
+                m.ExactDecision, '_decide',
+                lambda self, g, x, y, depth, head: ('changed',
+                                                    {'p': '', 's': '71'})):
+            got = self.decide(table, dict(table))
+        self.assertEqual(got, ('undecided', {'reasons': [
+            'the witness 7871 / 7971 sorts the same on both machines']}))
+
+    def test_a_witness_a_table_cannot_read_is_not_a_change(self):
+        table = {b'x': [[5]], b'y': [[5, 5]]}
+        with unittest.mock.patch.object(
+                m.ExactDecision, '_decide',
+                lambda self, g, x, y, depth, head: ('changed',
+                                                    {'p': '', 's': '71'})):
+            got = self.decide(table, dict(table))
+        self.assertEqual(got, ('undecided', {'reasons': [
+            'a table cannot read the witness 7871 / 7971']}))
+
+    def test_a_text_a_model_cannot_read(self):
+        table = every_byte({b'x': [[5]], b'y': [[5, 5]]})
+
+        def unread(g, x, y):
+            raise m.TableUnread(b'zz')
+        with unittest.mock.patch.object(m, 'exact_tails', unread):
+            got = self.decide(table, dict(table))
+        self.assertEqual(got, ('undecided', {'reasons': [
+            'a table cannot read the text 7a7a']}))
+
+    # ---------------------------------------------- the routes in
+
+    def test_the_same_pair_on_every_route(self):
+        """Strings of unchanged sequences (the stable route), no record of
+        ties, and a chain of three: each pair one the beginning of the
+        next, one run with the first pair's witness."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'w': [[5, 5, 5]],
+                          b'q': [[3]]})
+        new = dict(old)
+        new[b'q'] = (old[b'q'][0], [[7]])
+        run = ['both', 0, 0, 'table 1 start', 'table 1 start',
+               (b'xq', b'yq', -1, 1)]
+        for changed in (None, {b'q'}):
+            for told in (True, False):
+                with self.subTest(changed=changed, told=told):
+                    self.assertEqual(self.pairs(old, new, changed=changed,
+                                                told=told), ([run], [], []))
+        got = self.pairs(old, new, (b'x', b'y', b'w'))
+        self.assertEqual(got, ([run[:2] + [1] + run[3:]], [], []))
+
+    def test_a_pair_next_to_each_other_in_the_new_order_only(self):
+        """x, k, y on the old machine and x, y, k on the new: x and y are
+        neighbours on the new machine only, read on its side."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'k': [[5, 1]],
+                          b'q': [[3]]})
+        new = dict(old)
+        new[b'k'] = (old[b'k'][0], [[5, 9]])
+        new[b'q'] = (old[b'q'][0], [[7]])
+        strings = (b'x', b'y', b'k')
+        moves = m.reordering([0, 2, 1], [0, 1, 2])
+        runs, undecided, otherwise = self.pairs(
+            old, new, strings, old_seq=(0, 2, 1), new_seq=(0, 1, 2),
+            moves=moves)
+        self.assertEqual(runs[1:], [['new', 0, 0, 'table 1 start',
+                                     'table 1 start', (b'xk', b'yk', -1, 1)]])
+
+    # ---------------------------------------------- each guard, its case
+
+    def test_joins_after_a_join_keep_the_text_in_order(self):
+        """xd and xde are keys: d after the pair joins x, then e after
+        that joins xd; xde weighs otherwise on the new machine. The
+        witness is de after the pair, the inner text last."""
+        old = every_byte({b'x': [[5]], b'y': [[6]], b'd': [[3]],
+                          b'e': [[3]], b'xd': [[5, 3]],
+                          b'xde': [[5, 3, 3]]})
+        new = dict(old)
+        new[b'xde'] = (old[b'xde'][0], [[9]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['p'], d['s']), ('changed', '', '6465'))
+        self.assertEqual(self.witness(old, new), (b'xde', b'yde', -1, 1))
+
+    def test_a_join_after_told_apart_otherwise(self):
+        """xd is a key; d after x and y gives xd against y, d, told apart
+        at level 1 on the old machine and at level 2 on the new, the same
+        sign: not decided."""
+        f2 = bytes([self.F, self.F])
+        old = every_byte({b'x': [[5], [1]], b'y': [[5], [1, 1]],
+                          b'd': [[3], [1]], b'xd': (f2, [[5, 2], [2]])},
+                         nlev=2)
+        new = dict(old)
+        new[b'xd'] = (f2, [[5, 3], [1]])
+        self.assertEqual(self.decide(old, new), ('undecided', {'reasons': [
+            'the pair is read together with the text after (64): derived '
+            'pair told apart differently']}))
+
+    def test_a_join_after_a_table_cannot_read(self):
+        """xq and dz are keys, d alone is not: d after x, pending at the
+        end of x, is a text the table cannot read, never a join
+        dropped."""
+        table = {b'x': [[5]], b'y': [[5, 5]], b'q': [[3]], b'z': [[3]],
+                 b'xq': [[4]], b'dz': [[4]]}
+        self.assertEqual(self.decide(table, dict(table)), (
+            'undecided', {'reasons': [
+                'the pair is read together with the text after (64): a '
+                'table cannot read a text']}))
+
+    def test_a_lone_byte_that_the_text_before_completes(self):
+        """A9 alone against AA alone, each before x: C3 before each is e
+        acute against e circumflex, which the new machine orders
+        otherwise. Decided by bytes, with C3 before."""
+        old = every_byte({b'\xc3\xa9': [[200]], b'\xc3\xaa': [[300]]})
+        new = every_byte({b'\xc3\xa9': [[400]], b'\xc3\xaa': [[300]]})
+        with self.assertRaisesRegex(m.ExactCostly, 'read by bytes'):
+            self.decide(old, new, b'\xa9x', b'\xaax', cheap=True)
+        v, d = self.decide(old, new, b'\xa9x', b'\xaax')
+        self.assertEqual((v, d['p'], d['s']), ('changed', 'c3', ''))
+
+    def test_a_unit_the_automaton_cannot_read_on_its_way(self):
+        """c begins the key cq and has none of its own; every other byte
+        has one. The automaton meets c alone: not decided."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'cq': [[4]]})
+        del old[b'c']
+        new = dict(old)
+        new[b'qr'] = (old[b'q'][0], [[old[b'q'][1][0][0],
+                                      old[b'r'][1][0][0]]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['reasons']), ('undecided',
+                                             ['automaton unsure']))
+        self.assertEqual(d['automaton']['spurious'], 0)
+        self.assertGreater(d['automaton']['unread'], 0)
+
+    def test_a_witness_of_the_element_model_that_is_no_text(self):
+        """y's remainder is 5 7: a then b is the element model's witness,
+        but ab is one key, so the text ab reads otherwise. The automaton
+        decides instead, with x then b."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5, 7]], b'a': [[5]],
+                          b'b': [[6]], b'ab': [[1]]})
+        new = dict(old)
+        new[b'b'] = (old[b'b'][0], [[8]])
+        v, d = self.decide(old, new)
+        self.assertEqual((v, d['s'], d['model']),
+                         ('changed', '7862', 'A-automaton'))
+
+    def test_a_weightless_end_where_a_level_before_reads_by_position(self):
+        """Level 1 read by position, level 2 deciding: xz ends with z,
+        which weighs nothing at level 1, and y does not."""
+        table = every_byte({b'x': [[5], [1]], b'y': [[5], [2]],
+                            b'z': [[], [1]]}, nlev=2,
+                           rv=bytes([self.F | self.P, self.F]))
+        v, d = self.decide(table, dict(table), b'xz', b'y')
+        self.assertEqual(v, 'undecided')
+        self.assertIn('old: level 1: the pair ends with a different number '
+                      'of elements weighing nothing there', d['reasons'])
+
+    def test_the_same_weights_split_otherwise_between_elements(self):
+        """Read backward at level 1, ab and cd give 5 6 there, from b and
+        from d then c: the pairwise rule needs each element's weights."""
+        bf = bytes([self.B, self.F])
+        table = every_byte({b'a': (bf, [[], [1]]), b'b': (bf, [[5, 6], [1]]),
+                            b'c': (bf, [[6], [1]]), b'd': (bf, [[5], [2]])},
+                           nlev=2)
+        v, d = self.decide(table, dict(table), b'ab', b'cd')
+        self.assertEqual(v, 'undecided')
+        self.assertIn('old: an element of x and of y differ before L',
+                      d['reasons'])
+
+    def test_the_pairwise_rule_at_a_level_read_backward(self):
+        """Told apart at level 1, read backward there: by x and y both,
+        or by one of them, which also differs in bits."""
+        b1, f1 = bytes([self.B]), bytes([self.F])
+        bits = ['old: an element of x and of y differ in bits at L']
+        for x_rv, y_rv, more in ((b1, b1, []), (b1, f1, bits),
+                                 (f1, b1, bits)):
+            with self.subTest(x=x_rv, y=y_rv):
+                table = every_byte({b'x': (x_rv, [[5]]), b'y': (y_rv, [[6]])})
+                v, d = self.decide(table, dict(table))
+                self.assertEqual(v, 'undecided')
+                for w in ['old: an element of the pair is read backward at '
+                          'L'] + more:
+                    self.assertIn(w, d['reasons'])
+
+    def test_a_key_that_weighs_on_one_machine_only(self):
+        """u weighs something at the deciding level on the old machine
+        and nothing on the new, where q reads backward on both."""
+        b1 = bytes([self.B])
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': (b1, [[3]]),
+                          b'u': [[4]]})
+        new = dict(old)
+        new[b'u'] = (old[b'u'][0], [[]])
+        v, d = self.decide(old, new)
+        self.assertEqual(v, 'undecided')
+        self.assertTrue(d['reasons'][0].startswith(
+            'the deciding level has backward elements'), d['reasons'])
+
+    def test_the_list_first_where_the_automaton_needs_every_unit(self):
+        """qr on the new machine only sends the decision to the automaton,
+        which reads every unit: cheap, it gives way, and the list's a
+        comes before the decision's own witness (! sorts first)."""
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]],
+                          b'r': [[3]], b'!': [[3]], b'a': [[3]]})
+        new = dict(old)
+        new[b'qr'] = (old[b'q'][0], [[3, 3]])
+        for k in (b'!', b'a'):
+            new[k] = (old[k][0], [[7]])
+        self.assertEqual(self.witness(old, new), (b'x!', b'y!', -1, 1))
+        self.assertEqual(self.pairs(old, new)[0][0][5],
+                         (b'xa', b'ya', -1, 1))
+
+    def test_a_unit_joined_to_the_pair_is_left_to_its_derived_pair(self):
+        """xd is a key, the same on both machines, and d alone weighs
+        otherwise on the new one; qr there sends the decision to the
+        automaton. d after x is read as xd, which the derived pair settles
+        unchanged; read alone it would be a witness that does not hold.
+        With de a key too, d begins a key and is read on its own."""
+        for more in ({}, {b'de': [[3, 3]]}):
+            with self.subTest(more=sorted(more)):
+                old = {b'x': [[5]], b'y': [[5, 5]], b'd': [[3]],
+                       b'xd': [[5, 3]], b'q': [[3]], b'r': [[3]]}
+                old.update(more)
+                old = every_byte(old)
+                new = dict(old)
+                new[b'd'] = (old[b'd'][0], [[7]])
+                new[b'qr'] = (old[b'q'][0], [[3, 3]])
+                v, d = self.decide(old, new)
+                self.assertEqual((v, d['model'], d['sub'], d['spurious']),
+                                 ('unchanged', 'A-automaton', 1, 0))
+
+    @staticmethod
+    def several_witnesses():
+        """The witness of three cases with several of one length: four
+        keys of the new machine only, each one (the automaton); four keys
+        x and a byte, each weighed otherwise on the new machine (joins
+        after); four keys a byte and x, the same (joins before)."""
+        dec = ExactDecisionOfAPair.decide
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]]})
+        new = dict(old)
+        for k in (b'qr', b'st', b'uv', b'wz'):
+            new[k] = (old[b'q'][0], [[3]])
+        one = dec(None, old, new)[1]['s']
+        old = every_byte({b'x': [[5]], b'y': [[6]], b'xd': [[5, 3]],
+                          b'xe': [[5, 3]], b'xf': [[5, 3]],
+                          b'xg': [[5, 3]]})
+        new = dict(old)
+        for k in (b'xd', b'xe', b'xf', b'xg'):
+            new[k] = (old[k][0], [[9]])
+        two = dec(None, old, new)[1]['s']
+        old = every_byte({b'x': [[5]], b'y': [[6]], b'cx': [[3, 5]],
+                          b'dx': [[3, 5]], b'ex': [[3, 5]],
+                          b'fx': [[3, 5]]})
+        new = dict(old)
+        for k in (b'cx', b'dx', b'ex', b'fx'):
+            new[k] = (old[k][0], [[400]])
+        return one, two, dec(None, old, new)[1]['p']
+
+    def test_the_witness_is_the_same_whatever_the_hash_seed(self):
+        """Of several witnesses of one length, the first in byte order, in
+        every process: the units are walked sorted, never in the order of
+        a set, which PYTHONHASHSEED changes (without the sort, seeds 1
+        and 4 gave another witness in both cases, measured 2026-12-01)."""
+        want = self.several_witnesses()
+        self.assertEqual(want, ('7172', '64', '63'))
+        code = ('import test_locale_order as t; '
+                'print(t.ExactDecisionOfAPair.several_witnesses())')
+        for seed in ('1', '4'):
+            with self.subTest(seed=seed):
+                got = subprocess.run(
+                    [sys.executable, '-c', code], cwd=_harness.TESTS_DIR,
+                    env=dict(os.environ, PYTHONHASHSEED=seed),
+                    capture_output=True, text=True)
+                self.assertEqual((got.returncode, got.stdout.strip()),
+                                 (0, repr(want)), got.stderr[-2000:])
+
 
 
 class TableReadAlike(unittest.TestCase):

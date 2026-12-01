@@ -1,5 +1,5 @@
 -- pg-glibc-audit confirmation/1: step 11 of audit.sh, confirmed in PostgreSQL
--- id: 2f088c31002bcecfb7e97848b98f456f199509e3796789b9cfe56dddc83bcd03
+-- id: 30c9b2b2f484cb093e857b72212364b545c4727526ecc6454ecfd645997cc112
 -- encoding: LATIN9
 -- old: glibc-2.28-251.el8_10.40.x86_64|2.28
 -- new: glibc-2.34-275.el9_8.x86_64|2.34
@@ -8,7 +8,6 @@
 --   psql -X -d DATABASE -f FILE > new.out 2>&1   (the new server)
 -- then read the two outputs, not by diff:
 --   python3 scripts/confirm_sql.py read FILE old.out new.out
--- not tested: sv_FI.iso885915@euro, sv_FI@euro, sv_SE.iso885915: 14 pair(s) of neighbours the sort tables cannot decide
 -- not tested: sv_FI.iso885915@euro, sv_FI@euro, sv_SE.iso885915: 4 sequence(s) its compiled sort table names as changed, which no test here takes one by one
 -- not checked in PostgreSQL by this file: en_US.utf8@ampm, en_US@ampm: it is not on the new machine
 -- the locales of other encodings are in the files written beside this one: LATIN1, UTF8
@@ -24,7 +23,7 @@
 \pset expanded off
 \timing off
 SET client_min_messages = warning;
-\echo 'pg-glibc-audit confirmation|2f088c31002bcecfb7e97848b98f456f199509e3796789b9cfe56dddc83bcd03|LATIN9'
+\echo 'pg-glibc-audit confirmation|30c9b2b2f484cb093e857b72212364b545c4727526ecc6454ecfd645997cc112|LATIN9'
 SELECT 'database encoding|' || getdatabaseencoding();
 SELECT 'server|' || current_setting('server_version');
 SELECT getdatabaseencoding() = 'LATIN9' AS encoding_ok \gset
@@ -118,4 +117,4 @@ SELECT DISTINCT 'gone|' || u.kind || '|' || u.obj || '|' || u.value FROM (
 ) AS u(kind, obj, value) JOIN (VALUES ('en_US.utf8@ampm'), ('en_US@ampm')) AS g(name)
   ON CASE WHEN u.value ~ '^[^@.]*[.]' THEN substring(u.value from '^[^@.]*') || '.' || (SELECT CASE WHEN c ~ '^[0-9]+$' THEN 'iso' || c ELSE c END FROM (SELECT lower(regexp_replace(substring(u.value from '^[^@.]*[.]([^@]*)'), '[^A-Za-z0-9]', '', 'g')) AS c) AS s) || coalesce(substring(u.value from '@.*$'), '') ELSE u.value END = CASE WHEN g.name ~ '^[^@.]*[.]' THEN substring(g.name from '^[^@.]*') || '.' || (SELECT CASE WHEN c ~ '^[0-9]+$' THEN 'iso' || c ELSE c END FROM (SELECT lower(regexp_replace(substring(g.name from '^[^@.]*[.]([^@]*)'), '[^A-Za-z0-9]', '', 'g')) AS c) AS s) || coalesce(substring(g.name from '@.*$'), '') ELSE g.name END
 ORDER BY 1;
-\echo 'end|2f088c31002bcecfb7e97848b98f456f199509e3796789b9cfe56dddc83bcd03|12 tests'
+\echo 'end|30c9b2b2f484cb093e857b72212364b545c4727526ecc6454ecfd645997cc112|12 tests'

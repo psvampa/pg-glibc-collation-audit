@@ -151,9 +151,6 @@ Sort order CHANGED in 14 locale(s):
     1 character(s) moved:
       힣 (U+D7A3 HANGUL SYLLABLE HIH)
     4,889 character(s) sort differently against at least one other
-    3 more pair(s) may be told apart differently once text follows them: on
-      both machines one sorts as the beginning of the other, and no test text
-      found sorts them differently
 
   or_IN, or_IN.utf8 (UTF-8)
     also, in PostgreSQL: database locale or_IN.UTF-8
@@ -171,7 +168,7 @@ Sort order CHANGED in 14 locale(s):
     54,701 pairs told apart differently, too many to list here
       among them 717 character(s) and 1 other string(s) that did not move, too
         many to list here
-    24 more pair(s) may be told apart differently once text goes with them:
+    2 more pair(s) may be told apart differently once text goes with them:
       glibc compares the levels up to the one that tells them apart in another
       direction or by position on one machine, or splits them otherwise, or
       compares one of those levels from the end, and no test text found sorts
@@ -189,9 +186,6 @@ Sort order CHANGED in 14 locale(s):
       ü (U+00FC) and ÿ (U+00FF): the same on both machines (at level 4, one
         the beginning of the other), but text beside them sorts them
         differently
-    14 more pair(s) may be told apart differently once text follows them: on
-      both machines one sorts as the beginning of the other, and no test text
-      found sorts them differently
 
   sv_FI.iso885915@euro, sv_FI@euro, sv_SE.iso885915 (ISO-8859-15)
     also, in PostgreSQL: collation "sv_SE" where the database encoding is
@@ -209,9 +203,6 @@ Sort order CHANGED in 14 locale(s):
       Ü (U+00DC) and Ÿ (U+0178): the same on both machines (at level 4, one
         the beginning of the other), but text beside them sorts them
         differently
-    14 more pair(s) may be told apart differently once text follows them: on
-      both machines one sorts as the beginning of the other, and no test text
-      found sorts them differently
 
   sv_FI.utf8, sv_SE.utf8 (UTF-8)
     also, in PostgreSQL: collations "sv_FI", "sv_SE" where the database
@@ -226,7 +217,7 @@ Sort order CHANGED in 14 locale(s):
       W (U+0057 LATIN CAPITAL LETTER W)
       w (U+0077 LATIN SMALL LETTER W)
     44 character(s) sort differently against at least one other
-    9 pair(s) told apart differently:
+    10 pair(s) told apart differently:
       bytes FF and U+0378: the same on both machines (at level 4, one the
         beginning of the other), but text beside them sorts them differently
       ߿ (U+07FF) and U+082E: the same on both machines (at level 4, one the
@@ -242,12 +233,16 @@ Sort order CHANGED in 14 locale(s):
       Ü (U+00DC) and Ÿ (U+0178): the same on both machines (at level 4, one
         the beginning of the other), but text beside them sorts them
         differently
+      Ẕ (U+1E94) and ƍ (U+018D): the same on both machines (at level 1, one
+        the beginning of the other), but text beside them sorts them
+        differently
       w (U+0077) and ｗ (U+FF57): before at level 1, now at level 3
       W (U+0057) and Ｗ (U+FF37): before at level 1, now at level 3
-      among them 14 character(s) and 1 other string(s) that did not move:
-        U+00DC, U+00F0, U+00FC, U+00FF, U+0178, U+0378, U+07FF, U+082E,
-        U+1DD9, U+1E7E, U+FF37, U+FF57, U+FFFF, U+1000C, bytes FF
-    631 more pair(s) may be told apart differently once text follows them: on
+      among them 16 character(s) and 1 other string(s) that did not move:
+        U+00DC, U+00F0, U+00FC, U+00FF, U+0178, U+018D, U+0378, U+07FF,
+        U+082E, U+1DD9, U+1E7E, U+1E94, U+FF37, U+FF57, U+FFFF, U+1000C,
+        bytes FF
+    12 more pair(s) may be told apart differently once text follows them: on
       both machines one sorts as the beginning of the other, and no test text
       found sorts them differently
 
@@ -268,7 +263,7 @@ servers, in a database of its encoding (psql -X -d DATABASE -f FILE > old.out
     /tmp/pg-glibc-collation-audit/measured_order_confirm.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.LATIN1.sql
   LATIN9 database, 12 test(s):
     /tmp/pg-glibc-collation-audit/measured_order_confirm.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.LATIN9.sql
-  UTF8 database, 48,750 test(s):
+  UTF8 database, 48,754 test(s):
     /tmp/pg-glibc-collation-audit/measured_order_confirm.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.UTF8.sql
 Not checked in PostgreSQL by these files: en_US.utf8@ampm, en_US@ampm: it is
   not on the new machine.
@@ -510,8 +505,7 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
            U+4E38..U+4E39, 主 (U+4E3B), U+4E42..U+4E43, 久 (U+4E45),
            之 (U+4E4B), U+4E4D..U+4E4F, 乖 (U+4E56), U+4E58..U+4E59,
            U+4E5D..U+4E5F, and 3,238 more; 1 character(s) moved: 힣 (U+D7A3);
-           4,889 sort differently against another; 3 more pair(s) the sort
-           tables cannot decide
+           4,889 sort differently against another
          also, in PostgreSQL: collation "ko_KR" where the database encoding is
            UTF-8; database locale ko_KR.UTF-8
        or_IN, or_IN.utf8 (UTF-8)
@@ -525,7 +519,7 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
            U+0B66..U+0B70, bytes 80..FF, U+0B21 U+0B3C, U+0B22 U+0B3C, and
            1,544 more; 50,554 characters moved; 1,122,174 sort differently
            against another; 54,701 pairs told apart differently; among them
-           717 character(s) and 1 other string(s) that did not move; 24 more
+           717 character(s) and 1 other string(s) that did not move; 2 more
            pair(s) read otherwise, not decided
          also, in PostgreSQL: database locale or_IN.UTF-8
        sv_FI, sv_FI.iso88591, sv_SE, sv_SE.iso88591, swedish (ISO-8859-1)
@@ -533,8 +527,7 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
            and 2 more compare differently against one marked as changed; among
            them: W (U+0057), w (U+0077), V (U+0056), v (U+0076); no character
            moved; 2 pair(s) told apart differently: V (U+0056) and w (U+0077),
-           ü (U+00FC) and ÿ (U+00FF); 14 more pair(s) the sort tables cannot
-           decide
+           ü (U+00FC) and ÿ (U+00FF)
          also, in PostgreSQL: database locales sv_FI.ISO-8859-1,
            sv_SE.ISO-8859-1
        sv_FI.iso885915@euro, sv_FI@euro, sv_SE.iso885915 (ISO-8859-15)
@@ -542,8 +535,7 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
            and 2 more compare differently against one marked as changed; among
            them: W (U+0057), w (U+0077), V (U+0056), v (U+0076); no character
            moved; 3 pair(s) told apart differently: V (U+0056) and w (U+0077),
-           ü (U+00FC) and ÿ (U+00FF), Ü (U+00DC) and Ÿ (U+0178); 14 more
-           pair(s) the sort tables cannot decide
+           ü (U+00FC) and ÿ (U+00FF), Ü (U+00DC) and Ÿ (U+0178)
          also, in PostgreSQL: collation "sv_SE" where the database encoding is
            ISO-8859-15; database locales sv_FI.ISO-8859-15@euro,
            sv_SE.ISO-8859-15
@@ -555,15 +547,15 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
            U+036E, ᴠ (U+1D20), ᵂ (U+1D42), ᵛ (U+1D5B), ᵥ (U+1D65), ᶌ (U+1D8C),
            U+1DB9..U+1DBA, U+1DF1, U+1E7C..U+1E89, ẘ (U+1E98), U+1EFC..U+1EFD,
            and 44 more; 2 character(s) moved: W (U+0057), w (U+0077); 44 sort
-           differently against another; 9 pair(s) told apart differently:
+           differently against another; 10 pair(s) told apart differently:
            bytes FF and U+0378, ߿ (U+07FF) and U+082E, U+FFFF and U+1000C,
            ð (U+00F0) and U+1DD9, Ṿ (U+1E7E) and w (U+0077), ü (U+00FC) and
-           ÿ (U+00FF), Ü (U+00DC) and Ÿ (U+0178), w (U+0077) and ｗ (U+FF57),
-           W (U+0057) and Ｗ (U+FF37); among them 14 character(s) and 1 other
-           string(s) that did not move: U+00DC, U+00F0, U+00FC, U+00FF,
-           U+0178, U+0378, U+07FF, U+082E, U+1DD9, U+1E7E, U+FF37, U+FF57,
-           U+FFFF, U+1000C, bytes FF; 631 more pair(s) the sort tables cannot
-           decide
+           ÿ (U+00FF), Ü (U+00DC) and Ÿ (U+0178), Ẕ (U+1E94) and ƍ (U+018D),
+           w (U+0077) and ｗ (U+FF57), W (U+0057) and Ｗ (U+FF37); among them
+           16 character(s) and 1 other string(s) that did not move: U+00DC,
+           U+00F0, U+00FC, U+00FF, U+0178, U+018D, U+0378, U+07FF, U+082E,
+           U+1DD9, U+1E7E, U+1E94, U+FF37, U+FF57, U+FFFF, U+1000C, bytes FF;
+           12 more pair(s) the sort tables cannot decide
          also, in PostgreSQL: collations "sv_FI", "sv_SE" where the database
            encoding is UTF-8; database locales sv_FI.UTF-8, sv_SE.UTF-8
        every character, other string and pair:
