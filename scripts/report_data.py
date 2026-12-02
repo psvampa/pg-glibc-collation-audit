@@ -4329,7 +4329,7 @@ def _finding(where, x):
     if kind in ('undecided', 'read otherwise'):
         # read otherwise: pairs told apart the same way on both tables
         # that text beside them may sort otherwise, with no test text
-        # found (locale_order.READ_OTHERWISE says why).
+        # found (locale_order.READ_OTHERWISE, the words printed).
         if kind == 'undecided':
             _keys(where, x, ['kind', 'count', 'pairs', 'why'])
             _one_of(f'{where}.why', x['why'], UNDECIDED_WHYS)

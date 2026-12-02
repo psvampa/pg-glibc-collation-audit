@@ -5,7 +5,7 @@ OLD output: examples/rhel9-to-rhel10.UTF8.el9.out, PostgreSQL 18.6, database
    encoding UTF8
 NEW output: examples/rhel9-to-rhel10.UTF8.el10.out, PostgreSQL 18.6, database
    encoding UTF8
-Confirmed in PostgreSQL: 40134 of 40134 tests answer like the old machine in
+Confirmed in PostgreSQL: 40136 of 40136 tests answer like the old machine in
    examples/rhel9-to-rhel10.UTF8.el9.out and like the new one in
    examples/rhel9-to-rhel10.UTF8.el10.out.
 !! examples/rhel9-to-rhel10.UTF8.el9.out: uses a locale name the new machine
@@ -16,8 +16,6 @@ Confirmed in PostgreSQL: 40134 of 40134 tests answer like the old machine in
    else is unchanged. Not tested by it:
      not tested: th_TH.utf8: 2,400 chain(s) of neighbours told apart
        differently for which no test text was found
-     not tested: th_TH.utf8: 1 pair(s) of neighbours the sort tables cannot
-       decide
      not tested: th_TH.utf8: 50,838 sequence(s) its compiled sort table names
        as changed, which no test here takes one by one
      not tested: th_TH.utf8: 2 pair(s) whose strings a UTF8 database cannot

@@ -944,32 +944,36 @@ def check_report(returncode, out, out_dir):
 
 def page_unsettled(g):
     """What step 11 could not settle for group G, in this check's words:
-    each of its findings of kind 'probes changed', 'left out' and
-    'undecided' and 'read otherwise', in that order
-    (report_data.FINDING_KINDS), then what its
-    compiled sort table changed where step 11 could not measure it, and
-    which sequences that table changed where they cannot be named; []
-    where it has none of these five."""
+    each of its findings of kind 'probes changed', 'left out',
+    'undecided' and 'read otherwise', in the order of
+    report_data.FINDING_KINDS (the one order, never one written here),
+    then what its compiled sort table changed where step 11 could not
+    measure it, and which sequences that table changed where they cannot
+    be named; [] where it has none of these."""
+    import report_data as rd
+    words = {
+        'probes changed': lambda x: (
+            'the pairs that tell letters, accents and case apart are '
+            'told apart differently themselves'),
+        'left out': lambda x: ' and '.join(x['left_out']) + ' NOT COMPARED',
+        'undecided': lambda x: f'{x["count"]:,} pair(s) not decided',
+        'read otherwise': lambda x: (
+            f'{x["count"]:,} pair(s) that text beside them may sort '
+            'otherwise, not decided')}
     out = []
     for x in g['findings']:
-        if x['kind'] == 'probes changed':
-            out.append((0, 'the pairs that tell letters, accents and case '
-                           'apart are told apart differently themselves'))
-        elif x['kind'] == 'left out':
-            out.append((1, ' and '.join(x['left_out']) + ' NOT COMPARED'))
-        elif x['kind'] == 'undecided':
-            out.append((2, f'{x["count"]:,} pair(s) not decided'))
-        elif x['kind'] == 'read otherwise':
-            out.append((2, f'{x["count"]:,} pair(s) read otherwise, '
-                           'not decided'))
+        if x['kind'] in words:
+            out.append((rd.FINDING_KINDS.index(x['kind']),
+                        words[x['kind']](x)))
+    last = len(rd.FINDING_KINDS)
     st = g['sort_table']
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
-        out.append((3, 'what its compiled sort table changed NOT MEASURED '
-                       'by step 11'))
+        out.append((last, 'what its compiled sort table changed NOT '
+                          'MEASURED by step 11'))
     if st.get('naming', {}).get('state') in ('unread', 'levels'):
-        out.append((4, 'which sequences its compiled sort table changed '
-                       'NOT NAMED'))
-    return [w for _, w in sorted(out)]
+        out.append((last + 1, 'which sequences its compiled sort table '
+                              'changed NOT NAMED'))
+    return [w for _, w in sorted(out, key=lambda kw: kw[0])]
 
 
 def page_group_tree(r, i):
@@ -1161,11 +1165,10 @@ def page_group_tree(r, i):
         u = f['read otherwise']
         gaps.append(_e(
             'li', f'{u["count"]:,} more pair(s) may be told apart '
-            'differently once text goes with them: glibc compares the '
-            'levels up to the one that tells them apart in another '
-            'direction or by position on one machine, or splits them '
-            'otherwise, or compares one of those levels from the end, and '
-            'no test text found sorts them differently:',
+            'differently once text goes with them: step 11 could not show '
+            'from the two sort tables that text beside them sorts them '
+            'alike on both machines, and no test text found sorts them '
+            'differently:',
             _e('ul', *[_e('li', one(a), 'and', one(b))
                        for a, b in u['pairs'][:pairs_shown]], c='pairs'),
             _e('p', f'and {u["count"] - pairs_shown:,} more', *all_in(),
@@ -5909,6 +5912,24 @@ def _in_bytes(e, codeset, where):
         raise AssertionError(f'{where}: U+{e:04X} in {codeset!r}: {x}')
 
 
+def table_test_fits(h0, h1, a, b):
+    """Whether H0 against H1 is a test text of the pair A, B as step 11
+    writes one from the tables: each string with one text after it, or
+    each with one text before it (table_witness); or p+a+s against p+b+s,
+    the same p and s on both sides, cut at the same place (the decision's
+    and the search's witness). Never the pair alone."""
+    if h0 == a or h1 == b:
+        return False
+    if (h0.startswith(a) and h1.startswith(b)) or (
+            h0.endswith(a) and h1.endswith(b)):
+        return True
+    for i in range(len(h0) - len(a) + 1):
+        if (h0[i:i + len(a)] == a
+                and h1 == h0[:i] + b + h0[i + len(a):]):
+            return True
+    return False
+
+
 def step11_levels_held(f, details, brief, rows, where, codeset=None):
     """Step 11's probes changed, left out and told apart of one change
     (F, {kind: data}) against what test_locale_order's readers take from
@@ -6002,10 +6023,9 @@ def step11_levels_held(f, details, brief, rows, where, codeset=None):
         if x['state'] == 'none':
             test = before = now = None
         elif table:
-            # Two whole strings, the chain's first pair each with one text
-            # after it, or each with one before it (table_witness): the
-            # texts are in no data, so the file's own are taken where they
-            # fit.
+            # Two whole strings, the chain's first pair with text beside it
+            # (table_test_fits): the texts are in no data, so the file's
+            # own are taken where they fit.
             got = next((r['test'] for r in rows
                         if r['finding'] == 'told apart differently'
                         and r['chars'] == s), None)
@@ -6016,11 +6036,8 @@ def step11_levels_held(f, details, brief, rows, where, codeset=None):
             a_, b_ = (_in_bytes(e, codeset, where) for e in s[:2])
             h = ([b''.join(_in_bytes(e, codeset, where) for e in half)
                   for half in got] if got is not None else None)
-            if x['level'] != 'table' or h is None or not (
-                    (h[0].startswith(a_) and h[1].startswith(b_)
-                     and h[0] != a_ and h[1] != b_)
-                    or (h[0].endswith(a_) and h[1].endswith(b_)
-                        and h[0] != a_ and h[1] != b_)):
+            if (x['level'] != 'table' or h is None
+                    or not table_test_fits(h[0], h[1], a_, b_)):
                 raise AssertionError(f'{where}: the characters file tests '
                                      f'the chain {s[:2]!r} with {got!r}')
             test, before, now = got, x['before'], x['now']

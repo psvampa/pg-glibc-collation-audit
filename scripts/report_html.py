@@ -1251,8 +1251,8 @@ def unsettled(g):
     if 'undecided' in f:
         out.append(f"{f['undecided']['count']:,} pair(s) not decided")
     if 'read otherwise' in f:
-        out.append(f"{f['read otherwise']['count']:,} pair(s) read "
-                   'otherwise, not decided')
+        out.append(f"{f['read otherwise']['count']:,} pair(s) that text "
+                   'beside them may sort otherwise, not decided')
     st = g['sort_table']
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
         out.append('what its compiled sort table changed NOT MEASURED by '

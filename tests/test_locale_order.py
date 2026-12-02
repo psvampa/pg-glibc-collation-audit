@@ -326,13 +326,13 @@ UNDECIDED_TABLES = ('once text follows them: on both machines one sorts as '
 # The pairs told apart the same way on both tables that text beside them
 # may sort otherwise, with no test text found: the report's line, the
 # summary's phrase, the file's row.
-READ_OTHERWISE = ('once text goes with them: glibc compares the levels up '
-                  'to the one that tells them apart in another direction or '
-                  'by position on one machine, or splits them otherwise, or '
-                  'compares one of those levels from the end, and no test '
-                  'text found sorts them differently')
-OTHERWISE_BRIEF = r'([\d,]+) more pair\(s\) read otherwise, not decided'
-OTHERWISE_ROW = 'read otherwise'
+READ_OTHERWISE = ('once text goes with them: step 11 could not show from '
+                  'the two sort tables that text beside them sorts them '
+                  'alike on both machines, and no test text found sorts '
+                  'them differently')
+OTHERWISE_BRIEF = (r'([\d,]+) more pair\(s\) that text beside them may '
+                   r'sort otherwise, not decided')
+OTHERWISE_ROW = 'text may sort otherwise'
 # The two lines that name the characters file, in the report and in the
 # summary.
 FILE_LINE = 'Every character, other string and pair found, by locale:'
@@ -2475,7 +2475,11 @@ def parse_details(details):
                               r'(.+), now (.+)', item)
             same = re.fullmatch(rf'  {CHARACTER} and {CHARACTER}: '
                                 + SAME_PAIR, item)
-            if same and same[3] in TABLE_STARTS:
+            # Read the same on both machines, at any level or by bytes,
+            # one the beginning of the other or not; never a tie, which no
+            # text tells apart (table_pair_changes).
+            if same and same[3] in TABLE_TOLD - {
+                    'not at all (the bytes decide)'}:
                 ways.add('table')
                 out['pairs'].append((element(same[1]), element(same[2]),
                                      same[3], same[3]))
@@ -2743,14 +2747,14 @@ class Rhel8ToRhel9(unittest.TestCase):
         self.assertNotIn('ko_KR', self.changes)
 
     def test_swedish_in_utf8_moves_W_and_w(self):
-        """W and w move; read from the two sort tables, ten pairs are told
+        """W and w move; read from the two sort tables, eleven pairs are told
         apart differently, each in the tables' words, and no probe pair is
         printed (pairs compared by the tables need none)."""
         sv = self.changes['sv_SE.utf8']
         self.assertEqual(set(sv['names']), {'sv_FI.utf8', 'sv_SE.utf8'})
         self.assertEqual(sv['moved'], [0x57, 0x77])
         self.assertEqual((sv['pairs_count'], sv['probes'], sv['from_tables']),
-                         (10, None, True))
+                         (11, None, True))
 
     def test_swedish_outside_utf8_changes_with_no_character_moving(self):
         """Every character keeps its place and V and w are told apart
@@ -3352,7 +3356,8 @@ def parse_characters(text):
                     how not in ('-', OTHERWISE_ROW):
                 raise ReportShapeError(f'characters line {n}: {line!r}')
             row['chars'] = [x[0] for x in pair]
-            # Read otherwise on one machine, or undecided as before.
+            # Text beside them may sort otherwise (OTHERWISE_ROW), or
+            # undecided.
             row['otherwise'] = how == OTHERWISE_ROW
             how = '-'
         else:
@@ -4182,11 +4187,11 @@ class SummaryForTheAudit(unittest.TestCase):
         included, which can fake it as well. Not a change, not nothing:
         counted in the report and the summary, named in the file."""
         # Read from the sort tables, its group (sv_FI.utf8 with it) tells
-        # 10 pairs apart differently and leaves 12 each the beginning of
+        # 11 pairs apart differently and leaves 12 each the beginning of
         # the other on both machines, neither decided nor with a test text.
         now = by_name(self.reports['8-9'])['sv_SE.utf8']
         self.assertEqual((now['pairs_count'], now['undecided'],
-                          now['undecided_why']), (10, 12, 'start on both'))
+                          now['undecided_why']), (11, 12, 'start on both'))
         change = by_name(self.reports['8-9 v1'])['sv_SE.utf8']
         self.assertEqual((change['pairs_count'], change['undecided']), (None, 7))
         rows = self.rows('8-9 v1', 'sv_SE.utf8')
@@ -6996,7 +7001,9 @@ class FindingKinds(unittest.TestCase):
                         for row, how, words in (
                                 ('not decided', '-', 'cannot decide'),
                                 ('not decided', OTHERWISE_ROW,
-                                 'which no test text was found to show'),
+                                 'pair(s) of neighbours that text beside '
+                                 'them may sort otherwise, which no test '
+                                 'text was found to show'),
                                 ('told apart differently', None,
                                  'no level')):
                             got = sum(n for why, n in untested.items()
@@ -7208,8 +7215,11 @@ class FindingKinds(unittest.TestCase):
         each thing planted alone, for the reason named: the measured test
         pairs changed or left out beside the pairs; the pairs read in the
         other way's words; the test at a level of the measured test pairs;
-        test texts that are the pair itself, or that hold no string of it;
-        and reads the test texts put before the pair."""
+        test texts that are the pair itself, or that hold no string of it,
+        or that put other text before or after the pair on its two sides;
+        and reads the test texts put before the pair, and those put before
+        and after it, the same on both sides (the decision's and the
+        search's, 28.2)."""
         w = ([[3], [2], [2], [2]], [[1], [2], [2], [2]])
         *args, tables = self.table_change('table 1 start', 'table 1 start',
                                           w)
@@ -7240,6 +7250,7 @@ class FindingKinds(unittest.TestCase):
                          [([0x70, 0x61], [0x70, 0x71, 0x61])])
         held()
         held(test=([0x61, 0x70], [0x61, 0x70, 0x71]))
+        held(test=([0x61, 0x70, 0x62], [0x61, 0x70, 0x71, 0x62]))
         beside = 'the measured test pairs changed or left out beside them'
         wrong = 'the characters file tests the chain'
         for name, change, msg in (
@@ -7258,7 +7269,25 @@ class FindingKinds(unittest.TestCase):
                 ('the pair itself', dict(test=([0x70], [0x70, 0x71])),
                  wrong),
                 ('texts of no string of it', dict(test=([0x41], [0x42])),
-                 wrong)):
+                 wrong),
+                ('another text after', dict(test=(
+                    [0x61, 0x70, 0x62], [0x61, 0x70, 0x71, 0x63])), wrong),
+                ('another text before', dict(test=(
+                    [0x61, 0x70, 0x62], [0x63, 0x70, 0x71, 0x62])), wrong),
+                ('text after one side only', dict(test=(
+                    [0x70, 0x61], [0x70, 0x71])), wrong),
+                ('text after the other side only', dict(test=(
+                    [0x70], [0x70, 0x71, 0x61])), wrong),
+                ('a text after and a string of no pair', dict(test=(
+                    [0x70, 0x61], [0x63, 0x61])), wrong),
+                ('text before one side only', dict(test=(
+                    [0x61, 0x70], [0x70, 0x71, 0x62])), wrong),
+                ('text before the other side only', dict(test=(
+                    [0x61, 0x63], [0x61, 0x70, 0x71])), wrong),
+                ('the other side a text after alone', dict(test=(
+                    [0x63, 0x61], [0x70, 0x71, 0x61])), wrong),
+                ('the same cut on the other side only', dict(test=(
+                    [0x61, 0x63], [0x70, 0x71, 0x63])), wrong)):
             with self.subTest(case=name):
                 with self.assertRaisesRegex(AssertionError, re.escape(msg)):
                     held(**change)
@@ -18793,14 +18822,16 @@ class TablePairsDecided(unittest.TestCase):
         """Told apart at level 2 on both machines, read backward at level
         1, where the two tie, on the new one only: with both strings read
         so, the exact decision proves it unchanged (28.1); with y alone
-        read so, it cannot: read otherwise."""
+        read so, it cannot, and the search (28.2) finds y before and x
+        after: a change, with that text."""
         old, new = bytes([self.F, self.F]), bytes([self.B, self.F])
         got = self.decide({b'x': (old, [[5], [1]]), b'y': (old, [[5], [2]])},
                           {b'x': (new, [[5], [1]]), b'y': (new, [[5], [2]])})
         self.assertEqual(got, ([], [], []))
         got = self.decide({b'x': (old, [[5], [1]]), b'y': (old, [[5], [2]])},
                           {b'x': (old, [[5], [1]]), b'y': (new, [[5], [2]])})
-        self.assertEqual(got, ([], [], [(0, 1)]))
+        self.assertEqual(got, ([['both', 0, 0, 'table 2', 'table 2',
+                                 (b'yxx', b'yyx', -1, 1)]], [], []))
 
     def test_a_deciding_level_read_backward_on_both(self):
         """Told apart at level 2, read backward there on both machines:
@@ -18935,7 +18966,7 @@ class ExactDecisionOfAPair(unittest.TestCase):
         at level 1, where it ties: the same number of elements, each pair
         with the same bits and the same weights before level 2, read
         forward there, is unchanged by the pairwise rule; a different
-        number of elements is not decided (or_IN)."""
+        number of elements is not decided."""
         bf = bytes([self.B, self.F])
         table = every_byte({b'x': (bf, [[5], [1]]), b'y': (bf, [[5], [2]]),
                             b'u': (bf, [[], [1]])}, nlev=2)
@@ -19528,6 +19559,381 @@ class ExactDecisionOfAPair(unittest.TestCase):
                     capture_output=True, text=True)
                 self.assertEqual((got.returncode, got.stdout.strip()),
                                  (0, repr(want)), got.stderr[-2000:])
+
+
+
+class SearchAndShortcutGuard(unittest.TestCase):
+    """The search for a test text (table_search_witness, its alphabet) and
+    the guard of table_pair_changes' two shortcuts (28.2), one case per
+    family of the phase 0 report (28.2, section 3) and per guard, on small
+    tables whose answer is worked out by hand.
+
+    Freezes: a pair the decision leaves not decided whose text before and
+    after sorts it otherwise, left not decided; a search past its cap, or
+    stopped by a text a table cannot read; a unit a database cannot store
+    tried before those it can, NUL tried, a key of more than one unit
+    tried as one; the texts tried kept in the tables' caches; a pair the
+    guard (unsure) sends on taken as unchanged by a shortcut; a pair it
+    does not send on (no such level, equal ends, a tie) sent on."""
+
+    F, B, P = m.CT_SORT_FORWARD, m.CT_SORT_BACKWARD, m.CT_SORT_POSITION
+
+    def dec(self, old, new, codeset='UTF-8', changed=None):
+        return m.ExactDecision(relations(old), relations(new), codeset,
+                               changed)
+
+    def pairs(self, old, new, strings, changed=None, told=True):
+        """table_pair_changes over STRINGS in that order on both machines,
+        every pair measured as told apart (TOLD False: no record)."""
+        seq = list(range(len(strings)))
+        rec = ties(*[0] * len(strings)) if told else None
+        return m.table_pair_changes(seq, list(seq), None, relations(old),
+                                    relations(new), strings, 'UTF-8',
+                                    changed, rec, rec)
+
+    def before_and_after(self):
+        """x and y tie at level 1 and differ at level 2; on the new
+        machine y alone is read backward at level 1."""
+        f2, bf = bytes([self.F, self.F]), bytes([self.B, self.F])
+        return ({b'x': (f2, [[5], [1]]), b'y': (f2, [[5], [2]])},
+                {b'x': (f2, [[5], [1]]), b'y': (bf, [[5], [2]])})
+
+    # ---------------------------------------------- the search
+
+    def test_a_text_before_and_after_the_pair(self):
+        """The decision cannot settle it; y before and x after sort it
+        otherwise, and neither alone does: the search's witness, which
+        table_decided_witness gives when the list finds none."""
+        old, new = self.before_and_after()
+        d = self.dec(old, new)
+        self.assertEqual(d.decide(b'x', b'y', False)[0], 'undecided')
+        self.assertEqual(m.table_search_alphabet(d), [b'x', b'y'])
+        self.assertEqual(m.table_search_witness(d, b'x', b'y'),
+                         (b'yxx', b'yyx', -1, 1))
+        o, n = relations(old), relations(new)
+        for a, b in ((b'yx', b'yy'), (b'xx', b'yx'), (b'xy', b'yy'),
+                     (b'yxy', b'yyy')):
+            self.assertEqual(o.pg_sign(a, b), n.pg_sign(a, b), (a, b))
+        self.assertEqual(m.table_decided_witness(self.dec(old, new), b'x',
+                                                 b'y', []),
+                         (b'yxx', b'yyx', -1, 1))
+
+    def test_the_cap_is_a_count_of_texts(self):
+        """The witness is the eighth text tried ('' and the two units,
+        before and after): a cap of seven finds none, of eight finds it."""
+        old, new = self.before_and_after()
+        for cap, want in ((7, None), (8, (b'yxx', b'yyx', -1, 1))):
+            with self.subTest(cap=cap), unittest.mock.patch.object(
+                    m, 'TABLE_SEARCH_TEXTS', cap):
+                self.assertEqual(m.table_search_witness(
+                    self.dec(old, new), b'x', b'y'), want)
+
+    def test_a_text_a_table_cannot_read_is_skipped_and_counts(self):
+        """k is a key of the new table only: no text holding it can be
+        read on the old machine. Each is skipped, none is a witness, and
+        each counts towards the cap."""
+        old = {b'x': [[5]], b'y': [[6]], b'a': [[]],
+               b'b': (bytes([self.B]), [[1]])}
+        new = dict(old)
+        new[b'k'] = [[2]]
+        d = self.dec(old, new)
+        tried = []
+        real = d.old_tr.pg_sign
+
+        def spy(a, b, keep=True):
+            tried.append((a, b))
+            return real(a, b, keep)
+        d.old_tr.pg_sign = spy
+        with unittest.mock.patch.object(m, 'TABLE_SEARCH_TEXTS', 5):
+            self.assertIsNone(m.table_search_witness(d, b'xk', b'y'))
+        self.assertEqual(len(tried), 5)
+
+    def test_a_machine_that_compares_bytes(self):
+        """One machine compares bytes: the classes come from the other
+        table. Both do: the byte 01 alone."""
+        new = {b'x': [[5]], b'y': [[6]], b'z': [[]], b'q': (
+            bytes([self.B]), [[9]])}
+        self.assertEqual(m.table_search_alphabet(self.dec(None, new)),
+                         [b'q', b'x', b'z'])
+        self.assertEqual(m.table_search_alphabet(self.dec(new, None)),
+                         [b'q', b'x', b'z'])
+        self.assertEqual(m.table_search_alphabet(self.dec(None, None)),
+                         [b'\x01'])
+
+    def test_no_unit_in_both_tables(self):
+        """Keys of two characters only: no unit, and the search tries the
+        pair alone."""
+        table = {b'ab': [[5]], b'ac': [[6]]}
+        d = self.dec(table, dict(table))
+        self.assertEqual(m.table_search_alphabet(d), [])
+        tried = []
+        real = d.old_tr.pg_sign
+
+        def spy(a, b, keep=True):
+            tried.append((a, b))
+            return real(a, b, keep)
+        d.old_tr.pg_sign = spy
+        self.assertIsNone(m.table_search_witness(d, b'ab', b'ac'))
+        self.assertEqual(tried, [(b'ab', b'ac')])
+
+    def test_units_a_database_stores_come_first(self):
+        """UTF-8: the lone byte 80 is a unit no database stores. In a
+        class with e-acute (weighing nothing), e-acute stands for it
+        although 80 is less; in a class of its own it is tried, but only
+        after every text of units a database stores."""
+        e = b'\xc3\xa9'
+        table = {b'x': [[5]], b'y': [[6]], b'\x80': [[]], e: [[]]}
+        self.assertEqual(m.table_search_alphabet(self.dec(table,
+                                                          dict(table))),
+                         [b'x', e])
+        table = {b'x': [[5]], b'y': [[6]], b'\x80': [[]], e: [[8]]}
+        d = self.dec(table, dict(table))
+        self.assertEqual(m.table_search_alphabet(d), [b'x', b'\x80'])
+        self.assertEqual(d.search_stored, {b'x'})
+        tried = []
+        real = d.old_tr.pg_sign
+
+        def spy(a, b, keep=True):
+            tried.append(b'\x80' in a)
+            return real(a, b, keep)
+        d.old_tr.pg_sign = spy
+        self.assertIsNone(m.table_search_witness(d, b'x', b'y'))
+        self.assertEqual(tried, [False] * 4 + [True] * 5)
+
+    def test_units_the_tables_mark_changed(self):
+        """Up to TABLE_SEARCH_CHANGED of the sequences marked changed, the
+        shortest first, after the classes: none that is already there,
+        none of one table only, none that is not one unit."""
+        letters = [bytes([c]) for c in b'ABCDE']
+        table = {k: [[5]] for k in letters}
+        table.update({b'x': [[]], b'ab': [[4]]})
+        new = dict(table)
+        new[b'!'] = [[3]]
+        changed = set(letters) | {b'ab', b'!', b'x'}
+        got = m.table_search_alphabet(self.dec(table, new, changed=changed))
+        self.assertEqual(got, [b'A', b'x', b'B', b'C', b'D', b'E'])
+        letters = [bytes([c]) for c in range(0x41, 0x41 + 30)]
+        table = {k: [[5]] for k in letters}
+        got = m.table_search_alphabet(self.dec(table, dict(table),
+                                               changed=set(letters)))
+        self.assertEqual(got, letters[:25])
+        self.assertEqual(m.TABLE_SEARCH_CHANGED, 24)
+
+    def test_never_nul(self):
+        table = {b'x': [[5]], b'y': [[6]], b'\x00': [[]]}
+        self.assertEqual(m.table_search_alphabet(self.dec(table,
+                                                          dict(table))),
+                         [b'x'])
+
+    def test_an_euc_encoding(self):
+        """EUC-JP: a character a database stores is a unit; two bytes it
+        does not store are not; a lone byte is a unit no database stores;
+        NUL is none."""
+        hira, b = b'\xa4\xa2', bytes([self.B])
+        table = {b'x': [[5]], b'y': [[6]], hira: [[8]],
+                 b'\xa4\x20': (b, [[1]]), b'\xa4': [[]], b'\x00': (b, [[]])}
+        d = self.dec(table, dict(table), 'EUC-JP')
+        self.assertEqual(m.table_search_alphabet(d), [b'x', b'\xa4'])
+        self.assertEqual(d.search_stored, {b'x'})
+        table[hira] = [[]]
+        self.assertEqual(m.table_search_alphabet(self.dec(
+            table, dict(table), 'EUC-JP')), [b'x', hira])
+
+    def test_an_encoding_no_database_is_made_in(self):
+        """BIG5, for clients only: a byte is a unit, counted as stored
+        (stores() cannot say); two bytes are not one; NUL is none."""
+        b = bytes([self.B])
+        table = {b'x': [[5]], b'y': [[6]], b'\xa4\x40': (b, [[1]]),
+                 b'\xa4': [[]], b'\x00': (b, [[]])}
+        d = self.dec(table, dict(table), 'BIG5')
+        self.assertEqual(m.table_search_alphabet(d), [b'x', b'\xa4'])
+        self.assertEqual(d.search_stored, {b'x', b'\xa4'})
+
+    def test_no_text_tried_is_kept(self):
+        """The tables' layouts and caches are as empty after the search as
+        before; a comparison that keeps them fills them (the control)."""
+        old, new = self.before_and_after()
+        d = self.dec(old, new)
+        self.assertIsNotNone(m.table_search_witness(d, b'x', b'y'))
+        for tr in (d.old_tr, d.new_tr):
+            self.assertEqual((tr.layouts, tr.cache), ({}, {}))
+        d.old_tr.pg_sign(b'yxx', b'yyx')
+        self.assertEqual(len(d.old_tr.layouts), 2)
+
+    def test_the_search_runs_only_where_nothing_else_decides(self):
+        """A pair the decision proves unchanged, or one the list finds a
+        witness for, never reaches the search."""
+        table = every_byte({b'x': [[5]], b'y': [[5, 5]]})
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]]})
+        new = dict(old)
+        new[b'q'] = (old[b'q'][0], [[7]])
+        with unittest.mock.patch.object(
+                m, 'table_search_witness',
+                side_effect=AssertionError('searched')):
+            self.assertIs(m.table_decided_witness(
+                self.dec(table, dict(table)), b'x', b'y', []),
+                m.TABLE_UNCHANGED)
+            self.assertEqual(m.table_decided_witness(
+                self.dec(old, new), b'x', b'y', [(b'q', b'q', None, 0)]),
+                (b'xq', b'yq', -1, 1))
+
+    # ---------------------------------------------- the guard
+
+    def ends(self, q_rule):
+        """z weighs nothing; q is read with Q_RULE."""
+        return every_byte({b'x': [[5]], b'y': [[6]], b'z': [[]],
+                           b'q': (bytes([q_rule]), [[9]])})
+
+    def test_the_read_alike_shortcut_sends_a_pair_whose_ends_differ(self):
+        """xz and y, read alike on both machines, end with one and no
+        weightless element at the level that decides, read backward (q):
+        sent to the decision, which cannot settle it, and listed, never
+        taken as unchanged. xz and yz end alike: unchanged. With q read
+        forward no level is read backward: unchanged."""
+        table = self.ends(self.B)
+        self.assertEqual(self.pairs(table, dict(table), (b'xz', b'y')),
+                         ([], [], [(0, 1)]))
+        self.assertEqual(self.pairs(table, dict(table), (b'xz', b'yz')),
+                         ([], [], []))
+        table = self.ends(self.F)
+        self.assertEqual(self.pairs(table, dict(table), (b'xz', b'y')),
+                         ([], [], []))
+
+    def test_the_stable_shortcut_sends_it_too(self):
+        """The same pair of strings made of sequences the tables do not
+        mark (the stable route)."""
+        table = self.ends(self.B)
+        self.assertEqual(self.pairs(table, dict(table), (b'xz', b'y'),
+                                    changed=set()), ([], [], [(0, 1)]))
+        self.assertEqual(self.pairs(table, dict(table), (b'xz', b'yz'),
+                                    changed=set()), ([], [], []))
+
+    def test_a_string_weighing_nothing_at_all_is_not_sent(self):
+        """z ends with one weightless element and weighs nothing at all,
+        yz ends with one after a weight: they end otherwise only by that,
+        and at the level that decides z is the beginning of yz, so neither
+        shortcut meets them: the decision has them, not the guard."""
+        table = self.ends(self.B)
+        for changed in (None, set()):
+            with self.subTest(changed=changed):
+                sent = []
+                real = m.table_guarded_witness
+
+                def spy(dec, x, y):
+                    sent.append((x, y))
+                    return real(dec, x, y)
+                with unittest.mock.patch.object(m, 'table_guarded_witness',
+                                                spy):
+                    got = self.pairs(table, dict(table), (b'z', b'yz'),
+                                     changed=changed)
+                self.assertEqual((got, sent), (([], [(0, 1)], []), []))
+
+    def test_a_tie_is_not_sent(self):
+        """x and xz tie: no text after them is read otherwise."""
+        table = self.ends(self.B)
+        self.assertEqual(self.pairs(table, dict(table), (b'x', b'xz'),
+                                    told=False), ([], [], []))
+
+    def test_position_before_the_deciding_level_only(self):
+        """Told apart at level 2; z weighs nothing. Level 1 read by
+        position: sent. Level 2, the deciding one, read by position, or
+        nothing so read: not."""
+        f, p = self.F, self.F | self.P
+        for rule, want in (((p, f), [(0, 1)]), ((f, p), []), ((f, f), [])):
+            table = {b'x': (bytes([f, f]), [[5], [1]]),
+                     b'y': (bytes([f, f]), [[5], [2]]),
+                     b'z': (bytes([f, f]), [[], []]),
+                     b'q': (bytes(rule), [[9], [9]])}
+            with self.subTest(rule=rule):
+                self.assertEqual(self.pairs(table, dict(table),
+                                            (b'xz', b'y')), ([], [], want))
+
+    def sent(self, table, strings):
+        """table_pair_changes on TABLE on both machines, and the pairs its
+        guard sends on."""
+        sent = []
+        real = m.table_guarded_witness
+
+        def spy(dec, x, y):
+            sent.append((x, y))
+            return real(dec, x, y)
+        with unittest.mock.patch.object(m, 'table_guarded_witness', spy):
+            got = self.pairs(table, dict(table), strings)
+        return got, sent
+
+    def test_the_levels_read_are_those_of_each_deciding_level(self):
+        """Level 1 is read by position. xZ and y decide at level 2 and
+        end otherwise at level 1: sent. y and cw decide at level 1, which
+        a level read by position does not reach at its own level: not
+        sent, although they end otherwise there; nor cw and d."""
+        f2, p2 = bytes([self.F, self.F]), bytes([self.F | self.P, self.F])
+        table = {b'x': (f2, [[5], [1]]), b'y': (f2, [[5], [2]]),
+                 b'Z': (f2, [[], []]), b'c': (f2, [[7], [1]]),
+                 b'd': (f2, [[9], [1]]), b'w': (f2, [[], [1]]),
+                 b'q': (p2, [[3], [3]])}
+        self.assertEqual(self.sent(table, (b'xZ', b'y', b'cw', b'd')),
+                         (([], [], [(0, 1)]), [(b'xZ', b'y')]))
+
+    def test_a_string_ends_per_list_of_levels(self):
+        """Three levels; level 1 is read by position, level 3 backward. a
+        and b decide at level 2 (level 1 read), b and c at level 3 (levels
+        1 and 3 read): each string's ends are counted for each list, and
+        every pair ends alike, so none is sent."""
+        f3 = bytes([self.F] * 3)
+        rule = bytes([self.F | self.P, self.F, self.B])
+        table = {b'a': (f3, [[5], [1], [1]]), b'b': (f3, [[5], [2], [1]]),
+                 b'c': (f3, [[5], [2], [2]]), b'q': (rule, [[3], [3], [3]])}
+        self.assertEqual(self.sent(table, (b'a', b'b', b'c')),
+                         (([], [], []), []))
+
+    def test_a_pair_the_guard_sends_is_named_with_its_witness(self):
+        """xzz and y, read alike on both machines, which the read-alike
+        shortcut would take as unchanged; they end otherwise at level 1,
+        read backward, and q weighs nothing on the new machine: the search
+        finds q before and z after. table_witness's list is never tried on
+        such a pair."""
+        ff, bf, bb = (bytes([self.F, self.F]), bytes([self.B, self.F]),
+                      bytes([self.B, self.B]))
+        old = {b'x': (ff, [[2], [3]]), b'y': (bf, [[3], [2]]),
+               b'z': (bb, [[], [1]]), b'q': (ff, [[1], [3]]),
+               b'r': (ff, [[1], [1]])}
+        new = dict(old)
+        new[b'q'] = (ff, [[], []])
+        with unittest.mock.patch.object(
+                m, 'table_witness', side_effect=AssertionError('list')):
+            got = self.pairs(old, new, (b'xzz', b'y'), changed={b'q'})
+        self.assertEqual(got, ([['both', 0, 0, 'table 1', 'table 1',
+                                 (b'qxzzz', b'qyz', -1, 1)]], [], []))
+
+    def test_a_pair_the_guard_sends_and_the_decision_proves(self):
+        """xz and yw end otherwise at level 1, read backward (q): sent;
+        the decision proves them unchanged element by element, and
+        nothing is listed."""
+        table = every_byte({b'x': [[5]], b'y': [[6]], b'z': [[]],
+                            b'w': [[2]], b'q': (bytes([self.B]), [[9]])})
+        d = self.dec(table, dict(table))
+        self.assertEqual(d.decide(b'xz', b'yw', False)[1]['model'],
+                         'B-pairwise')
+        self.assertEqual(self.pairs(table, dict(table), (b'xz', b'yw')),
+                         ([], [], []))
+
+    def test_a_pair_the_guard_sends_and_the_decision_names(self):
+        """xzz and y, sent; qx is a key that weighs nothing on the new
+        machine, so q before x joins it: the decision's own witness, q
+        before, and no search."""
+        f, b = bytes([self.F]), bytes([self.B])
+        old = {b'x': (f, [[1]]), b'y': (f, [[2]]), b'z': (b, [[]]),
+               b'q': (f, [[1]]), b'r': (f, [[1]]), b'qx': (f, [[3]]),
+               b'zq': (f, [[3]])}
+        new = dict(old)
+        new[b'r'], new[b'qx'] = (f, [[3]]), (f, [[]])
+        with unittest.mock.patch.object(
+                m, 'table_search_witness',
+                side_effect=AssertionError('searched')):
+            got = self.pairs(old, new, (b'xzz', b'y'),
+                             changed={b'q', b'r', b'qx', b'zq'})
+        self.assertEqual(got, ([['both', 0, 0, 'table 1', 'table 1',
+                                 (b'qxzz', b'qy', 1, -1)]], [], []))
 
 
 

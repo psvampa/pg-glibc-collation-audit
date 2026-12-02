@@ -5,7 +5,7 @@ OLD output: examples/rhel8-to-rhel9.UTF8.el8.out, PostgreSQL 18.6, database
    encoding UTF8
 NEW output: examples/rhel8-to-rhel9.UTF8.el9.out, PostgreSQL 18.6, database
    encoding UTF8
-Confirmed in PostgreSQL: 48754 of 48754 tests answer like the old machine in
+Confirmed in PostgreSQL: 48762 of 48762 tests answer like the old machine in
    examples/rhel8-to-rhel9.UTF8.el8.out and like the new one in
    examples/rhel8-to-rhel9.UTF8.el9.out.
 !! examples/rhel8-to-rhel9.UTF8.el8.out: PostgreSQL gives no glibc version for
@@ -26,8 +26,6 @@ Confirmed in PostgreSQL: 48754 of 48754 tests answer like the old machine in
        as changed, which no test here takes one by one
      not tested: or_IN, or_IN.utf8: 1 chain(s) of neighbours told apart
        differently for which no test text was found
-     not tested: or_IN, or_IN.utf8: 2 pair(s) of neighbours glibc reads
-       otherwise in longer text, which no test text was found to show
      not tested: or_IN, or_IN.utf8: 50,838 sequence(s) its compiled sort table
        names as changed, which no test here takes one by one
      not tested: or_IN, or_IN.utf8: 2 pair(s) whose strings a UTF8 database

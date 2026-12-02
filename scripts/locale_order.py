@@ -5331,17 +5331,17 @@ RELATION_WORDS = {
     'bytes': 'by their bytes',
     'bytes start': 'by their bytes, one the beginning of the other'}
 # A pair read the same on both machines whose test text sorts differently
-# (table_witness: text after or before them, or each beside the other).
+# (table_witness: text after or before them, or each beside the other;
+# the exact decision's or the search's: the same text before and after
+# both).
 SAME_WORDS = 'the same on both machines'
 AFTER_WORDS = 'but text beside them sorts them differently'
 # A pair told apart the same way on both machines that text beside it
-# may sort otherwise (table_read_alike, table_turn_reaches), for which
-# no test text was found.
-READ_OTHERWISE = ('glibc compares the levels up to the one that tells them '
-                  'apart in another direction or by position on one '
-                  'machine, or splits them otherwise, or compares one of '
-                  'those levels from the end, and no test text found '
-                  'sorts them differently')
+# may sort otherwise, for which no test text was found: table_pair_changes'
+# otherwise, whatever route put it there. The words name no route.
+READ_OTHERWISE = ('step 11 could not show from the two sort tables that '
+                  'text beside them sorts them alike on both machines, and '
+                  'no test text found sorts them differently')
 
 
 def relation_state(rel, levels):
@@ -6081,20 +6081,20 @@ def otherwise_lines(d):
 
 
 def otherwise_brief(d):
-    return [f'{d["data"]["count"]:,} more pair(s) read otherwise, not '
-            'decided']
+    return [f'{d["data"]["count"]:,} more pair(s) that text beside them '
+            'may sort otherwise, not decided']
 
 
 def otherwise_rows(d):
     nm = d['naming']
     return [('not decided', f'{nm.token(x)}, {nm.token(y)}',
-             'read otherwise', '-', '-', '-', '-')
+             'text may sort otherwise', '-', '-', '-', '-')
             for x, y in d['pairs']]
 
 
 def otherwise_sql(d):
-    return [('untested', len(d['pairs']), 'pair(s) of neighbours glibc '
-             'reads otherwise in longer text, which no test text was '
+    return [('untested', len(d['pairs']), 'pair(s) of neighbours that '
+             'text beside them may sort otherwise, which no test text was '
              'found to show')]
 
 
@@ -10236,20 +10236,22 @@ class TableKeys:
 # beginning of the other's. A pair whose reading differs between the
 # machines is told apart differently; one whose reading is the same,
 # where neither is the beginning of the other, glibc reads both strings
-# alike on the two machines (table_read_alike) and neither reaches a
-# level the two records may read in different directions
-# (table_turn_reaches), is unchanged, as is a tie on both; any other
-# read the same is a change where a test text sorts it differently,
-# unchanged where the exact decision proves it so
-# (table_decided_witness), and otherwise undecided (one the beginning of
-# the other) or read otherwise. Where
-# a locale's table was not compared or its record cannot be had, its
-# locales use more than one table on a machine, a reading contradicts
-# what the machine measured, or a string is not made of a record's
-# sequences, the group's pairs are compared as before, by the measured
-# test pairs, and the group's line says why; where the two machines may
-# compare with different code, every group's are, and the run says why
-# once (table_gate, table_pair_changes, TABLE_UNFIT).
+# alike on the two machines (table_read_alike), neither reaches a level
+# the two records may read in different directions (table_turn_reaches),
+# and table_pair_changes' guard (unsure) does not send it on, is
+# unchanged, as is a tie on both; any other read the same is a change
+# where a test text sorts it differently (table_witness's list, the
+# exact decision's, or the search's, table_search_witness), unchanged
+# where the exact decision proves it so (table_decided_witness,
+# table_guarded_witness), and otherwise undecided (one the beginning of
+# the other) or read otherwise. Where a locale's table was not compared
+# or its record cannot be had, its locales use more than one table on a
+# machine, a reading contradicts what the machine measured, or a string
+# is not made of a record's sequences, the group's pairs are compared as
+# before, by the measured test pairs, and the group's line says why;
+# where the two machines may compare with different code, every group's
+# are, and the run says why once (table_gate, table_pair_changes,
+# TABLE_UNFIT).
 #
 # strcoll over a stored record: get_next_seq and do_compare are the
 # pesos-completos study's port of strcoll_l.c:64-368@2.39 (checked against
@@ -10518,14 +10520,15 @@ class TableRelations:
                 return (p,) + _tr_cmp(x, y)
         return (None, 0, False)
 
-    def strcoll(self, s1, s2):
+    def strcoll(self, s1, s2, keep=True):
         nrules = self.nrules
         if nrules == 0:
             return (s1 > s2) - (s1 < s2)
         if not s1 or not s2:
             return (len(s1) > 0) - (len(s2) > 0)
-        W1, R1, f1 = self.layout(s1)
-        W2, R2, f2 = self.layout(s2)
+        lay = self.layout if keep else self._layout
+        W1, R1, f1 = lay(s1)
+        W2, R2, f2 = lay(s2)
         q1, q2 = _TRSeq(len(s1), f1, W1, R1), _TRSeq(len(s2), f2, W2, R2)
         result = rule = 0
         for pass_ in range(nrules):
@@ -10548,9 +10551,10 @@ class TableRelations:
             rule = q1.rule
         return result
 
-    def pg_sign(self, a, b):
-        """How PostgreSQL orders a against b: strcoll, ties by the bytes."""
-        c = self.strcoll(a, b)
+    def pg_sign(self, a, b, keep=True):
+        """How PostgreSQL orders a against b: strcoll, ties by the bytes.
+        KEEP False: the two texts' layouts are not kept (a search's)."""
+        c = self.strcoll(a, b, keep)
         if c == 0:
             c = (a > b) - (a < b)
         return (c > 0) - (c < 0)
@@ -10700,11 +10704,11 @@ def table_read_alike(old_tr, new_tr, x, y, level):
     either reads LEVEL backward on a machine: text after the pair can
     make glibc skip an element of that backward run (get_next_seq,
     strcoll_l.c:144-170) and a weaker level decide, whose reading this
-    does not compare; table_pair_changes takes only strings of unchanged
-    sequences as unchanged there. Nor does it compare text beside the
-    pair read in another direction (table_turn_reaches). Both strings
-    were read by relation() on both machines, so segment() reads
-    them."""
+    does not compare; table_pair_changes takes as unchanged there by
+    itself only strings of unchanged sequences that its guard (unsure)
+    does not send on. Nor does it compare text beside the pair read in
+    another direction (table_turn_reaches). Both strings were read by
+    relation() on both machines, so segment() reads them."""
     upto = range(level + 1)
 
     def bits(tr, t):
@@ -10823,7 +10827,8 @@ EXACT_MAX_STATES = 10000
 EXACT_MAX_DEPTH = 12
 EXACT_MAX_SUB = 400
 EXACT_TICK = 2000
-# What table_decided_witness returns for a pair proven unchanged.
+# What table_decided_witness and table_guarded_witness return for a pair
+# proven unchanged.
 TABLE_UNCHANGED = 'unchanged'
 
 
@@ -11672,16 +11677,20 @@ class ExactDecision:
     """The decision for one group's pair of tables (one call of
     table_pair_changes): the groups of the two tables in each mode, built
     when first needed; the pairs derived from joins, kept per top-level
-    pair; and the count of readings after which the tables' caches are
-    emptied (every EXACT_TICK)."""
+    pair; the count of readings after which the tables' caches are
+    emptied (every EXACT_TICK); and the search's alphabet, built when
+    first needed (table_search_alphabet), with CHANGED the sequences the
+    tables mark as changed."""
 
-    def __init__(self, old_tr, new_tr, codeset):
+    def __init__(self, old_tr, new_tr, codeset, changed=None):
         self.old_tr, self.new_tr, self.codeset = old_tr, new_tr, codeset
+        self.changed = changed
         self.cheap = False
         self.mode = None
         self.g = self.gb = None
         self.memo = {}
         self.calls = 0
+        self.search_units = self.search_stored = None
 
     def tick(self):
         self.calls += 1
@@ -11890,7 +11899,7 @@ def table_decided_witness(dec, x, y, suffix_pairs):
     """For a pair (x, y) whose relation is the same on both machines and
     that table_pair_changes does not take as unchanged by itself: a witness
     (a, b, old sign, new sign), TABLE_UNCHANGED, or None (not decided). The
-    texts are tried in main's order (table_witness: x+y against y+x, then
+    texts are tried in table_witness's order (x+y against y+x, then
     suffix_pairs[:TABLE_WITNESS_TRIES], the equal pairs first), less those
     a pair proven unchanged cannot change; the decision (DEC) runs first
     cheap, and where it would read the whole alphabet or read a UTF-8
@@ -11898,8 +11907,9 @@ def table_decided_witness(dec, x, y, suffix_pairs):
     where they find no witness. A pair proven unchanged with no witness of
     the list is unchanged; a pair decided 'changed' with no witness of the
     list takes the decision's own, checked whole on both machines
-    (ExactDecision.decide); any other is not decided (None), and the
-    decision's reason is not kept."""
+    (ExactDecision.decide); any other takes the search's
+    (table_search_witness), or is not decided (None), and the decision's
+    reason is not kept."""
     old_tr, new_tr = dec.old_tr, dec.new_tr
     first = suffix_pairs[:TABLE_WITNESS_TRIES]
     try:
@@ -11926,6 +11936,136 @@ def table_decided_witness(dec, x, y, suffix_pairs):
         p, s = bytes.fromhex(d.get('p', '')), bytes.fromhex(d.get('s', ''))
         a, b = p + x + s, p + y + s
         return a, b, old_tr.pg_sign(a, b), new_tr.pg_sign(a, b)
+    return table_search_witness(dec, x, y)
+
+
+def table_guarded_witness(dec, x, y):
+    """For a pair a shortcut of table_pair_changes would take as unchanged
+    and its guard sends on: the decision and the search, not
+    table_witness's list. A witness, as table_decided_witness gives one,
+    TABLE_UNCHANGED, or None."""
+    v, d = dec.decide(x, y, False)
+    if v == 'unchanged':
+        return TABLE_UNCHANGED
+    if v == 'changed':
+        p, s = bytes.fromhex(d.get('p', '')), bytes.fromhex(d.get('s', ''))
+        a, b = p + x + s, p + y + s
+        return a, b, dec.old_tr.pg_sign(a, b), dec.new_tr.pg_sign(a, b)
+    return table_search_witness(dec, x, y)
+
+
+# The search (table_search_witness): at most this many texts per pair, and
+# at most this many units the tables mark as changed added to its alphabet.
+TABLE_SEARCH_TEXTS = 256
+TABLE_SEARCH_CHANGED = 24
+
+
+def _search_unit(k, codeset):
+    """None where key K is not one unit of a text; else whether a database
+    of the encoding stores it alone. A unit is one byte other than NUL; in
+    UTF-8, one character; in EUC-JP, EUC-KR, GB2312 and EUC-TW, a character
+    a database stores (accepted_set). Stored is what stores() says, None
+    (an encoding no database is made in) counted as stored. In UTF-8 one
+    decode answers both: a lone byte is stored below 80, one character
+    always (stores)."""
+    if codeset == 'UTF-8':
+        if len(k) == 1:
+            return None if k == b'\x00' else k[0] < 0x80
+        try:
+            return True if len(k.decode('utf-8')) == 1 else None
+        except UnicodeDecodeError:
+            return None
+    if len(k) == 1:
+        if k == b'\x00':
+            return None
+    elif codeset not in EUC_CODESETS or k not in accepted_set(codeset):
+        return None
+    return stores(k, codeset) is not False
+
+
+def table_search_alphabet(dec):
+    """The units the search puts beside a pair, kept in DEC: one per class
+    of how both machines read a key that is one unit in both tables (per
+    level, the direction and position bits of its rule and whether it
+    weighs there), the least of each class, those a database stores first;
+    where one machine compares bytes, the classes of the other; where both
+    do, the byte 01. Then up to TABLE_SEARCH_CHANGED of the sequences the
+    tables mark as changed (DEC.changed) that are one unit in both tables,
+    the shortest first. DEC.search_stored: the units a database stores."""
+    if dec.search_units is not None:
+        return dec.search_units
+    o, n, cs = dec.old_tr, dec.new_tr, dec.codeset
+    best, masks = {}, {}
+
+    def cls(nr, e):
+        rv, lv = e
+        m = masks.get((rv, nr))
+        if m is None:
+            m = masks[(rv, nr)] = tuple(b & 6 for b in rv[:nr])
+        return m, tuple(map(bool, lv[:nr]))
+
+    def put(c, k, ok):
+        key = (not ok, k)
+        b = best.get(c)
+        if b is None or key < b:
+            best[c] = key
+
+    if o.nrules and n.nrules:
+        a, b = (o, n) if len(o.map) <= len(n.map) else (n, o)
+        bm = b.map
+        for k, e in a.map.items():
+            f = bm.get(k)
+            if f is None:
+                continue
+            ok = _search_unit(k, cs)
+            if ok is not None:
+                put((cls(a.nrules, e), cls(b.nrules, f)), k, ok)
+    elif o.nrules or n.nrules:
+        tr = o if o.nrules else n
+        for k, e in tr.map.items():
+            ok = _search_unit(k, cs)
+            if ok is not None:
+                put(cls(tr.nrules, e), k, ok)
+    else:
+        put('bytes', b'\x01', True)
+    got = [k for _, k in sorted(best.values())]
+    more = []
+    for k in sorted(dec.changed or (), key=lambda b: (len(b), b)):
+        if len(more) >= TABLE_SEARCH_CHANGED:
+            break
+        if k in got or k not in o.map or k not in n.map:
+            continue
+        if _search_unit(k, cs) is not None:
+            more.append(k)
+    got = got + more
+    dec.search_stored = {k for k in got if _search_unit(k, cs)}
+    dec.search_units = got
+    return got
+
+
+def table_search_witness(dec, x, y):
+    """A witness (a, b, old sign, new sign) for a pair the decision leaves
+    not decided, or None: p+x+s against p+y+s, the same p and s on both
+    sides, each empty or one unit of table_search_alphabet, the texts of
+    units a database stores first, at most TABLE_SEARCH_TEXTS texts; the
+    first that PostgreSQL's order (pg_sign, the whole text) sorts otherwise
+    on the two machines. A text a table cannot read is skipped and counts.
+    None proves nothing: the pair stays not decided. No text tried is
+    kept (pg_sign with keep False)."""
+    e = [b''] + table_search_alphabet(dec)
+    kept = dec.search_stored | {b''}
+    texts = itertools.chain(
+        ((p, s) for p in e for s in e if p in kept and s in kept),
+        ((p, s) for p in e for s in e if not (p in kept and s in kept)))
+    o, n = dec.old_tr, dec.new_tr
+    for p, s in itertools.islice(texts, TABLE_SEARCH_TEXTS):
+        a, b = p + x + s, p + y + s
+        try:
+            so, sn = o.pg_sign(a, b, False), n.pg_sign(a, b, False)
+        except TableUnread:
+            continue
+        if so != sn:
+            return a, b, so, sn
     return None
 
 
@@ -11957,21 +12097,22 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
     """(runs, undecided, otherwise): the one place a pair of neighbours
     (in either order) is decided from the two records. runs: [side,
     first, last, before, now, witness] of the pairs whose relation
-    differs (witness: table_witness's, or the exact decision's where the
-    relation is the same; None for none), or whose relation
-    is the same and a witness was found; undecided: the pairs one the
-    beginning of the other on both machines, the same way, with no
-    witness; otherwise: the pairs whose relation is the same, neither the
-    beginning of the other, that glibc does not read alike on the two
-    machines (table_read_alike), or that reach a level at which the two
+    differs (witness: table_witness's, or the exact decision's or the
+    search's where the relation is the same; None for none), or whose
+    relation is the same and a witness was found; undecided: the pairs
+    one the beginning of the other on both machines, the same way, with
+    no witness; otherwise: the pairs whose relation is the same, neither
+    the beginning of the other, that glibc does not read alike on the two
+    machines (table_read_alike), that reach a level at which the two
     records may read text beside them in different directions
-    (table_turned, table_turn_reaches), with no witness; of both, those
-    the exact decision does not prove unchanged and gives no witness for
-    (table_decided_witness). A pair whose
-    relation is the same, neither the beginning of the other, read alike
-    and reaching no such level, is unchanged: said of the two strings
-    whole, not of text beside them that glibc reads together with one
-    of them as one sequence (a Thai
+    (table_turned, table_turn_reaches), or that the guard of the two
+    shortcuts sends on (unsure), with no witness; of both, those the
+    exact decision does not prove unchanged and gives no witness for, nor
+    the search (table_decided_witness, table_guarded_witness). A pair
+    whose relation is the same, neither the beginning of the other, read
+    alike, reaching no such level and not sent on by the guard, is
+    unchanged: said of the two strings whole, not of text beside them
+    that glibc reads together with one of them as one sequence (a Thai
     leading vowel and the consonant after it), which compares that
     sequence and is not read here. So is a tie on both machines, read or
     measured (25.1 session 4: each of the 4.3 M tie pairs of the RHEL
@@ -11987,10 +12128,11 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
     relation, with nothing read; two strings of the same sequences, none of
     them changed (stable), have the same relation on both machines and are
     read once, and skipped only where neither is the beginning of the
-    other and they reach no such level: glibc reads them alike, since a
-    sequence whose rule vector changed is marked (table_marked)."""
+    other, they reach no such level and the guard does not send them on:
+    glibc reads them alike, since a sequence whose rule vector changed
+    is marked (table_marked)."""
     suffix_pairs = table_suffix_pairs(old_tr, new_tr, codeset, changed_seqs)
-    dec = ExactDecision(old_tr, new_tr, codeset)
+    dec = ExactDecision(old_tr, new_tr, codeset, changed_seqs)
     runs, undecided, otherwise = [], [], []
     om, nm = old_tr.map, new_tr.map
     stable = (None if changed_seqs is None or old_tr.nrules == 0
@@ -12001,6 +12143,58 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
     def reaches(a, b, level):
         return (level is not None and bool(turned) and table_turn_reaches(
             old_tr, new_tr, strings[a], strings[b], level, turned))
+
+    # The guard of the two shortcuts below (exact_c1's second clause): the
+    # first level either table reads backward or by position, once per
+    # group; per deciding level, the (machine, level) pairs the clause
+    # reads, from the group (its machines read their keys alike in either
+    # mode); per string and such list, how each string ends there.
+    firsts = [next((k for k in range(tr.nrules) if tr.read[k]), None)
+              for tr in (old_tr, new_tr) if tr.nrules]
+    firsts = [k for k in firsts if k is not None]
+    first_read = min(firsts) if firsts else None
+    clause, ends = {}, {}
+
+    def clause_levels(a, b, level):
+        got = clause.get(level)
+        if got is None:
+            g = dec.g or dec.gb or dec.group(strings[a], strings[b])
+            ks = set()
+            for i in (0, 1):
+                ks |= {k for k in g.backlevels[i] if k <= level}
+                ks |= {k for k in g.poslevels[i] if k < level}
+            got = clause[level] = tuple(
+                (m, k) for m in (g.o, g.n) if not m.bytes_only
+                for k in sorted(ks) if k < m.nrules)
+        return got
+
+    def end_of(t, ls):
+        got = ends.get((t, ls))
+        if got is None:
+            x = strings[t]
+            got = ends[(t, ls)] = tuple(_exact_tail_zero(m, x, k)
+                                        for m, k in ls)
+        return got
+
+    def unsure(a, b, level):
+        """The guard, the one statement of its rule: whether a pair one of
+        the two shortcuts would take as unchanged goes on instead to the
+        decision and the search (table_guarded_witness). It does where, on
+        a machine that reads by rules, at a level up to LEVEL with backward
+        elements in either table, or before LEVEL read by position, the
+        two strings end otherwise as _exact_tail_zero counts their ends
+        (exact_c1's second clause; a string a table cannot read: yes):
+        text after them is then not a common continuation (get_next_seq
+        re-reads a backward run from where its call began)."""
+        if level is None or first_read is None or level < first_read:
+            return False
+        ls = clause_levels(a, b, level)
+        if not ls:
+            return False
+        try:
+            return end_of(a, ls) != end_of(b, ls)
+        except TableUnread:
+            return True
 
     def is_stable(k):
         got = stable.get(k)
@@ -12039,22 +12233,30 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
 
     def visit(side, seq, i, old_tie, new_tie):
         a, b = seq[i], seq[i + 1]
+        sent = False
         if stable is not None and is_stable(a) and is_stable(b):
             r = held(0, read(0, a, b), a, b, old_tie)
             held(1, r, a, b, new_tie)
             if not r[2] and not reaches(a, b, r[0]):
-                return
+                if not unsure(a, b, r[0]):
+                    return
+                sent = True
             ro = rn = r
         else:
             ro = TIE if old_tie else held(0, read(0, a, b), a, b, old_tie)
             rn = TIE if new_tie else held(1, read(1, a, b), a, b, new_tie)
         if ro == rn:
-            if not ro[2] and (ro[0] is None or (table_read_alike(
+            if not sent and not ro[2] and (ro[0] is None or (table_read_alike(
                     old_tr, new_tr, strings[a], strings[b], ro[0])
                     and not reaches(a, b, ro[0]))):
-                return
-            w = table_decided_witness(dec, strings[a], strings[b],
-                                      suffix_pairs)
+                if not unsure(a, b, ro[0]):
+                    return
+                sent = True
+            if sent:
+                w = table_guarded_witness(dec, strings[a], strings[b])
+            else:
+                w = table_decided_witness(dec, strings[a], strings[b],
+                                          suffix_pairs)
             if w is TABLE_UNCHANGED:
                 return
             if w is None:
