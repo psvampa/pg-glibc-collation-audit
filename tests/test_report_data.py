@@ -1961,7 +1961,7 @@ class TheReaderIsStrict(_Folder):
              on_tables(lambda r: chain(r, 0).update(
                  before='table 1', test={'state': 'none'})),
              'alike before and now'),
-            # read otherwise, not decided
+            # 'read otherwise' (the data kind)
             ('read otherwise, counted otherwise', on_tables(
                 lambda r: otherwise(r, 2)), 'counts 2 pairs and lists'),
             ('read otherwise, with a why', on_tables(
@@ -6515,9 +6515,9 @@ class TheSummaryPage(_Folder):
 
     def test_pairs_read_otherwise_on_the_page(self):
         """25.1 session 4: a group whose pairs are read from the sort
-        tables, one of them read otherwise on one machine with no test
-        text: its entry under Not settled with its pair, and its words in
-        the group's closed line, held by report_page_held."""
+        tables, one of them that text beside it may sort otherwise, with
+        no test text: its entry under Not settled with its pair, and its
+        words in the group's closed line, held by report_page_held."""
         r = self.on_machines()
         g = r['step11']['findings']['groups'][0]
         g['findings'] = [x for x in g['findings'] if x['kind'] not in (
@@ -6541,14 +6541,46 @@ class TheSummaryPage(_Folder):
         text = self.page(r)
         self.assertIn(
             'Not settled for this group 1 more pair(s) may be told apart '
-            'differently once text goes with them: glibc compares the '
-            'levels up to the one that tells them apart in another '
-            'direction or by position on one machine, or splits them '
-            'otherwise, or compares one of those levels from the end, and '
-            'no test text found sorts them differently: a U+0061 and b '
-            'U+0062',
+            'differently once text goes with them: step 11 could not show '
+            'from the two sort tables that text beside them sorts them '
+            'alike on both machines, and no test text found sorts them '
+            'differently: a U+0061 and b U+0062',
             text)
-        self.assertIn('1 pair(s) read otherwise, not decided', text)
+        self.assertIn('1 pair(s) that text beside them may sort '
+                      'otherwise, not decided', text)
+
+    def test_two_kinds_not_settled_in_their_order(self):
+        """A group with 3 pairs not decided and 14 that text beside them
+        may sort otherwise: the page says them in that order, and the
+        check holds that order from report_data.FINDING_KINDS, not from
+        the words (by the words, "14 ..." sorts before "3 ...")."""
+        r = self.on_machines()
+        g = r['step11']['findings']['groups'][0]
+        g['findings'] = [x for x in g['findings'] if x['kind'] not in (
+            'not from tables', 'probes changed', 'left out', 'undecided')]
+        g['names_bytes'] = False
+        g['pairs_by'] = 'tables'
+        t = next(x for x in g['findings'] if x['kind'] == 'told apart')
+        t.update(compared=['table'], pairs=[
+            {'strings': ['U+00E4', 'U+00E5'], 'before': 'table 2',
+             'now': 'table 1'},
+            {'strings': ['U+00E5', 'U+00E4'], 'before': 'not at all',
+             'now': 'table 3 start'}])
+        t['chains'][0].update(before='table 2', now='table 1',
+                              measured='table', test={
+                                  'state': 'pair', 'level': 'table',
+                                  'before': '>', 'now': '<'})
+        t['chains'][1].update(before='not at all', now='table 3 start',
+                              measured='table')
+        pairs = [['U+%04X' % (0x100 + 2 * i), 'U+%04X' % (0x101 + 2 * i)]
+                 for i in range(17)]
+        g['findings'].append({'kind': 'undecided', 'count': 3,
+                              'pairs': pairs[:3], 'why': 'start on both'})
+        g['findings'].append({'kind': 'read otherwise', 'count': 14,
+                              'pairs': pairs[3:]})
+        text = self.page(r)
+        self.assertIn('3 pair(s) not decided; 14 pair(s) that text beside '
+                      'them may sort otherwise, not decided', text)
 
     def test_the_groups_whose_order_changed(self):
         """Each group of locales whose order changed, in its section, said

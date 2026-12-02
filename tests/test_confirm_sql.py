@@ -243,14 +243,14 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                                   in s.collations.items()}
         self.assertEqual(got, {
             ('89', 'UTF8'): {'C.utf8': 2141, 'ko_KR': 1, 'ko_KR.utf8': 1,
-                             'or_IN': 10518, 'or_IN.utf8': 10518, 'sv_FI': 11,
-                             'sv_FI.utf8': 11, 'sv_SE': 11, 'sv_SE.utf8': 11,
+                             'or_IN': 10520, 'or_IN.utf8': 10520, 'sv_FI': 12,
+                             'sv_FI.utf8': 12, 'sv_SE': 12, 'sv_SE.utf8': 12,
                              'en_US.utf8': 25531},
             ('89', 'LATIN1'): {'sv_FI': 2, 'sv_FI.iso88591': 2, 'sv_SE': 2,
                                'sv_SE.iso88591': 2, 'swedish': 2},
             ('89', 'LATIN9'): {'sv_FI.iso885915@euro': 3, 'sv_FI@euro': 3,
                                'sv_SE': 3, 'sv_SE.iso885915': 3},
-            ('910', 'UTF8'): {'th_TH': 8160, 'th_TH.utf8': 8160,
+            ('910', 'UTF8'): {'th_TH': 8161, 'th_TH.utf8': 8161,
                               'en_US.utf8': 23814}})
 
     def notes(self, pair, enc):
@@ -409,7 +409,7 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                     in_sql.add((group,) + m_.groups()[:4])
         # With the pairs read from the sort tables (25.1): their test texts
         # are whole strings, each as its characters or its bytes.
-        self.assertEqual(len(in_sql), 11800)
+        self.assertEqual(len(in_sql), 11803)
         # C.utf8 264, or_IN 2 and sv_FI.utf8 1, as the file's "not tested"
         # lines count them.
         self.assertEqual(unstorable, 267)
@@ -960,7 +960,7 @@ class ReadsRealOutputs(unittest.TestCase):
         rc, stdout, stderr = read(sql('89', 'UTF8'), out('89', 'UTF8', 'el8'),
                                   out('89', 'UTF8', 'el9'))
         self.assertEqual((rc, refusals(stdout)), (0, None))
-        self.assertEqual(confirmed(stdout), (48754, 48754))
+        self.assertEqual(confirmed(stdout), (48762, 48762))
         # C.utf8: PostgreSQL gives no version, said for each output.
         self.assertEqual(len(re.findall(r'gives no glibc version for collation '
                                         r'C\.utf8', stdout)), 2)
@@ -975,7 +975,7 @@ class ReadsRealOutputs(unittest.TestCase):
         rc, stdout, stderr = read(sql('910', 'UTF8'),
                                   out('910', 'UTF8', 'el9'),
                                   out('910', 'UTF8', 'el10'))
-        self.assertEqual((rc, confirmed(stdout)), (0, (40134, 40134)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (40136, 40136)))
 
     def test_rhel8_to_rhel9_on_postgresql_14_to_17_with_warnings(self):
         """node1's collations were made on 2.28: PostgreSQL warns once per
@@ -985,7 +985,7 @@ class ReadsRealOutputs(unittest.TestCase):
                 rc, stdout, stderr = read(
                     sql('89', 'UTF8'), out('89', 'UTF8', f'node0.pg{pg}'),
                     out('89', 'UTF8', f'node1.pg{pg}'))
-                self.assertEqual((rc, confirmed(stdout)), (0, (48754, 48754)))
+                self.assertEqual((rc, confirmed(stdout)), (0, (48762, 48762)))
                 warned = re.findall(r'^!! .*node1\.pg\d+\.out: PostgreSQL '
                                     r'warned: psql:<stdin>:\d+: WARNING: +'
                                     r'01000: collation "([^"]+)" has version '
@@ -1027,7 +1027,7 @@ class ReadsRealOutputs(unittest.TestCase):
         psql said before the file ran repeated."""
         rc, stdout, stderr = read(sql('89', 'UTF8'), out('89', 'UTF8', 'el8'),
                                   out('89', 'UTF8', 'es.el9'))
-        self.assertEqual((rc, confirmed(stdout)), (0, (48754, 48754)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (48762, 48762)))
         warned = re.findall(r'^!! .*es\.el9\.out: PostgreSQL warned: '
                             r'psql:/tmp/confirm 8\.1\.sql:\d+: WARNING: +'
                             r'01000: el ordenamiento \(collation\) .([^ ]+). '
@@ -1305,7 +1305,7 @@ class Refuses(unittest.TestCase):
             fields[3] = '<' if fields[3] == '>' else '>'
             return text.replace(line, '|'.join(fields), 1)
         self.refused(mutant(self.OLD, other, 'other.out'), self.NEW,
-                     r'48753 of 48754 test\(s\) answer like the OLD machine '
+                     r'48761 of 48762 test\(s\) answer like the OLD machine '
                      r'and 1 like the NEW machine')
 
     def test_the_two_outputs_given_the_other_way_round(self):
@@ -1434,7 +1434,7 @@ class Refuses(unittest.TestCase):
                                      fields[4]).group(2)
             return text.replace(line, '|'.join(fields), 1)
         self.refused(mutant(self.OLD, other, 'ctype-other.out'), self.NEW,
-                     r'48753 of 48754 test\(s\) answer like the OLD machine '
+                     r'48761 of 48762 test\(s\) answer like the OLD machine '
                      r'and 1 like the NEW machine')
 
     def test_a_table_pair_like_the_other_machine(self):
@@ -1448,7 +1448,7 @@ class Refuses(unittest.TestCase):
             fields[3] = line.group(1)
             return text.replace(line.group(0), '|'.join(fields), 1)
         self.refused(self.OLD, mutant(self.NEW, other, 'table-other.out'),
-                     r'48753 of 48754 test\(s\) answer like the NEW machine '
+                     r'48761 of 48762 test\(s\) answer like the NEW machine '
                      r'and 1 like the OLD machine')
 
     def test_a_test_the_file_does_not_hold(self):
@@ -1472,7 +1472,7 @@ class NullVersion(unittest.TestCase):
                                          'NULL'), 'null.out')
         rc, stdout, stderr = read(sql('89', 'UTF8'), old,
                                   out('89', 'UTF8', 'el9'))
-        self.assertEqual((rc, confirmed(stdout)), (0, (48754, 48754)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (48762, 48762)))
         said = re.findall(r'null\.out: PostgreSQL gives no glibc version for '
                           r'collation (\S+) ', stdout)
         self.assertEqual(len(said), 10)
@@ -1495,7 +1495,7 @@ class NullVersion(unittest.TestCase):
             old_id, new_id).replace('glibc 2.34', 'glibc 2.28'),
             f'same-version.{side}.out') for side in ('el8', 'el9')]
         rc, stdout, stderr = read(path, *outs)
-        self.assertEqual((rc, confirmed(stdout)), (0, (48754, 48754)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (48762, 48762)))
         self.assertIn('!! Both machines run glibc 2.28: two builds of one '
                       'version cannot be told apart from SQL', stdout)
         rc, stdout, stderr = read(sql('89', 'UTF8'), out('89', 'UTF8', 'el8'),
