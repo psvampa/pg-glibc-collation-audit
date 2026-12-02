@@ -1880,7 +1880,9 @@ class TheReaderIsStrict(_Folder):
     def test_pairs_read_from_the_tables_that_do_not_hang_together(self):
         """A group whose pairs were read from the sort tables (told apart
         compares ['table'], each chain measured 'table' in a table state,
-        undecided 'start on both'), read whole; then it, the sample group
+        the chain with no test named by no test text, undecided 'tables'
+        with each pair's reasons and relations), read whole, and with a
+        count of pairs proven unchanged; then it, the sample group
         (compared by the measured test pairs, with why the tables were not
         read) and the run's `!!` on the tables, each written wrong alone,
         refused for the reason named, each check and each half of a check
@@ -1924,16 +1926,33 @@ class TheReaderIsStrict(_Folder):
                                       'before': '>', 'now': '<'})
             t['chains'][1].update(before='not at all', now='table 3 start',
                                   measured='table')
-            found(r, 'undecided')['why'] = 'start on both'
+            found(r, 'undecided').update(
+                why='tables', relations=[['table 1 start', 'table 1 start']],
+                reasons=[[{'machine': 'both', 'reason': 'backward',
+                           'beside': False},
+                          {'machine': 'none', 'reason': 'joins',
+                           'beside': False},
+                          {'machine': 'old', 'reason': 'ends',
+                           'beside': True}]])
+            f = group(r)['findings']
+            f.insert([y['kind'] for y in f].index('undecided'), {
+                'kind': 'no test text', 'count': 1,
+                'pairs': [['U+00E5', 'U+00E4']]})
             return r
 
         def on_tables(change):
             return lambda r: (tables(r), change(r))
 
-        def otherwise(r, count=1, **more):
-            group(r)['findings'].append(dict(
-                {'kind': 'read otherwise', 'count': count,
-                 'pairs': [['U+00E4', 'U+00E5']]}, **more))
+        def undecided(r):
+            return found(r, 'undecided')
+
+        def reason(r, **more):
+            undecided(r)['reasons'][0][0].update(more)
+
+        def no_text(r):
+            return found(r, 'no test text')
+
+        PROVEN = 'alike_with_the_same_text_before_and_after_both'
 
         def bang(r, code):
             warn(r, 'tables_not_used', {'code': code})
@@ -1941,6 +1960,16 @@ class TheReaderIsStrict(_Folder):
         def no_pairs(r):
             drop(r, 'told apart')
             drop(r, 'did not move')
+            # Its chains with no test text go with it.
+            if any(x['kind'] == 'no test text' for x in group(r)['findings']):
+                drop(r, 'no test text')
+
+        def measured(r):
+            # Undecided by the measured test pairs: no reasons, no
+            # relations.
+            undecided(r).update(why='measured')
+            for k in ('reasons', 'relations'):
+                undecided(r).pop(k)
 
         def bare(r):
             # No finding that says how the pairs were compared.
@@ -1961,16 +1990,104 @@ class TheReaderIsStrict(_Folder):
              on_tables(lambda r: chain(r, 0).update(
                  before='table 1', test={'state': 'none'})),
              'alike before and now'),
-            # 'read otherwise' (the data kind)
-            ('read otherwise, counted otherwise', on_tables(
-                lambda r: otherwise(r, 2)), 'counts 2 pairs and lists'),
-            ('read otherwise, with a why', on_tables(
-                lambda r: otherwise(r, why='start on both')),
+            # the kinds and the why step 11 no longer writes
+            ('read otherwise', on_tables(lambda r: group(r)[
+                'findings'].append({'kind': 'read otherwise', 'count': 1,
+                                    'pairs': [['U+00E4', 'U+00E5']]})),
+             "kind is 'read otherwise'"),
+            ('undecided, each the beginning of the other', on_tables(
+                lambda r: undecided(r).update(why='start on both')),
+             "why is 'start on both'"),
+            # no test text: the chains told apart with no test, by their
+            # first pair, all of them and only them
+            ('no test text, counted otherwise', on_tables(
+                lambda r: no_text(r).update(count=2)),
+             'counts 2 pairs and lists'),
+            ('no test text, with a why', on_tables(
+                lambda r: no_text(r).update(why='tables')),
              "has the keys ['count', 'kind', 'pairs', 'why']"),
-            ('read otherwise, undecided by the measurement',
-             on_tables(
-                lambda r: (no_pairs(r), found(r, 'undecided').update(
-                    why='measured'), otherwise(r))),
+            ('no test text, left out', on_tables(
+                lambda r: group(r)['findings'].remove(no_text(r))),
+             'no test text names 0 pair(s), told apart has 1 chain(s)'),
+            ('no test text, another pair', on_tables(
+                lambda r: no_text(r).update(pairs=[['U+00E4', 'U+00E5']])),
+             'no test text names 1 pair(s), told apart has 1 chain(s)'),
+            ('no test text, the chain tested', on_tables(
+                lambda r: chain(r, 1).update(test={
+                    'state': 'pair', 'level': 'table', 'before': '>',
+                    'now': '<'})),
+             'no test text names 1 pair(s), told apart has 0 chain(s)'),
+            # undecided from the tables: relations and reasons
+            ('undecided from the tables, no reasons', on_tables(
+                lambda r: undecided(r).pop('reasons')),
+             "has the keys ['count', 'kind', 'pairs', 'relations', 'why']"),
+            ('undecided by the measurement, with reasons', on_tables(
+                lambda r: (no_pairs(r), undecided(r).update(
+                    why='measured'))),
+             "has the keys ['count', 'kind', 'pairs', 'reasons', "
+             "'relations', 'why']"),
+            ('relations, one too many', on_tables(
+                lambda r: undecided(r)['relations'].append(
+                    ['table 1', 'table 1'])),
+             '.relations are not one per pair'),
+            ('relations, not two', on_tables(
+                lambda r: undecided(r)['relations'][0].pop()),
+             ".relations[0] is ['table 1 start']"),
+            ('a relation of the measured test pairs', on_tables(
+                lambda r: undecided(r).update(
+                    relations=[['letters', 'letters']])),
+             ".relations[0] is 'letters'"),
+            ('a relation read otherwise on the two machines', on_tables(
+                lambda r: undecided(r)['relations'][0].__setitem__(
+                    1, 'table 2 start')),
+             "a pair not decided is read 'table 1 start' and "
+             "'table 2 start'"),
+            ('bytes against a level other than 1', on_tables(
+                lambda r: undecided(r).update(
+                    relations=[['bytes start', 'table 2 start']])),
+             "a pair not decided is read 'bytes start' and "
+             "'table 2 start'"),
+            ('bytes against level 1, one the beginning of the other on one '
+             'only', on_tables(
+                lambda r: undecided(r).update(
+                    relations=[['bytes', 'table 1 start']])),
+             "a pair not decided is read 'bytes' and 'table 1 start'"),
+            ('reasons, one too many', on_tables(
+                lambda r: undecided(r)['reasons'].append(
+                    [{'machine': 'both', 'reason': 'limit',
+                      'beside': False}])),
+             '.reasons are not one per pair'),
+            ('no reason', on_tables(
+                lambda r: undecided(r).update(reasons=[[]])),
+             '.reasons[0] is []'),
+            ('a reason with no beside', on_tables(
+                lambda r: undecided(r)['reasons'][0][0].pop('beside')),
+             "has the keys ['machine', 'reason']"),
+            ('a reason of no machine', on_tables(
+                lambda r: reason(r, machine='all')),
+             ".machine is 'all'"),
+            ('a reason of no code', on_tables(
+                lambda r: reason(r, reason='start on both')),
+             ".reason is 'start on both'"),
+            ('a reason whose beside is no boolean', on_tables(
+                lambda r: reason(r, beside=0)),
+             '.beside is 0'),
+            ('a reason twice', on_tables(
+                lambda r: undecided(r)['reasons'][0].append(
+                    {'machine': 'old', 'reason': 'backward',
+                     'beside': False})),
+             "gives 'backward' twice"),
+            # proven: a count, in the data alone
+            ('proven, no pair', on_tables(
+                lambda r: group(r)['findings'].append(
+                    {'kind': 'proven', PROVEN: 0})),
+             'counts 0 pairs'),
+            ('proven, another key', on_tables(
+                lambda r: group(r)['findings'].append(
+                    {'kind': 'proven', 'count': 3})),
+             "has the keys ['count', 'kind']"),
+            ('proven, by the measured test pairs', lambda r: group(r)[
+                'findings'].append({'kind': 'proven', PROVEN: 3}),
              'both by the sort tables and by the measured test pairs'),
             ('alike, one the beginning of the other, with no test',
              on_tables(lambda r: chain(r, 1).update(before='table 3 start')),
@@ -1986,7 +2103,7 @@ class TheReaderIsStrict(_Folder):
             ('a why that is no text', lambda r: found(
                 r, 'not from tables').update(text=5), '.text is'),
             ('undecided for another why', lambda r: found(
-                r, 'undecided').update(why='tables'), '.why is'),
+                r, 'undecided').update(why='table'), '.why is'),
             # the run's `!!` on pairs not read from the tables
             ('a code of no why', lambda r: (
                 drop(r, 'not from tables'), bang(r, 'open'),
@@ -2004,8 +2121,7 @@ class TheReaderIsStrict(_Folder):
              'tables_not_used says None and tables_disagree is said: True'),
             # how a group's pairs were compared
             ('read from the tables, undecided by the measurement',
-             on_tables(lambda r: found(r, 'undecided').update(
-                 why='measured')),
+             on_tables(measured),
              'both by the sort tables and by the measured test pairs'),
             ('undecided from the tables, probes changed', on_tables(
                 lambda r: (no_pairs(r),
@@ -2051,13 +2167,31 @@ class TheReaderIsStrict(_Folder):
             json.dump(r, f)
         self.assertEqual(rd.load(p), r)
         # Read alike, not one the beginning of the other, with a test
-        # text; and pairs read otherwise with none: both read whole.
+        # text; and pairs proven unchanged, counted: both read whole.
         chain(r, 0).update(before='table 1')
         found(r, 'told apart')['pairs'][0]['before'] = 'table 1'
-        otherwise(r)
+        group(r)['findings'].append({'kind': 'proven', PROVEN: 3})
         with open(p, 'w', encoding='utf-8') as f:
             json.dump(r, f)
         self.assertEqual(rd.load(p), r)
+        # A pair not decided between two machines that compare bytes:
+        # its relation, 'bytes start', names no string, and a group that
+        # names none by its bytes is read whole.
+        undecided(r).update(pairs=[['U+0061', 'U+0062']],
+                            relations=[['bytes start', 'bytes start']])
+        group(r)['names_bytes'] = False
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        self.assertEqual(rd.load(p), r)
+        # Between a machine that compares bytes and one whose table tells
+        # the pair apart at level 1, either way round: read whole.
+        for rel in (['bytes start', 'table 1 start'],
+                    ['table 1 start', 'bytes start'], ['bytes', 'table 1']):
+            undecided(r)['relations'] = [rel]
+            with open(p, 'w', encoding='utf-8') as f:
+                json.dump(r, f)
+            self.assertEqual(rd.load(p), r)
+        undecided(r)['relations'] = [['bytes start', 'bytes start']]
         for name, change, msg in cases:
             with self.subTest(case=name):
                 r = copy.deepcopy(self.good)
@@ -6513,11 +6647,12 @@ class TheSummaryPage(_Folder):
             'not compared': 'green', 'not measured count': 'green',
             'refused': 'green', 'not verified': 'yellow'})
 
-    def test_pairs_read_otherwise_on_the_page(self):
-        """25.1 session 4: a group whose pairs are read from the sort
-        tables, one of them that text beside it may sort otherwise, with
-        no test text: its entry under Not settled with its pair, and its
-        words in the group's closed line, held by report_page_held."""
+    def test_no_test_text_and_not_decided_on_the_page(self):
+        """28.3: a group whose pairs are read from the sort tables, one
+        chain told apart differently with no test text and one pair not
+        decided: their entries under Not settled, each with its pair, and
+        their words in the group's closed line, held by
+        report_page_held."""
         r = self.on_machines()
         g = r['step11']['findings']['groups'][0]
         g['findings'] = [x for x in g['findings'] if x['kind'] not in (
@@ -6536,24 +6671,74 @@ class TheSummaryPage(_Folder):
                                   'before': '>', 'now': '<'})
         t['chains'][1].update(before='not at all', now='table 3 start',
                               measured='table')
-        g['findings'].append({'kind': 'read otherwise', 'count': 1,
-                              'pairs': [['U+0061', 'U+0062']]})
+        g['findings'].append({'kind': 'no test text', 'count': 1,
+                              'pairs': [['U+00E5', 'U+00E4']]})
+        g['findings'].append({
+            'kind': 'undecided', 'count': 1, 'pairs': [['U+0061', 'U+0062']],
+            'why': 'tables', 'relations': [['table 1', 'table 1']],
+            'reasons': [[{'machine': 'new', 'reason': 'position',
+                          'beside': False}]]})
         text = self.page(r)
         self.assertIn(
-            'Not settled for this group 1 more pair(s) may be told apart '
-            'differently once text goes with them: step 11 could not show '
-            'from the two sort tables that text beside them sorts them '
-            'alike on both machines, and no test text found sorts them '
-            'differently: a U+0061 and b U+0062',
+            'Not settled for this group Of the pairs told apart '
+            'differently, 1 chain(s) of neighbours told apart differently '
+            'for which no test text was found, each named by its first '
+            'pair: \u00e5 U+00E5 and \u00e4 U+00E4 1 more pair(s) not '
+            'decided: step 11 could not show from the two sort tables that '
+            'text beside them sorts them alike on both machines, and no '
+            'test text found sorts them differently: a U+0061 and b U+0062',
             text)
-        self.assertIn('1 pair(s) that text beside them may sort '
-                      'otherwise, not decided', text)
+        self.assertIn('1 chain(s) of pairs told apart differently with no '
+                      'test text; 1 pair(s) not decided', text)
+
+    def test_bytes_against_level_1_told_apart_as_one_relation(self):
+        """A pair one machine compares by bytes and the other's table tells
+        apart at level 1, one the beginning of the other on both, with a
+        test text: one relation, said for each machine with the text beside
+        them, never as a change of relation; either way round, held by
+        report_page_held. A relation said apart that is not one (bytes
+        against level 2) stays a change."""
+        for before, now, said in (
+                ('bytes start', 'table 1 start',
+                 'on the old machine by their bytes, one the beginning of '
+                 'the other; on the new machine at level 1, one the '
+                 'beginning of the other, the same on both machines but '
+                 'text beside them sorts them differently'),
+                ('table 1 start', 'bytes start',
+                 'on the old machine at level 1, one the beginning of the '
+                 'other; on the new machine by their bytes, one the '
+                 'beginning of the other, the same on both machines but '
+                 'text beside them sorts them differently'),
+                ('bytes start', 'table 2 start',
+                 'by their bytes, one the beginning of the other at level 2, '
+                 'one the beginning of the other')):
+            with self.subTest(before=before, now=now):
+                r = self.on_machines()
+                g = r['step11']['findings']['groups'][0]
+                g['findings'] = [x for x in g['findings'] if x['kind'] not in (
+                    'not from tables', 'probes changed', 'left out',
+                    'undecided')]
+                # report_data counts a relation 'bytes start' among the
+                # strings named by their bytes (16.442).
+                g['names_bytes'] = True
+                g['pairs_by'] = 'tables'
+                t = next(x for x in g['findings']
+                         if x['kind'] == 'told apart')
+                t.update(compared=['table'], count=1, pairs=[
+                    {'strings': ['U+00E4', 'U+00E5'], 'before': before,
+                     'now': now}])
+                t['chains'] = t['chains'][:1]
+                t['chains'][0].update(before=before, now=now,
+                                      measured='table', test={
+                                          'state': 'pair', 'level': 'table',
+                                          'before': '>', 'now': '<'})
+                self.assertIn(said, self.page(r))
 
     def test_two_kinds_not_settled_in_their_order(self):
-        """A group with 3 pairs not decided and 14 that text beside them
-        may sort otherwise: the page says them in that order, and the
-        check holds that order from report_data.FINDING_KINDS, not from
-        the words (by the words, "14 ..." sorts before "3 ...")."""
+        """A group with 2 chains with no test text and 1 pair not
+        decided: the page says them in that order, and the check holds
+        that order from report_data.FINDING_KINDS, not from the words (by
+        the words, "1 ..." sorts before "2 ...")."""
         r = self.on_machines()
         g = r['step11']['findings']['groups'][0]
         g['findings'] = [x for x in g['findings'] if x['kind'] not in (
@@ -6567,20 +6752,20 @@ class TheSummaryPage(_Folder):
             {'strings': ['U+00E5', 'U+00E4'], 'before': 'not at all',
              'now': 'table 3 start'}])
         t['chains'][0].update(before='table 2', now='table 1',
-                              measured='table', test={
-                                  'state': 'pair', 'level': 'table',
-                                  'before': '>', 'now': '<'})
+                              measured='table', test={'state': 'none'})
         t['chains'][1].update(before='not at all', now='table 3 start',
                               measured='table')
-        pairs = [['U+%04X' % (0x100 + 2 * i), 'U+%04X' % (0x101 + 2 * i)]
-                 for i in range(17)]
-        g['findings'].append({'kind': 'undecided', 'count': 3,
-                              'pairs': pairs[:3], 'why': 'start on both'})
-        g['findings'].append({'kind': 'read otherwise', 'count': 14,
-                              'pairs': pairs[3:]})
+        g['findings'].append({'kind': 'no test text', 'count': 2,
+                              'pairs': [['U+00E4', 'U+00E5'],
+                                        ['U+00E5', 'U+00E4']]})
+        g['findings'].append({
+            'kind': 'undecided', 'count': 1, 'pairs': [['U+0100', 'U+0101']],
+            'why': 'tables', 'relations': [['table 2', 'table 2']],
+            'reasons': [[{'machine': 'both', 'reason': 'limit',
+                          'beside': False}]]})
         text = self.page(r)
-        self.assertIn('3 pair(s) not decided; 14 pair(s) that text beside '
-                      'them may sort otherwise, not decided', text)
+        self.assertIn('2 chain(s) of pairs told apart differently with no '
+                      'test text; 1 pair(s) not decided', text)
 
     def test_the_groups_whose_order_changed(self):
         """Each group of locales whose order changed, in its section, said

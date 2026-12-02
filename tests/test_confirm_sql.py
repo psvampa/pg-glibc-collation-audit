@@ -250,7 +250,7 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                                'sv_SE.iso88591': 2, 'swedish': 2},
             ('89', 'LATIN9'): {'sv_FI.iso885915@euro': 3, 'sv_FI@euro': 3,
                                'sv_SE': 3, 'sv_SE.iso885915': 3},
-            ('910', 'UTF8'): {'th_TH': 8161, 'th_TH.utf8': 8161,
+            ('910', 'UTF8'): {'th_TH': 10561, 'th_TH.utf8': 10561,
                               'en_US.utf8': 23814}})
 
     def notes(self, pair, enc):
@@ -975,7 +975,7 @@ class ReadsRealOutputs(unittest.TestCase):
         rc, stdout, stderr = read(sql('910', 'UTF8'),
                                   out('910', 'UTF8', 'el9'),
                                   out('910', 'UTF8', 'el10'))
-        self.assertEqual((rc, confirmed(stdout)), (0, (40136, 40136)))
+        self.assertEqual((rc, confirmed(stdout)), (0, (44936, 44936)))
 
     def test_rhel8_to_rhel9_on_postgresql_14_to_17_with_warnings(self):
         """node1's collations were made on 2.28: PostgreSQL warns once per
