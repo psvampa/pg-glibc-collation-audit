@@ -1248,11 +1248,11 @@ def unsettled(g):
                    'are told apart differently themselves')
     if 'left out' in f:
         out.append(' and '.join(f['left out']['left_out']) + ' NOT COMPARED')
+    if 'no test text' in f:
+        out.append(f"{f['no test text']['count']:,} chain(s) of pairs told "
+                   'apart differently with no test text')
     if 'undecided' in f:
         out.append(f"{f['undecided']['count']:,} pair(s) not decided")
-    if 'read otherwise' in f:
-        out.append(f"{f['read otherwise']['count']:,} pair(s) that text "
-                   'beside them may sort otherwise, not decided')
     st = g['sort_table']
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
         out.append('what its compiled sort table changed NOT MEASURED by '
@@ -1339,10 +1339,11 @@ def group_html(r, i, g):
                 + ''.join(
                     f'<tr><td>{cell(x["strings"][0], True)}</td>'
                     f'<td>{cell(x["strings"][1], True)}</td>'
-                    + (f'<td>{esc(locale_order.RELATION_WORDS[x["now"]])}, '
+                    + (f'<td>{esc(locale_order.same_relation_words(x["before"], x["now"]))}, '
                        f'{esc(locale_order.SAME_WORDS)}</td>'
                        f'<td>{esc(locale_order.AFTER_WORDS)}</td>'
-                       if x['before'] == x['now'] else
+                       if locale_order.same_relation(x['before'], x['now'])
+                       else
                        f'<td>{esc(locale_order.RELATION_WORDS[x["before"]])}</td>'
                        f'<td>{esc(locale_order.RELATION_WORDS[x["now"]])}</td>')
                     +                     '</tr>' for x in ta['pairs'])
@@ -1386,34 +1387,29 @@ def group_html(r, i, g):
                      if lo['compared'] else 'No pair can be compared; ')
                     + esc(' and '.join(lo['left_out']))
                     + ' <b>NOT COMPARED</b> here.')
+    def pairs_gap(head, x):
+        # HEAD, then X's pairs, the first UNDECIDED_SHOWN of them.
+        return (head + ':<ul class="pairs">'
+                + ''.join(f'<li>{cell(a)} and {cell(b)}</li>'
+                          for a, b in x['pairs'][:UNDECIDED_SHOWN])
+                + '</ul>'
+                + (f'<p class="more">and {x["count"] - UNDECIDED_SHOWN:,} '
+                   'more' + all_in(r) + '</p>'
+                   if x['count'] > UNDECIDED_SHOWN else ''))
+
+    nt = f.get('no test text')
+    if nt is not None:
+        gaps.append(pairs_gap(
+            f'Of the pairs told apart differently, {nt["count"]:,} '
+            + esc(locale_order.NO_TEST_TEXT)
+            + ', each named by its first pair', nt))
     ud = f.get('undecided')
     if ud is not None:
-        gaps.append(
-            f'{ud["count"]:,} more pair(s) may be told apart differently'
-            + (' once text follows them: on both machines one sorts as the '
-               'beginning of the other, and no test text found sorts them '
-               'differently' if ud['why'] == 'start on both' else
-               '; what was measured cannot decide')
-            + ':<ul class="pairs">'
-            + ''.join(f'<li>{cell(a)} and {cell(b)}</li>'
-                      for a, b in ud['pairs'][:UNDECIDED_SHOWN])
-            + '</ul>'
-            + (f'<p class="more">and {ud["count"] - UNDECIDED_SHOWN:,} more'
-               + all_in(r) + '</p>'
-               if ud['count'] > UNDECIDED_SHOWN else ''))
-    ro = f.get('read otherwise')
-    if ro is not None:
-        gaps.append(
-            f'{ro["count"]:,} more pair(s) may be told apart differently '
-            'once text goes with them: '
-            + esc(locale_order.READ_OTHERWISE)
-            + ':<ul class="pairs">'
-            + ''.join(f'<li>{cell(a)} and {cell(b)}</li>'
-                      for a, b in ro['pairs'][:UNDECIDED_SHOWN])
-            + '</ul>'
-            + (f'<p class="more">and {ro["count"] - UNDECIDED_SHOWN:,} '
-               'more' + all_in(r) + '</p>'
-               if ro['count'] > UNDECIDED_SHOWN else ''))
+        gaps.append(pairs_gap(
+            f'{ud["count"]:,} more pair(s) not decided: '
+            + esc(locale_order.NOT_DECIDED) if ud['why'] == 'tables' else
+            f'{ud["count"]:,} more pair(s) may be told apart differently; '
+            'what was measured cannot decide', ud))
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
         gaps.append('What its compiled sort table changed: <b>NOT MEASURED</b> '
                     'by step 11.')

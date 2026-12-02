@@ -945,7 +945,7 @@ def check_report(returncode, out, out_dir):
 def page_unsettled(g):
     """What step 11 could not settle for group G, in this check's words:
     each of its findings of kind 'probes changed', 'left out',
-    'undecided' and 'read otherwise', in the order of
+    'no test text' and 'undecided', in the order of
     report_data.FINDING_KINDS (the one order, never one written here),
     then what its compiled sort table changed where step 11 could not
     measure it, and which sequences that table changed where they cannot
@@ -956,10 +956,10 @@ def page_unsettled(g):
             'the pairs that tell letters, accents and case apart are '
             'told apart differently themselves'),
         'left out': lambda x: ' and '.join(x['left_out']) + ' NOT COMPARED',
-        'undecided': lambda x: f'{x["count"]:,} pair(s) not decided',
-        'read otherwise': lambda x: (
-            f'{x["count"]:,} pair(s) that text beside them may sort '
-            'otherwise, not decided')}
+        'no test text': lambda x: (
+            f'{x["count"]:,} chain(s) of pairs told apart differently with '
+            'no test text'),
+        'undecided': lambda x: f'{x["count"]:,} pair(s) not decided'}
     out = []
     for x in g['findings']:
         if x['kind'] in words:
@@ -1103,11 +1103,11 @@ def page_group_tree(r, i):
                 'one', 'other', 'before', 'now')]), *[_e(
                     'tr', _e('td', one(x['strings'][0], True)),
                     _e('td', one(x['strings'][1], True)),
-                    *((_e('td', lo.RELATION_WORDS[x['now']]
+                    *((_e('td', one_relation_said(x['before'], x['now'])
                           + ', the same on both machines'),
                        _e('td', 'but text beside them sorts them '
                           'differently'))
-                      if x['before'] == x['now'] else
+                      if one_relation(x['before'], x['now']) else
                       (_e('td', lo.RELATION_WORDS[x['before']]),
                        _e('td', lo.RELATION_WORDS[x['now']]))))
                     for x in t['pairs']]))
@@ -1148,31 +1148,29 @@ def page_group_tree(r, i):
                               if x['compared'] else 'No pair can be '
                               'compared; ') + ' and '.join(x['left_out']),
                        _e('b', 'NOT COMPARED'), 'here.'))
+    def pairs_gap(head, u):
+        return _e(
+            'li', head,
+            _e('ul', *[_e('li', one(a), 'and', one(b))
+                       for a, b in u['pairs'][:pairs_shown]], c='pairs'),
+            _e('p', f'and {u["count"] - pairs_shown:,} more', *all_in(),
+               c='more') if u['count'] > pairs_shown else None)
+
+    if 'no test text' in f:
+        u = f['no test text']
+        gaps.append(pairs_gap(
+            f'Of the pairs told apart differently, {u["count"]:,} chain(s) '
+            'of neighbours told apart differently for which no test text '
+            'was found, each named by its first pair:', u))
     if 'undecided' in f:
         u = f['undecided']
-        gaps.append(_e(
-            'li', f'{u["count"]:,} more pair(s) may be told apart '
-            'differently' + (' once text follows them: on both machines one '
-                             'sorts as the beginning of the other, and no '
-                             'test text found sorts them differently:'
-                             if u['why'] == 'start on both' else
-                             '; what was measured cannot decide:'),
-            _e('ul', *[_e('li', one(a), 'and', one(b))
-                       for a, b in u['pairs'][:pairs_shown]], c='pairs'),
-            _e('p', f'and {u["count"] - pairs_shown:,} more', *all_in(),
-               c='more') if u['count'] > pairs_shown else None))
-    if 'read otherwise' in f:
-        u = f['read otherwise']
-        gaps.append(_e(
-            'li', f'{u["count"]:,} more pair(s) may be told apart '
-            'differently once text goes with them: step 11 could not show '
-            'from the two sort tables that text beside them sorts them '
-            'alike on both machines, and no test text found sorts them '
-            'differently:',
-            _e('ul', *[_e('li', one(a), 'and', one(b))
-                       for a, b in u['pairs'][:pairs_shown]], c='pairs'),
-            _e('p', f'and {u["count"] - pairs_shown:,} more', *all_in(),
-               c='more') if u['count'] > pairs_shown else None))
+        gaps.append(pairs_gap(
+            f'{u["count"]:,} more pair(s) ' + (
+                'not decided: step 11 could not show from the two sort '
+                'tables that text beside them sorts them alike on both '
+                'machines, and no test text found sorts them differently:'
+                if u['why'] == 'tables' else 'may be told apart '
+                'differently; what was measured cannot decide:'), u))
     st = g['sort_table']
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
         gaps.append(_e('li', 'What its compiled sort table changed:',
@@ -1657,10 +1655,10 @@ PAGE_STATES = {
     'step11/findings/groups#/findings#/kind': {
         'moved': 'done', 'reversed': 'done', 'not from tables': 'done',
         'probes changed': 'group', 'left out': 'group', 'told apart': 'done',
-        'did not move': 'done', 'undecided': 'group',
-        'read otherwise': 'group'},
+        'did not move': 'done', 'no test text': 'group',
+        'undecided': 'group', 'proven': 'done'},
     'step11/findings/groups#/findings#/why:undecided': {
-        'measured': 'done', 'start on both': 'done'},
+        'measured': 'done', 'tables': 'done'},
     'step11/findings/groups#/findings#/listed:moved': {
         'none': 'done', 'each': 'done', 'runs': 'done', 'too many': 'done'},
     'step11/findings/groups#/findings#/listed:told apart': {
@@ -1722,7 +1720,7 @@ PAGE_STATE_SITES = {
     'step11/findings/groups#/findings#/listed:told apart': (
         '_told_apart', "f'{where}.listed'"),
     'step11/findings/groups#/findings#/why:undecided': (
-        '_finding', "f'{where}.why'", ('measured', 'start on both')),
+        '_finding', "f'{where}.why'", ('measured', 'tables')),
     'step11/findings/groups#/sort_table/state': ('_sort_table',
                                                  "f'{where}.state'"),
     'step11/findings/groups#/sort_table/step11': ('_sort_table',
@@ -1738,6 +1736,8 @@ PAGE_STATE_SITES = {
 # them), and what shows it instead.
 _LATER = 'not on the summary page; its own part is 24.4-3b'
 _TEXT = 'not on the summary page; the text and its warnings say it'
+_FILE = ("not on the summary page; the characters file gives each pair's "
+         'relation and reasons')
 PAGE_NOT_READ = {
     ('load', 'run.route'): _TEXT,
     ('load', 'run.order'): _TEXT,
@@ -1781,6 +1781,9 @@ PAGE_NOT_READ = {
     ('_told_apart', "f'{w}.test.now'"): _TEXT,
     ('_findings', "f'{lw}.postgres.reach'"): _TEXT,
     ('_findings', "f'{w}.pairs_by'"): _TEXT,
+    ('_undecided_why', "f'{where}.relations[{i}]'"): _FILE,
+    ('_undecided_why', "f'{w}[{k}].machine'"): _FILE,
+    ('_undecided_why', "f'{w}[{k}].reason'"): _FILE,
 }
 # Where each not-done state is said besides its home part: its own entry
 # of Not verified, unless a card of class "not checked" there already
@@ -5912,12 +5915,39 @@ def _in_bytes(e, codeset, where):
         raise AssertionError(f'{where}: U+{e:04X} in {codeset!r}: {x}')
 
 
-def table_test_fits(h0, h1, a, b):
+def one_relation(before, now):
+    """Whether two table states, the old machine's and the new one's, are
+    one relation: the same state, or a machine that compares bytes against
+    a table's level 1 (level 0 of both), with "start" on both or neither."""
+    return before == now or {before, now} in (
+        {'bytes', 'table 1'}, {'bytes start', 'table 1 start'})
+
+
+def one_relation_said(before, now):
+    """The words of one relation as the report, the characters file and
+    the page say it inside "the same on both machines": the state's, or
+    each machine's where the two states differ."""
+    import locale_order as lo
+    if before == now:
+        return lo.RELATION_WORDS[now]
+    return (f'on the old machine {lo.RELATION_WORDS[before]}; on the new '
+            f'machine {lo.RELATION_WORDS[now]}')
+
+
+def table_test_fits(h0, h1, a, b, differs):
     """Whether H0 against H1 is a test text of the pair A, B as step 11
     writes one from the tables: each string with one text after it, or
     each with one text before it (table_witness); or p+a+s against p+b+s,
     the same p and s on both sides, cut at the same place (the decision's
-    and the search's witness). Never the pair alone."""
+    and the search's witness); or, where the pair's relation DIFFERS on
+    the two machines, one of the two with text after it against the other
+    alone (a+u against b, a against b+u: table_pair_text). Never the pair
+    alone."""
+    if h0 == a and h1 == b:
+        return False
+    if differs and ((h1 == b and h0.startswith(a) and h0 != a) or (
+            h0 == a and h1.startswith(b) and h1 != b)):
+        return True
     if h0 == a or h1 == b:
         return False
     if (h0.startswith(a) and h1.startswith(b)) or (
@@ -6037,7 +6067,9 @@ def step11_levels_held(f, details, brief, rows, where, codeset=None):
             h = ([b''.join(_in_bytes(e, codeset, where) for e in half)
                   for half in got] if got is not None else None)
             if (x['level'] != 'table' or h is None
-                    or not table_test_fits(h[0], h[1], a_, b_)):
+                    or not table_test_fits(
+                        h[0], h[1], a_, b_,
+                        not one_relation(c['before'], c['now']))):
                 raise AssertionError(f'{where}: the characters file tests '
                                      f'the chain {s[:2]!r} with {got!r}')
             test, before, now = got, x['before'], x['now']
@@ -6262,8 +6294,8 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                 'moved_others': None, 'reversed': None,
                 'reversed_others': None, 'all_reversed': False,
                 'still_count': None, 'still_others': None, 'still': None,
-                'undecided': 0, 'undecided_why': None, 'otherwise': 0,
-                'unfit': None}
+                'undecided': 0, 'undecided_why': None, 'filed': None,
+                'no_text': 0, 'no_text_pairs': None, 'unfit': None}
         if 'not from tables' in f:
             want['unfit'] = flat(f['not from tables']['text'])
         if m['listed'] == 'none':
@@ -6287,8 +6319,16 @@ def step11_groups_held(r, s, findings, path, where, files=None,
         if 'undecided' in f:
             want['undecided'] = f['undecided']['count']
             want['undecided_why'] = f['undecided']['why']
-        if 'read otherwise' in f:
-            want['otherwise'] = f['read otherwise']['count']
+            # From the sort tables, the line sends to the characters file
+            # where the run wrote one.
+            if f['undecided']['why'] == 'tables':
+                want['filed'] = files is not None
+        if 'no test text' in f:
+            want['no_text'] = f['no test text']['count']
+            if want['no_text'] <= lo.LIST_LIMIT:
+                want['no_text_pairs'] = [
+                    (t.element(a), t.element(b))
+                    for a, b in f['no test text']['pairs']]
         got = {k: ch.get(k) for k in want}
         if got['unfit'] is not None:
             got['unfit'] = flat(got['unfit'])
@@ -6315,12 +6355,23 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                             for a, b in (f['undecided']['pairs']
                                          if 'undecided' in f else [])),
                            key=pair_key),
-                       'read otherwise': sorted(
-                           ([t.element(a), t.element(b)]
-                            for a, b in (f['read otherwise']['pairs']
-                                         if 'read otherwise' in f
-                                         else [])),
-                           key=pair_key),
+                       # From the sort tables: each pair with its relation,
+                       # in the file's words (one_relation_said), and its
+                       # reasons.
+                       'why': sorted([
+                           ([t.element(a), t.element(b)],
+                            one_relation_said(*rel),
+                            [(e['machine'], e['reason'], e['beside'])
+                             for e in rs])
+                           for u in [f.get('undecided')]
+                           if u and u['why'] == 'tables'
+                           for (a, b), rs, rel in zip(
+                               u['pairs'], u['reasons'], u['relations'])],
+                           key=lambda x: pair_key(x[0])),
+                       'no test text': [
+                           [t.element(a), t.element(b)]
+                           for a, b in (f['no test text']['pairs']
+                                        if 'no test text' in f else [])],
                        'not from tables': (
                            [f['not from tables']['text']]
                            if 'not from tables' in f else [])}
@@ -6332,14 +6383,18 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                            for x in r_['runs']],
                        'not decided': sorted(
                            (r_['chars'] for r_ in rows
-                            if r_['finding'] == 'not decided'
-                            and not r_['otherwise']),
+                            if r_['finding'] == 'not decided'),
                            key=pair_key),
-                       'read otherwise': sorted(
-                           (r_['chars'] for r_ in rows
-                            if r_['finding'] == 'not decided'
-                            and r_['otherwise']),
-                           key=pair_key),
+                       'why': sorted([
+                           (r_['chars'], r_['relation'], r_['reasons'])
+                           for r_ in rows if r_['finding'] == 'not decided'
+                           and r_['tables']],
+                           key=lambda x: pair_key(x[0])),
+                       'no test text': [
+                           r_['chars'][:2] for r_ in rows
+                           if r_['finding'] == 'told apart differently'
+                           and r_['measured'] == t.MEASURED_TABLES
+                           and r_['test'] is None],
                        'not from tables': [
                            r_['why'] for r_ in rows
                            if r_['finding'] == STEP11_ROWS[-1]]}
@@ -6374,7 +6429,8 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                     'still_others': want['still_others'],
                     'still': want['still'], 'undecided': want['undecided'],
                     'undecided_why': want['undecided_why'],
-                    'otherwise': want['otherwise'],
+                    'no_text': want['no_text'],
+                    'no_text_pairs': want['no_text_pairs'],
                     'unfit': want['unfit']}
             got = {k: b.get(k) for k in want}
             if got['unfit'] is not None:

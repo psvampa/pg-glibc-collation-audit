@@ -170,7 +170,7 @@ To confirm these changes in PostgreSQL, run each SQL file unchanged on both
 servers, in a database of its encoding (psql -X -d DATABASE -f FILE > old.out
 2>&1, and new.out on the new server), and read the two outputs with:
   python3 scripts/confirm_sql.py read FILE old.out new.out
-  UTF8 database, 40,136 test(s):
+  UTF8 database, 44,936 test(s):
     /tmp/pg-glibc-collation-audit/measured_order_confirm.glibc-2.34-275.el9_8..glibc-2.39-128.el10_2.UTF8.sql
 Not checked in PostgreSQL by these files: aa_ER.utf8@saaho, aa_ER@saaho: it is
   not on the new machine.

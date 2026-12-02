@@ -314,25 +314,90 @@ TABLE_TOLD = ({f'at level {k}' for k in range(1, 5)} | {'by their bytes'}
               | TABLE_STARTS | {'not at all (the bytes decide)'})
 SAME_PAIR = (r'the same on both machines \((.+)\), but text beside them '
              r'sorts them differently')
+# One relation of both machines, in SAME_PAIR's or UNDECIDED_ROW's
+# parentheses: one state's words, or, where one machine compares bytes and
+# the other tells the pair apart at level 1 (which table_state names
+# apart), each machine's (locale_order.same_relation_words).
+SAME_BYTES = ({'by their bytes', 'at level 1'},
+              {'by their bytes, one the beginning of the other',
+               'at level 1, one the beginning of the other'})
+
+
+def parse_same(words, tie=False):
+    """(old, new) of one relation said in SAME_PAIR's parentheses, or
+    None: the same state of TABLE_TOLD on both (not at all only where TIE
+    allows it), or bytes against level 1, each machine's named."""
+    if words in TABLE_TOLD and (
+            tie or words != 'not at all (the bytes decide)'):
+        return words, words
+    mt = re.fullmatch(r'on the old machine (.+); on the new machine (.+)',
+                      words)
+    if mt and {mt[1], mt[2]} in SAME_BYTES:
+        return mt[1], mt[2]
+    return None
 # The line of a group whose pairs were compared as before, and why.
 NOT_FROM_TABLES = ('pairs compared by the measured test pairs, not by the '
                    'sort tables: ')
-# The pairs neither way can decide: by the measured test pairs, or each the
-# beginning of the other on both tables with no test text found.
+# The pairs neither way can decide: by the measured test pairs (the
+# report's words, and the how of their rows in the file), or from the sort
+# tables, the same on both machines (the report's words; with the file,
+# the clause that sends to it, where each row's how gives the relation and
+# the reasons, UNDECIDED_ROW).
 UNDECIDED_MEASURED = 'what was measured cannot decide'
-UNDECIDED_TABLES = ('once text follows them: on both machines one sorts as '
-                    'the beginning of the other, and no test text found sorts '
-                    'them differently')
-# The pairs told apart the same way on both tables that text beside them
-# may sort otherwise, with no test text found: the report's line, the
-# summary's phrase, the file's row.
-READ_OTHERWISE = ('once text goes with them: step 11 could not show from '
-                  'the two sort tables that text beside them sorts them '
-                  'alike on both machines, and no test text found sorts '
-                  'them differently')
-OTHERWISE_BRIEF = (r'([\d,]+) more pair\(s\) that text beside them may '
-                   r'sort otherwise, not decided')
-OTHERWISE_ROW = 'text may sort otherwise'
+UNDECIDED_TABLES = ('not decided: step 11 could not show from the two sort '
+                    'tables that text beside them sorts them alike on both '
+                    'machines, and no test text found sorts them differently')
+UNDECIDED_FILED = "; the characters file gives each pair's reason"
+UNDECIDED_ROW = r'the same on both machines \((.+?)\); not decided: (.+)'
+# Why a pair is not decided from the sort tables, as the file's rows say
+# it (locale_order.REASON_WORDS, in its order; ReasonsAndTestTexts holds
+# the two alike). Each reason is said for the machines that give it, and
+# for the pair derived with text beside it.
+REASON_SAID = {
+    'backward': 'a piece of one of the two is compared backward at a level '
+                'up to the one that tells them apart',
+    'backward tie': 'a piece of one of the two is compared backward at a '
+                    'level',
+    'ends': 'the two end with a different number of pieces that weigh '
+            'nothing at a level that decides how text after them is read',
+    'position mixed': 'a level up to the one that tells them apart '
+                      'compares some pieces by position and others not',
+    'position mixed tie': 'a level compares some pieces by position and '
+                          'others not',
+    'position': 'the level that tells them apart is compared by position',
+    'pieces': 'the two are read as pieces that differ in number or in '
+              'how a level reads them, or a piece of them is compared '
+              'backward at the level that tells them apart',
+    'table backward': 'a sort table compares pieces backward at the level '
+                      'that tells them apart, and the two tables differ in '
+                      'their pieces or in how that level reads them',
+    'element witness': "the decision's model found pieces after them that "
+                       'would sort them differently, but the text made of '
+                       'them, compared whole, does not show it, or a sort '
+                       'table cannot read it',
+    'joins': 'text before or after them joins one of them into one '
+             'sequence',
+    'cycle': 'text beside them leads back to the same pair',
+    'limit': "deciding it reached one of step 11's limits",
+    'automaton': 'the reading of text after them could not settle it',
+    'unread': 'a sort table cannot read a text the decision needs',
+    'witness': "the decision's test text sorts the same on both machines",
+    'derived': 'they are told apart differently',
+}
+REASON_MACHINE_SAID = {'on both machines, ': 'both',
+                       'on the old machine, ': 'old',
+                       'on the new machine, ': 'new', '': 'none'}
+REASON_BESIDE_SAID = 'for the pair with that text beside it, '
+# The chains told apart differently, read from the sort tables, that no
+# test text shows, each named by its first pair: the report's line (the
+# pairs listed, or too many to list) and the summary's part (the pairs
+# listed, or none).
+NO_TEST_TEXT = (r'of the pairs told apart differently, ([\d,]+) chain\(s\) '
+                r'of neighbours told apart differently for which no test '
+                r'text was found')
+NO_TEST_REPORT = (NO_TEST_TEXT + r'(?:, each named by its first pair: (.+)|'
+                  r', too many to list here)')
+NO_TEST_BRIEF = NO_TEST_TEXT + r'(?:, each named by its first pair: (.+))?'
 # The two lines that name the characters file, in the report and in the
 # summary.
 FILE_LINE = 'Every character, other string and pair found, by locale:'
@@ -2316,6 +2381,41 @@ def number(text):
     return int(text.replace(',', ''))
 
 
+def no_text_pairs(listed, count):
+    """The first pairs of the chains with no test text (NO_TEST_REPORT's or
+    NO_TEST_BRIEF's list, LISTED; None where not listed), refused unless
+    they rebuild the list and are COUNT."""
+    if listed is None:
+        return None
+    pairs = re.findall(rf'{CHARACTER} and {CHARACTER}', listed)
+    if ', '.join(f'{a} and {b}' for a, b in pairs) != listed or \
+            len(pairs) != count:
+        raise ReportShapeError(f'chains with no test text, {count:,} '
+                               f'counted: {listed!r}')
+    return [(element(a), element(b)) for a, b in pairs]
+
+
+def parse_reasons(text):
+    """The reasons of a row not decided (UNDECIDED_ROW's second group): a
+    list of (machine, code, beside), each code once with one beside, the
+    pair's own before those of the pair beside, each in REASON_SAID's
+    order; refused otherwise."""
+    words = {v: k for k, v in REASON_SAID.items()}
+    out = []
+    for part in text.split('; '):
+        mt = re.fullmatch('(' + '|'.join(map(re.escape, REASON_MACHINE_SAID))
+                          + ')(' + re.escape(REASON_BESIDE_SAID) + ')?(.+)',
+                          part)
+        if not mt or mt[3] not in words:
+            raise ReportShapeError(f'unknown reason: {part!r}')
+        out.append((REASON_MACHINE_SAID[mt[1]], words[mt[3]], bool(mt[2])))
+    order = list(REASON_SAID)
+    keys = [(b, order.index(c)) for m_, c, b in out]
+    if keys != sorted(set(keys)):
+        raise ReportShapeError(f'reasons out of order or twice: {text!r}')
+    return out
+
+
 # A count of strings, as Naming.counted writes it, with the noun the line
 # uses for the characters: '3 character(s)', '3 character(s) and 2 other
 # string(s)' or '2 other string(s)'. Three groups.
@@ -2343,7 +2443,8 @@ def parse_details(details):
            'reversed': None, 'all_reversed': False, 'pairs': None,
            'pairs_count': None, 'probes': None, 'compared': None,
            'not_measured': None, 'still': None, 'still_count': None,
-           'undecided': 0, 'undecided_why': None, 'otherwise': 0,
+           'undecided': 0, 'undecided_why': None, 'filed': None,
+           'no_text': 0, 'no_text_pairs': None,
            'table': None, 'unfit': None, 'from_tables': None}
     if not details:
         raise ReportShapeError('a change with no detail lines')
@@ -2478,15 +2579,16 @@ def parse_details(details):
             # Read the same on both machines, at any level or by bytes,
             # one the beginning of the other or not; never a tie, which no
             # text tells apart (table_pair_changes).
-            if same and same[3] in TABLE_TOLD - {
-                    'not at all (the bytes decide)'}:
+            rel = same and parse_same(same[3])
+            if rel:
                 ways.add('table')
-                out['pairs'].append((element(same[1]), element(same[2]),
-                                     same[3], same[3]))
+                out['pairs'].append((element(same[1]), element(same[2]))
+                                    + rel)
                 continue
             # Two different relations, both in one way's words; only "not
-            # at all" is in both, and it is never both before and now.
-            if not mt or mt[3] == mt[4]:
+            # at all" is in both, and it is never both before and now; one
+            # relation named apart (bytes against level 1) is said as one.
+            if not mt or mt[3] == mt[4] or {mt[3], mt[4]} in SAME_BYTES:
                 raise ReportShapeError(f'unknown pair line: {item!r}')
             words = {mt[3], mt[4]}
             if words <= TOLD_APART:
@@ -2521,23 +2623,30 @@ def parse_details(details):
             if run_count(out['still']) != out['still_count']:
                 raise ReportShapeError(f'did not move says {mt[1]} and its runs '
                                        f'hold {run_count(out["still"])}')
-    if rest and re.fullmatch(r'[\d,]+ more pair\(s\) may .*', rest[0]):
+    if rest and rest[0].startswith('of the pairs told apart differently, '):
+        rest.insert(0, wrapped_line(rest.pop(0), 2))
+    mt = rest and re.fullmatch(NO_TEST_REPORT, rest[0])
+    if mt:
+        if out['pairs_count'] is None:
+            raise ReportShapeError('chains with no test text, with no pairs '
+                                   'told apart differently')
+        rest.pop(0)
+        out['no_text'] = number(mt[1])
+        out['no_text_pairs'] = no_text_pairs(mt[2], out['no_text'])
+        if out['no_text'] > out['pairs_count']:
+            raise ReportShapeError(f'{out["no_text"]} chain(s) with no test '
+                                   f'text of {out["pairs_count"]} pairs')
+    if rest and re.fullmatch(r'[\d,]+ more pair\(s\) (?:may|not) .*',
+                             rest[0]):
         rest.insert(0, wrapped_line(rest.pop(0), 2))
     mt = rest and re.fullmatch(
-        r'([\d,]+) more pair\(s\) may be told apart differently(?:; ('
-        + re.escape(UNDECIDED_MEASURED) + ')| (' + re.escape(UNDECIDED_TABLES)
-        + '))', rest[0])
+        r'([\d,]+) more pair\(s\) (?:may be told apart differently; ('
+        + re.escape(UNDECIDED_MEASURED) + ')|' + re.escape(UNDECIDED_TABLES)
+        + '(' + re.escape(UNDECIDED_FILED) + ')?)', rest[0])
     if mt:
         out['undecided'] = number(mt[1])
-        out['undecided_why'] = 'measured' if mt[2] else 'start on both'
-        rest.pop(0)
-    if rest and re.fullmatch(r'[\d,]+ more pair\(s\) may .*', rest[0]):
-        rest.insert(0, wrapped_line(rest.pop(0), 2))
-    mt = rest and re.fullmatch(
-        r'([\d,]+) more pair\(s\) may be told apart differently '
-        + re.escape(READ_OTHERWISE), rest[0])
-    if mt:
-        out['otherwise'] = number(mt[1])
+        out['undecided_why'] = 'measured' if mt[2] else 'tables'
+        out['filed'] = None if mt[2] else bool(mt[3])
         rest.pop(0)
     if rest:
         raise ReportShapeError(f'unknown detail lines: {rest!r}')
@@ -2545,8 +2654,8 @@ def parse_details(details):
     # not read from the tables stands only beside the other way.
     ways = {w for w in (out['from_tables'],
                         None if out['undecided_why'] is None
-                        else out['undecided_why'] == 'start on both',
-                        True if out['otherwise'] else None,
+                        else out['undecided_why'] == 'tables',
+                        True if out['no_text'] else None,
                         False if out['probes'] or out['compared'] is not None
                         else None) if w is not None}
     if len(ways) > 1:
@@ -2566,7 +2675,7 @@ BRIEF_PARTS = (
     + r' that did not move(?:: .+)?',
     r'pairs compared only by .+|no pair compared',
     r'[\d,]+ more pair\(s\) the (?:measurement|sort tables) cannot decide',
-    OTHERWISE_BRIEF,
+    NO_TEST_BRIEF,
     r'the pairs that tell letters, accents and case apart are told apart '
     r'differently themselves')
 
@@ -2591,8 +2700,8 @@ def parse_brief(text):
     out = {'moved': None, 'moved_count': None, 'reversed': None,
            'pairs': None, 'pairs_count': None, 'probes': False, 'still': None,
            'still_count': None, 'compared': None, 'undecided': 0,
-           'undecided_why': None, 'otherwise': 0, 'table': None,
-           'unfit': None}
+           'undecided_why': None, 'no_text': 0, 'no_text_pairs': None,
+           'table': None, 'unfit': None}
     mt = re.match(TABLE_PHRASE + r'(?=; |$)', text)
     if mt and mt[0]:
         out['table'], out['named'] = table_phrase(mt, among=True)
@@ -2649,7 +2758,7 @@ def parse_brief(text):
                                 part)
         undecided = re.fullmatch(r'([\d,]+) more pair\(s\) the (measurement|'
                                  r'sort tables) cannot decide', part)
-        otherwise = re.fullmatch(OTHERWISE_BRIEF, part)
+        no_text = re.fullmatch(NO_TEST_BRIEF, part)
         if part == ('the pairs that tell letters, accents and case apart are '
                     'told apart differently themselves'):
             out['probes'] = True
@@ -2657,12 +2766,13 @@ def parse_brief(text):
             out['reversed'] = number(reversed_[1])
         elif compared:
             out['compared'] = compared[1].split(' and ') if compared[1] else []
-        elif otherwise:
-            out['otherwise'] = number(otherwise[1])
+        elif no_text:
+            out['no_text'] = number(no_text[1])
+            out['no_text_pairs'] = no_text_pairs(no_text[2], out['no_text'])
         elif undecided:
             out['undecided'] = number(undecided[1])
             out['undecided_why'] = ('measured' if undecided[2] == 'measurement'
-                                    else 'start on both')
+                                    else 'tables')
         elif still:
             out['still_count'], out['still_others'] = counted(still)
             if still[4]:
@@ -3352,13 +3462,19 @@ def parse_characters(text):
             # Two strings by ", ": "U+x U+y" would be one string of two
             # characters.
             pair = [tokens(half) for half in chars.split(', ')]
+            undecided = re.fullmatch(UNDECIDED_ROW, how)
             if [len(x) for x in pair] != [1, 1] or pair[0] == pair[1] or \
-                    how not in ('-', OTHERWISE_ROW):
+                    not (how == UNDECIDED_MEASURED or undecided and
+                         parse_same(undecided[1], tie=True)):
                 raise ReportShapeError(f'characters line {n}: {line!r}')
             row['chars'] = [x[0] for x in pair]
-            # Text beside them may sort otherwise (OTHERWISE_ROW), or
-            # undecided.
-            row['otherwise'] = how == OTHERWISE_ROW
+            # Not decided by the measured test pairs, or from the sort
+            # tables: the one relation of both machines, as said, and the
+            # reasons.
+            row['tables'] = bool(undecided)
+            if undecided:
+                row['relation'] = undecided[1]
+                row['reasons'] = parse_reasons(undecided[2])
             how = '-'
         else:
             row['chars'] = tokens(chars)
@@ -3372,12 +3488,12 @@ def parse_characters(text):
             same = re.fullmatch(SAME_PAIR, how)
             if finding != 'told apart differently':
                 raise ReportShapeError(f'characters line {n}: {line!r}')
-            if table and same and same[1] in TABLE_TOLD and \
-                    same[1] != 'not at all (the bytes decide)' and \
-                    test != '-':
-                pair = [same[1], same[1]]
-            elif len(pair) != 2 or pair[0] == pair[1] or not set(pair) <= (
-                    TABLE_TOLD if table else TOLD_APART):
+            rel = same and parse_same(same[1])
+            if table and rel and test != '-':
+                pair = list(rel)
+            elif len(pair) != 2 or pair[0] == pair[1] or \
+                    set(pair) in SAME_BYTES or not set(pair) <= (
+                        TABLE_TOLD if table else TOLD_APART):
                 raise ReportShapeError(f'characters line {n}: {line!r}')
             row['how'] = tuple(pair)
         if test != '-':
@@ -3469,8 +3585,8 @@ def characters_of(rows, finding):
 # What each output says of each kind of finding of a change, in one form
 # the three can be compared in: a count, or whether the kind is there.
 LOCALE_KINDS = ('moved', 'reversed', 'not from tables', 'probes changed',
-                'left out', 'told apart', 'did not move', 'undecided',
-                'read otherwise')
+                'left out', 'told apart', 'did not move', 'no test text',
+                'undecided', 'proven')
 
 
 def kinds_in_report(c):
@@ -3480,7 +3596,7 @@ def kinds_in_report(c):
             'left out': c['compared'] is not None,
             'told apart': c['pairs_count'] or 0,
             'did not move': c['still_count'], 'undecided': c['undecided'],
-            'read otherwise': c['otherwise'],
+            'no test text': c['no_text'], 'proven': None,
             'not from tables': c['unfit'] is not None}
 
 
@@ -3491,7 +3607,7 @@ def kinds_in_brief(b):
             'left out': b['compared'] is not None,
             'told apart': b['pairs_count'] or 0,
             'did not move': b['still_count'], 'undecided': b['undecided'],
-            'read otherwise': b['otherwise'],
+            'no test text': b['no_text'], 'proven': None,
             'not from tables': b['unfit'] is not None}
 
 
@@ -3508,10 +3624,13 @@ def kinds_in_rows(rows):
             'told apart': sum(len(r['chars']) - 1 for r in rows
                               if r['finding'] == 'told apart differently'),
             'did not move': len(still) if moved and still else None,
-            'undecided': sum(r['finding'] == 'not decided'
-                             and not r['otherwise'] for r in rows),
-            'read otherwise': sum(r['finding'] == 'not decided'
-                                  and r['otherwise'] for r in rows),
+            'undecided': sum(r['finding'] == 'not decided' for r in rows),
+            # A chain with no test text is a told-apart row of the tables
+            # with no test.
+            'no test text': sum(r['finding'] == 'told apart differently'
+                                and r['measured'] == MEASURED_TABLES
+                                and r['test'] is None for r in rows),
+            'proven': None,
             'not from tables': any(r['finding'] == NOT_FROM_TABLES[:-2]
                                    for r in rows)}
 
@@ -3822,10 +3941,11 @@ class SummaryForTheAudit(unittest.TestCase):
                     told = sum(len(r['chars']) - 1 for r in rows
                                if r['finding'] == 'told apart differently')
                     undecided = sum(r['finding'] == 'not decided'
-                                    and not r['otherwise'] for r in rows)
-                    otherwise = sum(r['finding'] == 'not decided'
-                                    and r['otherwise'] for r in rows)
-                    self.assertEqual(otherwise, change['otherwise'])
+                                    for r in rows)
+                    no_text = sum(r['finding'] == 'told apart differently'
+                                  and r['measured'] == MEASURED_TABLES
+                                  and r['test'] is None for r in rows)
+                    self.assertEqual(no_text, change['no_text'])
                     self.assertEqual(len(moved), change['moved_count'])
                     self.assertEqual(len(characters_of(rows, 'sorts differently')),
                                      change['reversed'] or 0)
@@ -3963,7 +4083,9 @@ class SummaryForTheAudit(unittest.TestCase):
                 {'turned back', 'not turned back', 'not read', 'not measured'},
                 {'turned back', 'not turned back', 'not read',
                  'not measured'})}
-        for key, kinds in (('8-9', list(words)),
+        # 8->9 has pairs not decided (sv, from the sort tables), whose
+        # how says why; 9->10 has none.
+        for key, kinds in (('8-9', list(words) + ['not decided']),
                            ('9-10', ['LC_CTYPE changed',
                                      'upper/lower/ILIKE error'])):
             with self.subTest(pair=key):
@@ -4187,11 +4309,12 @@ class SummaryForTheAudit(unittest.TestCase):
         included, which can fake it as well. Not a change, not nothing:
         counted in the report and the summary, named in the file."""
         # Read from the sort tables, its group (sv_FI.utf8 with it) tells
-        # 11 pairs apart differently and leaves 12 each the beginning of
-        # the other on both machines, neither decided nor with a test text.
+        # 11 pairs apart differently and leaves 12 not decided, each with
+        # its reasons in the file.
         now = by_name(self.reports['8-9'])['sv_SE.utf8']
         self.assertEqual((now['pairs_count'], now['undecided'],
-                          now['undecided_why']), (11, 12, 'start on both'))
+                          now['undecided_why'], now['filed']),
+                         (11, 12, 'tables', True))
         change = by_name(self.reports['8-9 v1'])['sv_SE.utf8']
         self.assertEqual((change['pairs_count'], change['undecided']), (None, 7))
         rows = self.rows('8-9 v1', 'sv_SE.utf8')
@@ -5077,8 +5200,8 @@ class Reports(Variants):
                                  'probes': False, 'still': None,
                                  'still_count': None, 'compared': None,
                                  'undecided': 0, 'undecided_why': None,
-                                 'otherwise': 0, 'table': None,
-                                 'unfit': None})
+                                 'no_text': 0, 'no_text_pairs': None,
+                                 'table': None, 'unfit': None})
 
     def test_a_locale_name_with_a_comma_and_a_tab(self):
         """The file is tab-separated and lists the names of a change with
@@ -6426,7 +6549,8 @@ class Pieces(unittest.TestCase):
                              measured_as(new, told, probes))
         self.assertEqual(o['pairs'], n['pairs'])
         rows = m.describe_change(old, nw, o, n)[2]
-        self.assertIn(('not decided', 'U+0030, U+0031', '-', '-', '-', '-', '-'),
+        self.assertIn(('not decided', 'U+0030, U+0031',
+                       'what was measured cannot decide', '-', '-', '-', '-'),
                       rows)
 
     def test_a_run_keeps_where_it_was_measured(self):
@@ -6938,9 +7062,11 @@ class FindingKinds(unittest.TestCase):
                 cases.append(('letters only, not from tables',
                               changes['letters only'],
                               m.TableUnfit('tables', 'old', 2)))
-                # One whose first two strings are read otherwise
-                # (table_pair_changes stubbed).
-                cases.append(('letters only, read otherwise',
+                # One read from the sort tables (table_pair_changes
+                # stubbed): its first pair told apart differently with no
+                # test text, its third and fourth strings not decided, and
+                # five pairs proven unchanged.
+                cases.append(('letters only, from the tables',
                               changes['letters only'],
                               ('tables', None, None, None)))
                 for name, args, tables in cases:
@@ -6951,7 +7077,13 @@ class FindingKinds(unittest.TestCase):
                                 unittest.mock.patch.object(
                                     m, 'table_pair_changes',
                                     lambda o, *rest: (
-                                        [], [], [(o[0], o[1])])))
+                                        [['old', 0, 0, 'table 1', 'table 2',
+                                          None]],
+                                        [(o[2], o[3], [
+                                            {'machine': 'both',
+                                             'reason': 'backward',
+                                             'beside': False}],
+                                          ['table 1', 'table 1'])], 5)))
                         return stack
                     with stubbed():
                         lines, brief, rows, others, sql, data = \
@@ -6976,7 +7108,17 @@ class FindingKinds(unittest.TestCase):
                             self.assertEqual(said[0][kind], said[2][kind])
                             if kind in kinds:
                                 seen[kind].add(limit)
-                                self.assertTrue(said[0][kind])
+                                if kind == 'proven':
+                                    # In the data alone.
+                                    self.assertIsNone(said[0][kind])
+                                    self.assertEqual(
+                                        [x for x in data
+                                         if x['kind'] == kind],
+                                        [{'kind': kind, 'alike_with_the_'
+                                          'same_text_before_and_after_both':
+                                          5}])
+                                else:
+                                    self.assertTrue(said[0][kind])
                     with self.subTest(change=name, limit=limit, kind='named'):
                         assert_named_alike(self, parse_details(lines),
                                            parse_brief(printed(brief)),
@@ -6998,19 +7140,21 @@ class FindingKinds(unittest.TestCase):
                             [(r[4], r[5], r[6]) for r in paired])
                         untested = {why: count for kind, count, why in
                                     (x for x in sql if x[0] == 'untested')}
-                        for row, how, words in (
-                                ('not decided', '-', 'cannot decide'),
-                                ('not decided', OTHERWISE_ROW,
-                                 'pair(s) of neighbours that text beside '
-                                 'them may sort otherwise, which no test '
-                                 'text was found to show'),
-                                ('told apart differently', None,
-                                 'no level')):
+                        # Not decided, either way; a chain with no test,
+                        # by the measured test pairs or from the tables.
+                        tables = m.MEASURED['table']
+                        for row, table, words in (
+                                ('not decided', None, 'cannot decide'),
+                                ('told apart differently', False,
+                                 'no level'),
+                                ('told apart differently', True,
+                                 'no test text was found')):
                             got = sum(n for why, n in untested.items()
                                       if words in why)
                             self.assertEqual(got, sum(
                                 1 for r in rows if r[0] == row
-                                and r[3] == '-' and how in (None, r[2])))
+                                and r[3] == '-' and table in (
+                                    None, r[6] == tables)))
         # Each kind came up, in both forms, and changes measured on each side.
         self.assertEqual(sides, {'old', 'new'})
         for kind in LOCALE_KINDS:
@@ -7197,7 +7341,7 @@ class FindingKinds(unittest.TestCase):
                     self.assertNotIn('told apart', f)
                     self.assertEqual((f['undecided']['count'],
                                       f['undecided']['why']),
-                                     (1, 'start on both'))
+                                     (1, 'tables'))
                     _harness.step11_levels_held(
                         f, parse_details(lines), parse_brief(printed(brief)),
                         parse_characters(file_of(rows)).get(('x',), []),
@@ -18670,15 +18814,20 @@ class TablePairsDecided(unittest.TestCase):
             strings, 'UTF-8', changed, old_told, new_told)
 
     def test_a_pair_told_apart_at_another_level(self):
-        runs, undecided, otherwise = self.decide(
+        """x before y at level 2, then at level 1. table_witness's texts
+        do not show it; table_pair_text's first, xx against y, does: at
+        level 1 y is the beginning of xx on the old machine (xx after y)
+        and weighs more on the new one (xx before y)."""
+        runs, undecided, proven = self.decide(
             {b'x': [[1], [1]], b'y': [[1], [2]]},
             {b'x': [[1], [1]], b'y': [[2], [1]]})
-        self.assertEqual(runs, [['both', 0, 0, 'table 2', 'table 1', None]])
-        self.assertEqual(undecided, [])
+        self.assertEqual(runs, [['both', 0, 0, 'table 2', 'table 1',
+                                 (b'xx', b'y', 1, -1)]])
+        self.assertEqual((undecided, proven), ([], 0))
 
     def test_the_same_reading_is_no_change(self):
         same = {b'x': [[1], [1]], b'y': [[2], [1]]}
-        self.assertEqual(self.decide(same, dict(same)), ([], [], []))
+        self.assertEqual(self.decide(same, dict(same)), ([], [], 0))
 
     def test_one_the_beginning_of_the_other_on_both_with_no_text(self):
         """Neither a change nor no change: undecided, never dropped. With
@@ -18686,14 +18835,16 @@ class TablePairsDecided(unittest.TestCase):
         unchanged; with x and y read backward at the level that decides,
         it cannot (28.1)."""
         table = {b'x': [[5]], b'y': [[5, 5]], b'a': [[3]]}
-        self.assertEqual(self.decide(table, dict(table)), ([], [], []))
+        self.assertEqual(self.decide(table, dict(table)), ([], [], 1))
         b1, f1 = bytes([self.B]), bytes([self.F])
         table = {b'x': (b1, [[5]]), b'y': (b1, [[5, 5]]), b'a': (f1, [[3]])}
-        self.assertEqual(self.decide(table, dict(table)), ([], [(0, 1)], []))
+        self.assertEqual(self.decide(table, dict(table)), ([], [(0, 1, [
+            {'machine': 'both', 'reason': 'backward', 'beside': False}],
+            ['table 1 start', 'table 1 start'])], 0))
 
     def test_one_the_beginning_of_the_other_on_both_with_a_text(self):
         """'a' after both sorts differently: changed, with that text."""
-        runs, undecided, otherwise = self.decide(
+        runs, undecided, proven = self.decide(
             {b'x': [[5]], b'y': [[5, 5]], b'a': [[3]]},
             {b'x': [[5]], b'y': [[5, 5]], b'a': [[7]]})
         self.assertEqual(undecided, [])
@@ -18701,13 +18852,13 @@ class TablePairsDecided(unittest.TestCase):
                                  'table 1 start', (b'xa', b'ya', -1, 1)]])
 
     def test_the_beginning_on_one_machine_only_is_a_change(self):
-        runs, undecided, otherwise = self.decide({b'x': [[5]], b'y': [[5, 5]]},
+        runs, undecided, proven = self.decide({b'x': [[5]], b'y': [[5, 5]]},
                                       {b'x': [[5]], b'y': [[6]]})
         self.assertEqual([r[3:5] for r in runs],
                          [['table 1 start', 'table 1']])
 
     def test_a_machine_that_compares_bytes(self):
-        runs, undecided, otherwise = self.decide(
+        runs, undecided, proven = self.decide(
             {b'x': [[1]], b'y': [[1]]}, None, old_told=ties(1))
         self.assertEqual([r[3:5] for r in runs], [['not at all', 'bytes']])
 
@@ -18716,7 +18867,7 @@ class TablePairsDecided(unittest.TestCase):
         skipped before anything is read."""
         self.assertEqual(self.decide({b'x': [[1]], b'y': [[2]]},
                                      {b'x': [[1]], b'y': [[2]]},
-                                     ties(1), ties(1)), ([], [], []))
+                                     ties(1), ties(1)), ([], [], 0))
 
     def test_a_reading_that_orders_the_pair_otherwise(self):
         for side in ('old', 'new'):
@@ -18777,7 +18928,7 @@ class TablePairsDecided(unittest.TestCase):
         self.assertEqual(self.decide({b'x': [[1]], b'y': [[2]]},
                                      {b'x': [[2]], b'y': [[1]]},
                                      ties(0), ties(0), strings, (0, 1),
-                                     (1, 0), moves), ([], [], []))
+                                     (1, 0), moves), ([], [], 0))
 
     # Rule vectors (CT_SORT_*): forward, backward, position.
     F, B, P = m.CT_SORT_FORWARD, m.CT_SORT_BACKWARD, m.CT_SORT_POSITION
@@ -18785,13 +18936,16 @@ class TablePairsDecided(unittest.TestCase):
     def test_a_string_split_otherwise_on_the_other_machine(self):
         """ab is a and b on the old machine and one new sequence on the new
         one, which tells it apart from c at level 2, not 1: read on both
-        machines, a change, though a and b themselves are not changed."""
+        machines, a change, though a and b themselves are not changed.
+        table_pair_text's aba against c shows it: weights 1 1 1 against 3
+        at level 1 on the old machine (before c), ab and a, 3 1, after c's
+        3 on the new one."""
         old = {b'a': [[1], [1]], b'b': [[1], [1]], b'c': [[3], [1]]}
         new = {b'a': [[1], [1]], b'b': [[1], [1]], b'ab': [[3], [1]],
                b'c': [[3], [2]]}
         got = self.decide(old, new, strings=(b'ab', b'c'), changed={b'ab'})
-        self.assertEqual(got, ([['both', 0, 0, 'table 1', 'table 2', None]],
-                               [], []))
+        self.assertEqual(got, ([['both', 0, 0, 'table 1', 'table 2',
+                                 (b'aba', b'c', -1, 1)]], [], 0))
 
     def test_read_otherwise_shown_by_each_beside_the_other(self):
         """Told apart at level 2 on both machines, read backward there on
@@ -18801,22 +18955,25 @@ class TablePairsDecided(unittest.TestCase):
         got = self.decide({b'x': (fwd, [[5], [1]]), b'y': (fwd, [[5], [2]])},
                           {b'x': (bwd, [[5], [1]]), b'y': (bwd, [[5], [2]])})
         self.assertEqual(got, ([['both', 0, 0, 'table 2', 'table 2',
-                                 (b'xy', b'yx', -1, 1)]], [], []))
+                                 (b'xy', b'yx', -1, 1)]], [], 0))
 
-    def test_read_otherwise_with_no_text_is_its_own_finding(self):
+    def test_read_by_position_on_one_machine_unchanged_or_not_decided(self):
         """Told apart at level 1 on both machines, read by position there
         on the new one only. With every sequence read so, the exact
-        decision proves it unchanged (28.1); with one read without it, no
-        text found sorts them differently and the decision cannot: not
-        decided, in a list of its own, never dropped."""
+        decision proves it unchanged (28.1), and it is counted so; with
+        one read without it, no text found sorts them differently and the
+        decision cannot: not decided, never dropped, the level read by
+        position on the new machine only its reason."""
         f1, fp = bytes([self.F]), bytes([self.F | self.P])
         got = self.decide({b'x': (f1, [[1]]), b'y': (f1, [[2]])},
                           {b'x': (fp, [[1]]), b'y': (fp, [[2]])})
-        self.assertEqual(got, ([], [], []))
+        self.assertEqual(got, ([], [], 1))
         got = self.decide(
             {b'x': (f1, [[1]]), b'y': (f1, [[2]]), b'a': (f1, [[3]])},
             {b'x': (fp, [[1]]), b'y': (fp, [[2]]), b'a': (f1, [[3]])})
-        self.assertEqual(got, ([], [], [(0, 1)]))
+        self.assertEqual(got, ([], [(0, 1, [
+            {'machine': 'new', 'reason': 'position mixed', 'beside': False}],
+            ['table 1', 'table 1'])], 0))
 
     def test_read_otherwise_at_a_level_before_the_one_that_decides(self):
         """Told apart at level 2 on both machines, read backward at level
@@ -18827,11 +18984,11 @@ class TablePairsDecided(unittest.TestCase):
         old, new = bytes([self.F, self.F]), bytes([self.B, self.F])
         got = self.decide({b'x': (old, [[5], [1]]), b'y': (old, [[5], [2]])},
                           {b'x': (new, [[5], [1]]), b'y': (new, [[5], [2]])})
-        self.assertEqual(got, ([], [], []))
+        self.assertEqual(got, ([], [], 1))
         got = self.decide({b'x': (old, [[5], [1]]), b'y': (old, [[5], [2]])},
                           {b'x': (old, [[5], [1]]), b'y': (new, [[5], [2]])})
         self.assertEqual(got, ([['both', 0, 0, 'table 2', 'table 2',
-                                 (b'yxx', b'yyx', -1, 1)]], [], []))
+                                 (b'yxx', b'yyx', -1, 1)]], [], 0))
 
     def test_a_deciding_level_read_backward_on_both(self):
         """Told apart at level 2, read backward there on both machines:
@@ -18840,9 +18997,12 @@ class TablePairsDecided(unittest.TestCase):
         are of sequences the tables do not mark (the stable path)."""
         bwd = bytes([self.F, self.B])
         table = {b'x': (bwd, [[5], [1]]), b'y': (bwd, [[5], [2]])}
-        self.assertEqual(self.decide(table, dict(table)), ([], [], [(0, 1)]))
+        self.assertEqual(self.decide(table, dict(table)), ([], [(0, 1, [
+            {'machine': 'both', 'reason': 'backward', 'beside': False},
+            {'machine': 'both', 'reason': 'pieces', 'beside': False}],
+            ['table 2', 'table 2'])], 0))
         self.assertEqual(self.decide(table, dict(table), changed=set()),
-                         ([], [], []))
+                         ([], [], 0))
 
     def test_bytes_against_a_table_that_reads_backward(self):
         """A machine that compares bytes reads forward: the other reads
@@ -18850,12 +19010,12 @@ class TablePairsDecided(unittest.TestCase):
         got = self.decide(None, {b'x': (bytes([self.B]), [[1]]),
                                  b'y': (bytes([self.B]), [[2]])})
         self.assertEqual(got, ([['both', 0, 0, 'bytes', 'table 1',
-                                 (b'xy', b'yx', -1, 1)]], [], []))
+                                 (b'xy', b'yx', -1, 1)]], [], 0))
 
     def test_bytes_against_a_table_read_forward_is_no_change(self):
         got = self.decide(None, {b'x': (bytes([self.F]), [[1]]),
                                  b'y': (bytes([self.F]), [[2]])})
-        self.assertEqual(got, ([], [], []))
+        self.assertEqual(got, ([], [], 0))
 
     def test_each_beside_the_other_decides_one_the_beginning_too(self):
         """One the beginning of the other on both, the same way: x+y
@@ -18864,7 +19024,7 @@ class TablePairsDecided(unittest.TestCase):
         got = self.decide(
             {b'x': (fwd, [[5], [1]]), b'y': (fwd, [[5], [1, 2]])},
             {b'x': (bwd, [[5], [1]]), b'y': (bwd, [[5], [1, 2]])})
-        self.assertEqual(got[1:], ([], []))
+        self.assertEqual(got[1:], ([], 0))
         self.assertEqual([r[3:] for r in got[0]],
                          [['table 2 start', 'table 2 start',
                            (b'xy', b'yx', -1, 1)]])
@@ -18908,6 +19068,18 @@ class ExactDecisionOfAPair(unittest.TestCase):
         dec = m.ExactDecision(relations(old), relations(new), codeset)
         return dec.decide(x, y, cheap)
 
+    @staticmethod
+    def why(*codes):
+        """Reasons: each CODE 'machine code', 'machine code beside' for one
+        of a pair derived with text beside it."""
+        out = []
+        for c in codes:
+            machine, code = c.split(' ', 1)
+            beside = code.endswith(' beside')
+            out.append(m.Reason(machine, code[:-len(' beside')] if beside
+                                else code, beside))
+        return out
+
     def witness(self, old, new, x=b'x', y=b'y', codeset='UTF-8'):
         """table_decided_witness with no list of texts: the decision's."""
         dec = m.ExactDecision(relations(old), relations(new), codeset)
@@ -18932,7 +19104,7 @@ class ExactDecisionOfAPair(unittest.TestCase):
         table = every_byte({b'x': [[5]], b'y': [[5, 5]]})
         v, d = self.decide(table, dict(table))
         self.assertEqual((v, d['model']), ('unchanged', 'A-elem'))
-        self.assertEqual(self.pairs(table, dict(table)), ([], [], []))
+        self.assertEqual(self.pairs(table, dict(table)), ([], [], 1))
 
     def test_a_text_after_that_moves_is_the_witness(self):
         """q (not in the fixed list of texts) sorts below y's remainder on
@@ -18946,7 +19118,7 @@ class ExactDecisionOfAPair(unittest.TestCase):
                          ('changed', '71', '', [-1, 1]))
         self.assertEqual(self.pairs(old, new), (
             [['both', 0, 0, 'table 1 start', 'table 1 start',
-              (b'xq', b'yq', -1, 1)]], [], []))
+              (b'xq', b'yq', -1, 1)]], [], 0))
 
     def test_a_sparse_table_reads_what_it_holds(self):
         """A table without every byte: the element model reads only its
@@ -18973,9 +19145,9 @@ class ExactDecisionOfAPair(unittest.TestCase):
         v, d = self.decide(table, dict(table))
         self.assertEqual((v, d['model']), ('unchanged', 'B-pairwise'))
         v, d = self.decide(table, dict(table), b'xu', b'y')
-        self.assertEqual(v, 'undecided')
-        self.assertIn('old: the two strings are a different number of '
-                      'elements', d['reasons'])
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'old backward', 'new backward', 'old ends', 'new ends',
+            'old pieces', 'new pieces')))
 
     def test_a_weightless_end_where_a_level_reads_backward(self):
         """z weighs nothing at level 1, where q is read backward: text
@@ -18984,9 +19156,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
         table = every_byte({b'x': [[5]], b'y': [[6]], b'z': [[]],
                             b'q': (bytes([self.B]), [[9]])})
         v, d = self.decide(table, dict(table), b'xz', b'y')
-        self.assertEqual(v, 'undecided')
-        self.assertIn('old: level 1: the pair ends with a different number '
-                      'of elements weighing nothing there', d['reasons'])
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'old ends', 'new ends', 'old pieces', 'new pieces')))
         v, d = self.decide(table, dict(table), b'xz', b'yz')
         self.assertEqual((v, d['model']), ('unchanged', 'B-c1'))
 
@@ -18996,9 +19167,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
         b1 = bytes([self.B])
         table = every_byte({b'x': (b1, [[5]]), b'y': (b1, [[5, 5]])})
         v, d = self.decide(table, dict(table))
-        self.assertEqual(v, 'undecided')
-        self.assertIn('old: an element of the pair is read backward at a '
-                      'level up to the deciding one', d['reasons'])
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'old backward', 'new backward')))
 
     def test_text_after_read_backward_by_the_element_model(self):
         """q is read backward at the deciding level on both machines, the
@@ -19013,6 +19183,22 @@ class ExactDecisionOfAPair(unittest.TestCase):
         v, d = self.decide(old, new)
         self.assertEqual((v, d['s'], d['model']), ('changed', '71', 'A-elem'))
 
+    def test_an_element_witness_that_cannot_be_written(self):
+        """The element model finds q when q moves, at a level read
+        backward, and the witness is not written as text (exact_realise
+        gives none, by injection: no table here leaves one unwritten): not
+        decided, for that reason, never as the two tables reading the
+        level differently, which they do not."""
+        q = (bytes([self.B]), [[3]])
+        old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': q})
+        new = dict(old)
+        new[b'q'] = (bytes([self.B]), [[7]])
+        with unittest.mock.patch.object(m, 'exact_realise',
+                                        return_value=None):
+            v, d = self.decide(old, new)
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'none element witness')))
+
     def test_text_after_read_backward_on_one_machine_only(self):
         """q read backward at the deciding level on one machine and
         forward on the other: no model follows glibc's re-reading
@@ -19023,26 +19209,23 @@ class ExactDecisionOfAPair(unittest.TestCase):
         new[b'q'] = (bytes([self.F]), [[3]])
         for pair in ((old, new), (new, old)):
             v, d = self.decide(*pair)
-            self.assertEqual(v, 'undecided')
-            self.assertTrue(d['reasons'][0].startswith(
-                'the deciding level has backward elements'), d['reasons'])
+            self.assertEqual((v, d['reasons']), ('undecided', self.why(
+                'none table backward')))
 
     def test_the_deciding_level_read_by_position(self):
         """x the beginning of xx at level 1, read by position there: not
         decided."""
         table = every_byte({b'x': [[5]]}, rv=bytes([self.F | self.P]))
         self.assertEqual(self.decide(table, dict(table), b'x', b'xx'),
-                         ('undecided', {'reasons': [
-                             'the deciding level is read by position']}))
+                         ('undecided', {'reasons': self.why(
+                             'none position')}))
 
     def test_position_that_differs_between_rules(self):
         table = every_byte({b'x': (bytes([self.F | self.P]), [[5]]),
                             b'y': (bytes([self.F | self.P]), [[5, 5]])})
         v, d = self.decide(table, dict(table))
-        self.assertEqual((v, d['reasons']), ('undecided', [
-            'old: position differs between rules at a level up to the '
-            'deciding one', 'new: position differs between rules at a '
-            'level up to the deciding one']))
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'old position mixed', 'new position mixed')))
 
     # ---------------------------------------------- joins
 
@@ -19097,17 +19280,16 @@ class ExactDecisionOfAPair(unittest.TestCase):
         new[b'cx'] = (f2, [[3, 5], [1]])
         v, d = self.decide(old, new)
         self.assertEqual(v, 'undecided')
-        self.assertEqual(d['reasons'], [
-            'text before joins the pair (63): derived pair told apart '
-            'differently'])
+        self.assertEqual(d['reasons'], self.why(
+            'none joins', 'none derived beside'))
 
     def test_a_join_a_table_cannot_read(self):
         """cxq is a key and neither c nor cx is: c before x is a text the
         table cannot read, never a join dropped."""
         table = {b'x': [[5]], b'y': [[5, 5]], b'q': [[3]], b'cxq': [[4]]}
         v, d = self.decide(table, dict(table))
-        self.assertEqual((v, d['reasons']), ('undecided', [
-            'text before joins the pair (63): a table cannot read a text']))
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'none joins', 'none unread beside')))
 
     def test_joins_deeper_than_the_cap(self):
         """EUC-JP read by bytes: A4 is the first byte of every key and the
@@ -19117,18 +19299,18 @@ class ExactDecisionOfAPair(unittest.TestCase):
                           b'\xa4\xa6': [[3]]})
         v, d = self.decide(old, dict(old), b'\xa4\xa2', b'\xa4\xa4',
                            'EUC-JP')
-        self.assertEqual(v, 'undecided')
-        self.assertTrue(d['reasons'][0].endswith(
-            'joins deeper than %d' % m.EXACT_MAX_DEPTH), d['reasons'])
+        # A join at each depth, the cap's reason the innermost.
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'none joins', *['none joins beside'] * m.EXACT_MAX_DEPTH,
+            'none limit beside')))
 
     def test_more_derived_pairs_than_the_cap(self):
         old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'c': [[3]],
                           b'cx': [[3, 5]]})
         with unittest.mock.patch.object(m, 'EXACT_MAX_SUB', 0):
             v, d = self.decide(old, dict(old))
-        self.assertEqual((v, d['reasons']), ('undecided', [
-            'text before joins the pair (63): more than 0 pairs derived '
-            'from joins']))
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'none joins', 'none limit beside')))
 
     # ---------------------------------------------- the automaton
 
@@ -19154,9 +19336,11 @@ class ExactDecisionOfAPair(unittest.TestCase):
         new = dict(old)
         new[b'qr'] = [[3, 3]]
         v, d = self.decide(old, new)
-        self.assertEqual((v, d['reasons']), ('undecided', [
-            'automaton unsure']))
-        self.assertEqual(self.pairs(old, new), ([], [(0, 1)], []))
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'none unread')))
+        self.assertEqual(self.pairs(old, new), ([], [(0, 1, [
+            {'machine': 'none', 'reason': 'unread', 'beside': False}],
+            ['table 1 start', 'table 1 start'])], 0))
 
     def test_a_witness_of_the_automaton_that_does_not_hold(self):
         old = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]],
@@ -19167,7 +19351,7 @@ class ExactDecisionOfAPair(unittest.TestCase):
                                         lambda self, o, n, a, b: (1, 1)):
             v, d = self.decide(old, new)
         self.assertEqual((v, d['reasons'], d['automaton']['spurious']),
-                         ('undecided', ['automaton unsure'], 1))
+                         ('undecided', self.why('none automaton'), 1))
 
     def test_more_states_than_the_cap(self):
         """With a cap of one state: the automaton alone, the element model
@@ -19182,12 +19366,11 @@ class ExactDecisionOfAPair(unittest.TestCase):
         same = every_byte({b'x': [[5]], b'y': [[5, 5]]})
         with unittest.mock.patch.object(m, 'EXACT_MAX_STATES', 1):
             self.assertEqual(self.decide(old, new)[1]['reasons'],
-                             ['automaton too many states'])
+                             self.why('none limit'))
             self.assertEqual(self.decide(back, dict(back))[1]['reasons'],
-                             ['the element model reached 1 states'])
+                             self.why('none limit'))
             self.assertEqual(self.decide(same, dict(same))[1]['reasons'],
-                             ['the element model reached 1 states',
-                              'automaton too many states'])
+                             self.why('none limit', 'none limit'))
 
     # ---------------------------------------------- encodings, machines
 
@@ -19276,15 +19459,13 @@ class ExactDecisionOfAPair(unittest.TestCase):
         table = every_byte({b'x': [[5]], b'y': [[5]], b'z': [[]],
                             b'q': (bytes([self.B]), [[9]])})
         v, d = self.decide(table, dict(table), b'xz', b'y')
-        self.assertEqual(v, 'undecided')
-        self.assertTrue(all(w.startswith('tie; ') for w in d['reasons']))
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'old ends', 'new ends')))
         table = every_byte({b'x': [[5]], b'y': [[5]], b'z': [[]]},
                            rv=bytes([self.F | self.P]))
         v, d = self.decide(table, dict(table), b'xz', b'y')
-        self.assertEqual(v, 'undecided')
-        self.assertIn('tie; old: level 1: the pair ends with a different '
-                      'number of elements weighing nothing there',
-                      d['reasons'])
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'old ends', 'new ends')))
 
     # ---------------------------------------------- the witness, checked
 
@@ -19295,8 +19476,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
                 lambda self, g, x, y, depth, head: ('changed',
                                                     {'p': '', 's': '71'})):
             got = self.decide(table, dict(table))
-        self.assertEqual(got, ('undecided', {'reasons': [
-            'the witness 7871 / 7971 sorts the same on both machines']}))
+        self.assertEqual(got, ('undecided', {'reasons': self.why(
+            'none witness')}))
 
     def test_a_witness_a_table_cannot_read_is_not_a_change(self):
         table = {b'x': [[5]], b'y': [[5, 5]]}
@@ -19305,8 +19486,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
                 lambda self, g, x, y, depth, head: ('changed',
                                                     {'p': '', 's': '71'})):
             got = self.decide(table, dict(table))
-        self.assertEqual(got, ('undecided', {'reasons': [
-            'a table cannot read the witness 7871 / 7971']}))
+        self.assertEqual(got, ('undecided', {'reasons': self.why(
+            'none unread')}))
 
     def test_a_text_a_model_cannot_read(self):
         table = every_byte({b'x': [[5]], b'y': [[5, 5]]})
@@ -19315,8 +19496,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
             raise m.TableUnread(b'zz')
         with unittest.mock.patch.object(m, 'exact_tails', unread):
             got = self.decide(table, dict(table))
-        self.assertEqual(got, ('undecided', {'reasons': [
-            'a table cannot read the text 7a7a']}))
+        self.assertEqual(got, ('undecided', {'reasons': self.why(
+            'none unread')}))
 
     # ---------------------------------------------- the routes in
 
@@ -19334,9 +19515,9 @@ class ExactDecisionOfAPair(unittest.TestCase):
             for told in (True, False):
                 with self.subTest(changed=changed, told=told):
                     self.assertEqual(self.pairs(old, new, changed=changed,
-                                                told=told), ([run], [], []))
+                                                told=told), ([run], [], 0))
         got = self.pairs(old, new, (b'x', b'y', b'w'))
-        self.assertEqual(got, ([run[:2] + [1] + run[3:]], [], []))
+        self.assertEqual(got, ([run[:2] + [1] + run[3:]], [], 0))
 
     def test_a_pair_next_to_each_other_in_the_new_order_only(self):
         """x, k, y on the old machine and x, y, k on the new: x and y are
@@ -19348,7 +19529,7 @@ class ExactDecisionOfAPair(unittest.TestCase):
         new[b'q'] = (old[b'q'][0], [[7]])
         strings = (b'x', b'y', b'k')
         moves = m.reordering([0, 2, 1], [0, 1, 2])
-        runs, undecided, otherwise = self.pairs(
+        runs, undecided, proven = self.pairs(
             old, new, strings, old_seq=(0, 2, 1), new_seq=(0, 1, 2),
             moves=moves)
         self.assertEqual(runs[1:], [['new', 0, 0, 'table 1 start',
@@ -19379,9 +19560,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
                          nlev=2)
         new = dict(old)
         new[b'xd'] = (f2, [[5, 3], [1]])
-        self.assertEqual(self.decide(old, new), ('undecided', {'reasons': [
-            'the pair is read together with the text after (64): derived '
-            'pair told apart differently']}))
+        self.assertEqual(self.decide(old, new), ('undecided', {
+            'reasons': self.why('none joins', 'none derived beside')}))
 
     def test_a_join_after_a_table_cannot_read(self):
         """xq and dz are keys, d alone is not: d after x, pending at the
@@ -19390,9 +19570,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
         table = {b'x': [[5]], b'y': [[5, 5]], b'q': [[3]], b'z': [[3]],
                  b'xq': [[4]], b'dz': [[4]]}
         self.assertEqual(self.decide(table, dict(table)), (
-            'undecided', {'reasons': [
-                'the pair is read together with the text after (64): a '
-                'table cannot read a text']}))
+            'undecided', {'reasons': self.why('none joins',
+                                              'none unread beside')}))
 
     def test_a_lone_byte_that_the_text_before_completes(self):
         """A9 alone against AA alone, each before x: C3 before each is e
@@ -19414,8 +19593,10 @@ class ExactDecisionOfAPair(unittest.TestCase):
         new[b'qr'] = (old[b'q'][0], [[old[b'q'][1][0][0],
                                       old[b'r'][1][0][0]]])
         v, d = self.decide(old, new)
+        # It met units it cannot read on its way, not before it set
+        # out (exact_automaton's unread units): the automaton's reason.
         self.assertEqual((v, d['reasons']), ('undecided',
-                                             ['automaton unsure']))
+                                             self.why('none automaton')))
         self.assertEqual(d['automaton']['spurious'], 0)
         self.assertGreater(d['automaton']['unread'], 0)
 
@@ -19439,8 +19620,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
                            rv=bytes([self.F | self.P, self.F]))
         v, d = self.decide(table, dict(table), b'xz', b'y')
         self.assertEqual(v, 'undecided')
-        self.assertIn('old: level 1: the pair ends with a different number '
-                      'of elements weighing nothing there', d['reasons'])
+        self.assertEqual(d['reasons'], self.why(
+            'old ends', 'new ends', 'old pieces', 'new pieces'))
 
     def test_the_same_weights_split_otherwise_between_elements(self):
         """Read backward at level 1, ab and cd give 5 6 there, from b and
@@ -19451,23 +19632,20 @@ class ExactDecisionOfAPair(unittest.TestCase):
                            nlev=2)
         v, d = self.decide(table, dict(table), b'ab', b'cd')
         self.assertEqual(v, 'undecided')
-        self.assertIn('old: an element of x and of y differ before L',
-                      d['reasons'])
+        self.assertEqual(d['reasons'], self.why(
+            'old backward', 'new backward', 'old pieces', 'new pieces'))
 
     def test_the_pairwise_rule_at_a_level_read_backward(self):
         """Told apart at level 1, read backward there: by x and y both,
         or by one of them, which also differs in bits."""
         b1, f1 = bytes([self.B]), bytes([self.F])
-        bits = ['old: an element of x and of y differ in bits at L']
-        for x_rv, y_rv, more in ((b1, b1, []), (b1, f1, bits),
-                                 (f1, b1, bits)):
+        for x_rv, y_rv in ((b1, b1), (b1, f1), (f1, b1)):
             with self.subTest(x=x_rv, y=y_rv):
                 table = every_byte({b'x': (x_rv, [[5]]), b'y': (y_rv, [[6]])})
                 v, d = self.decide(table, dict(table))
-                self.assertEqual(v, 'undecided')
-                for w in ['old: an element of the pair is read backward at '
-                          'L'] + more:
-                    self.assertIn(w, d['reasons'])
+                self.assertEqual((v, d['reasons']), ('undecided', self.why(
+                    'old backward', 'new backward', 'old pieces',
+                    'new pieces')))
 
     def test_a_key_that_weighs_on_one_machine_only(self):
         """u weighs something at the deciding level on the old machine
@@ -19478,9 +19656,8 @@ class ExactDecisionOfAPair(unittest.TestCase):
         new = dict(old)
         new[b'u'] = (old[b'u'][0], [[]])
         v, d = self.decide(old, new)
-        self.assertEqual(v, 'undecided')
-        self.assertTrue(d['reasons'][0].startswith(
-            'the deciding level has backward elements'), d['reasons'])
+        self.assertEqual((v, d['reasons']), ('undecided', self.why(
+            'none table backward')))
 
     def test_the_list_first_where_the_automaton_needs_every_unit(self):
         """qr on the new machine only sends the decision to the automaton,
@@ -19784,6 +19961,12 @@ class SearchAndShortcutGuard(unittest.TestCase):
         return every_byte({b'x': [[5]], b'y': [[6]], b'z': [[]],
                            b'q': (bytes([q_rule]), [[9]])})
 
+    # The reasons of xz and y (ends): they end otherwise at the level
+    # that decides, read backward (q), and are not the same number of
+    # pieces.
+    ENDS = [{'machine': 'both', 'reason': 'ends', 'beside': False},
+            {'machine': 'both', 'reason': 'pieces', 'beside': False}]
+
     def test_the_read_alike_shortcut_sends_a_pair_whose_ends_differ(self):
         """xz and y, read alike on both machines, end with one and no
         weightless element at the level that decides, read backward (q):
@@ -19792,21 +19975,24 @@ class SearchAndShortcutGuard(unittest.TestCase):
         forward no level is read backward: unchanged."""
         table = self.ends(self.B)
         self.assertEqual(self.pairs(table, dict(table), (b'xz', b'y')),
-                         ([], [], [(0, 1)]))
+                         ([], [(0, 1, self.ENDS, ['table 1', 'table 1'])],
+                          0))
         self.assertEqual(self.pairs(table, dict(table), (b'xz', b'yz')),
-                         ([], [], []))
+                         ([], [], 0))
         table = self.ends(self.F)
         self.assertEqual(self.pairs(table, dict(table), (b'xz', b'y')),
-                         ([], [], []))
+                         ([], [], 0))
 
     def test_the_stable_shortcut_sends_it_too(self):
         """The same pair of strings made of sequences the tables do not
         mark (the stable route)."""
         table = self.ends(self.B)
         self.assertEqual(self.pairs(table, dict(table), (b'xz', b'y'),
-                                    changed=set()), ([], [], [(0, 1)]))
+                                    changed=set()),
+                         ([], [(0, 1, self.ENDS, ['table 1', 'table 1'])],
+                          0))
         self.assertEqual(self.pairs(table, dict(table), (b'xz', b'yz'),
-                                    changed=set()), ([], [], []))
+                                    changed=set()), ([], [], 0))
 
     def test_a_string_weighing_nothing_at_all_is_not_sent(self):
         """z ends with one weightless element and weighs nothing at all,
@@ -19826,27 +20012,31 @@ class SearchAndShortcutGuard(unittest.TestCase):
                                                 spy):
                     got = self.pairs(table, dict(table), (b'z', b'yz'),
                                      changed=changed)
-                self.assertEqual((got, sent), (([], [(0, 1)], []), []))
+                self.assertEqual((got, sent), (([], [(0, 1, [
+                    {'machine': 'both', 'reason': 'ends', 'beside': False}],
+                    ['table 1 start', 'table 1 start'])], 0), []))
 
     def test_a_tie_is_not_sent(self):
         """x and xz tie: no text after them is read otherwise."""
         table = self.ends(self.B)
         self.assertEqual(self.pairs(table, dict(table), (b'x', b'xz'),
-                                    told=False), ([], [], []))
+                                    told=False), ([], [], 0))
 
     def test_position_before_the_deciding_level_only(self):
         """Told apart at level 2; z weighs nothing. Level 1 read by
         position: sent. Level 2, the deciding one, read by position, or
         nothing so read: not."""
         f, p = self.F, self.F | self.P
-        for rule, want in (((p, f), [(0, 1)]), ((f, p), []), ((f, f), [])):
+        sent = [(0, 1, [{'machine': 'both', 'reason': 'position mixed',
+                         'beside': False}], ['table 2', 'table 2'])]
+        for rule, want in (((p, f), sent), ((f, p), []), ((f, f), [])):
             table = {b'x': (bytes([f, f]), [[5], [1]]),
                      b'y': (bytes([f, f]), [[5], [2]]),
                      b'z': (bytes([f, f]), [[], []]),
                      b'q': (bytes(rule), [[9], [9]])}
             with self.subTest(rule=rule):
                 self.assertEqual(self.pairs(table, dict(table),
-                                            (b'xz', b'y')), ([], [], want))
+                                            (b'xz', b'y')), ([], want, 0))
 
     def sent(self, table, strings):
         """table_pair_changes on TABLE on both machines, and the pairs its
@@ -19872,7 +20062,11 @@ class SearchAndShortcutGuard(unittest.TestCase):
                  b'd': (f2, [[9], [1]]), b'w': (f2, [[], [1]]),
                  b'q': (p2, [[3], [3]])}
         self.assertEqual(self.sent(table, (b'xZ', b'y', b'cw', b'd')),
-                         (([], [], [(0, 1)]), [(b'xZ', b'y')]))
+                         (([], [(0, 1, [{'machine': 'both',
+                                         'reason': 'position mixed',
+                                         'beside': False}],
+                                 ['table 2', 'table 2'])], 0),
+                          [(b'xZ', b'y')]))
 
     def test_a_string_ends_per_list_of_levels(self):
         """Three levels; level 1 is read by position, level 3 backward. a
@@ -19884,7 +20078,7 @@ class SearchAndShortcutGuard(unittest.TestCase):
         table = {b'a': (f3, [[5], [1], [1]]), b'b': (f3, [[5], [2], [1]]),
                  b'c': (f3, [[5], [2], [2]]), b'q': (rule, [[3], [3], [3]])}
         self.assertEqual(self.sent(table, (b'a', b'b', b'c')),
-                         (([], [], []), []))
+                         (([], [], 0), []))
 
     def test_a_pair_the_guard_sends_is_named_with_its_witness(self):
         """xzz and y, read alike on both machines, which the read-alike
@@ -19903,7 +20097,7 @@ class SearchAndShortcutGuard(unittest.TestCase):
                 m, 'table_witness', side_effect=AssertionError('list')):
             got = self.pairs(old, new, (b'xzz', b'y'), changed={b'q'})
         self.assertEqual(got, ([['both', 0, 0, 'table 1', 'table 1',
-                                 (b'qxzzz', b'qyz', -1, 1)]], [], []))
+                                 (b'qxzzz', b'qyz', -1, 1)]], [], 0))
 
     def test_a_pair_the_guard_sends_and_the_decision_proves(self):
         """xz and yw end otherwise at level 1, read backward (q): sent;
@@ -19915,7 +20109,7 @@ class SearchAndShortcutGuard(unittest.TestCase):
         self.assertEqual(d.decide(b'xz', b'yw', False)[1]['model'],
                          'B-pairwise')
         self.assertEqual(self.pairs(table, dict(table), (b'xz', b'yw')),
-                         ([], [], []))
+                         ([], [], 1))
 
     def test_a_pair_the_guard_sends_and_the_decision_names(self):
         """xzz and y, sent; qx is a key that weighs nothing on the new
@@ -19933,8 +20127,523 @@ class SearchAndShortcutGuard(unittest.TestCase):
             got = self.pairs(old, new, (b'xzz', b'y'),
                              changed={b'q', b'r', b'qx', b'zq'})
         self.assertEqual(got, ([['both', 0, 0, 'table 1', 'table 1',
-                                 (b'qxzz', b'qy', 1, -1)]], [], []))
+                                 (b'qxzz', b'qy', 1, -1)]], [], 0))
 
+
+
+class ReasonsAndTestTexts(unittest.TestCase):
+    """28.3, on small tables worked out by hand or doubles that answer
+    only what the code asks: the test text of a chain whose relation
+    differs and that table_witness finds none for (table_pair_text: x+u
+    against y, then x against y+u, u each unit of the search, at most
+    TABLE_SEARCH_TEXTS, a text a table cannot read passed over and
+    counted; none, and the chain is told apart differently with no test
+    text); the reason of each pair the decision leaves undecided, written
+    where it gives up (Reason, REASON_WORDS), the machines joined by
+    reason_data, never none; how many pairs the decision proves unchanged,
+    in the data alone; and the words of each in the report, the summary
+    and the characters file.
+
+    Freezes: a chain with no test text said nowhere, or with a text that
+    does not show it; a text searched past the cap, or a text a table
+    cannot read taken as a test or ending the search; a pair not decided
+    with no reason, a reason from a site that is not its own, a reason
+    of one machine said of both, a value of the old contract (None) taken
+    as not decided; the proven pairs printed, or not counted."""
+
+    F, B, P = m.CT_SORT_FORWARD, m.CT_SORT_BACKWARD, m.CT_SORT_POSITION
+
+    def decide(self, old, new, x=b'x', y=b'y'):
+        dec = m.ExactDecision(relations(old), relations(new), 'UTF-8')
+        return dec.decide(x, y, False)
+
+    def why(self, old, new, x=b'x', y=b'y'):
+        v, d = self.decide(old, new, x, y)
+        self.assertEqual(v, 'undecided')
+        return [tuple(r) for r in d['reasons']]
+
+    class Signs:
+        """A machine's pg_sign for table_pair_text: SIGNS[(a, b)] (-1
+        where not given), TableUnread for a text of UNREAD; every call
+        recorded, and each must not keep its layouts."""
+
+        def __init__(self, signs=None, unread=()):
+            self.signs, self.unread, self.calls = signs or {}, unread, []
+
+        def pg_sign(self, a, b, keep=True):
+            self.calls.append((a, b, keep))
+            if a in self.unread or b in self.unread:
+                raise m.TableUnread(a if a in self.unread else b)
+            return self.signs.get((a, b), -1)
+
+    def text(self, old=None, new=None, units=(b'u', b'v'), unread=()):
+        """table_pair_text of x and y through two Signs (OLD and NEW signs),
+        the search's units UNITS; (its answer, the texts asked, in order)."""
+        dec = types.SimpleNamespace(
+            old_tr=self.Signs(old, unread), new_tr=self.Signs(new),
+            search_units=list(units))
+        got = m.table_pair_text(dec, b'x', b'y')
+        asked = [(a, b) for a, b, keep in dec.old_tr.calls]
+        self.assertTrue(all(not keep for *_, keep in dec.old_tr.calls
+                            + dec.new_tr.calls))
+        return got, asked
+
+    # ---------------------------------------------- R1: table_pair_text
+
+    def test_x_with_a_unit_after_it_against_y(self):
+        got, asked = self.text(new={(b'xu', b'y'): 1})
+        self.assertEqual(got, (b'xu', b'y', -1, 1))
+        self.assertEqual(asked, [(b'xu', b'y')])
+
+    def test_then_x_against_y_with_a_unit_after_it(self):
+        """x+u against y first, then x against y+u, for each unit in
+        the search's order."""
+        got, asked = self.text(new={(b'x', b'yv'): 1})
+        self.assertEqual(got, (b'x', b'yv', -1, 1))
+        self.assertEqual(asked, [(b'xu', b'y'), (b'x', b'yu'),
+                                 (b'xv', b'y'), (b'x', b'yv')])
+
+    def test_none_sorts_differently(self):
+        got, asked = self.text()
+        self.assertIsNone(got)
+        self.assertEqual(len(asked), 4)
+
+    def test_the_cap_is_a_count_of_texts(self):
+        """The fourth text shows it: found with a cap of four, not of
+        three; a text a table cannot read counts and is passed over."""
+        for cap, unread, want in ((4, (), (b'x', b'yv', -1, 1)),
+                                  (3, (), None),
+                                  (4, (b'xu',), (b'x', b'yv', -1, 1)),
+                                  (3, (b'xu',), None)):
+            with self.subTest(cap=cap, unread=unread):
+                with unittest.mock.patch.object(m, 'TABLE_SEARCH_TEXTS',
+                                                cap):
+                    got, asked = self.text(new={(b'x', b'yv'): 1},
+                                           unread=unread)
+                self.assertEqual(got, want)
+                self.assertEqual(len(asked), min(cap, 4))
+
+    def test_a_text_a_table_cannot_read_is_no_test(self):
+        """xu against y would show it, but the old table cannot read xu:
+        the next text is asked, never the unread one taken."""
+        got, asked = self.text(new={(b'xu', b'y'): 1, (b'x', b'yu'): 1},
+                               unread=(b'xu',))
+        self.assertEqual(got, (b'x', b'yu', -1, 1))
+
+    def test_asked_only_where_table_witness_finds_none(self):
+        """Once per chain, of its first pair, where table_witness gives
+        no text; never where it gives one, nor for a pair whose relation
+        is the same (the decision's and the search's)."""
+        asked = []
+        real = m.table_pair_text
+
+        def spy(dec, x, y):
+            asked.append((x, y))
+            return real(dec, x, y)
+        # x, y, w: told apart at level 2, then 1 (each pair).
+        old = {b'x': [[1], [1]], b'y': [[1], [2]], b'w': [[1], [3]]}
+        new = {b'x': [[1], [1]], b'y': [[2], [1]], b'w': [[3], [1]]}
+        with unittest.mock.patch.object(m, 'table_pair_text', spy):
+            runs, undecided, proven = m.table_pair_changes(
+                [0, 1, 2], [0, 1, 2], None, relations(old), relations(new),
+                (b'x', b'y', b'w'), 'UTF-8', None, ties(0, 0), ties(0, 0))
+        self.assertEqual(asked, [(b'x', b'y')])
+        self.assertEqual([r[1:3] for r in runs], [[0, 1]])
+        with unittest.mock.patch.object(
+                m, 'table_pair_text', side_effect=AssertionError('asked')):
+            with unittest.mock.patch.object(
+                    m, 'table_witness', return_value=(b'a', b'b', -1, 1)):
+                m.table_pair_changes(
+                    [0, 1], [0, 1], None, relations(old), relations(new),
+                    (b'x', b'y'), 'UTF-8', None, ties(0), ties(0))
+
+    def test_a_chain_no_text_shows_is_no_test_text(self):
+        """x and y tie on the old machine (the bytes decide) and x is
+        the beginning of y on the new: no text of table_witness's or of
+        table_pair_text's sorts them differently. Still told apart
+        differently, its run with no witness, and named, by its first
+        pair, as having no test text; never dropped."""
+        old = {b'x': [[1]], b'y': [[1]], b'z': [[1]]}
+        new = {b'x': [[2]], b'y': [[2, 1]], b'z': [[1]]}
+        runs, undecided, proven = m.table_pair_changes(
+            [0, 1], [0, 1], None, relations(old), relations(new),
+            (b'x', b'y'), 'UTF-8', None, ties(1), ties(0))
+        self.assertEqual((runs, undecided, proven), (
+            [['both', 0, 0, 'not at all', 'table 1 start', None]], [], 0))
+        naming = m.Naming(m.names_for([b'x', b'y'], 'UTF-8'))
+        found = m.table_findings(runs, undecided, proven, [0, 1], [0, 1],
+                                 None, [], None, naming)
+        self.assertEqual([k for k, d in found],
+                         ['told apart', 'no test text'])
+        self.assertEqual(found[1][1]['pairs'], [(0, 1)])
+
+    # ---------------------------------------------- R2: each reason
+
+    def test_each_reason_where_the_decision_gives_up(self):
+        """The codes no other case of ExactDecisionOfAPair reaches: a tie
+        read backward, or whose levels compare some pieces by position
+        and others not, each its own code; a level compares pieces by
+        position on one machine only: that machine's."""
+        B, F, P = self.B, self.F, self.P
+        t = every_byte({b'x': (bytes([B]), [[5]]),
+                        b'y': (bytes([B]), [[5]])})
+        self.assertEqual(self.why(t, dict(t)), [
+            ('old', 'backward tie', False), ('new', 'backward tie', False)])
+        t = every_byte({b'x': [[5]], b'y': [[5]],
+                        b'q': (bytes([F | P]), [[3]])})
+        self.assertEqual(self.why(t, dict(t)), [
+            ('old', 'position mixed tie', False),
+            ('new', 'position mixed tie', False)])
+        old = every_byte({b'x': [[5]], b'y': [[6]],
+                          b'q': (bytes([F | P]), [[3]])})
+        new = dict(old)
+        new[b'q'] = (bytes([F]), [[3]])
+        self.assertEqual(self.why(old, new),
+                         [('old', 'position mixed', False)])
+
+    def test_a_join_back_to_the_same_pair(self):
+        """While a pair is decided, a join that leads back to it gets
+        'cycle', the pair the decision is deciding."""
+        dec = m.ExactDecision(relations({b'x': [[5]], b'y': [[6]]}),
+                              relations({b'x': [[5]], b'y': [[6]]}),
+                              'UTF-8')
+
+        def back(g, x, y, depth, head_fixed):
+            return dec._decide(g, x, y, depth + 1, head_fixed)
+        with unittest.mock.patch.object(dec, '_decide_one', back):
+            v, d = dec.decide(b'x', b'y', False)
+        self.assertEqual((v, d['reasons']),
+                         ('undecided', [m.Reason('none', 'cycle', False)]))
+
+    def test_a_pair_a_table_cannot_read(self):
+        dec = m.ExactDecision(relations({b'x': [[5]], b'y': [[6]]}),
+                              relations({b'x': [[5]], b'y': [[6]]}),
+                              'UTF-8')
+        with unittest.mock.patch.object(dec, 'relation2',
+                                        lambda g, a, b: None):
+            v, d = dec.decide(b'x', b'y', False)
+        self.assertEqual((v, d['reasons']),
+                         ('undecided', [m.Reason('none', 'unread', False)]))
+
+    def test_never_undecided_without_a_reason(self):
+        """decide, a join's reasons, the witnesses' value and an answer
+        of exact_automaton outside its three: each refused."""
+        t = every_byte({b'x': [[5]], b'y': [[5, 5]]})
+        with unittest.mock.patch.object(
+                m.ExactDecision, '_decide',
+                lambda self, g, x, y, depth, head: ('undecided', {})):
+            with self.assertRaisesRegex(LookupError, 'with no reason'):
+                self.decide(t, dict(t))
+        with self.assertRaisesRegex(LookupError, 'with no reason'):
+            m.ExactDecision._joined({'reasons': []})
+        for bad in ([], ['a reason in words'], [None]):
+            with self.subTest(reasons=bad):
+                with self.assertRaisesRegex(ValueError, 'no reason'):
+                    m.TableUndecided(bad)
+        dec = m.ExactDecision(relations(t), relations(dict(t)), 'UTF-8')
+        with self.assertRaisesRegex(LookupError, "decided 'unchanged'"):
+            m._undecided(dec, b'x', b'y', 'unchanged', {})
+        back = every_byte({b'x': [[5]], b'y': [[5, 5]], b'q': [[3]],
+                           b'r': [[3]]})
+        new = dict(back)
+        new[b'qr'] = (back[b'q'][0], [[3, 3]])
+        with unittest.mock.patch.object(
+                m, 'exact_automaton',
+                lambda *a: ('maybe', 0, {})):
+            with self.assertRaisesRegex(LookupError, "gave 'maybe'"):
+                self.decide(back, new)
+
+    def test_a_witness_of_the_old_contract_is_refused(self):
+        """table_decided_witness gave None for a pair not decided; now a
+        TableUndecided. None, or any value that is no witness, stops the
+        comparison rather than pass as a pair not decided or unchanged."""
+        t = {b'x': [[5]], b'y': [[5, 5]]}
+        for bad in (None, (b'x', b'y', -1), 'undecided'):
+            with self.subTest(value=bad):
+                with unittest.mock.patch.object(
+                        m, 'table_decided_witness',
+                        lambda *a, v=bad: v):
+                    with self.assertRaisesRegex(LookupError,
+                                                'not a witness'):
+                        m.table_pair_changes(
+                            [0, 1], [0, 1], None, relations(t),
+                            relations(dict(t)), (b'x', b'y'), 'UTF-8',
+                            None, ties(0), ties(0))
+
+    def test_reason_data_joins_the_machines(self):
+        """One entry per code and beside: old and new give 'both', one
+        of them that one, 'none' a reason of no one machine; in
+        REASON_WORDS' order, the pair's own before those beside it; no
+        reason, or one outside the lists, refused."""
+        R = m.Reason
+        got = m.reason_data([
+            R('new', 'pieces', True), R('none', 'joins', False),
+            R('new', 'pieces', False), R('old', 'backward', False),
+            R('old', 'pieces', False), R('new', 'backward', False),
+            R('none', 'limit', True), R('none', 'limit', True)])
+        self.assertEqual(got, [
+            {'machine': 'both', 'reason': 'backward', 'beside': False},
+            {'machine': 'both', 'reason': 'pieces', 'beside': False},
+            {'machine': 'none', 'reason': 'joins', 'beside': False},
+            {'machine': 'new', 'reason': 'pieces', 'beside': True},
+            {'machine': 'none', 'reason': 'limit', 'beside': True}])
+        for bad in ([], [R('both', 'pieces', False)],
+                    [R('old', 'piece', False)], [R('old', 'pieces', 0)],
+                    [('old', 'pieces', False)]):
+            with self.subTest(reasons=bad):
+                with self.assertRaises(LookupError):
+                    m.reason_data(bad)
+
+    def test_the_readers_words_are_the_tools(self):
+        """The test readers' copy of each reason's words is the tool's,
+        and every code is said in the characters file as they read it."""
+        self.assertEqual(REASON_SAID, m.REASON_WORDS)
+        self.assertEqual(set(REASON_MACHINE_SAID.values()),
+                         set(m.REASON_MACHINES))
+        for code in m.REASON_WORDS:
+            for machine in m.REASON_MACHINES:
+                for beside in (False, True):
+                    rs = [{'machine': machine, 'reason': code,
+                           'beside': beside}]
+                    with self.subTest(code=code, machine=machine,
+                                      beside=beside):
+                        self.assertEqual(parse_reasons(m.reason_text(rs)),
+                                         [(machine, code, beside)])
+
+    # ---------------------------------------------- R3: proven
+
+    def test_proven_pairs_are_counted_in_the_data_only(self):
+        """x, y, w each the beginning of the next, the same tables on
+        both machines: the decision proves both pairs unchanged, counted;
+        what describe_change prints is the same with the count as with
+        none, its data one entry more."""
+        t = {b'x': [[5]], b'y': [[5, 5]], b'w': [[5, 5, 5]]}
+        self.assertEqual(m.table_pair_changes(
+            [0, 1, 2], [0, 1, 2], None, relations(t), relations(dict(t)),
+            (b'x', b'y', b'w'), 'UTF-8', None, ties(0, 0), ties(0, 0)),
+            ([], [], 2))
+        args = FindingKinds().changes()['letters only']
+        tables = ('tables', None, None, None)
+        outs = {}
+        for proven in (0, 5):
+            with unittest.mock.patch.object(
+                    m, 'table_pair_changes',
+                    lambda o, *rest, n=proven: (
+                        [['old', 0, 0, 'table 1', 'table 2', None]], [], n)):
+                outs[proven] = m.describe_change(*args, None, tables)
+        lines, brief, rows, others, sql, data = outs[5]
+        self.assertEqual((lines, brief, rows, others, sql),
+                         outs[0][:5])
+        self.assertEqual(data[:-1], outs[0][5])
+        self.assertEqual(data[-1], {
+            'kind': 'proven',
+            'alike_with_the_same_text_before_and_after_both': 5})
+
+    # ---------------------------------------------- the words printed
+
+    def undecided_change(self, filed):
+        """describe_change of FindingKinds' change read from the tables
+        whose pair is one the beginning of the other on both machines,
+        no text sorting it differently: not decided (FILED: whether a
+        characters file is written)."""
+        *args, tables = FindingKinds().table_change('table 1 start',
+                                                    'table 1 start')
+        return m.describe_change(*args, None, tables, None, filed)
+
+    def test_the_report_sends_to_the_file_only_where_there_is_one(self):
+        for filed in (True, False):
+            with self.subTest(filed=filed):
+                lines, brief, rows, others, sql, data = \
+                    self.undecided_change(filed)
+                d = parse_details(lines)
+                self.assertEqual((d['undecided'], d['undecided_why'],
+                                  d['filed']), (1, 'tables', filed))
+                self.assertEqual(flat(' '.join(lines)).count(
+                    'the characters file'), int(filed))
+                self.assertEqual(parse_brief(printed(brief))['undecided'],
+                                 1)
+
+    def test_a_row_not_decided_says_the_relation_and_why(self):
+        lines, brief, rows, others, sql, data = self.undecided_change(True)
+        u = next(x for x in data if x['kind'] == 'undecided')
+        got = [r for r in parse_characters(file_of(rows))[('x',)]
+               if r['finding'] == 'not decided']
+        self.assertEqual(
+            [(r['relation'], r['reasons']) for r in got],
+            [(m.RELATION_WORDS[u['relations'][0][0]],
+              [(e['machine'], e['reason'], e['beside'])
+               for e in u['reasons'][0]])])
+        # A pair not decided is read alike on both machines; a row that
+        # says otherwise is refused, never printed.
+        d = {'naming': types.SimpleNamespace(token=lambda e: f'U+{e:04X}'),
+             'table': True, 'pairs': [(0x41, 0x42)],
+             'reasons': [[{'machine': 'both', 'reason': 'pieces',
+                           'beside': False}]],
+             'relations': [['table 1 start', 'table 2 start']]}
+        with self.assertRaisesRegex(LookupError, 'not decided read'):
+            m.undecided_rows(d)
+        d['relations'] = [['table 1 start', 'table 1 start']]
+        self.assertEqual(m.undecided_rows(d), [(
+            'not decided', 'U+0041, U+0042',
+            'the same on both machines (' + m.RELATION_WORDS['table 1 start']
+            + '); not decided: on both machines, '
+            + m.REASON_WORDS['pieces'], '-', '-', '-', '-')])
+
+    def test_a_pair_not_decided_by_bytes_against_level_1(self):
+        """One machine compares bytes (C.utf8 on RHEL 9 and 10), the
+        other's table reads x the beginning of xz at level 1, by position
+        there: read alike on both (level 0 of each), not decided, and its
+        row says each machine's relation, which the reader takes back
+        whole; bytes against another level, or with and without "one the
+        beginning of the other", is refused."""
+        tab = every_byte({}, rv=bytes([m.CT_SORT_FORWARD
+                                       | m.CT_SORT_POSITION]))
+        naming = types.SimpleNamespace(token=lambda e: f'U+{e:04X}')
+        for o, n in ((None, tab), (tab, None)):
+            want = (['bytes start', 'table 1 start'] if o is None else
+                    ['table 1 start', 'bytes start'])
+            with self.subTest(relations=want):
+                runs, undecided, proven = m.table_pair_changes(
+                    [0, 1], [0, 1], None, relations(o), relations(n),
+                    (b'x', b'xz'), 'UTF-8', None, ties(0), ties(0))
+                self.assertEqual((runs, proven), ([], 0))
+                [(a, b, rs, rel)] = undecided
+                self.assertEqual(rel, want)
+                said = (f'on the old machine {m.RELATION_WORDS[want[0]]}; '
+                        f'on the new machine {m.RELATION_WORDS[want[1]]}')
+                rows = m.undecided_rows({
+                    'naming': naming, 'table': True, 'pairs': [(0x78, 0x7A)],
+                    'reasons': [rs], 'relations': [rel]})
+                self.assertEqual(rows, [(
+                    'not decided', 'U+0078, U+007A',
+                    f'the same on both machines ({said}); not decided: '
+                    f'{m.reason_text(rs)}', '-', '-', '-', '-')])
+                [row] = parse_characters(file_of(rows))[('x',)]
+                self.assertEqual(
+                    (row['relation'], row['reasons']),
+                    (said, [(e['machine'], e['reason'], e['beside'])
+                            for e in rs]))
+        for rel in (['bytes start', 'table 2 start'],
+                    ['table 2', 'bytes'], ['bytes', 'table 1 start'],
+                    ['table 1', 'table 1 start']):
+            with self.subTest(refused=rel):
+                with self.assertRaisesRegex(LookupError, 'not decided read'):
+                    m.undecided_relation(rel)
+
+    def test_bytes_against_level_1_told_apart_as_one_relation(self):
+        """The same pair, p the beginning of pq, compared by bytes on one
+        machine and at level 1 on the other, with a text after it that
+        sorts it differently: told apart differently as one relation, the
+        report's line and the file's row saying each machine's with the
+        text beside them, never as a change of relation (before ..., now
+        ...; old -> new), held to the data (_harness.step11_levels_held);
+        and a line or row that says it as a change refused."""
+        a = [[3], [2], [2], [2]]
+        for before, now, suffix in (('bytes start', 'table 1 start',
+                                     (None, a)),
+                                    ('table 1 start', 'bytes start',
+                                     (a, None))):
+            with self.subTest(before=before, now=now):
+                *args, tables = FindingKinds().table_change(before, now,
+                                                            suffix)
+                lines, brief, rows, others, sql, data = \
+                    m.describe_change(*args, None, tables)
+                f = {x['kind']: x for x in data}
+                [c] = f['told apart']['chains']
+                self.assertEqual((c['before'], c['now'], c['test']['state']),
+                                 (before, now, 'pair'))
+                said = (f'the same on both machines (on the old machine '
+                        f'{m.RELATION_WORDS[before]}; on the new machine '
+                        f'{m.RELATION_WORDS[now]}), but text beside them '
+                        f'sorts them differently')
+                self.assertIn(said, flat(' '.join(lines)))
+                self.assertEqual([r[2] for r in rows
+                                  if r[0] == 'told apart differently'],
+                                 [said])
+                _harness.step11_levels_held(
+                    f, parse_details(lines), parse_brief(printed(brief)),
+                    parse_characters(file_of(rows)).get(('x',), []),
+                    (before, now), 'UTF-8')
+                wb, wn = m.RELATION_WORDS[before], m.RELATION_WORDS[now]
+                with self.assertRaisesRegex(ReportShapeError,
+                                            'unknown pair line'):
+                    parse_details(['no character moved',
+                                   '1 pair(s) told apart differently:',
+                                   f'  p (U+0070) and q (U+0071): before {wb}'
+                                   f', now {wn}'])
+                bad = [(r[0], r[1], f'{wb} -> {wn}') + r[3:] for r in rows]
+                with self.assertRaisesRegex(ReportShapeError,
+                                            'characters line'):
+                    parse_characters(file_of(bad))
+
+    def test_no_test_text_listed_up_to_the_limit(self):
+        """Named by their first pairs up to LIST_LIMIT chains, in the
+        report and the summary; past it, too many to list in the
+        report, and only the count in the summary."""
+        nm = types.SimpleNamespace(short=lambda e: f'U+{0x41 + e:04X}')
+        for n, listed in ((m.LIST_LIMIT, True), (m.LIST_LIMIT + 1, False)):
+            d = {'naming': nm, 'data': {'count': n},
+                 'pairs': [(i, i + 1) for i in range(n)]}
+            with self.subTest(n=n):
+                report = m.no_test_text_words(d, True)
+                brief = m.no_test_text_words(d, False)
+                mt, mb = (re.fullmatch(NO_TEST_REPORT, report),
+                          re.fullmatch(NO_TEST_BRIEF, brief))
+                self.assertEqual((number(mt[1]), number(mb[1])), (n, n))
+                if listed:
+                    self.assertEqual(no_text_pairs(mt[2], n),
+                                     [(0x41 + i, 0x42 + i) for i in range(n)])
+                    self.assertEqual(mb[2], mt[2])
+                else:
+                    self.assertTrue(report.endswith(', too many to list '
+                                                    'here'))
+                    self.assertIsNone(mb[2])
+
+    # ---------------------------------------------- the holder, the reader
+
+    def test_the_holder_takes_the_text_of_a_relation_that_differs(self):
+        """_harness.table_test_fits: a+u against b, or a against b+u, is a
+        test text only of a chain whose relation differs; text before,
+        or the pair itself, never."""
+        fits = _harness.table_test_fits
+        for h0, h1, differs, want in (
+                (b'pu', b'q', True, True), (b'p', b'qu', True, True),
+                (b'pu', b'q', False, False), (b'p', b'qu', False, False),
+                (b'p', b'q', True, False), (b'up', b'q', True, False),
+                (b'p', b'uq', True, False), (b'pu', b'qu', False, True)):
+            with self.subTest(h0=h0, h1=h1, differs=differs):
+                self.assertEqual(fits(h0, h1, b'p', b'q', differs), want)
+
+    def test_the_reader_refuses_what_does_not_hang_together(self):
+        """parse_details: chains with no test text and no pairs told
+        apart, or listed otherwise than counted; parse_reasons: a reason
+        out of order, twice or in no words of the tool's."""
+        args = FindingKinds().changes()['letters only']
+        with unittest.mock.patch.object(
+                m, 'table_pair_changes', lambda o, *rest: (
+                    [['old', 0, 0, 'table 1', 'table 2', None]], [], 0)):
+            lines = m.describe_change(*args, None,
+                                      ('tables', None, None, None))[0]
+        at = next(i for i, x in enumerate(lines)
+                  if x.startswith('of the pairs told apart differently'))
+        told = next(i for i, x in enumerate(lines)
+                    if x.endswith('pair(s) told apart differently:'))
+        self.assertEqual(parse_details(lines)['no_text'], 1)
+        with self.assertRaisesRegex(ReportShapeError, '2 counted'):
+            parse_details(lines[:at]
+                          + [lines[at].replace('1 chain', '2 chain')]
+                          + lines[at + 1:])
+        with self.assertRaisesRegex(ReportShapeError, 'with no pairs'):
+            parse_details(lines[:told] + lines[at:])
+        both = 'on both machines, '
+        for text in (both + REASON_SAID['pieces'] + '; ' + both
+                     + REASON_SAID['backward'],
+                     both + REASON_SAID['pieces'] + '; ' + both
+                     + REASON_SAID['pieces'],
+                     both + 'a reason of its own'):
+            with self.subTest(text=text):
+                with self.assertRaises(ReportShapeError):
+                    parse_reasons(text)
 
 
 class TableReadAlike(unittest.TestCase):
@@ -20131,9 +20840,9 @@ class TableTurned(unittest.TestCase):
                 b'd': (bytes((F, F)), [[30], [50]]),
                 b's': (bytes((F, F)), [[90], [50]])}
         o, n = self.records(base, F, B)
-        self.assertTrue(any(self.decided(o, n, b'ab', b'cd', None)))
+        self.assertTrue(any(self.decided(o, n, b'ab', b'cd', None)[:2]))
         o, n = self.records(base, B, B)
-        self.assertEqual(self.decided(o, n, b'ab', b'cd', None), ([], [], []))
+        self.assertEqual(self.decided(o, n, b'ab', b'cd', None), ([], [], 0))
 
     def test_a_pair_of_unchanged_sequences(self):
         """a and g, both unchanged, told apart at level 1, read backward;
@@ -20143,10 +20852,10 @@ class TableTurned(unittest.TestCase):
                 b'g': (bytes((B, F)), [[30], [40]]),
                 b's': (bytes((F, F)), [[20], [50]])}
         o, n = self.records(base, F, B)
-        self.assertTrue(any(self.decided(o, n, b'a', b'g', {b's'})))
+        self.assertTrue(any(self.decided(o, n, b'a', b'g', {b's'})[:2]))
         o, n = self.records(base, B, B)
         self.assertEqual(self.decided(o, n, b'a', b'g', {b's'}),
-                         ([], [], []))
+                         ([], [], 0))
 
 
 class TableWitnessEachBeside(unittest.TestCase):
@@ -20468,12 +21177,15 @@ class TablePairsPrinted(Checks):
                                     for side, why in whys.items())])
         self.assertIn('could not be measured: de_DE.utf8', flat(s))
 
-    def test_pairs_read_otherwise_with_no_text(self):
-        """A pair table_pair_changes leaves read otherwise (stubbed: the
-        first two letters of de_DE.utf8's measured list next to each
-        other): its line in the report, its phrase in the summary and its
-        row in the characters file, each held to the data by held_main and
-        read back by the test readers, as one pair."""
+    def test_no_test_text_and_a_pair_not_decided(self):
+        """table_pair_changes stubbed: the first two letters of
+        de_DE.utf8's measured list next to each other, a chain told apart
+        differently with no test text; the next two, not decided, the
+        cap its reason; two pairs proven unchanged. Each line in the
+        report (the pair named, the characters file sent to), its phrase
+        in the summary and its rows in the characters file (the chain's
+        with no test, the pair's with its relation and reason), held to
+        the data by held_main and read back by the test readers."""
         old = {bytes([c]): [[i + 1]] for i, c in enumerate(b'abcdefg')}
         new = {k: [[v[0][0] + 1]] for k, v in old.items()}
         new[b'g'] = [[1]]
@@ -20481,20 +21193,44 @@ class TablePairsPrinted(Checks):
                  [read_tables(), packed_tables({'de_DE.utf8': new}),
                   file_changed()])
 
-        def otherwise(old_seq, new_seq, moves, old_tr, new_tr, strings,
-                      *rest):
+        def letters(old_seq, strings, i):
+            return all(b'a' <= strings[old_seq[k]] < b'\x80'
+                       for k in (i, i + 1))
+
+        named = []
+
+        def stub(old_seq, new_seq, moves, old_tr, new_tr, strings, *rest):
             i = next(i for i in range(len(old_seq) - 1)
-                     if b'a' <= strings[old_seq[i]] < b'\x80'
-                     and b'a' <= strings[old_seq[i + 1]] < b'\x80')
-            return [], [], [(old_seq[i], old_seq[i + 1])]
-        with unittest.mock.patch.object(m, 'table_pair_changes', otherwise):
+                     if letters(old_seq, strings, i))
+            j = next(j for j in range(i + 2, len(old_seq) - 1)
+                     if letters(old_seq, strings, j))
+            named.append([strings[old_seq[k]] for k in (i, i + 1, j, j + 1)])
+            return ([['old', i, i, 'table 1', 'table 2', None]],
+                    [(old_seq[j], old_seq[j + 1], [
+                        {'machine': 'both', 'reason': 'limit',
+                         'beside': False}], ['table 1', 'table 1'])], 2)
+        with unittest.mock.patch.object(m, 'table_pair_changes', stub):
             r, s, f = self.raw(*edits)
+        a, b, c, d = (ord(x) for x in named[0])
         pr, ps, pf = self.parsed
-        self.assertEqual(by_name(pr)['de_DE.utf8']['otherwise'], 1)
-        self.assertEqual(parse_brief(printed(ps['changes']['de_DE.utf8'][
-            'brief']))['otherwise'], 1)
-        self.assertEqual([x['otherwise'] for x in pf[('de_DE.utf8',)]
-                          if x['finding'] == 'not decided'], [True])
+        change = by_name(pr)['de_DE.utf8']
+        self.assertEqual(
+            (change['no_text'], change['no_text_pairs'], change['undecided'],
+             change['undecided_why'], change['filed']),
+            (1, [(a, b)], 1, 'tables', True))
+        brief = parse_brief(printed(ps['changes']['de_DE.utf8']['brief']))
+        self.assertEqual((brief['no_text'], brief['no_text_pairs'],
+                          brief['undecided'], brief['undecided_why']),
+                         (1, [(a, b)], 1, 'tables'))
+        rows = pf[('de_DE.utf8',)]
+        self.assertEqual(
+            [(x['chars'], x['relation'], x['reasons']) for x in rows
+             if x['finding'] == 'not decided'],
+            [([c, d], 'at level 1', [('both', 'limit', False)])])
+        self.assertEqual(
+            [(x['chars'], x['measured'], x['test']) for x in rows
+             if x['finding'] == 'told apart differently'],
+            [([a, b], MEASURED_TABLES, None)])
 
     def test_test_texts_are_named_as_the_notes_say(self):
         """A chain read from the sort tables is tested with two whole

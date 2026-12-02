@@ -5336,13 +5336,115 @@ RELATION_WORDS = {
 # both).
 SAME_WORDS = 'the same on both machines'
 AFTER_WORDS = 'but text beside them sorts them differently'
-# A pair told apart the same way on both machines that text beside it
-# may sort otherwise, for which no test text was found: table_pair_changes'
-# otherwise, whatever route put it there. The words name no route.
-READ_OTHERWISE = ('step 11 could not show from the two sort tables that '
-                  'text beside them sorts them alike on both machines, and '
-                  'no test text found sorts them differently')
+# The relations of a machine that compares bytes and of a table's first
+# level, which table_pair_changes reads as one relation (level 0 of both)
+# and table_state names apart.
+BYTES_AS_LEVEL_1 = ({'bytes', 'table 1'}, {'bytes start', 'table 1 start'})
 
+
+def same_relation(before, now):
+    """Whether two table_states, the old machine's and the new one's, are
+    one relation: the same state, or bytes against a table's level 1."""
+    return before == now or {before, now} in BYTES_AS_LEVEL_1
+
+
+def same_relation_words(before, now):
+    """The words of one relation (same_relation) in SAME_WORDS'
+    parentheses: the state's, or each machine's where table_state names
+    them apart."""
+    if before == now:
+        return RELATION_WORDS[now]
+    return (f'on the old machine {RELATION_WORDS[before]}; on the new '
+            f'machine {RELATION_WORDS[now]}')
+# A pair read the same on both machines that text beside it may sort
+# otherwise, for which no test text was found (table_pair_changes'
+# undecided), whatever route put it there. The words name no route: each
+# pair's reasons (REASON_WORDS) say why.
+NOT_DECIDED = ('step 11 could not show from the two sort tables that '
+               'text beside them sorts them alike on both machines, and '
+               'no test text found sorts them differently')
+# Why a pair read from the sort tables is not decided (ExactDecision): a
+# code written where the decision gives up, the machine whose table gives
+# the reason ('old', 'new', or 'none' where the reason is no one
+# machine's), and whether it is a reason of the pair with text beside it
+# that the decision derived (a join), at any depth.
+Reason = collections.namedtuple('Reason', 'machine code beside')
+# The one list of reason codes, in the order the characters file gives
+# them (report_data reads its keys), and the words it prints. A code
+# ending in ' tie' is its namesake's reason for a derived pair that ties
+# on both machines, which no level tells apart.
+REASON_WORDS = {
+    'backward': 'a piece of one of the two is compared backward at a level '
+                'up to the one that tells them apart',
+    'backward tie': 'a piece of one of the two is compared backward at a '
+                    'level',
+    'ends': 'the two end with a different number of pieces that weigh '
+            'nothing at a level that decides how text after them is read',
+    'position mixed': 'a level up to the one that tells them apart '
+                      'compares some pieces by position and others not',
+    'position mixed tie': 'a level compares some pieces by position and '
+                          'others not',
+    'position': 'the level that tells them apart is compared by position',
+    'pieces': 'the two are read as pieces that differ in number or in '
+              'how a level reads them, or a piece of them is compared '
+              'backward at the level that tells them apart',
+    'table backward': 'a sort table compares pieces backward at the level '
+                      'that tells them apart, and the two tables differ in '
+                      'their pieces or in how that level reads them',
+    'element witness': "the decision's model found pieces after them that "
+                       'would sort them differently, but the text made of '
+                       'them, compared whole, does not show it, or a sort '
+                       'table cannot read it',
+    'joins': 'text before or after them joins one of them into one '
+             'sequence',
+    'cycle': 'text beside them leads back to the same pair',
+    'limit': 'deciding it reached one of step 11\'s limits',
+    'automaton': 'the reading of text after them could not settle it',
+    'unread': 'a sort table cannot read a text the decision needs',
+    'witness': "the decision's test text sorts the same on both machines",
+    'derived': 'they are told apart differently',
+}
+REASON_MACHINES = ('both', 'old', 'new', 'none')
+
+
+def reason_data(reasons):
+    """[{'machine', 'reason', 'beside'}] of a pair the decision left
+    undecided (REASONS, its Reasons): one per code and beside, the
+    machines joined (old and new: 'both'), in REASON_WORDS' order, the
+    pair's own before those of a pair derived from it. No reasons, or a
+    code or machine outside the lists, raises."""
+    if not reasons:
+        raise LookupError('a pair not decided with no reason')
+    got = {}
+    for r in reasons:
+        if not isinstance(r, Reason) or r.code not in REASON_WORDS or \
+                r.machine not in ('old', 'new', 'none') or \
+                not isinstance(r.beside, bool):
+            raise LookupError(f'not a reason: {r!r}')
+        got.setdefault((r.beside, r.code), set()).add(r.machine)
+    out = []
+    for beside in (False, True):
+        for code in REASON_WORDS:
+            ms = got.get((beside, code))
+            if ms:
+                m = ('both' if {'old', 'new'} <= ms else
+                     'old' if 'old' in ms else 'new' if 'new' in ms
+                     else 'none')
+                out.append({'machine': m, 'reason': code,
+                            'beside': beside})
+    return out
+
+
+def reason_text(rs):
+    """The words of reason_data's RS, as the characters file prints
+    them."""
+    return '; '.join(
+        ('on both machines, ' if r['machine'] == 'both' else
+         '' if r['machine'] == 'none' else
+         f'on the {r["machine"]} machine, ')
+        + ('for the pair with that text beside it, ' if r['beside'] else '')
+        + REASON_WORDS[r['reason']]
+        for r in rs)
 
 def relation_state(rel, levels):
     """How two strings are told apart, over the levels compared, as one of
@@ -5492,7 +5594,7 @@ def locale_findings(old, new, o, n, naming, tables=None, route=None):
     unfit = tables if isinstance(tables, TableUnfit) else None
     if isinstance(tables, tuple):
         try:
-            changes, undecided, otherwise = table_pair_changes(
+            changes, undecided, proven = table_pair_changes(
                 old_seq, new_seq, moves, tables[1], tables[2], strings[0],
                 o['codeset'], tables[3],
                 unpacked(old, 'pair', o['pairs'], probes=o['probes']),
@@ -5503,9 +5605,8 @@ def locale_findings(old, new, o, n, naming, tables=None, route=None):
             if route is not None:
                 route.append('tables')
             return found + table_findings(
-                changes, undecided, otherwise, old_seq, new_seq, moves,
-                moved,
-                None if same_order else kept, naming)
+                changes, undecided, proven, old_seq, new_seq, moves,
+                moved, None if same_order else kept, naming)
     if unfit is not None and unfit.key != 'code':
         found.append(('not from tables', {
             'unfit': unfit, 'text': table_unfit_text(unfit, naming),
@@ -5572,11 +5673,12 @@ def locale_findings(old, new, o, n, naming, tables=None, route=None):
     return found
 
 
-def table_findings(changes, undecided, otherwise, old_seq, new_seq, moves,
+def table_findings(changes, undecided, proven, old_seq, new_seq, moves,
                    moved, kept, naming):
-    """locale_findings' told apart, did not move, undecided and read
-    otherwise of pairs read from the sort tables (table_pair_changes'
-    runs, undecided and otherwise)."""
+    """locale_findings' told apart, did not move, no test text, undecided
+    and proven of pairs read from the sort tables (table_pair_changes'
+    runs, undecided and proven). No test text: the first pair of each
+    chain told apart differently that no test text shows."""
     found = []
     count = sum(r[2] - r[1] + 1 for r in changes)
     if count:
@@ -5616,12 +5718,20 @@ def table_findings(changes, undecided, otherwise, old_seq, new_seq, moves,
                 found.append(('did not move', {'still': still,
                                                'runs': naming.runs(still),
                                                'naming': naming}))
+        bare = [(seq[first], seq[first + 1])
+                for side, first, last, before, now, w in changes
+                if w is None
+                for seq in [new_seq if side == 'new' else old_seq]]
+        if bare:
+            found.append(('no test text', {'pairs': bare, 'naming': naming}))
     if undecided:
-        found.append(('undecided', {'pairs': undecided, 'naming': naming,
-                                    'table': True}))
-    if otherwise:
-        found.append(('read otherwise', {'pairs': otherwise,
-                                         'naming': naming}))
+        found.append(('undecided', {
+            'pairs': [(a, b) for a, b, r, rel in undecided],
+            'naming': naming, 'table': True,
+            'reasons': [r for a, b, r, rel in undecided],
+            'relations': [rel for a, b, r, rel in undecided]}))
+    if proven:
+        found.append(('proven', {'count': proven}))
     return found
 
 
@@ -5631,10 +5741,11 @@ def change_data(found, naming, probes):
     read (the strings are named through NAMING). Moved, reversed and did
     not move get how many strings each holds, of them characters and other
     strings (Names.other), and their runs; undecided its pairs and why (the
-    measurement cannot decide them, or each is the beginning of the other
-    on both sort tables); read otherwise its pairs; each string as
-    string_token names it, and moved and did not move how the report
-    lists them (LIST_LIMIT). Not from tables gets why the pairs were not
+    measurement cannot decide them, or the sort tables cannot: then each
+    pair's reasons, reason_data's, and both machines' relations,
+    table_state's); no test text its pairs; proven how many pairs; each
+    string as string_token names it, and moved and did not move how the
+    report lists them (LIST_LIMIT). Not from tables gets why the pairs were not
     read from the sort tables (its TableUnfit's key) and the words its
     line prints. Probes changed gets each machine's probe pairs
     (probe_data); left out the levels compared and those left out; told
@@ -5676,8 +5787,15 @@ def change_data(found, naming, probes):
         elif kind == 'undecided':
             x = {'kind': kind, 'count': len(d['pairs']),
                  'pairs': runs(d['pairs']),
-                 'why': 'start on both' if d.get('table') else 'measured'}
-        elif kind == 'read otherwise':
+                 'why': 'tables' if d.get('table') else 'measured'}
+            if d.get('table'):
+                x['reasons'] = d['reasons']
+                x['relations'] = d['relations']
+        elif kind == 'proven':
+            x = {'kind': kind,
+                 'alike_with_the_same_text_before_and_after_both':
+                 d['count']}
+        elif kind == 'no test text':
             x = {'kind': kind, 'count': len(d['pairs']),
                  'pairs': runs(d['pairs'])}
         elif kind == 'not from tables':
@@ -5742,12 +5860,13 @@ def names_bytes(found, naming, probes):
     11's findings, worked out from them, never from the printing. Every
     string the outputs name or count: what moved and the string each run is
     tested against, what sorts differently, what did not move, the pairs
-    no measurement or sort table decides and those read otherwise, every
-    string of a chain of neighbours told apart differently and its test:
-    the two strings of the probe pair test_level takes or, read from the
-    sort tables, a test text that cannot be read as characters
-    (Naming.text_of), the strings the line of pairs not read from the
-    tables names (unfit_strings), and the probe pairs that changed.
+    no measurement or sort table decides, every string of a chain of
+    neighbours told apart differently and its test: the two strings of
+    the probe pair test_level takes or, read from the sort tables, a test
+    text that cannot be read as characters (Naming.text_of), the first
+    pair of each chain no test text shows, the strings the line of pairs
+    not read from the tables names (unfit_strings), and the probe pairs
+    that changed.
     describe_change checks that the printing named no such string this
     misses."""
     names = naming.names
@@ -5767,7 +5886,7 @@ def names_bytes(found, naming, probes):
         elif kind == 'did not move':
             if any(other[e] for e in d['still']):
                 return True
-        elif kind in ('undecided', 'read otherwise'):
+        elif kind in ('undecided', 'no test text'):
             if any(other[a] or other[b] for a, b in d['pairs']):
                 return True
         elif kind == 'probes changed':
@@ -5794,7 +5913,7 @@ def names_bytes(found, naming, probes):
                 got = test_level(before, now, probes, d['levels'])
                 if got is not None and (not_char(got[0]) or not_char(got[1])):
                     return True
-        elif kind != 'left out':
+        elif kind not in ('left out', 'proven'):
             raise LookupError(f'no rule for the strings of kind {kind!r}')
     return False
 
@@ -5946,8 +6065,10 @@ def told_apart_lines(d):
                for line in report_lines(
                 f'{nm.short(a).replace(" ", chr(0))} and '
                 f'{nm.short(b).replace(" ", chr(0))}: '
-                + (f'{SAME_WORDS} ({RELATION_WORDS[p["now"]]}), {AFTER_WORDS}'
-                   if p['before'] == p['now'] else
+                + (f'{SAME_WORDS} '
+                   f'({same_relation_words(p["before"], p["now"])}), '
+                   f'{AFTER_WORDS}'
+                   if same_relation(p['before'], p['now']) else
                    f'before {RELATION_WORDS[p["before"]]}, now '
                    f'{RELATION_WORDS[p["now"]]}'), '  ')])
 
@@ -5976,8 +6097,10 @@ def told_apart_rows(d):
     for (runs, b_, n_, t, tb, s_), c in zip(d['chains'], d['data']['chains']):
         tested = c['test']['state'] == 'pair'
         rows.append(('told apart differently', nm.runs_text(runs),
-                     (f'{SAME_WORDS} ({RELATION_WORDS[c["now"]]}), '
-                      f'{AFTER_WORDS}' if c['before'] == c['now'] else
+                     (f'{SAME_WORDS} '
+                      f'({same_relation_words(c["before"], c["now"])}), '
+                      f'{AFTER_WORDS}'
+                      if same_relation(c['before'], c['now']) else
                       f'{RELATION_WORDS[c["before"]]} -> '
                       f'{RELATION_WORDS[c["now"]]}'),
                      ' / '.join(t[:2]) if tested else '-',
@@ -6002,8 +6125,7 @@ def told_apart_sql(d):
             tests.append(('test',) + tb + ('table' if d.get('table')
                                             else side,))
     if none:
-        tests.append(('untested', none, 'chain(s) of neighbours told apart '
-                      'differently for which no test text was found'
+        tests.append(('untested', none, NO_TEST_TEXT
                       if d.get('table') else
                       'chain(s) of neighbours told apart '
                       'differently at no level a measured pair compares'))
@@ -6040,11 +6162,11 @@ def still_sql(d):
 
 def undecided_lines(d):
     if d.get('table'):
-        return report_lines(f'{d["data"]["count"]:,} more pair(s) may be '
-                            'told apart differently once text follows them: '
-                            'on both machines one sorts as the beginning of '
-                            'the other, and no test text found sorts them '
-                            'differently', '')
+        # Each pair's reasons are its row's how in the characters file.
+        return report_lines(f'{d["data"]["count"]:,} more pair(s) not '
+                            f'decided: {NOT_DECIDED}'
+                            + ("; the characters file gives each pair's "
+                               'reason' if d['filed'] else ''), '')
     return report_lines(f'{d["data"]["count"]:,} more pair(s) may be told '
                         'apart differently; what was measured cannot '
                         'decide', '')
@@ -6062,8 +6184,25 @@ def undecided_rows(d):
     nm = d['naming']
     # Two strings, by ", " as a chain of them is: "U+x U+y" is one string
     # of several characters (SEVERAL_CHARACTERS).
-    return [('not decided', f'{nm.token(x)}, {nm.token(y)}', '-', '-', '-', '-', '-')
-            for x, y in d['pairs']]
+    if not d.get('table'):
+        return [('not decided', f'{nm.token(x)}, {nm.token(y)}',
+                 'what was measured cannot decide', '-', '-', '-', '-')
+                for x, y in d['pairs']]
+    return [('not decided', f'{nm.token(x)}, {nm.token(y)}',
+             f'{undecided_relation(rel)}; not decided: {reason_text(r)}',
+             '-', '-', '-', '-')
+            for (x, y), r, rel in zip(d['pairs'], d['reasons'],
+                                      d['relations'])]
+
+
+def undecided_relation(rel):
+    """The words of the relation of a pair not decided, REL its
+    table_state on the old and the new machine. A pair is undecided only
+    where both machines read it alike (table_pair_changes), one relation
+    (same_relation); any other two raise."""
+    if same_relation(*rel):
+        return f'{SAME_WORDS} ({same_relation_words(*rel)})'
+    raise LookupError(f'a pair not decided read {rel[0]!r} and {rel[1]!r}')
 
 
 def undecided_sql(d):
@@ -6074,28 +6213,58 @@ def undecided_sql(d):
              'measurement cannot decide')]
 
 
-def otherwise_lines(d):
-    return report_lines(f'{d["data"]["count"]:,} more pair(s) may be '
-                        'told apart differently once text goes with them: '
-                        + READ_OTHERWISE, '')
+# The chains told apart differently, read from the sort tables, that no
+# test text shows (table_findings' no test text): the words the SQL files
+# write of them too (told_apart_sql).
+NO_TEST_TEXT = ('chain(s) of neighbours told apart differently for which '
+                'no test text was found')
 
 
-def otherwise_brief(d):
-    return [f'{d["data"]["count"]:,} more pair(s) that text beside them '
-            'may sort otherwise, not decided']
+def no_test_text_words(d, listed):
+    """The sentence of no test text, the pairs (the first of each chain)
+    where LISTED and there are at most LIST_LIMIT."""
+    nm, n = d['naming'], d['data']['count']
+    head = (f'of the pairs told apart differently, {n:,} {NO_TEST_TEXT}')
+    if n > LIST_LIMIT:
+        return head + (', too many to list here' if listed else '')
+    return head + ', each named by its first pair: ' + ', '.join(
+        f'{nm.short(a).replace(" ", chr(0))} and '
+        f'{nm.short(b).replace(" ", chr(0))}' for a, b in d['pairs'])
 
 
-def otherwise_rows(d):
-    nm = d['naming']
-    return [('not decided', f'{nm.token(x)}, {nm.token(y)}',
-             'text may sort otherwise', '-', '-', '-', '-')
-            for x, y in d['pairs']]
+def no_test_text_lines(d):
+    return report_lines(no_test_text_words(d, True), '')
 
 
-def otherwise_sql(d):
-    return [('untested', len(d['pairs']), 'pair(s) of neighbours that '
-             'text beside them may sort otherwise, which no test text was '
-             'found to show')]
+def no_test_text_brief(d):
+    return [no_test_text_words(d, False)]
+
+
+def no_test_text_rows(d):
+    # Their rows are the told-apart rows with no test ('-').
+    return []
+
+
+def no_test_text_sql(d):
+    # told_apart_sql counts them, in the words of NO_TEST_TEXT.
+    return []
+
+
+def proven_lines(d):
+    # The count is in the data alone (change_data).
+    return []
+
+
+def proven_brief(d):
+    return []
+
+
+def proven_rows(d):
+    return []
+
+
+def proven_sql(d):
+    return []
 
 
 def unfit_lines(d):
@@ -6126,10 +6295,11 @@ LOCALE_KINDS = {
     'told apart': (told_apart_lines, told_apart_brief, told_apart_rows,
                    told_apart_sql),
     'did not move': (still_lines, still_brief, still_rows, still_sql),
+    'no test text': (no_test_text_lines, no_test_text_brief,
+                     no_test_text_rows, no_test_text_sql),
     'undecided': (undecided_lines, undecided_brief, undecided_rows,
                   undecided_sql),
-    'read otherwise': (otherwise_lines, otherwise_brief, otherwise_rows,
-                       otherwise_sql),
+    'proven': (proven_lines, proven_brief, proven_rows, proven_sql),
 }
 REPORT, SUMMARY, FILE, SQL = 0, 1, 2, 3
 
@@ -6143,7 +6313,7 @@ def printer(table, kind, part):
 
 
 def describe_change(old, new, o, n, charmaps=None, tables=None,
-                    route=None):
+                    route=None, filed=False):
     """(lines, phrase, rows, others, sql, data): what changed between two
     measurements of a locale, drawn from its findings for the report, the
     summary and the characters file, in which nothing is cut short; whether
@@ -6154,10 +6324,14 @@ def describe_change(old, new, o, n, charmaps=None, tables=None,
     encoding, the one a database made there holds, with the old machine's
     charmaps (CHARMAPS, a MachineCharmaps, or None). TABLES: table_gate's
     answer for the locale's group, ROUTE what locale_findings says of
-    it."""
+    it; FILED, whether a characters file is written (--characters-to),
+    where the report says what it gives."""
     naming = Naming(names_for(strings_of(old, o['corpus'])[0], o['codeset'],
                               charmap_table(charmaps, o['codeset'])))
     found = locale_findings(old, new, o, n, naming, tables, route)
+    for kind, d in found:
+        if kind == 'undecided':
+            d['filed'] = filed
     data = change_data(found, naming, o['probes'])
     others = names_bytes(found, naming, o['probes'])
     lines, brief, rows, sql = [], [], [], []
@@ -10243,8 +10417,11 @@ class TableKeys:
 # where a test text sorts it differently (table_witness's list, the
 # exact decision's, or the search's, table_search_witness), unchanged
 # where the exact decision proves it so (table_decided_witness,
-# table_guarded_witness), and otherwise undecided (one the beginning of
-# the other) or read otherwise. Where a locale's table was not compared
+# table_guarded_witness), and otherwise undecided, with the decision's
+# reasons (REASON_WORDS). A pair read differently with no test text of
+# table_witness's is tried with table_pair_text's; one with none is
+# still told apart differently, named apart as having no test text.
+# Where a locale's table was not compared
 # or its record cannot be had, its locales use more than one table on a
 # machine, a reading contradicts what the machine measured, or a string
 # is not made of a record's sequences, the group's pairs are compared as
@@ -11220,12 +11397,13 @@ def _exact_els(m, u):
 
 
 def exact_c1(g, x, y, L, tie=False):
-    """The failures of: every element of x and y read forward at every
-    level up to L on both machines; and where a level k <= L holds
-    backward elements in either table (a run in the text after is re-read
-    from where get_next_seq's call began, before the pair's last
-    weightless elements), or k < L is read by position, x and y end with
-    the same number of elements weighing nothing at k."""
+    """The failures of, as Reasons: every element of x and y read forward
+    at every level up to L on both machines ('backward', in a TIE
+    'backward tie'); and where a level k <= L holds backward elements in
+    either table (a run in the text after is re-read from where
+    get_next_seq's call began, before the pair's last weightless
+    elements), or k < L is read by position, x and y end with the same
+    number of elements weighing nothing at k ('ends')."""
     why = []
     for name, m in (('old', g.o), ('new', g.n)):
         if m.bytes_only:
@@ -11234,8 +11412,8 @@ def exact_c1(g, x, y, L, tie=False):
         for t in (x, y):
             if any(m.bit(e, k) & 2 for e in m.segment(t)
                    for k in range(top + 1)):
-                why.append(f'{name}: an element of the pair is read backward '
-                           'at a level up to the deciding one')
+                why.append(Reason(name, 'backward tie' if tie else 'backward',
+                                  False))
                 break
     levels = set()
     for i in (0, 1):
@@ -11248,9 +11426,7 @@ def exact_c1(g, x, y, L, tie=False):
             if k >= m.nrules:
                 continue
             if _exact_tail_zero(m, x, k) != _exact_tail_zero(m, y, k):
-                why.append(f'{name}: level {k + 1}: the pair ends with a '
-                           'different number of elements weighing nothing '
-                           'there')
+                why.append(Reason(name, 'ends', False))
     return why
 
 
@@ -11263,42 +11439,39 @@ def _exact_tail_zero(m, t, k):
     return ('nothing', n)
 
 
-def exact_pos_guard(g, L):
+def exact_pos_guard(g, L, tie=False):
+    """As Reasons, the machines on which the position bit differs between
+    rules at a level up to L ('position mixed', in a TIE 'position mixed
+    tie')."""
     why = []
     for name, uni in (('old', g.posuni[0]), ('new', g.posuni[1])):
         if not all(uni[:L + 1]):
-            why.append(f'{name}: position differs between rules at a level '
-                       'up to the deciding one')
+            why.append(Reason(name, 'position mixed tie' if tie
+                              else 'position mixed', False))
     return why
 
 
 def exact_pairwise(g, x, y, L):
-    """The failures of: on each machine the same number of elements, each
-    pair with the same direction and position bits at every level up to L
-    and the same weights before L, read forward at L."""
+    """The failures of, as Reasons ('pieces', one per machine): on each
+    machine the same number of elements, each pair with the same
+    direction and position bits at every level up to L and the same
+    weights before L, read forward at L."""
     why = []
     for name, m in (('old', g.o), ('new', g.n)):
         if m.bytes_only:
             continue
         sx, sy = m.segment(x), m.segment(y)
         if len(sx) != len(sy):
-            why.append(f'{name}: the two strings are a different number of '
-                       'elements')
+            why.append(Reason(name, 'pieces', False))
             continue
         for ex, ey in zip(sx, sy):
             (bx, wx), (by, wy) = m.map[ex], m.map[ey]
-            for k in range(L):
-                if (bx[k] & 6) != (by[k] & 6) or wx[k] != wy[k]:
-                    why.append(f'{name}: an element of x and of y differ '
-                               'before L')
-                    break
-            if (bx[L] & 6) != (by[L] & 6):
-                why.append(f'{name}: an element of x and of y differ in bits '
-                           'at L')
-            if (bx[L] & 2) or (by[L] & 2):
-                why.append(f'{name}: an element of the pair is read backward '
-                           'at L')
-    return sorted(set(why))
+            if ((bx[L] & 6) != (by[L] & 6) or (bx[L] & 2) or (by[L] & 2)
+                    or any((bx[k] & 6) != (by[k] & 6) or wx[k] != wy[k]
+                           for k in range(L))):
+                why.append(Reason(name, 'pieces', False))
+                break
+    return why
 
 
 def exact_spans(m, a, b):
@@ -11749,17 +11922,17 @@ class ExactDecision:
         (x, y); ExactCostly while CHEAP where the decision would read the
         whole alphabet, or read a UTF-8 table by bytes. A 'changed' holds a
         witness p+x+s against p+y+s checked whole on both machines; one
-        that does not hold, or that a table cannot read, is 'undecided'
-        with the reason."""
+        that does not hold, or that a table cannot read, is 'undecided'.
+        An 'undecided' holds its 'reasons', a non-empty list of Reasons."""
         self.cheap = cheap
         try:
             g = self.group(x, y)
             self.memo.clear()
             try:
                 v, d = self._decide(g, x, y, 0, False)
-            except TableUnread as e:
+            except TableUnread:
                 return 'undecided', {'reasons': [
-                    'a table cannot read the text ' + e.text.hex()]}
+                    Reason('none', 'unread', False)]}
         finally:
             self.cheap = False
         if v == 'changed':
@@ -11769,12 +11942,12 @@ class ExactDecision:
                 so, sn = self.old_tr.pg_sign(a, b), self.new_tr.pg_sign(a, b)
             except TableUnread:
                 return 'undecided', {'reasons': [
-                    'a table cannot read the witness ' + a.hex() + ' / '
-                    + b.hex()]}
+                    Reason('none', 'unread', False)]}
             if so == sn:
                 return 'undecided', {'reasons': [
-                    'the witness ' + a.hex() + ' / ' + b.hex()
-                    + ' sorts the same on both machines']}
+                    Reason('none', 'witness', False)]}
+        elif v == 'undecided' and not d.get('reasons'):
+            raise LookupError('a pair not decided with no reason')
         return v, d
 
     def _decide(self, g, x, y, depth, head_fixed):
@@ -11782,20 +11955,32 @@ class ExactDecision:
         if key in self.memo:
             return self.memo[key]
         if len(self.memo) > EXACT_MAX_SUB:
-            return 'undecided', {'reasons': [
-                'more than %d pairs derived from joins' % EXACT_MAX_SUB]}
+            # More than EXACT_MAX_SUB pairs derived from joins.
+            return 'undecided', {'reasons': [Reason('none', 'limit', False)]}
+        # Where a join leads back to this pair while it is decided.
         self.memo[key] = ('undecided', {'reasons': [
-            'a join leads back to the same pair']})
+            Reason('none', 'cycle', False)]})
         self.memo[key] = got = self._decide_one(g, x, y, depth, head_fixed)
         return got
 
+    @staticmethod
+    def _joined(d):
+        """The reasons of a pair a join leaves undecided because a pair
+        derived from it (D, its detail) is: 'joins', and the derived
+        pair's own, each as a reason beside the pair."""
+        inner = d.get('reasons')
+        if not inner:
+            raise LookupError('a derived pair not decided with no reason')
+        return [Reason('none', 'joins', False)] + [
+            r._replace(beside=True) for r in inner]
+
     def _decide_one(self, g, x, y, depth, head_fixed):
         if depth > EXACT_MAX_DEPTH:
-            return 'undecided', {'reasons': [
-                'joins deeper than %d' % EXACT_MAX_DEPTH]}
+            # Joins deeper than EXACT_MAX_DEPTH.
+            return 'undecided', {'reasons': [Reason('none', 'limit', False)]}
         rr = self.relation2(g, x, y)
         if rr is None:
-            return 'undecided', {'reasons': ['a table cannot read a text']}
+            return 'undecided', {'reasons': [Reason('none', 'unread', False)]}
         ro, rn = rr
         got = self.pg2(g.o, g.n, x, y)
         if got and got[0] != got[1]:
@@ -11803,7 +11988,7 @@ class ExactDecision:
                                'model': 'derived pair alone'}
         if ro != rn:
             return 'undecided', {'reasons': [
-                'derived pair told apart differently'], 'ro': ro, 'rn': rn}
+                Reason('none', 'derived', False)], 'ro': ro, 'rn': rn}
         L = ro[0]
         nsub = 0
         if not head_fixed:
@@ -11819,11 +12004,9 @@ class ExactDecision:
                     d['p'] = d.get('p', '') + B.hex()
                     return 'changed', d
                 if v != 'unchanged':
-                    return 'undecided', {'reasons': [
-                        'text before joins the pair (' + B.hex() + '): '
-                        + '; '.join(d.get('reasons', []))]}
+                    return 'undecided', {'reasons': self._joined(d)}
         top = L if L is not None else max(g.o.nrules, g.n.nrules) - 1
-        why = exact_pos_guard(g, top)
+        why = exact_pos_guard(g, top, tie=L is None)
         if why:
             return 'undecided', {'reasons': why}
         excl = exact_tails(g, x, y)
@@ -11835,13 +12018,11 @@ class ExactDecision:
                 d['s'] = u.hex() + d.get('s', '')
                 return 'changed', d
             if v != 'unchanged':
-                return 'undecided', {'reasons': [
-                    'the pair is read together with the text after ('
-                    + u.hex() + '): ' + '; '.join(d.get('reasons', []))]}
+                return 'undecided', {'reasons': self._joined(d)}
         why = exact_c1(g, x, y, top, tie=L is None)
         if L is None:
             if why:
-                return 'undecided', {'reasons': ['tie; ' + w for w in why]}
+                return 'undecided', {'reasons': why}
             return 'unchanged', {'model': 'tie', 'sub': nsub}
         if not ro[2]:
             if not why:
@@ -11849,13 +12030,13 @@ class ExactDecision:
             pw = exact_pairwise(g, x, y, L)
             if not pw:
                 return 'unchanged', {'model': 'B-pairwise', 'sub': nsub}
-            return 'undecided', {'reasons': sorted(set(why + pw))}
+            return 'undecided', {'reasons': why + pw}
         if why:
             return 'undecided', {'reasons': why}
         R = exact_remainders(g, x, y, ro, L)
         if R is None:
             return 'undecided', {'reasons': [
-                'the deciding level is read by position']}
+                Reason('none', 'position', False)]}
         Ro, Rn = R
         res = None
         if g.elem_ok(L):
@@ -11871,14 +12052,16 @@ class ExactDecision:
                                        'states': states}
         if L in g.backlevels[0] or L in g.backlevels[1]:
             if res == 'too many states':
+                # The element model reached EXACT_MAX_STATES states.
                 return 'undecided', {'reasons': [
-                    'the element model reached %d states'
-                    % EXACT_MAX_STATES]}
+                    Reason('none', 'limit', False)]}
+            # The deciding level has backward elements, and either the two
+            # tables differ in keys, direction or what weighs nothing there,
+            # or a witness of the element model could not be written as
+            # text.
             return 'undecided', {'reasons': [
-                'the deciding level has backward elements and the two tables '
-                'differ in keys, direction or what weighs nothing there (or '
-                'a witness of the element model could not be written as '
-                'text)']}
+                Reason('none', 'element witness' if res == 'witness'
+                       else 'table backward', False)]}
         elem = res
         res, states, extra = exact_automaton(self, g, x, y, Ro, Rn, L, excl)
         if res == 'proven':
@@ -11888,18 +12071,47 @@ class ExactDecision:
             p, s, got = extra
             return 'changed', {'p': p.hex(), 's': s.hex(), 'port': list(got),
                                'model': 'A-automaton', 'states': states}
-        why = ['automaton ' + res]
+        if res == 'too many states':
+            code = 'limit'
+        elif res == 'unsure' and 'unread units' in extra:
+            code = 'unread'
+        elif res == 'unsure':
+            code = 'automaton'
+        else:
+            raise LookupError(f'exact_automaton gave {res!r}')
+        why = [Reason('none', code, False)]
         if elem == 'too many states':
-            why.insert(0, 'the element model reached %d states'
-                       % EXACT_MAX_STATES)
+            why.insert(0, Reason('none', 'limit', False))
         return 'undecided', {'reasons': why, 'automaton': extra}
+
+
+class TableUndecided:
+    """What table_decided_witness and table_guarded_witness give for a
+    pair they do not decide: the decision's reasons (Reasons), never
+    none."""
+    __slots__ = ('reasons',)
+
+    def __init__(self, reasons):
+        if not reasons or not all(isinstance(r, Reason) for r in reasons):
+            raise ValueError(f'not decided with no reason: {reasons!r}')
+        self.reasons = tuple(reasons)
+
+
+def _undecided(dec, x, y, v, d):
+    """The search's witness for a pair the decision left undecided (V,
+    D), else TableUndecided with the decision's reasons."""
+    if v != 'undecided':
+        raise LookupError(f'a pair decided {v!r} sent to the search')
+    w = table_search_witness(dec, x, y)
+    return TableUndecided(d['reasons']) if w is None else w
 
 
 def table_decided_witness(dec, x, y, suffix_pairs):
     """For a pair (x, y) whose relation is the same on both machines and
     that table_pair_changes does not take as unchanged by itself: a witness
-    (a, b, old sign, new sign), TABLE_UNCHANGED, or None (not decided). The
-    texts are tried in table_witness's order (x+y against y+x, then
+    (a, b, old sign, new sign), TABLE_UNCHANGED, or TableUndecided (not
+    decided, with the decision's reasons). The texts are tried in
+    table_witness's order (x+y against y+x, then
     suffix_pairs[:TABLE_WITNESS_TRIES], the equal pairs first), less those
     a pair proven unchanged cannot change; the decision (DEC) runs first
     cheap, and where it would read the whole alphabet or read a UTF-8
@@ -11908,8 +12120,7 @@ def table_decided_witness(dec, x, y, suffix_pairs):
     the list is unchanged; a pair decided 'changed' with no witness of the
     list takes the decision's own, checked whole on both machines
     (ExactDecision.decide); any other takes the search's
-    (table_search_witness), or is not decided (None), and the decision's
-    reason is not kept."""
+    (table_search_witness), or is not decided."""
     old_tr, new_tr = dec.old_tr, dec.new_tr
     first = suffix_pairs[:TABLE_WITNESS_TRIES]
     try:
@@ -11936,14 +12147,14 @@ def table_decided_witness(dec, x, y, suffix_pairs):
         p, s = bytes.fromhex(d.get('p', '')), bytes.fromhex(d.get('s', ''))
         a, b = p + x + s, p + y + s
         return a, b, old_tr.pg_sign(a, b), new_tr.pg_sign(a, b)
-    return table_search_witness(dec, x, y)
+    return _undecided(dec, x, y, v, d)
 
 
 def table_guarded_witness(dec, x, y):
     """For a pair a shortcut of table_pair_changes would take as unchanged
     and its guard sends on: the decision and the search, not
     table_witness's list. A witness, as table_decided_witness gives one,
-    TABLE_UNCHANGED, or None."""
+    TABLE_UNCHANGED, or TableUndecided."""
     v, d = dec.decide(x, y, False)
     if v == 'unchanged':
         return TABLE_UNCHANGED
@@ -11951,7 +12162,7 @@ def table_guarded_witness(dec, x, y):
         p, s = bytes.fromhex(d.get('p', '')), bytes.fromhex(d.get('s', ''))
         a, b = p + x + s, p + y + s
         return a, b, dec.old_tr.pg_sign(a, b), dec.new_tr.pg_sign(a, b)
-    return table_search_witness(dec, x, y)
+    return _undecided(dec, x, y, v, d)
 
 
 # The search (table_search_witness): at most this many texts per pair, and
@@ -12069,6 +12280,30 @@ def table_search_witness(dec, x, y):
     return None
 
 
+def table_pair_text(dec, x, y):
+    """A witness (a, b, old sign, new sign) for a pair (x, y) whose
+    relation differs and for which table_witness finds none: x+u against
+    y, then x against y+u, u each unit of table_search_alphabet in its
+    order, at most TABLE_SEARCH_TEXTS texts, each compared whole on both
+    machines (pg_sign); a text a table cannot read is passed over. None
+    when none sorts differently: the chain is still told apart
+    differently, with no test text."""
+    n = 0
+    o, nw = dec.old_tr, dec.new_tr
+    for u in table_search_alphabet(dec):
+        for a, b in ((x + u, y), (x, y + u)):
+            n += 1
+            if n > TABLE_SEARCH_TEXTS:
+                return None
+            try:
+                so, sn = o.pg_sign(a, b, False), nw.pg_sign(a, b, False)
+            except TableUnread:
+                continue
+            if so != sn:
+                return a, b, so, sn
+    return None
+
+
 def table_state(rel, by_bytes=False):
     """The RELATION_WORDS key of one machine's relation (by_bytes: a machine
     that compares bytes)."""
@@ -12094,21 +12329,23 @@ def _tr_measured_ok(r, tie):
 def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
                        codeset, changed_seqs=None, old_told=None,
                        new_told=None):
-    """(runs, undecided, otherwise): the one place a pair of neighbours
-    (in either order) is decided from the two records. runs: [side,
-    first, last, before, now, witness] of the pairs whose relation
-    differs (witness: table_witness's, or the exact decision's or the
-    search's where the relation is the same; None for none), or whose
-    relation is the same and a witness was found; undecided: the pairs
-    one the beginning of the other on both machines, the same way, with
-    no witness; otherwise: the pairs whose relation is the same, neither
-    the beginning of the other, that glibc does not read alike on the two
-    machines (table_read_alike), that reach a level at which the two
-    records may read text beside them in different directions
-    (table_turned, table_turn_reaches), or that the guard of the two
-    shortcuts sends on (unsure), with no witness; of both, those the
-    exact decision does not prove unchanged and gives no witness for, nor
-    the search (table_decided_witness, table_guarded_witness). A pair
+    """(runs, undecided, proven): the one place a pair of neighbours (in
+    either order) is decided from the two records. runs: [side, first,
+    last, before, now, witness] of the pairs whose relation differs
+    (witness, of a chain's first pair: table_witness's, else
+    table_pair_text's, None for none), or whose relation is the same and
+    a witness was found (the exact decision's or the search's);
+    undecided: [(a, b, reasons, relations)] of the pairs whose relation
+    is the same, one the beginning of the other on both machines, or
+    neither and glibc does not read them alike on the two machines
+    (table_read_alike), or they reach a level at which the two records
+    may read text beside them in different directions (table_turned,
+    table_turn_reaches), or the guard of the two shortcuts sends them on
+    (unsure), that the exact decision does not prove unchanged and gives
+    no witness for, nor the search (table_decided_witness,
+    table_guarded_witness): reasons as reason_data gives them, relations
+    each machine's table_state; proven: how many pairs the decision
+    proved unchanged with no witness of table_witness's list. A pair
     whose relation is the same, neither the beginning of the other, read
     alike, reaching no such level and not sent on by the guard, is
     unchanged: said of the two strings whole, not of text beside them
@@ -12133,7 +12370,8 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
     is marked (table_marked)."""
     suffix_pairs = table_suffix_pairs(old_tr, new_tr, codeset, changed_seqs)
     dec = ExactDecision(old_tr, new_tr, codeset, changed_seqs)
-    runs, undecided, otherwise = [], [], []
+    runs, undecided = [], []
+    proven = [0]
     om, nm = old_tr.map, new_tr.map
     stable = (None if changed_seqs is None or old_tr.nrules == 0
               or new_tr.nrules == 0 else {})
@@ -12258,10 +12496,15 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
                 w = table_decided_witness(dec, strings[a], strings[b],
                                           suffix_pairs)
             if w is TABLE_UNCHANGED:
+                proven[0] += 1
                 return
-            if w is None:
-                (undecided if ro[2] else otherwise).append((a, b))
+            if isinstance(w, TableUndecided):
+                undecided.append((a, b, reason_data(w.reasons),
+                                  [table_state(ro, old_tr.nrules == 0),
+                                   table_state(rn, new_tr.nrules == 0)]))
                 return
+            if not (isinstance(w, tuple) and len(w) == 4):
+                raise LookupError(f'not a witness: {w!r}')
         else:
             # Held to what each machine measured, neither sign is +1 here:
             # a pair the other way round was skipped before it was read.
@@ -12277,6 +12520,8 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
                 # One test per chain, of its first pair, as before.
                 w = table_witness(old_tr, new_tr, strings[a], strings[b],
                                   suffix_pairs, ro, rn)
+                if w is None:
+                    w = table_pair_text(dec, strings[a], strings[b])
             runs.append([side, i, i, before, now, w])
 
     have = old_told is not None
@@ -12331,7 +12576,7 @@ def table_pair_changes(old_seq, new_seq, moves, old_tr, new_tr, strings,
         for tr in (old_tr, new_tr):
             tr.cache.clear()
             tr.layouts.clear()
-    return runs, undecided, otherwise
+    return runs, undecided, proven[0]
 
 
 def table_gate(old, new, names, naming, state):
@@ -13194,7 +13439,9 @@ COLUMN_WORDS = (
      "now say what glibc's converter does on the old and the new machine "
      'with what how names: turned back into bytes, not turned back, not '
      "read (that machine's converter does not read the character out of "
-     "such a database's bytes) or not measured."))
+     "such a database's bytes) or not measured."),
+    ('not decided', 'In a row not decided, how says why step 11 could not '
+     'decide the pair.'))
 
 
 def also_rows(names, pg_names, locales):
@@ -14368,7 +14615,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
             lines, brief, found, named, sql, data = describe_change(
                 old, new, o[names[0]], n[names[0]], machines[0],
                 table_gate(old, new, names, table_names, table_state),
-                route)
+                route, bool(characters_to))
         step11_named = named
         sort_table = {'state': 'no line'}
         if table:
