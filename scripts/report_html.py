@@ -7,15 +7,19 @@ changed.
 A summary, not a copy of the text: the counts at the top, the locales
 added and removed, the locales whose sort order changed (each group step
 11 found, with its characters drawn, what step 11 could not settle for it
-and whether an SQL file checks its order), what changed in the sort rules
+and whether an SQL file checks its order), the locales whose character
+rules (LC_CTYPE) changed (each group of them step 11 found, with its
+characters, bytes or byte sequences, and the cards of upper(), lower()
+and ILIKE), what changed in the sort rules
 of the locale sources (step 2: its totals and groups in the words it
 prints them), the other
 changes the run found, what the run did not verify, how it compared and
 how to confirm in PostgreSQL, each section open. Each warning of the
-text is on the page once, as its card: of class "not checked" under Not
+text is on the page once: as its card, of class "not checked" under Not
 verified, of class "change" in the section WARN_HOME gives its kind, or
-under "Other changes the run found". So that a check can hold the page
-to the data file
+under "Other changes the run found"; or, a warning of the character
+rules the LC_CTYPE section draws (CTYPE_DRAWN), as its group there. So
+that a check can hold the page to the data file
 (tests/_harness.report_page_held):
   - every word of the page but a section's <h2>, the <title> and the
     <style> is in exactly one part (data-part, part() below), and the
@@ -28,7 +32,9 @@ to the data file
     word of the file shown in the page's own words also carries the word
     (data-v); a name a map is keyed by carries the map (data-k);
   - a value the page works out of the file is marked data-d with its
-    rule, and so is when the page was written;
+    rule, and so is when the page was written, and the title of the
+    warning that the character rules were not compared (data-d="ctype
+    earlier format"), which the check takes from the data;
   - each group of values sits under a label (data-l, the label's words
     marked data-t), so the words beside a value can be held too;
   - a sentence the page says whole is marked data-f with its name;
@@ -41,7 +47,9 @@ to the data file
     measured)" where a locale is not known to be unchanged (step 11
     could not measure it, glibc refused it, or it is unchanged only as far
     as step 11 measured it) and step 11 found no group, and name each such
-    locale under the list, groups or none;
+    locale under the list, groups or none; the locales whose character
+    rules changed say "(none among the locales compared)" where something
+    of them was not compared (ctype_left);
   - a block the run did not do or could not know shows its state in
     capitals, with its reason where the data file gives one, never a 0 or
     an empty list. (A locale step 2 found new and could not spell is a
@@ -51,7 +59,8 @@ to the data file
     whole, rebuilt from that group's data; so are step 2's totals, what
     they count as not compared, each of its groups of locales whose rules
     differ and its entries not read (parts of kind s2:..., with their
-    place).
+    place), and each group of the locales whose character rules changed
+    (a part of kind ctype#<its place among step 11's warnings>).
 The page's <title> and its <h1> are the tool's name; under them, when
 the page was written (local time, with its offset from UTC), the one
 value of the page that is not in the data file, marked
@@ -78,6 +87,11 @@ esc = html.escape
 # explains a change and does not measure one (Pablo, 2026-11-29).
 CHANGED_TITLE = 'Locales that sort differently (measured on both machines)'
 RULES_TITLE = "Sort rule changes in glibc's locale files (likely cause, not measured)"
+# The section of the character rules (LC_CTYPE): which locales and which
+# characters, from step 11's data and its warnings (Pablo, 2026-11-29 and
+# 2026-12-02).
+CTYPE_TITLE = ('Locales whose character rules changed (LC_CTYPE, measured '
+               'on both machines)')
 
 
 def mark(path, value, tag='span', cls=''):
@@ -184,14 +198,62 @@ def card(path, w):
 
 # The section a warning of class "change" is shown in, as its card, by
 # its kind; any other kind of that class in "Other changes the run found"
-# ('other'), so that none is left off the page.
+# ('other'), so that none is left off the page; but those the LC_CTYPE
+# section draws as groups (CTYPE_DRAWN, below), which are no cards.
 WARN_HOME = {
     'not_on_new_machine': 'added',
     'glibc_refused': 'added',
     'collation_version_same': 'how',
     'c_utf8_differs': 'step2',
     'charmap_distro_buildable': 'step2',
+    'use_error_new': 'ctype',
+    'use_error_both': 'ctype',
+    'use_error_moved': 'ctype',
+    'use_error_any_db': 'ctype',
+    'use_error_one_side': 'ctype',
+    'use_error_partial': 'ctype',
+    'use_wrong_result': 'ctype',
+    'use_back_changed': 'ctype',
 }
+# The warnings of class "change" the LC_CTYPE section draws as a group of
+# its own (ctype_group), each with the data it is drawn from, instead of
+# their cards.
+CTYPE_DRAWN = ('ctype_characters_changed', 'ctype_bytes_changed',
+               'euc_characters_changed', 'euc_sequences_changed',
+               'utf8_changed')
+# The kinds of step 11's warnings about the character rules and about
+# upper(), lower() and ILIKE, by how their names start, and the one on a
+# database of another encoding: one of class "not checked" among them
+# leaves something of this section not compared (ctype_left).
+CTYPE_FAMILY = ('ctype_', 'euc_', 'utf8_', 'use_')
+CTYPE_FAMILY_ALSO = ('other_encoding',)
+
+
+def ctype_left_where(r):
+    """Where the page says what of the LC_CTYPE section was not compared,
+    read from the data: 'Not verified' for a locale step 11 gives the
+    line 'not checked' in its character rules or a warning of step 11 of
+    class "not checked" of the family (CTYPE_FAMILY, CTYPE_FAMILY_ALSO);
+    'Locales added and removed' for a locale glibc refused (its card is
+    there, WARN_HOME); [] where nothing was left."""
+    lines = r['step11']['checks']['ctype'].get('lines', {})
+    out = []
+    if 'not checked' in lines.values() or any(
+            w['class'] == 'not checked' and (
+                w['kind'].startswith(CTYPE_FAMILY)
+                or w['kind'] in CTYPE_FAMILY_ALSO)
+            for w in r['warnings']['step11']['items']):
+        out.append('Not verified')
+    if 'refused' in lines.values():
+        out.append('Locales added and removed')
+    return out
+
+
+def ctype_left(r):
+    """Whether something of the LC_CTYPE section was not compared
+    (ctype_left_where): the section's empty list is then empty only among
+    the locales compared."""
+    return bool(ctype_left_where(r))
 
 
 def homed(r, home):
@@ -199,6 +261,7 @@ def homed(r, home):
     in step order, each once."""
     return ''.join(card(p, w) for p, w in items(r)
                    if w['class'] == 'change'
+                   and w['kind'] not in CTYPE_DRAWN
                    and WARN_HOME.get(w['kind'], 'other') == home)
 
 
@@ -213,6 +276,7 @@ COVERED_BY = {
     'compared/collation_version': ('collation_version_unknown',),
     'compared/note:fallback': ('machine_falls_back_to_tags',),
     'step11/verdicts': ('not_measured',),
+    'step11/checks/ctype': ('ctype_earlier_format',),
     'step2/removed/source': ('sides_read_as_tags',),
     "step2/removed/source:tags, because of a machine's file": (
         'machine_falls_back_to_tags',),
@@ -235,6 +299,10 @@ RECORD_WORDS = {
     'step11/findings': 'Which locales sort differently (step 11)',
     'step11/characters': "Step 11's file of every character found",
     'step11/sql': "Step 11's SQL files",
+    'step11/checks': "Step 11's checks of the character rules, of upper(), "
+                     'lower() and ILIKE, and of each machine',
+    'step11/checks/ctype': 'Which character rules (LC_CTYPE) changed '
+                           '(step 11)',
     'step2/removed': "Step 2's list of the locale files gone",
     'step2/rules': "Step 2's sort rules of the locale sources",
     'step2/rules/differ': 'The characters of the changed rules of',
@@ -274,9 +342,13 @@ def nd_records(r):
     out = []
     s11, s2, c = r['step11'], r['step2'], r['compared']
     if s11['state'] == 'reported':
-        for k in ('counts', 'findings', 'characters', 'sql'):
+        for k in ('counts', 'findings', 'characters', 'sql', 'checks'):
             if s11[k]['state'] != 'reported':
                 out.append((f'step11/{k}', s11[k]['state']))
+        if s11['checks']['state'] == 'reported' and \
+                s11['checks']['ctype']['state'] != 'compared':
+            out.append(('step11/checks/ctype',
+                        s11['checks']['ctype']['state']))
     if s11['state'] == 'reported':
         for k, v in s11['verdicts'].items():
             if v['verdict'] == 'unmeasured':
@@ -1504,7 +1576,7 @@ def changed_order(r):
             'changed not run', 'Only the measurements of the '
                          'two machines show which locales sort differently. '
                          "The sort rule changes in glibc's locale files are "
-                         'in the next section.', 'p', 'hint')))
+                         'under their own heading below.', 'p', 'hint')))
     elif s11['findings']['state'] != 'reported':
         fi = s11['findings']
         out.append(part('changed:nd:step11/findings', not_done(
@@ -1542,6 +1614,230 @@ def changed_order(r):
         out += [group_html(r, i, g)
                 for i, g in enumerate(s11['findings']['groups'])]
         out.append(unmeasured_line(r) + refused_line(r) + far_line(r))
+    out.append('</div></details>')
+    return ''.join(out)
+
+
+def ctype_rows(rows):
+    """Each character the old machine already classified, drawn with its
+    name, and its change in step 11's words."""
+    return ('<ul class="plain">' + ''.join(
+        f'<li>{cell(x["character"], True)}: {esc(x["change"])}</li>'
+        for x in rows) + '</ul>')
+
+
+def ctype_chars(r, changes, classified, named):
+    """The characters of a group of character rules: those the old machine
+    already classified (CLASSIFIED, the warning's own list), then the
+    others, as letters, punctuation and any other, each list drawn as the
+    page draws a group's characters (drawn); no heading over nothing."""
+    out = []
+    if classified:
+        out.append(f'<h4>Rules changed: {len(classified):,} character(s) '
+                   'the old machine already classified</h4>'
+                   + ctype_rows(classified))
+    kinds = {'letters': [], 'punctuation': [], 'other': []}
+    for x in changes:
+        if x['classified']:
+            continue
+        new = x.get('classes', {}).get('new', [])
+        k = ('letters' if 'alpha' in new else
+             'punctuation' if 'punct' in new else 'other')
+        kinds[k] += x['chars']
+    n = sum(len(v) for v in kinds.values())
+    if n:
+        said = [f'{len(v):,} now {k}' for k, v in kinds.items() if v]
+        out.append(f'<h4>New: {n:,} character(s) the old machine did not '
+                   'classify</h4><p class="hint">' + ', '.join(said)
+                   + '.</p>')
+        for k, v in kinds.items():
+            if v:
+                out.append(f'<p class="hint">{k[0].upper() + k[1:]}:</p>'
+                           + drawn(r, [(c, c) for c in v], len(v), named))
+    return ''.join(out)
+
+
+def ctype_names(n, names):
+    """The locales of a group, folded: each by its name."""
+    return (f'<details class="sub"><summary>The {n:,} locale(s)</summary>'
+            '<ul class="names">'
+            + ''.join(f'<li>{esc(x)}</li>' for x in names) + '</ul></details>')
+
+
+def ctype_by_encoding(groups):
+    """The locales of a group of EUC, folded: by encoding."""
+    n = sum(len(g['names']) for g in groups)
+    return (f'<details class="sub"><summary>The {n:,} locale(s)</summary>'
+            '<ul class="names">' + ''.join(
+                f'<li><b>{esc(g["encoding"])}</b>: '
+                + esc(', '.join(g['names'])) + '</li>' for g in groups)
+            + '</ul></details>')
+
+
+def ctype_sequences(seqs):
+    """Each byte sequence glibc converts to another character on the new
+    machine: its bytes, the old character and the new."""
+    return ('<ul class="plain">' + ''.join(
+        f'<li><code>{esc(s["bytes"])}</code>: {cell(s["old"], True)} '
+        f'\u2192 {cell(s["new"], True)}</li>' for s in seqs) + '</ul>')
+
+
+def ctype_group(r, i, w, data):
+    """One warning of CTYPE_DRAWN (warnings/step11/items#I), drawn as a
+    group of the LC_CTYPE section: on its closed line, how many locales and
+    how many characters, bytes or byte sequences change; opened, its
+    locales folded and each character, byte or sequence with its change.
+    DATA is step 11's data of the group, where the warning's own is not
+    all of it: a group's locales and, for characters, their changes; the
+    locales of UTF-8 for its sequences; None for those of EUC."""
+    k, d = w['kind'], w['data']
+    if k == 'ctype_characters_changed':
+        n = len(data['names'])
+        head = (f'{n:,} locales a UTF8 database can use',
+                f'{d["count"]:,} character(s) get another upper case, lower '
+                'case or class')
+        body = (ctype_names(n, data['names'])
+                + ctype_chars(r, data['changes'], d['classified'], False))
+    elif k == 'ctype_bytes_changed':
+        n = len(data['names'])
+        head = (f'{n:,} locale(s) of one byte per character',
+                f'{len(d["bytes"]):,} byte(s) get another upper case, lower '
+                'case or class')
+        body = (ctype_names(n, data['names'])
+                + f'<p class="hint">{esc(locale_order.BYTES_READ_BY)}.</p>'
+                + '<ul class="plain">' + ''.join(
+                    f'<li><code>byte {esc(b["byte"])}</code>: '
+                    f'{esc(b["change"])}</li>' for b in d['bytes'])
+                + '</ul>')
+    elif k == 'euc_characters_changed':
+        n = sum(len(g['names']) for g in d['groups'])
+        head = (f'{n:,} locale(s) an EUC database can use ('
+                + ', '.join(g['encoding'] for g in d['groups']) + ')',
+                f'{d["count"]:,} character(s) get another upper case, lower '
+                'case or class')
+        body = (ctype_by_encoding(d['groups'])
+                + ctype_chars(r, data['changes'], d['classified'], True))
+    else:
+        if k == 'euc_sequences_changed':
+            n = sum(len(g['names']) for g in d['groups'])
+            head0 = (f'{n:,} locale(s) an EUC database can use ('
+                     + ', '.join(g['encoding'] for g in d['groups']) + ')')
+            names = ctype_by_encoding(d['groups'])
+        else:
+            n = len(data)
+            head0 = f'{n:,} locale(s) of UTF-8'
+            names = ctype_names(n, data)
+        head = (head0, f'{len(d["sequences"]):,} byte sequence(s) now read '
+                'as another character')
+        body = names + ctype_sequences(d['sequences'])
+    return (f'<details class="grp" data-part="ctype#{i}"><summary>'
+            f'<span class="loc">{esc(head[0])}</span> '
+            f'<span class="what">{esc(head[1])}</span></summary>'
+            + body + '</details>')
+
+
+def ctype_drawn(r):
+    """Each warning of step 11 the LC_CTYPE section draws as a group
+    (CTYPE_DRAWN), in step 11's order, as (its index among step 11's
+    warnings, the warning, its data): the j-th warning of a kind goes with
+    the j-th group of that kind in step 11's data (report_data.load holds
+    them to each other in that order); the sequences of UTF-8 with the
+    locales of UTF-8 they are under."""
+    c = r['step11']['checks']['ctype']
+    data = {'ctype_characters_changed': c.get('character_groups', []),
+            'ctype_bytes_changed': c.get('byte_groups', []),
+            'euc_characters_changed': c.get('euc', {}).get(
+                'character_groups', [])}
+    seen = dict.fromkeys(data, 0)
+    out = []
+    for i, w in enumerate(r['warnings']['step11']['items']):
+        k = w['kind']
+        if k not in CTYPE_DRAWN:
+            continue
+        if k in data:
+            out.append((i, w, data[k][seen[k]]))
+            seen[k] += 1
+        elif k == 'utf8_changed':
+            out.append((i, w, c['utf8']['names']))
+        else:
+            out.append((i, w, None))
+    return out
+
+
+def ctype_cards(r):
+    """Where the LC_CTYPE section shows a box of a record not done (step
+    11 or its checks not reported) and step 11's warnings are there: the
+    cards of upper(), lower() and ILIKE (WARN_HOME 'ctype') and of the
+    warnings it draws where it can (CTYPE_DRAWN), in step 11's order, so
+    that none of them is left off the page."""
+    return ''.join(card(p, w) for p, w in items(r)
+                   if w['class'] == 'change' and (
+                       w['kind'] in CTYPE_DRAWN
+                       or WARN_HOME.get(w['kind']) == 'ctype'))
+
+
+def ctype_section(r):
+    """The locales whose character rules (LC_CTYPE) changed: each group
+    step 11 drew of them (ctype_group), in its order, and the cards of
+    upper(), lower() and ILIKE (WARN_HOME 'ctype'); where the character
+    rules were compared with nothing in them, "(none)", or "(none among
+    the locales compared)" where something of them was not compared
+    (ctype_left), and, where the rules were compared and a group or a
+    card is there, a line at its end saying so and where to look
+    (ctype_left_where); where a machine's file of an earlier format
+    left them not compared, NOT COMPARED and that warning's title; or why
+    the run does not know: step 11, its checks or its warnings not
+    reported, with, where step 11's warnings are there, those it would
+    draw and those of upper(), lower() and ILIKE as their cards
+    (ctype_cards)."""
+    s11, w11 = r['step11'], r['warnings']['step11']
+    out = ['<details class="sec" open><summary><h2>' + esc(CTYPE_TITLE)
+           + '</h2></summary><div class="secb">']
+    if s11['state'] != 'reported':
+        out.append(part('ctype:nd:step11', not_done(
+            s11['state'], 'step11', why_of('step11', s11))))
+        out.append(ctype_cards(r))
+    elif s11['checks']['state'] != 'reported':
+        ch = s11['checks']
+        out.append(part('ctype:nd:step11/checks', not_done(
+            ch['state'], 'step11/checks', why_of('step11/checks', ch))))
+        out.append(ctype_cards(r))
+    elif w11['state'] != 'reported':
+        out.append(part('ctype:nd:warnings/step11', not_done(
+            w11['state'], 'warnings/step11', why_of('warnings/step11',
+                                                     w11))))
+    else:
+        if s11['checks']['ctype']['state'] == 'earlier format':
+            title = next(w['title'] for w in w11['items']
+                         if w['kind'] == 'ctype_earlier_format')
+            out.append(part('ctype:earlier', (
+                '<div class="nd"><b>NOT COMPARED</b> &mdash; '
+                + made('ctype earlier format', title) + '</div>')))
+        groups = ctype_drawn(r)
+        if groups:
+            out.append(part('ctype:hint', fixed(
+                'ctype', 'upper(), lower(), initcap(), ILIKE, regular '
+                'expressions and full-text search can give other results '
+                'after the upgrade for text that holds these characters, and '
+                'so can indexes, CHECK constraints and generated columns '
+                'built on them. Open a group to see what changes.', 'p',
+                'hint')))
+        out += [ctype_group(r, i, w, d) for i, w, d in groups]
+        cards = homed(r, 'ctype')
+        out.append(cards)
+        # Where the rules were compared at all: the box above says the
+        # earlier format whole.
+        if (groups or cards) and ctype_left(r) and \
+                s11['checks']['ctype']['state'] == 'compared':
+            out.append(part('ctype:left', fixed(
+                'ctype left', "Some locales' character rules or upper(), "
+                'lower() and ILIKE were not compared in full: see '
+                + ' and '.join(ctype_left_where(r)) + '.', 'p', 'hint')))
+        if not groups and not cards and \
+                s11['checks']['ctype']['state'] == 'compared':
+            out.append(part('ctype:none', empty(
+                'ctype', '(none among the locales compared)' if ctype_left(r)
+                else '(none)')))
     out.append('</div></details>')
     return ''.join(out)
 
@@ -1858,6 +2154,7 @@ def render(r, now=None):
         tiles(r),
         added_removed(r),
         changed_order(r),
+        ctype_section(r),
         sources(r),
         other_changes(r),
         '<details class="sec" open><summary><h2>Not verified</h2></summary>'

@@ -6463,14 +6463,40 @@ class TheSummaryPage(_Folder):
         each warning of class "change" in its section and each of class
         "not checked" under Not verified. Not read back by load(), whose
         check of each warning's data against the run these do not pass;
-        the page check reads only their kind, class, title and text."""
+        the page check reads only their kind, class, title and text, but
+        for the warnings the LC_CTYPE section draws as groups
+        (CTYPE_DRAWN), whose data and step 11's groups are given here
+        alike."""
         r = self.on_machines()
         for st in ('step0', 'step1', 'step2'):
             r['warnings'][st] = {'state': 'reported', 'items': []}
+        enc = [{'encoding': 'EUC-KR', 'names': ['ko_KR']}]
+        seq = [{'bytes': 'A1 A2', 'old': 'U+3001', 'new': 'U+3002'}]
+        drawn = {
+            'ctype_characters_changed': {'count': 1, 'classified': []},
+            'ctype_bytes_changed': {
+                'bytes': [{'byte': 'FD', 'change': 'no class -> letter'}]},
+            'euc_characters_changed': {'groups': enc, 'count': 1,
+                                       'classified': []},
+            'euc_sequences_changed': {'groups': enc, 'sequences': seq},
+            'utf8_changed': {'sequences': seq}}
         r['warnings']['step11'] = {'state': 'reported', 'items': [
             {'kind': k, 'class': v[0], 'title': f'The title of {k}',
-             'data': {}, 'text': f'!! The text of {k}.'}
+             'data': drawn.get(k, {}), 'text': f'!! The text of {k}.'}
             for k, v in rd.KINDS.items()]}
+
+        def one(*chars, new='alpha'):
+            return [{'chars': list(chars), 'classified': False,
+                     'classes': {'old': [], 'new': [new]}}]
+        c = r['step11']['checks']['ctype']
+        c['character_groups'] = [{'names': ['xx_XX.utf8'],
+                                  'changes': one('U+0282')}]
+        c['byte_groups'] = [{'names': ['xx_XX'], 'changes': [
+            {'bytes': ['FD'], 'classes': {'old': [], 'new': ['alpha']}}]}]
+        c['euc']['character_groups'] = [{'names': ['ko_KR'],
+                                         'changes': one('U+3000',
+                                                        new='punct')}]
+        c['utf8']['names'] = ['xx_XX.utf8']
         return r
 
     def page(self, r, load=True):
@@ -6809,8 +6835,8 @@ class TheSummaryPage(_Folder):
             'U+0061 / A U+0041 Pairs compared only by letters and case; '
             'accents NOT COMPARED here. 1 more pair(s) may be told apart '
             'differently; what was measured cannot decide: a U+0061 and '
-            "bytes 80 Sort rule changes in glibc's locale files (likely "
-            'cause, not measured)', text)
+            "bytes 80 Locales whose character rules changed (LC_CTYPE, "
+            'measured on both machines)', text)
         # 24.4-3a-2: and an entry of its own for each tag's signature,
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
@@ -6834,9 +6860,9 @@ class TheSummaryPage(_Folder):
             'and 196 more, all listed in measured_order_characters.'
             f'{PAIR}.tsv Not settled', text)
         self.assertIn('J U+004A and K U+004B and 2 more, all listed in '
-                      f'measured_order_characters.{PAIR}.tsv Sort rule '
-                      "changes in glibc's locale files (likely cause, not "
-                      'measured)',
+                      f'measured_order_characters.{PAIR}.tsv Locales '
+                      'whose character rules changed (LC_CTYPE, measured '
+                      'on both machines)',
                       text)
         # The characters file not reported: said once, and no list points
         # to it.
@@ -6863,8 +6889,8 @@ class TheSummaryPage(_Folder):
                       'SETTLED in part 1 character(s) moved', text)
         self.assertIn('NOT VERIFIED in PostgreSQL: no SQL file checks these '
                       'locales - PostgreSQL imports no collation of its '
-                      "encoding, ISO-8859-1. Sort rule changes in glibc's "
-                      'locale files (likely cause, not measured)', text)
+                      'encoding, ISO-8859-1. Locales whose character rules '
+                      'changed (LC_CTYPE, measured on both machines)', text)
         self.assertIn('NOT VERIFIED in PostgreSQL: no SQL file checks sv_SE '
                       '- PostgreSQL imports no collation of its encoding, '
                       'ISO-8859-1 How this was compared', text)
@@ -6877,9 +6903,9 @@ class TheSummaryPage(_Folder):
         r['step11']['sql'] = {'state': 'not reported', 'why': 'no data file'}
         text = self.page(r)
         self.assertIn('Whether an SQL file checks these locales: NOT '
-                      'REPORTED (see Confirm in PostgreSQL). Sort rule '
-                      "changes in glibc's locale files (likely cause, not "
-                      'measured)',
+                      'REPORTED (see Confirm in PostgreSQL). Locales '
+                      'whose character rules changed (LC_CTYPE, measured '
+                      'on both machines)',
                       text)
         self.assertNotIn('NOT VERIFIED in PostgreSQL', text)
         # 24.4-3a-2: and an entry of its own for each tag's signature,
@@ -6950,17 +6976,17 @@ class TheSummaryPage(_Folder):
                       "machines) NOT RUN - no machines' files Only the "
                       'measurements of the two machines show which locales '
                       "sort differently. The sort rule changes in glibc's "
-                      'locale files are in the next section. Sort rule '
-                      "changes in glibc's locale files (likely cause, not "
-                      'measured)', text)
+                      'locale files are under their own heading below. '
+                      'Locales whose character rules changed (LC_CTYPE, '
+                      'measured on both machines)', text)
         r = self.on_machines()
         r['step11']['findings'] = {'state': 'not reported',
                                    'why': 'no data file'}
         text = self.page(r)
         self.assertIn('Locales that sort differently (measured on both '
-                      'machines) NOT REPORTED - no data file Sort rule '
-                      "changes in glibc's locale files (likely cause, not "
-                      'measured)', text)
+                      'machines) NOT REPORTED - no data file Locales '
+                      'whose character rules changed (LC_CTYPE, measured '
+                      'on both machines)', text)
         r = self.on_machines()
         r['step11']['findings']['groups'] = []
         r['step11']['verdicts']['sv_SE'] = {
@@ -6971,8 +6997,8 @@ class TheSummaryPage(_Folder):
             'state': 'not needed', 'by_table': 1, 'builtin': ['C']}
         text = self.page(r)
         self.assertIn('Locales that sort differently (measured on both '
-                      "machines) (none) Sort rule changes in glibc's locale "
-                      'files (likely cause, not measured)',
+                      'machines) (none) Locales whose character rules changed '
+                      '(LC_CTYPE, measured on both machines)',
                       text)
         r = self.on_machines()
         cs = r['step11']['findings']['groups'][0]['locales']['sv_SE'][
@@ -7276,17 +7302,18 @@ class TheSummaryPage(_Folder):
         self.far(r, ('yy_YY',))
         page = self.page(r, load=False)
         self.assertIn(head + '(none among the locales measured) ' + line
-                      + "Sort rule changes in glibc's locale files", page)
+                      + 'Locales whose character rules changed', page)
         # Two, each named, in step 11's order.
         r = self.on_machines()
         self.no_group(r)
         self.far(r, ('xx_XX', 'yy_YY'))
-        self.assertIn('so NOT known to be unchanged: xx_XX, yy_YY. Sort rule',
+        self.assertIn('so NOT known to be unchanged: xx_XX, yy_YY. Locales',
                       self.page(r, load=False))
         r = self.on_machines()
         self.far(r, ('yy_YY',))
         page = self.page(r, load=False)
-        sec = page[page.index(head):page.index("Sort rule changes in glibc")]
+        sec = page[page.index(head):
+                   page.index('Locales whose character rules')]
         self.assertTrue(sec.endswith(line), sec[-200:])
         self.assertNotIn('(none', sec)
         r = self.on_machines()
@@ -7334,7 +7361,7 @@ class TheSummaryPage(_Folder):
         self.refused(r, ('yy_YY',))
         page = self.page(r, load=False)
         self.assertIn(head + '(none among the locales measured) ' + line
-                      + "Sort rule changes in glibc's locale files", page)
+                      + 'Locales whose character rules changed', page)
         self.assertIn('Refused by glibc, so a database that uses one does '
                       'not open', page[page.index('Locales added and '
                                                   'removed'):
@@ -7352,7 +7379,8 @@ class TheSummaryPage(_Folder):
         r = self.on_machines()
         self.refused(r, ('yy_YY',))
         page = self.page(r, load=False)
-        sec = page[page.index(head):page.index("Sort rule changes in glibc")]
+        sec = page[page.index(head):
+                   page.index('Locales whose character rules')]
         self.assertTrue(sec.endswith(line), sec[-200:])
         self.assertNotIn('(none', sec)
         r = self.on_machines()
@@ -7403,13 +7431,14 @@ class TheSummaryPage(_Folder):
                     head + '(none among the locales measured) Could not be '
                     'measured, so NOT known to be unchanged: '
                     + ', '.join(names) + '. Why is under Not verified. '
-                    "Sort rule changes in glibc's locale files", page)
+                    'Locales whose character rules changed', page)
         r = self.on_machines()
         r['step11']['verdicts']['C']['verdict'] = 'unmeasured'
         r['step11']['counts']['unchanged'] -= 1
         r['step11']['counts']['not_measured'] += 1
         page = self.page(r, load=False)
-        sec = page[page.index(head):page.index("Sort rule changes in glibc")]
+        sec = page[page.index(head):
+                   page.index('Locales whose character rules')]
         self.assertTrue(sec.endswith(
             'Could not be measured, so NOT known to be unchanged: C. Why is '
             'under Not verified. '), sec[-200:])
@@ -7427,8 +7456,8 @@ class TheSummaryPage(_Folder):
         r = self.on_machines()
         self.no_group(r)
         page = self.page(r)
-        self.assertIn(head + "(none) Sort rule changes in glibc's locale "
-                      'files', page)
+        self.assertIn(head + '(none) Locales whose character rules '
+                      'changed', page)
         self.assertNotIn('among the locales measured', page)
         r = self.on_machines()
         self.not_measured(r, ('zz_ZZ',))
@@ -7887,11 +7916,14 @@ class TheSummaryPage(_Folder):
             # tile or a group's box styled as something else; the tab's
             # title; a tooltip; a value twice or padded; two values of a
             # part swapped; a value moved to the next part.
-            ('on_machines', r'<div class="nd">', lambda m: '<div class="hint">',
+            ('on_machines', r'(<div class="nd")>',
+             lambda m: '<div class="hint">',
              'elements differ'),
-            ('on_machines', r'<div class="nd">', lambda m: '<div class="none">',
+            ('on_machines', r'(<div class="nd")>',
+             lambda m: '<div class="none">',
              'elements differ'),
-            ('on_machines', r'<div class="nd">', lambda m: '<div class="sub0">',
+            ('on_machines', r'(<div class="nd")>',
+             lambda m: '<div class="sub0">',
              'elements differ'),
             ('on_machines', r'class="tile red"', lambda m:
              'class="tile green"', 'elements differ'),
@@ -7994,6 +8026,47 @@ class TheSummaryPage(_Folder):
              r'</h4>)', lambda m: m.group(3) + m.group(1) + m.group(2),
              r"elements differ from what the data calls for at \d+ "
              r"\(part 'how:machines head'\)"),
+            # 24.4-3b-2, the LC_CTYPE section, one break at a time.
+            ('ctype, every kind', r'<li><span class="ch"><span class="g">A'
+             r'</span> <code>U\+0041</code>.*?</li>', lambda m: '',
+             r'group ctype#\d+ said'),
+            ('ctype, every kind', r'(<span class="what">)73 character',
+             lambda m: m.group(1) + '74 character', r'group ctype#\d+ said'),
+            ('ctype, every kind', r'(byte FD</code>: )no class -&gt; letter',
+             lambda m: m.group(1) + 'letter -&gt; no class',
+             r'group ctype#\d+ said'),
+            ('ctype, every kind', r'<details class="card" data-w="[^"]*">'
+             r'<summary><span[^>]*>The title of use_error_both</span>.*?'
+             r'</details>', lambda m: '', 'placed'),
+            ('ctype, every kind', r'(<h2>Other changes the run found</h2>'
+             r'</summary><div class="secb">)', lambda m: m.group(1)
+             + '<details class="card" data-w="warnings/step11/items#%d" '
+             'data-part="card:warnings/step11/items#%d"><summary><span '
+             'data-p="warnings/step11/items#%d/title">The title of '
+             'ctype_characters_changed 0</span></summary><pre data-p="'
+             'warnings/step11/items#%d/text">The text of '
+             'ctype_characters_changed 0.</pre></details>' % ((list(
+                 rd.KINDS).index('ctype_characters_changed'),) * 4),
+             'placed'),
+            ('ctype, every kind', r'(<details class="grp" data-part="'
+             r'ctype#\d+">.*?</details>(?=<details class="grp" data-part='
+             r'"ctype#))(<details class="grp" data-part="ctype#\d+">.*?'
+             r'</details>(?=<details class="grp" data-part="ctype#))',
+             lambda m: m.group(2) + m.group(1),
+             'groups of character rules shown'),
+            ('ctype, every kind', r'(<details class="grp" data-part="'
+             r'ctype#\d+">.*?</details>)(?=<details class="card")(.*?'
+             r'<h2>Other changes the run found</h2></summary><div class="'
+             r'secb">)', lambda m: m.group(2) + m.group(1),
+             r'group ctype#\d+ shown under'),
+            ('on_machines', r'<div class="nd" data-part="ctype:nd:warnings/'
+             r'step11">.*?</div>', lambda m: '',
+             'warnings/step11/state not shown once'),
+            ('ctype, none', r'(data-e="ctype">)\(none\)', lambda m:
+             m.group(1) + '(none among the locales compared)', 'empty'),
+            ('ctype, earlier format', r'(data-d="ctype earlier format">)'
+             r'Character', lambda m: m.group(1) + 'Xharacter',
+             'worked out'),
             ('on_tags', r'<main>', lambda m: '<main>\n', None))
         def parted(rx):
             # 24.4-3a-2: a start tag may carry its data-part last; a group
@@ -8023,11 +8096,386 @@ class TheSummaryPage(_Folder):
                     with self.assertRaisesRegex(AssertionError, why):
                         _harness.report_page_held(path, r)
 
+    # 24.4-3b-2: the locales whose character rules changed.
+    CT = ('Locales whose character rules changed (LC_CTYPE, measured on '
+          'both machines)')
+
+    def ctype_run(self):
+        """on_every_kind with every kind of group the LC_CTYPE section
+        draws: two of characters (UTF-8), of bytes and of characters
+        (EUC), one of byte sequences (EUC) and one (UTF-8); among them
+        characters the old machine classified, new ones that are now
+        letters, punctuation or another class, a list past the 60 the
+        page draws, a group with no new character and one with none
+        classified, two bytes in a group, two sequences. Not read back by
+        load()."""
+        r = self.on_every_kind()
+        items = r['warnings']['step11']['items']
+        kinds = [w['kind'] for w in items]
+        c = r['step11']['checks']['ctype']
+
+        def char(cp, classified, new='alpha', upper=None):
+            x = {'chars': [cp], 'classified': classified,
+                 'classes': {'old': ['punct'] if classified else [],
+                             'new': [new]}}
+            return x
+        many = [f'U+{0x4E00 + k:04X}' for k in range(70)]
+        c['character_groups'] = [
+            {'names': ['aa_DJ.utf8', 'xx_XX.utf8'], 'changes': [
+                char('U+0282', True), char('U+0300', False, 'punct'),
+                {'chars': many, 'classified': False,
+                 'classes': {'old': [], 'new': ['alpha']}},
+                char('U+20C0', False, 'print')]},
+            {'names': ['yy_YY.utf8'], 'changes': [char('U+0041', True)]}]
+        c['byte_groups'] = [
+            {'names': ['de_DE', 'fr_FR'], 'changes': [
+                {'bytes': ['A0', 'FD'],
+                 'classes': {'old': [], 'new': ['alpha']}}]},
+            {'names': ['ru_RU'], 'changes': [
+                {'bytes': ['B3'], 'classes': {'old': ['alpha'],
+                                              'new': []}}]}]
+        c['euc']['character_groups'] = [
+            {'names': ['ja_JP', 'ko_KR'],
+             'changes': [char('U+3000', False, 'punct'),
+                         char('U+3001', True)]},
+            {'names': ['zh_CN'], 'changes': [char('U+3002', False)]}]
+        c['utf8']['names'] = ['aa_DJ.utf8', 'xx_XX.utf8']
+        enc2 = [{'encoding': 'EUC-JP', 'names': ['ja_JP']},
+                {'encoding': 'EUC-KR', 'names': ['ko_KR']}]
+        seq2 = [{'bytes': 'A1 A2', 'old': 'U+3001', 'new': 'U+3002'},
+                {'bytes': 'C3 A9', 'old': 'U+00E9', 'new': 'U+00EA'}]
+        data = {
+            'ctype_characters_changed': [
+                {'count': 73, 'classified': [
+                    {'character': 'U+0282',
+                     'change': 'gains the capital \ua7c5 (U+A7C5)'}]},
+                {'count': 1, 'classified': [
+                    {'character': 'U+0041', 'change': 'leaves [[:upper:]]'}]}],
+            'ctype_bytes_changed': [
+                {'bytes': [{'byte': 'A0', 'change': 'no class -> letter'},
+                           {'byte': 'FD', 'change': 'no class -> letter'}]},
+                {'bytes': [{'byte': 'B3', 'change': 'letter -> no class'}]}],
+            'euc_characters_changed': [
+                {'groups': enc2, 'count': 2, 'classified': [
+                    {'character': 'U+3001', 'change': 'joins [[:punct:]]'}]},
+                {'groups': [{'encoding': 'GB2312', 'names': ['zh_CN']}],
+                 'count': 1, 'classified': []}],
+            'euc_sequences_changed': [{'groups': enc2, 'sequences': seq2}],
+            'utf8_changed': [{'sequences': seq2}]}
+        out = []
+        for w in items:
+            if w['kind'] not in data:
+                out.append(w)
+                continue
+            for j, d in enumerate(data[w['kind']]):
+                out.append(dict(w, data=d,
+                                title=f'The title of {w["kind"]} {j}',
+                                text=f'!! The text of {w["kind"]} {j}.'))
+        r['warnings']['step11']['items'] = out
+        self.assertEqual(len(out), len(kinds) + 3)
+        return r
+
+    def ctype_section(self, page):
+        """The LC_CTYPE section of the text of a page, from its title to
+        the next section's."""
+        return page[page.index(self.CT):page.index(
+            "Sort rule changes in glibc's locale files (likely cause")]
+
+    def test_the_ctype_groups(self):
+        """Each warning of the character rules step 11 drew (ctype_run),
+        as a group in step 11's order: closed, how many locales and
+        how many characters, bytes or byte sequences, from the data; open,
+        the locales, the characters the old machine classified with their
+        change, the others by what they are now (each heading only over
+        something), a list past 60 as a sample with the rest in the
+        characters file; a byte as step 11 prints it, with who reads it;
+        each sequence with the character before and after. None of them is
+        a card."""
+        import report_html
+        r = self.ctype_run()
+        page = self.page(r, load=False)
+        sec = self.ctype_section(page)
+        html_page = report_html.render(r)
+        closed = [re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ',
+                                                            m))).strip()
+                  for m in re.findall(
+                      r'<details class="grp" data-part="ctype#\d+">'
+                      r'<summary>(.*?)</summary>', html_page)]
+        self.assertEqual(closed, [
+            '2 locales a UTF8 database can use 73 character(s) get another '
+            'upper case, lower case or class',
+            '1 locales a UTF8 database can use 1 character(s) get another '
+            'upper case, lower case or class',
+            '2 locale(s) of one byte per character 2 byte(s) get another '
+            'upper case, lower case or class',
+            '1 locale(s) of one byte per character 1 byte(s) get another '
+            'upper case, lower case or class',
+            '2 locale(s) an EUC database can use (EUC-JP, EUC-KR) 2 byte '
+            'sequence(s) now read as another character',
+            '2 locale(s) an EUC database can use (EUC-JP, EUC-KR) 2 '
+            'character(s) get another upper case, lower case or class',
+            '1 locale(s) an EUC database can use (GB2312) 1 character(s) '
+            'get another upper case, lower case or class',
+            '2 locale(s) of UTF-8 2 byte sequence(s) now read as another '
+            'character'])
+        # In step 11's order: the warnings' own.
+        drawn = [i for i, w in enumerate(r['warnings']['step11']['items'])
+                 if w['kind'] in report_html.CTYPE_DRAWN]
+        self.assertEqual(re.findall(r'data-part="ctype#(\d+)"', html_page),
+                         [str(i) for i in drawn])
+        self.assertIn('The 2 locale(s) aa_DJ.utf8 xx_XX.utf8 Rules changed: '
+                      '1 character(s) the old machine already classified '
+                      '\u0282 U+0282 LATIN SMALL LETTER S WITH HOOK: gains '
+                      'the capital \ua7c5 (U+A7C5) New: 72 character(s) the '
+                      'old machine did not classify 70 now letters, 1 now '
+                      'punctuation, 1 now other. Letters: \u4e00 U+4E00',
+                      sec)
+        self.assertIn('A sample: the first 60 that draw as a character. '
+                      'and 10 more, all listed in '
+                      f'measured_order_characters.{PAIR}.tsv Punctuation: '
+                      '\u25cc\u0300 U+0300 Other: \u20c0 U+20C0', sec)
+        # No heading over nothing: the second group has no new character.
+        self.assertIn('The 1 locale(s) yy_YY.utf8 Rules changed: 1 '
+                      'character(s) the old machine already classified A '
+                      'U+0041 LATIN CAPITAL LETTER A: leaves [[:upper:]] 2 '
+                      'locale(s) of one byte', sec)
+        # A byte as step 11 prints it, no character drawn (Pablo,
+        # 2026-12-02), and who reads it in step 11's words.
+        import locale_order
+        self.assertIn('The 2 locale(s) de_DE fr_FR '
+                      + locale_order.BYTES_READ_BY + '. byte A0: no class '
+                      '-> letter byte FD: no class -> letter', sec)
+        self.assertNotIn('\u00fd', sec)
+        self.assertIn('The 2 locale(s) EUC-JP: ja_JP EUC-KR: ko_KR Rules '
+                      'changed: 1 character(s) the old machine already '
+                      'classified \u3001 U+3001 IDEOGRAPHIC COMMA: joins '
+                      '[[:punct:]] New: 1 character(s) the old machine did '
+                      'not classify 1 now punctuation. Punctuation: U+3000 '
+                      'IDEOGRAPHIC SPACE 1 locale(s) an EUC', sec)
+        self.assertIn('A1 A2: \u3001 U+3001 IDEOGRAPHIC COMMA \u2192 \u3002 '
+                      'U+3002 IDEOGRAPHIC FULL STOP C3 A9: \u00e9 U+00E9 '
+                      'LATIN SMALL LETTER E WITH ACUTE \u2192 \u00ea U+00EA '
+                      'LATIN SMALL LETTER E WITH CIRCUMFLEX', sec)
+        self.assertIn('2 locale(s) of UTF-8 2 byte sequence(s) now read as '
+                      'another character The 2 locale(s) aa_DJ.utf8 '
+                      'xx_XX.utf8 A1 A2', sec)
+        for kind in report_html.CTYPE_DRAWN:
+            self.assertNotIn(f'The title of {kind}', page)
+            self.assertNotIn(f'The text of {kind}', page)
+        self.assertTrue(sec.startswith(
+            self.CT + ' upper(), lower(), initcap(), ILIKE, regular '
+            'expressions and full-text search can give other results after '
+            'the upgrade for text that holds these characters, and so can '
+            'indexes, CHECK constraints and generated columns built on '
+            'them. Open a group to see what changes.'), sec[:300])
+
+    def test_the_ctype_cards(self):
+        """The cards of upper(), lower() and ILIKE of class "change", the
+        whole family, in the LC_CTYPE section, in step 11's order, after
+        its groups; none under "Other changes the run found"."""
+        r = self.ctype_run()
+        page = self.page(r, load=False)
+        sec = self.ctype_section(page)
+        family = ('use_error_new', 'use_error_both', 'use_error_moved',
+                  'use_error_any_db', 'use_error_one_side',
+                  'use_error_partial', 'use_wrong_result', 'use_back_changed')
+        want = [w['kind'] for w in r['warnings']['step11']['items']
+                if w['kind'] in family]
+        self.assertEqual(len(want), len(family))
+        got = re.findall(r'The title of (use_\w+) ', sec)
+        self.assertEqual(got, want)
+        self.assertGreater(sec.index('The title of use_'),
+                           sec.index('2 locale(s) of UTF-8'))
+        other = page[page.index('Other changes the run found'):
+                     page.index('Not verified What this run')]
+        self.assertNotIn('The title of use_', other)
+
+    def test_the_ctype_section_says_what_it_does_not_know(self):
+        """Where step 11 did not run, its checks or its warnings are not
+        reported, the section shows that state and reason; where a
+        machine's file of an earlier format left the rules not compared,
+        NOT COMPARED and the title of that warning (and under Not verified
+        that warning's card, or, without step 11's warnings, an entry of
+        its own); where nothing changed, "(none)", or "(none among the
+        locales compared)" where something of them was not compared: a
+        warning of class "not checked" of those LEFT names (every kind of
+        that class is in LEFT or OUTSIDE), or a locale glibc refused or
+        whose rules were not checked. Where the section shows a box and
+        step 11's warnings are there, the warnings it would draw and the
+        cards of upper(), lower() and ILIKE are there as their cards."""
+        nxt = " Sort rule changes in glibc's locale files"
+        self.assertIn(self.CT + " NOT RUN - no machines' files" + nxt,
+                      self.page(self.on_tags()))
+        self.assertIn(self.CT + ' NOT REPORTED - the step wrote no '
+                      f'step11.{PAIR}.warnings.jsonl' + nxt,
+                      self.page(self.on_machines()))
+        # A box, and step 11's warnings there: those the section would
+        # draw and those of upper(), lower() and ILIKE, as their cards.
+        import report_html
+        for part in ('step11', 'checks'):
+            with self.subTest(part=part):
+                q = self.ctype_run()
+                nr = {'state': 'not reported', 'why': 'no file'}
+                if part == 'step11':
+                    q['step11'] = nr
+                else:
+                    q['step11']['checks'] = nr
+                sec = self.ctype_section(self.page(q, load=False))
+                want = [w['title'] for w in q['warnings']['step11']['items']
+                        if w['kind'] in report_html.CTYPE_DRAWN
+                        or w['kind'].startswith('use_')
+                        and w['class'] == 'change']
+                self.assertEqual(len(want), 16)
+                self.assertTrue(sec.startswith(self.CT + ' NOT REPORTED - '
+                                               'no file'), sec[:200])
+                self.assertEqual(re.findall(r'The title of \w+(?: \d)?',
+                                            sec), want)
+        r = self.on_machines()
+        r['step11']['checks'] = {'state': 'not reported',
+                                 'why': 'no checks file'}
+        text = self.page(r)
+        self.assertIn(self.CT + ' NOT REPORTED - no checks file' + nxt, text)
+        self.assertIn("Step 11's checks of the character rules, of upper(), "
+                      'lower() and ILIKE, and of each machine NOT REPORTED - '
+                      'no checks file', text)
+        # The earlier format: NOT COMPARED with its warning's title.
+        r = self.on_machines()
+        r['step11']['checks']['ctype'] = {'state': 'earlier format',
+                                          'utf8': {'names': []}}
+        early = rd.warning_item('x', 'ctype_earlier_format', {'side': 'new'},
+                                '!! Character rules (LC_CTYPE) NOT checked: '
+                                'the NEW file was written by an earlier '
+                                'version.')
+        r['warnings']['step11'] = {'state': 'reported', 'items': [early]}
+        text = self.page(r, load=False)
+        self.assertIn(self.CT + ' NOT COMPARED - ' + early['title'] + nxt,
+                      text)
+        self.assertEqual(text.count(early['title']), 2)   # and its card
+        self.assertNotIn('Which character rules (LC_CTYPE) changed', text)
+        r['warnings']['step11'] = {'state': 'not reported', 'why': 'gone'}
+        text = self.page(r, load=False)
+        self.assertIn('Which character rules (LC_CTYPE) changed (step 11) '
+                      'EARLIER FORMAT', text)
+        # Nothing changed.
+        r = self.on_machines()
+        r['warnings']['step11'] = {'state': 'reported', 'items': []}
+        self.assertIn(self.CT + ' (none)' + nxt, self.page(r, load=False))
+        r['warnings']['step11']['items'] = [rd.warning_item(
+            'x', 'ctype_not_checked',
+            {'locales': [{'name': 'sv_SE', 'side': 'new', 'why': 'w'}]},
+            '!! Character rules (LC_CTYPE) NOT checked in sv_SE.')]
+        self.assertIn(self.CT + ' (none among the locales compared)' + nxt,
+                      self.page(r, load=False))
+        # Every warning of class "not checked" on the character rules, on
+        # upper(), lower() and ILIKE or on a database of another encoding,
+        # each alone, and every other kind of that class (OUTSIDE), which
+        # leaves nothing of the section; then a locale glibc refused or
+        # not checked.
+        LEFT = ('use_earlier_format', 'use_partial_unknown',
+                'use_back_not_checked', 'use_not_checked',
+                'ctype_earlier_format', 'ctype_not_checked', 'euc_same',
+                'euc_ascii_same', 'euc_not_checked', 'utf8_one_side',
+                'other_encoding')
+        OUTSIDE = (
+            'same_commit', 'same_tree_machines', 'same_tree',
+            'reversed_allowed', 'direction_undetermined',
+            'signatures_unchecked', 'machine_falls_back_to_tags',
+            'sides_read_as_tags', 'code_not_compared',
+            'collation_version_unknown', 'machine_entries_skipped',
+            'machine_not_checked', 'build_charmaps_unchecked',
+            'build_not_checked', 'added_not_at_old', 'added_rules_unknown',
+            'c_utf8_no_source', 'rules_not_compared', 'names_untraced',
+            'charmaps_not_run', 'charmap_builds_unsettled',
+            'charmap_search_not_run', 'charmap_sources_missing',
+            'translit_unsettled', 'tag_names_no_release',
+            'version_names_no_release', 'same_build',
+            'machines_order_undetermined', 'tables_disagree',
+            'tables_not_compared', 'tables_not_used', 'partly_measured',
+            'measured_in_part', 'charmaps_not_checked',
+            'charmaps_machine_not_checked', 'not_measured', 'closing',
+            'control_failed', 'control_not_checked', 'money_earlier_format',
+            'money_not_checked', 'libc_earlier_format', 'glibc_replaced',
+            'libc_not_checked', 'libc_no_process')
+        # Every kind of class "not checked" is sorted, once: a new one
+        # fails here until it is put in one list or the other.
+        every = [k for k, v in rd.KINDS.items() if v[0] == 'not checked']
+        self.assertEqual(sorted(LEFT + OUTSIDE), sorted(every))
+        for kind in every:
+            with self.subTest(kind=kind):
+                r['warnings']['step11']['items'] = [
+                    {'kind': kind, 'class': 'not checked',
+                     'title': f'The title of {kind}', 'data': {},
+                     'text': f'!! The text of {kind}.'}]
+                self.assertIn(self.CT + (
+                    ' (none among the locales compared)' if kind in LEFT
+                    else ' (none)') + nxt, self.page(r, load=False))
+        # With a group or a card there, a line at the section's end says
+        # what "(none among the locales compared)" says alone; never
+        # where nothing was left.
+        line = ("Some locales' character rules or upper(), lower() and "
+                'ILIKE were not compared in full: see Not verified.')
+        q = self.ctype_run()
+        sec = self.ctype_section(self.page(q, load=False))
+        self.assertTrue(sec.endswith(line + ' '), sec[-200:])
+        self.assertEqual(sec.count(line), 1)
+        q['warnings']['step11']['items'] = [
+            w for w in q['warnings']['step11']['items']
+            if w['class'] == 'change']
+        sec = self.ctype_section(self.page(q, load=False))
+        self.assertNotIn('not compared in full', sec)
+        self.assertIn('The title of use_error_new', sec)
+        # Over cards alone; where to look by what was left: a locale glibc
+        # refused is under Locales added and removed; both.
+        base = line[:-len('Not verified.')]
+        q = self.on_machines()
+        card = rd.warning_item('x', 'use_error_new', {'groups': [
+            {'encoding': 'EUC-JP', 'names': ['ja_JP']}]}, '!! upper(), '
+            'lower() and ILIKE give an ERROR on the new machine.')
+        other = {'kind': 'other_encoding', 'class': 'not checked',
+                 'title': 'The title of other_encoding', 'data': {},
+                 'text': '!! The text of other_encoding.'}
+        for items, refused, where in (
+                ([card, other], False, 'Not verified.'),
+                ([card], True, 'Locales added and removed.'),
+                ([card, other], True,
+                 'Not verified and Locales added and removed.')):
+            with self.subTest(where=where):
+                x = copy.deepcopy(q)
+                x['warnings']['step11'] = {'state': 'reported',
+                                           'items': items}
+                if refused:
+                    x['step11']['checks']['ctype']['lines']['sv_SE'] = \
+                        'refused'
+                sec = self.ctype_section(self.page(x, load=False))
+                self.assertTrue(sec.endswith(base + where + ' '), sec[-200:])
+        # Not where a machine's file of an earlier format left the rules
+        # not compared: the box says it whole.
+        x = copy.deepcopy(q)
+        x['step11']['checks']['ctype'] = {'state': 'earlier format',
+                                          'utf8': {'names': []}}
+        x['warnings']['step11'] = {'state': 'reported', 'items': [
+            rd.warning_item('x', 'ctype_earlier_format', {'side': 'new'},
+                            '!! Character rules (LC_CTYPE) NOT checked.'),
+            card]}
+        sec = self.ctype_section(self.page(x, load=False))
+        self.assertNotIn('not compared in full', sec)
+        self.assertIn('NOT COMPARED', sec)
+        r['warnings']['step11']['items'] = []
+        for line in ('refused', 'not checked'):
+            with self.subTest(line=line):
+                q = copy.deepcopy(r)
+                q['step11']['checks']['ctype']['lines']['sv_SE'] = line
+                self.assertIn(self.CT + ' (none among the locales compared)'
+                              + nxt, self.page(q, load=False))
+
     def test_every_warning_in_its_section(self):
         """A warning of every kind: each of class "change" once, as its
         card, in its section (the locales gone, the comparison, step 2's,
-        or "Other changes the run found" for every other kind); each of
-        class "not checked" under Not verified. And both tables of where
+        the LC_CTYPE section's for upper(), lower() and ILIKE, or "Other
+        changes the run found" for every other kind), but those the
+        LC_CTYPE section draws as groups (CTYPE_DRAWN), which are their
+        group and no card; each of class "not checked" under Not
+        verified. And both tables of where
         a warning goes, the page's and the check's, name only kinds of
         class "change"."""
         import report_html
@@ -8044,7 +8492,9 @@ class TheSummaryPage(_Folder):
             i = t.index(f'The title of {kind} ')
             heads = [h for h in (
                 'Locales added and removed', 'Locales that sort '
-                'differently (measured on both machines)', "Sort rule "
+                'differently (measured on both machines)', 'Locales whose '
+                'character rules changed (LC_CTYPE, measured on both '
+                'machines)', "Sort rule "
                 "changes in glibc's locale files (likely cause, not "
                 'measured)',
                 'Other changes the run found', 'Not verified', 'How this was '
@@ -8060,14 +8510,26 @@ class TheSummaryPage(_Folder):
                 ('charmap_distro_buildable', "Sort rule changes in glibc's "
                                              'locale files (likely cause, '
                                              'not measured)'),
-                ('use_error_new', 'Other changes the run found'),
-                ('ctype_characters_changed', 'Other changes the run found'),
+                ('use_error_new', 'Locales whose character rules '
+                                  'changed (LC_CTYPE, measured on both '
+                                  'machines)'),
+                ('use_back_changed', 'Locales whose character rules '
+                                     'changed (LC_CTYPE, measured on both '
+                                     'machines)'),
                 ('libc_stale', 'Other changes the run found'),
                 ('same_commit', 'Not verified'),
                 ('ctype_not_checked', 'Not verified')):
             with self.subTest(kind=kind):
                 self.assertEqual(text.count(f'The title of {kind} '), 1)
                 self.assertEqual(section(kind), where)
+        # A warning the LC_CTYPE section draws is on the page as its
+        # group, not as its card.
+        for kind in report_html.CTYPE_DRAWN:
+            with self.subTest(kind=kind):
+                self.assertNotIn(f'The title of {kind}', text)
+                self.assertNotIn(f'The text of {kind}', text)
+        self.assertIn('1 locales a UTF8 database can use 1 character(s) get '
+                      'another upper case, lower case or class', text)
         # And where the record of how it compared, or of step 2's rules,
         # is not reported: their cards are still in their section (the
         # locales gone, with step 11 not reported: on_machines_unreported).
@@ -8115,8 +8577,8 @@ class TheSummaryPage(_Folder):
                       self.page(r, load=False))
         import report_html
         page = report_html.render(self.on_tags())
-        self.assertEqual(page.count('<details class="sec" open>'), 7)
-        self.assertEqual(page.count('<details class="sec"'), 7)
+        self.assertEqual(page.count('<details class="sec" open>'), 8)
+        self.assertEqual(page.count('<details class="sec"'), 8)
 
     def test_the_pinned_style_hides_nothing(self):
         """The style every page must carry (_harness.PAGE_STYLE) is one
@@ -8454,9 +8916,47 @@ class TheSummaryPage(_Folder):
                            ('findings', ['step11', 'findings']),
                            ('characters', ['step11', 'characters']),
                            ('sql', ['step11', 'sql']),
+                           ('checks', ['step11', 'checks']),
                            ('note', ['compared', 'note'])):
             add('machines, not reported: ' + what, 'on_machines',
                 setp(path, nr))
+        # 24.4-3b-2: the LC_CTYPE section, every kind it draws;
+        # nothing changed; some locales not compared; the earlier format.
+        add('ctype, every kind', 'ctype_run', load=False)
+        for what, path in (('step11', ['step11']),
+                           ('checks', ['step11', 'checks'])):
+            add('ctype, not reported with its warnings: ' + what,
+                'ctype_run', setp(path, nr), load=False)
+
+        def items(*its):
+            def f(r):
+                r['warnings']['step11'] = {'state': 'reported',
+                                           'items': list(its)}
+            return f
+        add('ctype, none', 'on_machines', items(), load=False)
+        # A card of upper(), lower() and ILIKE and no group: no "(none)".
+        add('ctype, cards only', 'on_machines', items(rd.warning_item(
+            'x', 'use_error_new', {'groups': [
+                {'encoding': 'EUC-JP', 'names': ['ja_JP']}]},
+            '!! upper(), lower() and ILIKE give an ERROR on the new '
+            'machine in 1 locale(s).')), load=False)
+        add('ctype, none among those compared', 'on_machines', items(
+            rd.warning_item('x', 'ctype_not_checked', {'locales': [
+                {'name': 'sv_SE', 'side': 'new', 'why': 'w'}]},
+                '!! Character rules (LC_CTYPE) NOT checked in sv_SE.')),
+            load=False)
+
+        def early(r):
+            r['step11']['checks']['ctype'] = {'state': 'earlier format',
+                                              'utf8': {'names': []}}
+            items(rd.warning_item('x', 'ctype_earlier_format',
+                                  {'side': 'new'}, '!! Character rules '
+                                  '(LC_CTYPE) NOT checked.'),
+                  rd.warning_item('x', 'use_error_new', {'groups': [
+                      {'encoding': 'EUC-JP', 'names': ['ja_JP']}]},
+                      '!! upper(), lower() and ILIKE give an ERROR on the '
+                      'new machine in 1 locale(s).'))(r)
+        add('ctype, earlier format', 'on_machines', early, load=False)
         add('machines, charmaps none', 'on_machines',
             lambda r: r['compared']['machines'][0].__setitem__(
                 'charmaps', {'state': 'none', 'why': 'none in the file'}))
@@ -8853,7 +9353,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (101, 449, 2171))
+        self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2400))
 
 
 if __name__ == '__main__':

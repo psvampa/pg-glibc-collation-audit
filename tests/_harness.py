@@ -1219,6 +1219,245 @@ def page_group_said(r, i):
     return _tree_words(tree), folds
 
 
+def page_ctype_route(r):
+    """What the LC_CTYPE section of a summary page can say, in this
+    check's words: 'step11', 'step11/checks' or 'warnings/step11' where
+    that record is not done (its box), else the state of the character
+    rules, 'compared' or 'earlier format'."""
+    s11 = r['step11']
+    if s11['state'] != 'reported':
+        return 'step11'
+    if s11['checks']['state'] != 'reported':
+        return 'step11/checks'
+    if r['warnings']['step11']['state'] != 'reported':
+        return 'warnings/step11'
+    return s11['checks']['ctype']['state']
+
+
+def page_ctype_left_at(r):
+    """Where the page sends a reader for what of the LC_CTYPE section was
+    not compared, in this check's words: 'Not verified' for a locale on
+    the line 'not checked' or a warning of class "not checked" of
+    CTYPE_LEFT_KINDS, 'Locales added and removed' for a locale on the
+    line 'refused'; [] where nothing was left, or where the section
+    shows a box instead (page_ctype_route), with no list."""
+    if page_ctype_route(r) not in ('compared', 'earlier format'):
+        return []
+    lines = set(r['step11']['checks']['ctype'].get('lines', {}).values())
+    out = []
+    for w in r['warnings']['step11']['items']:
+        k = w['kind']
+        if w['class'] == 'not checked' and any(
+                k == x or (x.endswith('_') and k.startswith(x))
+                for x in CTYPE_LEFT_KINDS):
+            out = ['Not verified']
+    if 'not checked' in lines:
+        out = ['Not verified']
+    if 'refused' in lines:
+        out.append('Locales added and removed')
+    return out
+
+
+def page_ctype_left(r):
+    """Whether something of the LC_CTYPE section was not compared
+    (page_ctype_left_at): its empty list then says "(none among the
+    locales compared)", and, with a group or a card and the rules
+    compared, a line at its end says where to look."""
+    return bool(page_ctype_left_at(r))
+
+
+def page_ctype_drawn(r):
+    """Each warning of step 11 of CTYPE_DRAWN, in the text's order, as
+    (its index, the warning, the data it is drawn from): the n-th of a
+    kind with the n-th group of that kind in step 11's data, the
+    sequences of UTF-8 with the locales of UTF-8; [] where the section
+    shows a box instead."""
+    if page_ctype_route(r) not in ('compared', 'earlier format'):
+        return []
+    c = r['step11']['checks']['ctype']
+    of = {'ctype_characters_changed': list(c.get('character_groups', [])),
+          'ctype_bytes_changed': list(c.get('byte_groups', [])),
+          'euc_characters_changed': list(
+              c.get('euc', {}).get('character_groups', []))}
+    out = []
+    for i, w in enumerate(r['warnings']['step11']['items']):
+        k = w['kind']
+        if k in of:
+            out.append((i, w, of[k].pop(0)))
+        elif k == 'utf8_changed':
+            out.append((i, w, c['utf8']['names']))
+        elif k == 'euc_sequences_changed':
+            out.append((i, w, None))
+    return out
+
+
+def _page_drawn(r, runs, count, named=False):
+    """A list of characters as a summary page draws it: every string while
+    there are no more than 60; past that, the first 60 code points that
+    draw, as a sample; then how many more and the file that holds them
+    all, where step 11 reported it."""
+    import report_data as rd
+    cap = 60
+    file = 'measured_order_characters.' + r['pair']['slug'] + '.tsv'
+    reported = r['step11']['characters']['state'] == 'reported'
+
+    def one(tok):
+        m = rd.STRING.fullmatch(tok)
+        return _cell(int(m[1], 16) if m[1] else None, tok, named)
+    sample, cells, stands = count > cap, [], 0
+    for a, b in runs:
+        ka, kb = rd.STRING.fullmatch(a), rd.STRING.fullmatch(b)
+        if not ka[1]:
+            if not sample:
+                cells.append(one(a) if a == b else _e(
+                    'span', _e('code', a + '..' + b[len('bytes '):]),
+                    c='ch'))
+                stands += rd._run_size('run', [a, b])
+            continue
+        for cp in range(int(ka[1], 16), int(kb[1], 16) + 1):
+            if len(cells) == cap:
+                break
+            if not sample or _glyph_of(cp):
+                cells.append(one(f'U+{cp:04X}'))
+                stands += 1
+    out = [_e('div', *cells, c='chars named' if named else 'chars')]
+    if sample:
+        out.append(_e('p', f'A sample: the first {len(cells)} that draw as '
+                      'a character.', c='hint'))
+    if count > stands:
+        out.append(_e('p', f'and {count - stands:,} more',
+                      *([', all listed in', _e('code', file)]
+                        if reported else []), c='more'))
+    return out
+
+
+def page_ctype_tree(r, i):
+    """Warning I of step 11 (one of CTYPE_DRAWN) as the LC_CTYPE section
+    draws it (report_html.ctype_group), rebuilt here from the data by
+    this check's own rules: closed, how many locales and how many
+    characters, bytes or byte sequences change; opened, its locales
+    folded (by encoding for EUC), then, for characters, those the old
+    machine already classified with their change and the others by what
+    they now are, each heading only over something; for bytes, who reads
+    them (the words step 11 prints, locale_order.BYTES_READ_BY) and each
+    byte with its change; for byte sequences, each with the character
+    before and after. Only the words the text prints are taken from it."""
+    import locale_order as lo
+    _, w, data = next(x for x in page_ctype_drawn(r) if x[0] == i)
+    k, d = w['kind'], w['data']
+
+    def names(n, ns):
+        return _e('details', _e('summary', f'The {n:,} locale(s)'),
+                  _e('ul', *[_e('li', x) for x in ns], c='names'), c='sub')
+
+    def by_enc(gs):
+        return _e('details', _e('summary', f'The '
+                                f'{sum(len(g["names"]) for g in gs):,} '
+                                'locale(s)'),
+                  _e('ul', *[_e('li', _e('b', g['encoding']),
+                                ': ' + ', '.join(g['names'])) for g in gs],
+                     c='names'), c='sub')
+
+    def cell(tok, named=True):
+        return _cell(int(tok[2:], 16), tok, named)
+
+    def chars(changes, classified, named):
+        out = []
+        if classified:
+            out += [_e('h4', f'Rules changed: {len(classified):,} '
+                       'character(s) the old machine already classified'),
+                    _e('ul', *[_e('li', cell(x['character']),
+                                  ': ' + x['change']) for x in classified],
+                       c='plain')]
+        what = {'letters': [], 'punctuation': [], 'other': []}
+        for x in changes:
+            if x['classified']:
+                continue
+            new = x['classes']['new'] if 'classes' in x else []
+            what['letters' if 'alpha' in new else 'punctuation'
+                 if 'punct' in new else 'other'] += x['chars']
+        n = sum(map(len, what.values()))
+        if n:
+            out += [_e('h4', f'New: {n:,} character(s) the old machine did '
+                       'not classify'),
+                    _e('p', ', '.join(f'{len(v):,} now {w}'
+                                      for w, v in what.items() if v) + '.',
+                       c='hint')]
+            for w, v in what.items():
+                if v:
+                    out.append(_e('p', w.capitalize() + ':', c='hint'))
+                    out += _page_drawn(r, [(x, x) for x in v], len(v), named)
+        return out
+
+    def summary(where, what):
+        return _e('summary', _e('span', where, c='loc'),
+                  _e('span', what, c='what'))
+    change = ' character(s) get another upper case, lower case or class'
+    if k == 'ctype_characters_changed':
+        n = len(data['names'])
+        kids = [summary(f'{n:,} locales a UTF8 database can use',
+                        f'{d["count"]:,}' + change),
+                names(n, data['names']),
+                *chars(data['changes'], d['classified'], False)]
+    elif k == 'ctype_bytes_changed':
+        n = len(data['names'])
+        kids = [summary(f'{n:,} locale(s) of one byte per character',
+                        f'{len(d["bytes"]):,} byte(s) get another upper '
+                        'case, lower case or class'),
+                names(n, data['names']),
+                _e('p', lo.BYTES_READ_BY + '.', c='hint'),
+                _e('ul', *[_e('li', _e('code', 'byte ' + b['byte']),
+                              ': ' + b['change']) for b in d['bytes']],
+                   c='plain')]
+    elif k == 'euc_characters_changed':
+        n = sum(len(g['names']) for g in d['groups'])
+        kids = [summary(f'{n:,} locale(s) an EUC database can use ('
+                        + ', '.join(g['encoding'] for g in d['groups'])
+                        + ')', f'{d["count"]:,}' + change),
+                by_enc(d['groups']),
+                *chars(data['changes'], d['classified'], True)]
+    else:
+        if k == 'euc_sequences_changed':
+            n = sum(len(g['names']) for g in d['groups'])
+            where = (f'{n:,} locale(s) an EUC database can use ('
+                     + ', '.join(g['encoding'] for g in d['groups']) + ')')
+            fold = by_enc(d['groups'])
+        else:
+            n = len(data)
+            where = f'{n:,} locale(s) of UTF-8'
+            fold = names(n, data)
+        kids = [summary(where, f'{len(d["sequences"]):,} byte sequence(s) '
+                        'now read as another character'), fold,
+                _e('ul', *[_e('li', _e('code', s['bytes']), ':',
+                              cell(s['old']), '\u2192', cell(s['new']))
+                           for s in d['sequences']], c='plain')]
+    return _e('details', *kids, c='grp')
+
+
+def page_ctype_said(r, i):
+    """The words a summary page says of warning I's group of character
+    rules (page_ctype_tree read), as page_group_said gives them: all its
+    words, and what each fold shows closed and what opening it shows."""
+    tree = page_ctype_tree(r, i)
+    folds = []
+
+    def walk(n):
+        if isinstance(n, str):
+            return
+        tag, cls, p, d, kids = n
+        if tag == 'details':
+            head = next(k for k in kids if not isinstance(k, str)
+                        and k[0] == 'summary')
+            own = [k for k in kids if k is not head and (
+                isinstance(k, str) or k[0] != 'details')]
+            folds.append((_tree_words(head),
+                          _tree_words(('div', '', None, None, own))))
+        for k in kids:
+            walk(k)
+    walk(tree)
+    return _tree_words(tree), folds
+
+
 # The title of the page's section on step 2's rules: what changed in the
 # rules of the locale files, which explains a change and does not measure
 # one (Pablo, 2026-11-29); in this check's own words, not report_html's.
@@ -1239,13 +1478,34 @@ _NV = 'Not verified'
 _HOW = 'How this was compared'
 _CONFIRM = 'Confirm in PostgreSQL'
 _OTHER = 'Other changes the run found'
+_CTYPE = ('Locales whose character rules changed (LC_CTYPE, measured on '
+          'both machines)')
+# The warnings of class "change" the LC_CTYPE section draws as a group of
+# its own instead of their cards (page_ctype_tree).
+CTYPE_DRAWN = ('ctype_characters_changed', 'ctype_bytes_changed',
+               'euc_characters_changed', 'euc_sequences_changed',
+               'utf8_changed')
+# What leaves something of the LC_CTYPE section not compared, in this
+# check's words (page_ctype_left): a locale on the line 'refused' or 'not
+# checked' of the character rules; a warning of step 11 of class "not
+# checked" on the character rules, on upper(), lower() and ILIKE, or on a
+# database of another encoding.
+CTYPE_LEFT_KINDS = ('ctype_', 'euc_', 'utf8_', 'use_', 'other_encoding')
 # The section each warning of class "change" is shown in, as its card, by
 # its kind: this check's own table; any other kind in _OTHER, so none is
-# left off the page.
+# left off the page; but those of CTYPE_DRAWN, drawn as groups, no
+# cards.
 WARN_HOME = {'not_on_new_machine': _ADDED, 'glibc_refused': _ADDED,
              'collation_version_same': _HOW,
              'c_utf8_differs': STEP2_SECTION,
-             'charmap_distro_buildable': STEP2_SECTION}
+             'charmap_distro_buildable': STEP2_SECTION,
+             # upper(), lower() and ILIKE, the whole family (Pablo,
+             # 2026-12-02).
+             **{k: _CTYPE for k in (
+                 'use_error_new', 'use_error_both', 'use_error_moved',
+                 'use_error_any_db', 'use_error_one_side',
+                 'use_error_partial', 'use_wrong_result',
+                 'use_back_changed')}}
 # The properties the page's style is written with and the values
 # style_hides allows them (a size of 10px and up, a colour from its
 # tokens, no length below 0): a help for reviewing PAGE_STYLE, which is
@@ -1435,7 +1695,7 @@ HOME = {
                'other step0': _OTHER, 'other step1': _OTHER,
                'other step2': _OTHER, 'other step11': _OTHER,
                'block step1': _NV, 'block step2': _NV, 'block step11': _NV,
-               'psql': _CONFIRM},
+               'psql': _CONFIRM, 'ctype': _CTYPE, 'ctype left': _CTYPE},
     'data-l': dict(
         {k: None for k in ('changed', 'far', 'generated', 'measured new',
                            'measured old', 'not compared', 'not measured',
@@ -1456,7 +1716,8 @@ HOME = {
                'step2/rules/added/rows': _ADDED,
                'step2/rules/differ': STEP2_SECTION,
                'compared/machines': _HOW,
-               'not verified': _NV, 'other changes': _OTHER}}
+               'not verified': _NV, 'other changes': _OTHER,
+               'ctype': _CTYPE}}
 
 
 def _glyph_of(cp):
@@ -1567,15 +1828,23 @@ def page_rules_said(r):
 
 def want_w_of(r):
     """Each warning of class "change" of `r`, once by its text, with the
-    section of the summary page it is shown in (WARN_HOME)."""
+    section of the summary page it is shown in (WARN_HOME); but those of
+    CTYPE_DRAWN, drawn as groups, no cards, where the LC_CTYPE section can
+    draw them, and cards of that section where it shows a box instead."""
     out, texts = [], set()
+    boxed = page_ctype_route(r) not in ('compared', 'earlier format')
     for st in ('step0', 'step1', 'step2', 'step11'):
         for i, w in enumerate(r['warnings'][st].get('items', [])):
             if w['text'] not in texts:
                 texts.add(w['text'])
-                if w['class'] == 'change':
-                    out.append((f'warnings/{st}/items#{i}',
-                                WARN_HOME.get(w['kind'], _OTHER)))
+                if w['class'] != 'change':
+                    continue
+                if w['kind'] in CTYPE_DRAWN:
+                    if boxed:
+                        out.append((f'warnings/{st}/items#{i}', _CTYPE))
+                    continue
+                out.append((f'warnings/{st}/items#{i}',
+                            WARN_HOME.get(w['kind'], _OTHER)))
     return out
 
 
@@ -1634,6 +1903,9 @@ PAGE_STATES = {
     'step11/findings': {'reported': 'done', 'not reported': ['why']},
     'step11/characters': {'reported': 'done', 'not reported': ['why']},
     'step11/sql': {'reported': 'done', 'not reported': ['why']},
+    # Read since 24.4-3b-2 (the LC_CTYPE section).
+    'step11/checks': {'reported': 'done', 'not reported': ['why']},
+    'step11/checks/ctype': {'compared': 'done', 'earlier format': []},
     'step11/findings/groups#/findings#/probes#': {
         'pair': 'done', 'none': [], 'not measured': []},
     # Read since 24.4-3a-2 (what report_html reads).
@@ -1708,6 +1980,8 @@ PAGE_STATE_SITES = {
     'step11/findings': ('s11', "f'{where}.findings'"),
     'step11/characters': ('s11', "f'{where}.characters'"),
     'step11/sql': ('s11', "f'{where}.sql'"),
+    'step11/checks': ('s11', "f'{where}.checks'"),
+    'step11/checks/ctype': ('_ctype', "f'{where}.state'"),
     'step11/verdicts#/verdict': ('s11',
                                  "f'{where}.verdicts[{name!r}].verdict'"),
     'step11/findings/groups#/findings#/probes#': ('_probes', "f'{w}.state'"),
@@ -1733,8 +2007,8 @@ PAGE_STATE_SITES = {
 # Every other _stated/_one_of of report_data: a record the summary page
 # does not read (measured: no render of the pages of
 # test_the_state_table_is_closed reads it, and report_html names none of
-# them), and what shows it instead.
-_LATER = 'not on the summary page; its own part is 24.4-3b'
+# them), and, where the text or the characters file shows it, which.
+_LATER = 'not on the summary page'
 _TEXT = 'not on the summary page; the text and its warnings say it'
 _FILE = ("not on the summary page; the characters file gives each pair's "
          'relation and reasons')
@@ -1758,7 +2032,6 @@ PAGE_NOT_READ = {
     ('_transliteration', "f'{where}.line'"): _LATER,
     ('_transliteration', 'at'): _LATER,
     ('s11', "f'{where}.rules_beside'"): _TEXT,
-    ('s11', "f'{where}.checks'"): _LATER,
     ('_checks', "f'{at}.state'"): _LATER,
     ('_checks', "f'{where}.money'"): _LATER,
     ('_checks', "f'{w}.side'"): _LATER,
@@ -1768,7 +2041,6 @@ PAGE_NOT_READ = {
     ('_use_shape', "f'{where}.state'"): _LATER,
     ('_use_shape', "f'{where}.earlier'"): _LATER,
     ('_use_shape', "f'{at}.kind'"): _LATER,
-    ('_ctype', "f'{where}.state'"): _LATER,
     ('_finding', "f'{where}.listed'", ('runs', 'too many')): _TEXT,
     ('_finding', "f'{where}.why'", ('not compared', 'tables', 'order',
                                     'tie', 'unsegmented')): _TEXT,
@@ -1802,6 +2074,7 @@ PAGE_COVER = {
     "step2/removed/source:tags, because of a machine's file": (
         'machine_falls_back_to_tags',),
     'step11/verdicts#/verdict': ('not_measured',),
+    'step11/checks/ctype:earlier format': ('ctype_earlier_format',),
     'run/machines:not given': 'STEP11', 'compared/note:not run': 'STEP11',
     'warnings/step0:not run': 'STEP11', 'warnings/step11:not run': 'STEP11',
 }
@@ -1901,8 +2174,11 @@ def page_not_done(r):
     for st in ('step1', 'step2'):
         one(f'warnings/{st}', f'warnings/{st}', r['warnings'][st]['state'])
     if s11['state'] == 'reported':
-        for k in ('counts', 'findings', 'characters', 'sql'):
+        for k in ('counts', 'findings', 'characters', 'sql', 'checks'):
             one(f'step11/{k}', f'step11/{k}', s11[k]['state'])
+        if s11['checks']['state'] == 'reported':
+            one('step11/checks/ctype', 'step11/checks/ctype',
+                s11['checks']['ctype']['state'])
         for k, v in s11['verdicts'].items():
             one('step11/verdicts#/verdict', f'step11/verdicts/{k}',
                 v['verdict'])
@@ -1993,6 +2269,10 @@ PAGE_ND_WORDS = {
     'step11/findings': 'Which locales sort differently (step 11)',
     'step11/characters': "Step 11's file of every character found",
     'step11/sql': "Step 11's SQL files",
+    'step11/checks': "Step 11's checks of the character rules, of upper(), "
+                     'lower() and ILIKE, and of each machine',
+    'step11/checks/ctype': 'Which character rules (LC_CTYPE) changed '
+                           '(step 11)',
     'step2/removed': "Step 2's list of the locale files gone",
     'step2/rules': "Step 2's sort rules of the locale sources",
     'step2/rules/differ': 'The characters of the changed rules of',
@@ -2621,7 +2901,7 @@ def parts_called_for(r):
         add('changed:not run hint', sec, _e(
             'p', 'Only the measurements of the two machines show which '
             "locales sort differently. The sort rule changes in glibc's "
-            'locale files are in the next section.', c='hint'))
+            'locale files are under their own heading below.', c='hint'))
     elif s11['findings']['state'] != 'reported':
         add('changed:nd:step11/findings', sec,
             _nd_box(r, 'step11/findings'))
@@ -2646,6 +2926,39 @@ def parts_called_for(r):
         for i in range(len(s11['findings']['groups'])):
             add(f'grp#{i}', sec, page_group_tree(r, i))
         unmeasured_part()
+    # The locales whose character rules changed.
+    sec = _CTYPE
+    route = page_ctype_route(r)
+    if route in ('step11', 'step11/checks', 'warnings/step11'):
+        add(f'ctype:nd:{route}', sec, _nd_box(r, route))
+        cards(sec)
+    else:
+        if route == 'earlier format':
+            add('ctype:earlier', sec, _e(
+                'div', _e('b', 'NOT COMPARED'), '\u2014',
+                _e('span', d='ctype earlier format'), c='nd'))
+        drawn_w = page_ctype_drawn(r)
+        if drawn_w:
+            add('ctype:hint', sec, _e(
+                'p', 'upper(), lower(), initcap(), ILIKE, regular expressions '
+                'and full-text search can give other results after the '
+                'upgrade for text that holds these characters, and so can '
+                'indexes, CHECK constraints and generated columns built on '
+                'them. Open a group to see what changes.', c='hint'))
+        for i, _, _ in drawn_w:
+            add(f'ctype#{i}', sec, page_ctype_tree(r, i))
+        n = len(out)
+        cards(sec)
+        if (drawn_w or len(out) > n) and page_ctype_left(r) and \
+                route == 'compared':
+            add('ctype:left', sec, _e(
+                'p', "Some locales' character rules or upper(), lower() and "
+                'ILIKE were not compared in full: see '
+                + ' and '.join(page_ctype_left_at(r)) + '.', c='hint'))
+        if route == 'compared' and not drawn_w and len(out) == n:
+            add('ctype:none', sec, none(
+                '(none among the locales compared)' if page_ctype_left(r)
+                else '(none)'))
     # Step 2's rules.
     sec = STEP2_SECTION
     if ru['state'] != 'reported':
@@ -2840,8 +3153,8 @@ PAGE_CONTAINERS = {'s2:heads': ('table', 's2'), 's2:differ#': ('table', 's2'),
                    'how:build#': ('ul plain', 'build'),
                    'how:latest#': ('ul plain', 'latest'),
                    'confirm:sql#': ('ul plain', 'sql')}
-PAGE_SECTION_ORDER = (_ADDED, _CHANGED, STEP2_SECTION, _OTHER, _NV, _HOW,
-                      _CONFIRM)
+PAGE_SECTION_ORDER = (_ADDED, _CHANGED, _CTYPE, STEP2_SECTION, _OTHER, _NV,
+                      _HOW, _CONFIRM)
 
 
 def page_frame(parts):
@@ -2849,7 +3162,7 @@ def page_frame(parts):
     parts this check calls for (parts_called_for), each part as ('part',
     its id) where it starts: the head (its title and its style), the
     page's <main> with the parts above every section, the tiles in their
-    <div class="tiles">, the seven sections, each a <details class="sec">
+    <div class="tiles">, the eight sections, each a <details class="sec">
     with its <summary> and <h2> and its <div class="secb"> holding its
     parts, a run of parts of one list or table in one of it
     (PAGE_CONTAINERS)."""
@@ -2943,7 +3256,10 @@ def report_page_held(path, r):
       locales measured)" where a locale is not known to be unchanged
       (step 11 could not measure it, glibc refused it, or it is unchanged
       only as far as step 11 measured it) and step 11 found no group, and
-      name each such locale under the list, groups or none.
+      name each such locale under the list, groups or none; the locales
+      whose character rules changed say "(none among the locales
+      compared)" where something of them was not compared
+      (page_ctype_left).
     - Each group of locales whose order changed (a part of kind grp#) is
       shown
       once, in step 11's order, in its section, and says, blanks
@@ -2956,7 +3272,7 @@ def report_page_held(path, r):
       (parts of kind s2:) are shown once each, in the
       data's order, in their section, each saying, blanks collapsed,
       exactly the words page_rules_said rebuilds from the data.
-    - The seven sections are there, once each, in the page's order, each
+    - The eight sections are there, once each, in the page's order, each
       open; step 2's under its own title (STEP2_SECTION), with
       nothing folded inside it but a warning's card. A part's section is
       the one whose <details>
@@ -2976,7 +3292,11 @@ def report_page_held(path, r):
       Each warning of class "change" (each text once) is shown once, as
       its card, in the section WARN_HOME gives its kind, any other kind
       under "Other changes the run found", in each section in the order
-      the text gives them; that section also shows the state and
+      the text gives them, but a warning of the character rules the
+      LC_CTYPE section draws (CTYPE_DRAWN), which is no card: it is its
+      group there, once, in step 11's order, saying exactly the words
+      page_ctype_said rebuilds from its data, each fold too. "Other
+      changes the run found" also shows the state and
       reason of each warnings block not reported or not run, and says
       "(none)" only where every block was reported and none is there.
     - Each tag, build and latest-elN is shown once, in the data's order.
@@ -3077,6 +3397,8 @@ def report_page_held(path, r):
             if pid is not None:
                 if re.fullmatch(r'grp#\d+', pid):
                     a['data-grp'] = pid[4:]
+                elif re.fullmatch(r'ctype#\d+', pid):
+                    a['data-grp'] = pid
                 elif re.fullmatch(r's2:(totals|not compared|unread|'
                                   r'differ#\d+)', pid):
                     a['data-s2'] = pid[3:]
@@ -3340,9 +3662,9 @@ def report_page_held(path, r):
     p.close()
     if p.stack:
         fail(f'{p.stack[-1]["tag"]} never closed')
-    # Every section, once, in its order: "is in the next section" says
-    # where step 2's is.
-    order = ['Locales added and removed', _CHANGED,
+    # Every section, once, in its order: "under their own heading below"
+    # says where step 2's is.
+    order = ['Locales added and removed', _CHANGED, _CTYPE,
              STEP2_SECTION, _OTHER, 'Not verified', 'How this was compared',
              'Confirm in PostgreSQL']
     if p.sections != order:
@@ -3382,7 +3704,7 @@ def report_page_held(path, r):
         "\u2014 a machine's file made both sides read their upstream tags; "
         'why is under Not verified', ', and its metadata gives',
         'this reads', 'test(s)', 'also, in PostgreSQL:',
-        _CHANGED, STEP2_SECTION, _OTHER}
+        _CHANGED, _CTYPE, STEP2_SECTION, _OTHER}
     for d in p.loose:
         d = re.sub(r'\s+', ' ', d).strip()
         if d and d not in loose_words:
@@ -3693,6 +4015,11 @@ def report_page_held(path, r):
                                 + r['pair']['slug'] + '.tsv',
              'rules file': 'step2_rules_characters.' + r['pair']['slug']
                            + '.tsv'}
+    early = page_ctype_route(r) == 'earlier format'
+    if early:
+        rules['ctype earlier format'] = next(
+            w['title'] for w in r['warnings']['step11']['items']
+            if w['kind'] == 'ctype_earlier_format')
     measured = s11['state'] == 'reported' and counts.get('state') == 'reported'
     if measured:
         rules['not_measured+refused'] = (counts['not_measured']
@@ -3781,10 +4108,12 @@ def report_page_held(path, r):
 
     # The groups of locales whose order changed: each once, in step 11's
     # order, in their section, each said whole.
-    got = [int(n['a']['data-grp']) for n in p.groups]
+    order_groups = [n for n in p.groups
+                    if not n['a']['data-grp'].startswith('ctype#')]
+    got = [int(n['a']['data-grp']) for n in order_groups]
     if got != list(range(len(groups))):
         fail(f'groups shown {got}, the data gives {len(groups)} in order')
-    for n in p.groups:
+    for n in order_groups:
         if n['section'] != _CHANGED:
             fail(f'group {n["a"]["data-grp"]} shown under {n["section"]!r}')
         said = re.sub(r'\s+', ' ', text(n)).strip()
@@ -3797,6 +4126,29 @@ def report_page_held(path, r):
                      for k in ('summary', 'body')) for x in n['folds']]
         if got != folds:
             fail(f'group {n["a"]["data-grp"]} folds {got!r}, not {folds!r}')
+
+    # The groups of character rules step 11 drew: each once, in step 11's
+    # order, in their section, each said whole, and each fold of it.
+    drawn_w = page_ctype_drawn(r)
+    got = [n['a']['data-grp'] for n in p.groups
+           if n['a']['data-grp'].startswith('ctype#')]
+    if got != [f'ctype#{i}' for i, _, _ in drawn_w]:
+        fail(f'groups of character rules shown {got}, the data gives '
+             f'{[i for i, _, _ in drawn_w]}')
+    for n in p.groups:
+        g = n['a']['data-grp']
+        if not g.startswith('ctype#'):
+            continue
+        if n['section'] != _CTYPE:
+            fail(f'group {g} shown under {n["section"]!r}')
+        want, folds = page_ctype_said(r, int(g[len('ctype#'):]))
+        said = re.sub(r'\s+', ' ', text(n)).strip()
+        if said != want:
+            fail(f'group {g} said {said!r}, not {want!r}')
+        got_f = [tuple(re.sub(r'\s+', ' ', ''.join(x[k])).strip()
+                       for k in ('summary', 'body')) for x in n['folds']]
+        if got_f != folds:
+            fail(f'group {g} folds {got_f!r}, not {folds!r}')
 
     # Step 2's rules: each part once, in the data's order, in its
     # section, said whole.
@@ -3832,6 +4184,11 @@ def report_page_held(path, r):
                     + (['changed not run'] if s11['state'] != 'reported'
                        else [])
                     + (['changed'] if groups else [])
+                    + (['ctype'] if drawn_w else [])
+                    + (['ctype left'] if page_ctype_left(r)
+                       and page_ctype_route(r) == 'compared' and (
+                        drawn_w or any(s == _CTYPE
+                                       for _, s in want_w_of(r))) else [])
                     + (['psql'] if s11['state'] == 'reported'
                        and s11['sql']['state'] == 'reported'
                        and s11['sql']['files'] else [])
@@ -3858,8 +4215,8 @@ def report_page_held(path, r):
         'other step2': 'step 2', 'other step11': 'step 11',
         'changed not run': 'Only the measurements of the two machines show '
                            'which locales sort differently. The sort rule '
-                           "changes in glibc's locale files are in the next "
-                           'section.',
+                           "changes in glibc's locale files are under their "
+                           'own heading below.',
         'step2 not here': __import__('filter_lc_collate_changes')
                           .CODE_NOT_COMPARED_HERE + "; of step 2's "
                           'comparison of the character sets, only its '
@@ -3876,6 +4233,14 @@ def report_page_held(path, r):
                    'way. Open a group for its characters.',
         'sub unreported': "The two machines' files were given; what they "
                           'measured is not reported (see below).',
+        'ctype left': "Some locales' character rules or upper(), lower() "
+                      'and ILIKE were not compared in full: see '
+                      + ' and '.join(page_ctype_left_at(r)) + '.',
+        'ctype': 'upper(), lower(), initcap(), ILIKE, regular expressions '
+                 'and full-text search can give other results after the '
+                 'upgrade for text that holds these characters, and so can '
+                 'indexes, CHECK constraints and generated columns built on '
+                 'them. Open a group to see what changes.',
         'sub sources': 'Compared as ' + run['word'] + ' from their glibc '
                        "sources; no machine's files given."}
     if measured:
@@ -3941,7 +4306,7 @@ def report_page_held(path, r):
     if s11['state'] != 'reported':
         states += [('step11/state', s) for s in
                    (None, 'Locales added and removed',
-                    _CHANGED, 'Not verified',
+                    _CHANGED, _CTYPE, 'Not verified',
                     'Confirm in PostgreSQL')]
     else:
         if counts.get('state') != 'reported':
@@ -3952,6 +4317,9 @@ def report_page_held(path, r):
             states.append(('step11/findings/state', _CHANGED))
         elif groups and s11['characters']['state'] != 'reported':
             states.append(('step11/characters/state', _CHANGED))
+    # The LC_CTYPE section's box, where its route is a record not done.
+    if page_ctype_route(r) in ('step11/checks', 'warnings/step11'):
+        states.append((page_ctype_route(r) + '/state', _CTYPE))
     for st in ('step0', 'step1', 'step2', 'step11'):
         if r['warnings'][st]['state'] == 'not reported':
             states.append((f'warnings/{st}/state', 'Not verified'))
@@ -4025,6 +4393,9 @@ def report_page_held(path, r):
         gaps.append('compared/machines')
     if not nv_parts:
         gaps.append('not verified')
+    if page_ctype_route(r) == 'compared' and not drawn_w and not [
+            x for x in want_w_of(r) if x[1] == _CTYPE]:
+        gaps.append('ctype')
     if not [x for x in want_w_of(r) if x[1] == _OTHER] and all(
             r['warnings'][st]['state'] == 'reported'
             for st in ('step0', 'step1', 'step2', 'step11')):
@@ -4046,7 +4417,9 @@ def report_page_held(path, r):
                  'step2/rules/differ': flc.NONE_DIFFER_WORDS,
                  'step2/removed/rows': files,
                  'step2/rules/added/rows': files,
-                 'step11/findings/groups': changed}.get(
+                 'step11/findings/groups': changed,
+                 'ctype': '(none among the locales compared)'
+                 if page_ctype_left(r) else '(none)'}.get(
                      n['a']['data-e'], '(none)')
         if text(n) != words:
             fail(f'{n["a"]["data-e"]} empty, said as {text(n)!r}')
@@ -4069,14 +4442,7 @@ def report_page_held(path, r):
 
     # The warnings of class "change" this part places, each once in its
     # section; no other warning outside Not verified.
-    want_w, texts = [], set()
-    for st in ('step0', 'step1', 'step2', 'step11'):
-        for i, w in enumerate(r['warnings'][st].get('items', [])):
-            if w['text'] not in texts:
-                texts.add(w['text'])
-                if w['class'] == 'change':
-                    want_w.append((f'warnings/{st}/items#{i}',
-                                   WARN_HOME.get(w['kind'], _OTHER)))
+    want_w = want_w_of(r)
     got_w = [(m['a']['data-p'][:-len('/title')], m['section'])
              for m in p.marks if m['a'].get('data-p', '').endswith('/title')
              and 'items#' in m['a']['data-p']
