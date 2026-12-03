@@ -22,7 +22,8 @@ import unittest
 from _harness import (FLOOR_NEW, FLOOR_OLD, GLIBC_CLONE, MID, NEW, OLD,
                        REPO_ROOT, SCRIPTS_DIR, STEP2_C, Step2Report,
                        flat, needs_clone,
-                       needs_floor_pair, run_step, step2_characters_file)
+                       needs_floor_pair, ctype_table, run_step,
+                       step2_characters_file)
 
 import filter_lc_collate_changes as f
 import glibc_locale_data as g
@@ -875,6 +876,49 @@ class CharmapOnlyIsTheCharmaps(unittest.TestCase):
                           'EUC-JISX0213': 11271, 'GB18030': 244913, 'GBK': 21791,
                           'JOHAB': 17049, 'SHIFT_JIS': 6879,
                           'SHIFT_JISX0213': 11208, 'WINDOWS-31J': 9206})
+
+
+@needs_clone
+class TheReadmeNamesTheUnicodeOfEachTag(unittest.TestCase):
+    """The README's table of character rules gives, per RHEL pair, the
+    Unicode version each glibc builds its character rules from: the
+    UNICODE_VERSION of localedata/unicode-gen/Makefile, which generates
+    i18n_ctype. Each cell is held to that line at the two tags its column
+    names. i18n_ctype's title and its 'Generated' line are not kept current
+    (its title says 14.0.0 at glibc-2.39, its 'Generated' line 12.1.0 at
+    glibc-2.34), so they are not what is read. The table's other cells are
+    held to the worked examples in test_published_claims."""
+
+    LABEL = 'Unicode version glibc takes them from'
+
+    @staticmethod
+    def unicode_of(tag):
+        """major.minor of the one UNICODE_VERSION line of the Makefile at
+        tag, or a refusal."""
+        text = subprocess.run(
+            ['git', '-C', GLIBC_CLONE, 'show',
+             f'{tag}:localedata/unicode-gen/Makefile'],
+            check=True, stdout=subprocess.PIPE).stdout.decode()
+        found = re.findall(r'^UNICODE_VERSION = (\d+)\.(\d+)\.\d+$', text,
+                           re.M)
+        if len(found) != 1:
+            raise AssertionError(f'{len(found)} UNICODE_VERSION line(s) at '
+                                 f'{tag}, one expected')
+        return '.'.join(found[0])
+
+    def test_each_column_names_the_unicode_of_its_two_tags(self):
+        with open(os.path.join(REPO_ROOT, 'README.md'),
+                  encoding='utf-8') as fh:
+            table = ctype_table(fh.read())
+        cells = table.rows[self.LABEL]
+        self.assertEqual(len(cells), len(table.pairs))
+        for (old, new), cell in zip(table.pairs, cells):
+            tags = (f'glibc-{old}', f'glibc-{new}')
+            with self.subTest(tags=tags):
+                self.assertLessEqual(set(tags), {OLD, MID, NEW},
+                                     'a tag the clone is not checked for')
+                self.assertEqual(
+                    cell, ' \u2192 '.join(self.unicode_of(t) for t in tags))
 
 
 if __name__ == '__main__':

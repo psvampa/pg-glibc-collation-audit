@@ -5,6 +5,7 @@ glibc clone SKIPS with a reason instead of failing, and so that running the
 suite never writes into the shared /tmp output directory the scripts default to.
 """
 import atexit
+import collections
 import functools
 import gzip
 import io
@@ -7137,6 +7138,133 @@ def flat(text):
     this one copy; a second copy is how two helpers drift.
     """
     return ' '.join(text.split())
+
+
+# A delimiter row of a markdown table, read a little more loosely than GitHub
+# does: cells of dashes with optional colons, the outer pipes optional.
+# Taking a line for a delimiter that GitHub would not can only make a reader
+# of one table refuse.
+TABLE_DELIMITER = re.compile(r' {0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*')
+
+
+def section_table(text, heading):
+    """(lines, first, rows): the file's lines, the index of the table's first
+    line among them, and the lines of the one table under `heading`, read
+    the way GitHub delimits a table, or a refusal.
+
+    The section runs from the heading to the next heading of level 2 up to
+    its own; a level-1 heading is not looked for, since a shell comment in a
+    code block starts the same way. The table is the row above a delimiter
+    row and every line below it down to the first blank line, a blank line
+    being one of spaces or tabs only (a no-break space is not blank to
+    GitHub). It refuses: a missing or doubled heading; a section nothing
+    closes; no table, or a second one, in the section; a table with no
+    header row, or glued to the line above it; a line of the table that does
+    not start with `|`; and any other line of the section with a `|` in it.
+    The one rule for both tables the results pages publish: the verdict
+    table (test_published_claims) and the character rules table
+    (ctype_table)."""
+    lines = text.split('\n')
+    starts = [i for i, line in enumerate(lines) if line == heading]
+    if len(starts) != 1:
+        raise AssertionError(
+            f'{heading!r} appears {len(starts)} time(s), once expected')
+    level = len(heading) - len(heading.lstrip('#'))
+    closes = tuple('#' * n + ' ' for n in range(2, level + 1))
+    rest = lines[starts[0] + 1:]
+    ends = [i for i, line in enumerate(rest) if line.startswith(closes)]
+    if not ends:
+        raise AssertionError(
+            f'nothing closes the section under {heading!r}, so reading it '
+            f'would run to the end of the file')
+    section = rest[:ends[0]]
+    delimiters = [i for i, line in enumerate(section)
+                  if ('|' in line or ':' in line)
+                  and TABLE_DELIMITER.fullmatch(line)]
+    if len(delimiters) != 1:
+        raise AssertionError(
+            f'{len(delimiters)} table(s) under {heading!r}, one expected')
+    top = delimiters[0] - 1
+    if top < 0 or not section[top].strip(' \t'):
+        raise AssertionError(
+            f'the table under {heading!r} has no header row')
+    if top > 0 and section[top - 1].strip(' \t'):
+        raise AssertionError(
+            f'the table under {heading!r} is glued to the line above it, '
+            f'{section[top - 1]!r}')
+    bottom = next((i for i in range(delimiters[0], len(section))
+                   if not section[i].strip(' \t')), len(section))
+    rows = section[top:bottom]
+    odd = [row for row in rows if not row.startswith('|')]
+    if odd:
+        raise AssertionError(
+            f'GitHub shows {odd[0]!r} as part of the table under '
+            f'{heading!r}, and it does not start with "|"')
+    stray = [line for line in section[:top] + section[bottom:]
+             if '|' in line]
+    if stray:
+        raise AssertionError(
+            f'{stray[0]!r} sits outside the table under {heading!r} and '
+            f'has a "|" in it, so a reader can take it for a row')
+    return lines, starts[0] + 1 + top, rows
+
+
+CTYPE_HEADING = '### Character rules (`LC_CTYPE`)'
+
+CtypeTable = collections.namedtuple('CtypeTable', 'pairs rhel rows lines')
+
+
+def ctype_table(text):
+    """The table of character rules (LC_CTYPE) for the two RHEL pairs, as
+    the README and docs/results.md publish it, read by section_table: pairs,
+    [(old, new), ...] of glibc versions, and rhel, [(old, new), ...] of RHEL
+    majors, one per column from its header; rows, {row label: [cell, ...]},
+    one cell per column; lines, the table's lines as written.
+
+    Besides section_table's refusals it refuses a header cell that is not
+    exactly 'RHELn -> RHELm<br>glibc X.Y -> X.Y' (arrows U+2192), a row
+    that does not end with `|` or whose cells are not one per column, a
+    label twice, a table with no rows, and, anywhere else in the file, a
+    line that starts with `|` and whose first cell is one of its labels: a
+    second copy, or an old one left behind. Used by test_published_claims
+    (the figures, against the examples, and the two copies, against each
+    other) and test_known_answers (the Unicode versions, against glibc's
+    tags)."""
+    whole, first, lines = section_table(text, CTYPE_HEADING)
+
+    def cells(line):
+        if not line.rstrip(' \t').endswith('|'):
+            raise AssertionError(f'{line!r} is not a whole table row')
+        return [c.strip() for c in line.rstrip(' \t')[1:-1].split('|')]
+    header = cells(lines[0])[1:]
+    pairs, rhel = [], []
+    for cell in header:
+        m = re.fullmatch(r'RHEL(\d+) \u2192 RHEL(\d+)<br>'
+                         r'glibc (\d+\.\d+) \u2192 (\d+\.\d+)', cell)
+        if not m:
+            raise AssertionError(f'header cell {cell!r} is not one RHEL pair '
+                                 f'over one glibc pair')
+        rhel.append(m.group(1, 2))
+        pairs.append(m.group(3, 4))
+    rows = {}
+    for line in lines[2:]:
+        row = cells(line)
+        if len(row) != len(header) + 1:
+            raise AssertionError(f'{line!r} has {len(row) - 1} cell(s) for '
+                                 f'{len(header)} column(s)')
+        if row[0] in rows:
+            raise AssertionError(f'the label {row[0]!r} appears twice')
+        rows[row[0]] = row[1:]
+    if not rows:
+        raise AssertionError('the character rules table has no rows')
+    own = range(first, first + len(lines))
+    for i, line in enumerate(whole):
+        if i in own or not line.lstrip(' \t').startswith('|'):
+            continue
+        if line.strip(' \t').strip('|').split('|')[0].strip() in rows:
+            raise AssertionError(f'{line!r} carries a row of the character '
+                                 f'rules table outside it')
+    return CtypeTable(pairs, rhel, rows, lines)
 
 
 def columns(text):
