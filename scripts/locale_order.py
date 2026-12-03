@@ -8382,6 +8382,15 @@ def use_texts(model):
 
 
 CTYPE_LINE = 'Character rules (LC_CTYPE)'
+# Who reads the bytes of a group of one-byte locales (ctype_byte_finding),
+# as its head says it and the summary page repeats it under the group.
+BYTES_READ_BY = (
+    'A database of one byte per character, SQL_ASCII too, reads them in '
+    'upper(), lower(), initcap(), ILIKE, regular expressions and full-text '
+    'search. A database of any other encoding, UTF8 too, reads every byte in '
+    "fuzzystrmatch and, on PostgreSQL 14 to 18.1, in ltree's labels, and "
+    'reads the ASCII bytes in the character tests of full-text search, ltree '
+    'and pg_trgm and, except in UTF8, in regular expressions')
 # The encodings of the databases whose character rules are read through
 # glibc's converter (euc_texts): EUC_JP, EUC_KR, EUC_CN and EUC_TW, as glibc
 # names the locales' encodings (PostgreSQL reads GB2312 as EUC_CN,
@@ -9317,13 +9326,7 @@ def ctype_byte_finding(got, group):
                            for b, words, _ in got])
     d['who'] = ctype_group(d)
     head = Bang(f'!! {CTYPE_LINE} CHANGE for {len(d["bytes"])} byte(s) in '
-                f'{d["who"]}. A database of one byte per '
-                'character, SQL_ASCII too, reads them in upper(), lower(), '
-                'initcap(), ILIKE, regular expressions and full-text search. A '
-                'database of any other encoding, UTF8 too, reads every byte in '
-                'fuzzystrmatch and, on PostgreSQL 14 to 18.1, in ltree\'s labels, and '
-                'reads the ASCII bytes in the character tests of full-text search, '
-                'ltree and pg_trgm and, except in UTF8, in regular expressions:',
+                f'{d["who"]}. {BYTES_READ_BY}:',
                 'ctype_bytes_changed', d)
     return {'head': head, 'items': [f'byte {x["byte"]}: {x["change"]}'
                                     for x in d['bytes']], 'tail': ''}
