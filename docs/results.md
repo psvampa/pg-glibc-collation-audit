@@ -2,6 +2,12 @@
 
 ## The answer
 
+The results speak of two parts of a locale: `LC_COLLATE`, the sort order, and
+`LC_CTYPE`, the character rules (whether a character is a letter or
+punctuation, and what its upper and lower case are). Each has its own table.
+
+### Sort order (`LC_COLLATE`)
+
 | Locale | RHEL8 → RHEL9<br>glibc 2.28 → 2.34 | RHEL9 → RHEL10<br>glibc 2.34 → 2.39 | Caught by |
 |---|---|---|---|
 | `sv_SE`, `sv_FI`, `sv_FI@euro` | 🔴 **Changed** | 🟢 No difference | step 2 — `sv_FI` only via `copy`; the second pair is cleared by step 11's measurement |
@@ -22,8 +28,41 @@ both verdicts come from the machines themselves
 (RHEL 8.2). Staying on one RHEL major is not a control for this locale. The
 evidence is [below](#cutf-8--from-the-nodes-own-files-because-no-tag-has-them).
 
-The same table is in [the README](../README.md#results-for-the-two-rhel-pairs).
-The sections below are the evidence behind each row.
+### Character rules (`LC_CTYPE`)
+
+| | RHEL8 → RHEL9<br>glibc 2.28 → 2.34 | RHEL9 → RHEL10<br>glibc 2.34 → 2.39 |
+|---|---|---|
+| Unicode version glibc takes them from | 11.0 → 13.0 | 13.0 → 15.1 |
+| Characters Unicode added, which the older glibc does not know | 6,485 | 5,954 |
+| Characters that already existed and change their rules | 40 (`ʂ` gains the capital `Ʂ`, …) | 7 (`ꭩ` becomes a lower-case letter, …) |
+| Locales | every UTF-8 locale on both machines, the same change | every UTF-8 locale on both machines, the same change |
+| A database of a one-byte encoding (`LATIN1`, `KOI8-R`, …) | no change | no change |
+
+Every UTF-8 locale on both machines gets the change, `es_ES.utf8` as much as
+`zh_CN.utf8`, because every UTF-8 locale takes its character rules from
+Unicode. It changes a result only where a text holds one of these characters.
+Most are rare Chinese, Japanese and Korean ideographs, scripts of ancient or
+minority languages, and new emoji. An ordinary Spanish or English text uses
+none of them, though it may hold the emoji. Unicode never removes a character,
+and step 11's report lists each one that already existed.
+
+To see the added characters yourself, Unicode lists what each version added,
+with charts that draw every new character:
+[12.0](https://www.unicode.org/versions/Unicode12.0.0/),
+[12.1](https://www.unicode.org/versions/Unicode12.1.0/) and
+[13.0](https://www.unicode.org/versions/Unicode13.0.0/) between RHEL 8 and 9;
+[14.0](https://www.unicode.org/versions/Unicode14.0.0/),
+[15.0](https://www.unicode.org/versions/Unicode15.0.0/) and
+[15.1](https://www.unicode.org/versions/Unicode15.1.0/) between RHEL 9 and 10.
+Its emoji pages draw the new emoji of each version:
+[12.0](https://unicode.org/emoji/charts-12.0/emoji-released.html),
+[13.0](https://unicode.org/emoji/charts-13.0/emoji-released.html),
+[14.0](https://unicode.org/emoji/charts-14.0/emoji-released.html) and
+[15.0](https://unicode.org/emoji/charts-15.0/emoji-released.html); 12.1 and 15.1
+added no new emoji character.
+
+The same two tables are in [the README](../README.md#results-for-the-two-rhel-pairs).
+The sections below are the evidence behind each row of the first.
 
 ## How to read the verdicts
 
@@ -90,8 +129,9 @@ Empirically they are fine. The range boundary (`一 龤 龥 龦`) sorts identica
 under `en_US` and `zh_TW` on glibc 2.28 and 2.34.
 
 Step 11 swept every character of `zh_TW.utf8`, `zh_HK.utf8` and
-`zh_SG.utf8` on the three test machines and found no change in either pair.
-It measures `zh_TW.euctw` too, by its bytes, and finds no change there either.
+`zh_SG.utf8` on the three test machines and found their order unchanged in
+either pair. It measures `zh_TW.euctw`'s order too, by its bytes, and finds it
+unchanged as well.
 
 ardentperf reports a `glibc` engine and an `icu` engine, and only the first
 bears on a `libc` collation. Between RHEL8 and RHEL9 every locale changes
@@ -156,7 +196,7 @@ clear them.
 
 ## Worked example: RHEL9 to RHEL10 (glibc 2.34 to 2.39)
 
-`C.UTF-8` does not change across this pair. Both nodes'
+`C.UTF-8`'s sort order does not change across this pair. Both nodes'
 `/usr/share/i18n/locales/C` is byte-identical and declares
 `codepoint_collation`, so there is no expansion logic left for a `localedef`
 change to move, and the probe's order is identical on both nodes —
@@ -172,7 +212,7 @@ Full output:
 The files of `ber_DZ` and `kab_DZ` changed, and step 2 compares their rules
 and finds them the same: a [role swap](glossary.md) — the same collation
 ruleset, relocated to the other file — not an actual rule change. Step 11
-finds both unchanged ([below](#what-step-11-measured)).
+finds that both sort the same ([below](#what-step-11-measured)).
 
 `th_TH` is a real rewrite, and it **does** move sort order.
 
@@ -201,8 +241,8 @@ The SQL step 11 writes for this pair tests
 
 Step 2 finds `ko_KR`'s rules the same here too, and no step compares
 `localedef`'s code. What clears it is measurement.
-Step 11 finds `ko_KR` unchanged, and ardentperf's glibc checksum for `ko`
-is the same on RHEL9 and RHEL10.
+Step 11 finds `ko_KR`'s order unchanged, and ardentperf's glibc checksum for
+`ko` is the same on RHEL9 and RHEL10.
 
 ## What step 11 measured
 
@@ -213,9 +253,9 @@ measurements are kept whole in [`tests/locale_order/`](../tests/locale_order/),
 and the suite checks against them which locales change.
 
 **RHEL8 to RHEL9.** The locales that sort differently are the 🔴 rows of the
-table: `C.utf8`, `ko_KR.utf8`, `or_IN` and `or_IN.utf8`, and the Swedish
-locales, in UTF-8 and in the legacy encodings. In `ko_KR.utf8` only one
-character moved, 힣 (U+D7A3), the last Hangul syllable
+sort order table: `C.utf8`, `ko_KR.utf8`, `or_IN` and `or_IN.utf8`, and the
+Swedish locales, in UTF-8 and in the legacy encodings. In `ko_KR.utf8` only
+one character moved, 힣 (U+D7A3), the last Hangul syllable
 ([the mechanism above](#the-ko_kr-mechanism-and-its-minimal-test-case)).
 Every other locale it measured sorts the same, `ber_DZ`, `kab_DZ`, `zh_CN.utf8`
 and `en_US.utf8` among them. The comparison names those missing from the new

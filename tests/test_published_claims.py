@@ -1629,13 +1629,10 @@ class TheVerdictTableIsTheSameInBothPlaces(unittest.TestCase):
     Pablo chose not to on 2026-09-27.
     """
 
-    PLACES = (('README.md', '## Results for the two RHEL pairs'),
-              (os.path.join('docs', 'results.md'), '## The answer'))
+    PLACES = (('README.md', '### Sort order (`LC_COLLATE`)'),
+              (os.path.join('docs', 'results.md'),
+               '### Sort order (`LC_COLLATE`)'))
 
-    # A delimiter row, read a little more loosely than GitHub does: cells of
-    # dashes with optional colons, the outer pipes optional. Taking a line
-    # for a delimiter that GitHub would not can only make this refuse.
-    DELIMITER = re.compile(r' {0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*')
     # What makes a row a verdict row, whatever its header says: the marks the
     # table uses, or the words beside them.
     VERDICT = re.compile('[\U0001F534\U0001F7E1\U0001F7E2⚪]'
@@ -1643,47 +1640,9 @@ class TheVerdictTableIsTheSameInBothPlaces(unittest.TestCase):
 
     @classmethod
     def table(cls, text, heading):
-        """The lines of the one verdict table under `heading`, or a refusal."""
-        lines = text.split('\n')
-        starts = [i for i, line in enumerate(lines) if line == heading]
-        if len(starts) != 1:
-            raise AssertionError(
-                f'{heading!r} appears {len(starts)} time(s), once expected')
-        rest = lines[starts[0] + 1:]
-        ends = [i for i, line in enumerate(rest) if line.startswith('## ')]
-        if not ends:
-            raise AssertionError(
-                f'nothing closes the section under {heading!r}, so reading it '
-                f'would run to the end of the file')
-        section = rest[:ends[0]]
-        delimiters = [i for i, line in enumerate(section)
-                      if ('|' in line or ':' in line)
-                      and cls.DELIMITER.fullmatch(line)]
-        if len(delimiters) != 1:
-            raise AssertionError(
-                f'{len(delimiters)} table(s) under {heading!r}, one expected')
-        top = delimiters[0] - 1
-        if top < 0 or not section[top].strip(' \t'):
-            raise AssertionError(
-                f'the table under {heading!r} has no header row')
-        if top > 0 and section[top - 1].strip(' \t'):
-            raise AssertionError(
-                f'the table under {heading!r} is glued to the line above it, '
-                f'{section[top - 1]!r}')
-        bottom = next((i for i in range(delimiters[0], len(section))
-                       if not section[i].strip(' \t')), len(section))
-        rows = section[top:bottom]
-        odd = [row for row in rows if not row.startswith('|')]
-        if odd:
-            raise AssertionError(
-                f'GitHub shows {odd[0]!r} as part of the table under '
-                f'{heading!r}, and it does not start with "|"')
-        stray = [line for line in section[:top] + section[bottom:]
-                 if '|' in line]
-        if stray:
-            raise AssertionError(
-                f'{stray[0]!r} sits outside the table under {heading!r} and '
-                f'has a "|" in it, so a reader can take it for a row')
+        """The lines of the one verdict table under `heading`, or a refusal:
+        _harness.section_table's, then the ones of the verdict table."""
+        lines, first, rows = _harness.section_table(text, heading)
         if not rows[0].startswith('| Locale |'):
             raise AssertionError(
                 f'the table under {heading!r} is not the verdict table: '
@@ -1694,7 +1653,6 @@ class TheVerdictTableIsTheSameInBothPlaces(unittest.TestCase):
         # Last, so that each case above keeps its own message. The table's
         # own lines are left out by position, not by content, so an exact
         # second copy elsewhere is still seen.
-        first = starts[0] + 1 + top
         own = range(first, first + len(rows))
         elsewhere = [line for i, line in enumerate(lines)
                      if i not in own and '|' in line
@@ -1708,6 +1666,45 @@ class TheVerdictTableIsTheSameInBothPlaces(unittest.TestCase):
             raise AssertionError(
                 'an HTML table in this file can carry another copy')
         return rows
+
+    # The level-2 section each copy sits in, which holds the verdict table
+    # and the character rules table and nothing more.
+    PARENTS = (('README.md', '## Results for the two RHEL pairs'),
+               (os.path.join('docs', 'results.md'), '## The answer'))
+
+    @staticmethod
+    def tables_under(text, heading):
+        """How many tables the level-2 section under `heading` holds,
+        by their delimiter rows, or a refusal."""
+        lines = text.split('\n')
+        starts = [i for i, line in enumerate(lines) if line == heading]
+        if len(starts) != 1:
+            raise AssertionError(
+                f'{heading!r} appears {len(starts)} time(s), once expected')
+        rest = lines[starts[0] + 1:]
+        ends = [i for i, line in enumerate(rest) if line.startswith('## ')]
+        if not ends:
+            raise AssertionError(f'nothing closes the section under '
+                                 f'{heading!r}')
+        return sum(1 for line in rest[:ends[0]]
+                   if ('|' in line or ':' in line)
+                   and _harness.TABLE_DELIMITER.fullmatch(line))
+
+    def test_the_results_section_holds_the_two_tables(self):
+        """Each reader finds one table under its own heading; a third
+        table in the section, in its introduction or under a heading of its
+        own, would be read by neither."""
+        for name, heading in self.PARENTS:
+            with self.subTest(file=name):
+                self.assertEqual(
+                    self.tables_under(read(os.path.join(REPO_ROOT, name)),
+                                      heading), 2,
+                    f'{name}: the section under {heading!r} holds a table '
+                    f'neither reader reads, or lacks one')
+        table = '| a |\n|---|\n| b |'
+        self.assertEqual(self.tables_under(
+            f'## R\n\n{table}\n\n### A\n\n{table}\n\n### B\n\n{table}\n\n'
+            f'## Next', '## R'), 3)
 
     def test_both_pages_publish_the_same_table(self):
         (first, a), (second, b) = (
@@ -1789,6 +1786,320 @@ class TheVerdictTableIsTheSameInBothPlaces(unittest.TestCase):
         # The control: the same table, whole and closed, is read.
         self.assertEqual(self.table(f'{head}\n\n{table}\n\n## Next', head),
                          table.split('\n'))
+
+    def test_a_section_ends_at_a_heading_of_its_level_or_above(self):
+        """The README's copy sits under a level-3 heading, with the table of
+        character rules under the next one: that heading closes it, and a
+        level-3 heading does not close a level-2 section."""
+        table = ('| Locale | old | new |\n|---|---|---|\n'
+                 '| `x` | \U0001F534 **Changed** | ⚪ Unaffected |')
+        other = '| Name | x |\n|---|---|\n| a | b |'
+        two, three = '## The answer', '### The answer'
+        self.assertEqual(
+            self.table(f'{three}\n\n{table}\n\n### Next\n\n{other}\n\n'
+                       f'## After', three), table.split('\n'))
+        self.assertEqual(
+            self.table(f'{three}\n\n{table}\n\n## Next\n\n{other}\n', three),
+            table.split('\n'))
+        with self.assertRaisesRegex(AssertionError, '2 table'):
+            self.table(f'{two}\n\n{table}\n\n### Sub\n\n{other}\n\n## Next',
+                       two)
+        with self.assertRaisesRegex(AssertionError, 'nothing closes'):
+            self.table(f'{three}\n\n{table}\n\n#### Sub\n\n{other}\n', three)
+
+
+class TheCharacterRulesTableMatchesTheExamples(unittest.TestCase):
+    """The README's table of character rules (LC_CTYPE) states, per RHEL
+    pair, how many characters Unicode added that the older glibc does not
+    know, how many that already existed change their rules (with one of
+    them named and what it gains), that every UTF-8 locale on both machines
+    gets the same change, and that no byte changes in a database of a
+    one-byte encoding. Step 11 prints each of these in the worked examples,
+    so each of those cells is held to the example of its pair, found by the
+    glibc versions its machines name; the RHEL majors of the header are held
+    to the same machines' builds. The Unicode versions in the same table are
+    held to glibc's own tags in test_known_answers, since this module runs
+    without the clone.
+
+    check_column also refuses an example that carries a line the table
+    cannot stand beside, or lacks one it needs; each such line has its case
+    in test_what_the_table_does_not_say_is_refused.
+
+    docs/results.md publishes the same table, as it publishes the verdict
+    table; the two copies are held to each other line by line, the README's
+    to the examples."""
+
+    LABELS = {
+        'unicode': 'Unicode version glibc takes them from',
+        'added': 'Characters Unicode added, which the older glibc does not '
+                 'know',
+        'existing': 'Characters that already existed and change their rules',
+        'locales': 'Locales',
+        'bytes': 'A database of a one-byte encoding (`LATIN1`, `KOI8-R`, …)',
+    }
+    # The only `!!` lines on the character rules a cell can stand beside.
+    ALLOWED = re.compile(r' CHANGE for \d+ character\(s\) in | in an EUC_JP, '
+                         r'EUC_KR, EUC_CN or EUC_TW database: ')
+    # The head of the group of locales a UTF8 database can use, its count of
+    # characters the old machine classified, their list, and the count of
+    # the rest; nothing else step 11 prints matches it, the line on EUC
+    # included.
+    GROUP = re.compile(
+        r'!! Character rules \(LC_CTYPE\) CHANGE for (\d+) character\(s\) in '
+        r'(.*?): each gets another upper case.*? (\d+) of them the old '
+        r'machine already classified: (.*?) The other (\d+) it did not '
+        r'classify')
+    # What step 11 says a character already classified gains, and the words
+    # the README gives it; any other form is refused, not guessed.
+    WORDS = ((re.compile(r'gains the capital (\S+) \(U\+[0-9A-F]+\)'),
+              'gains the capital `{}`'),
+             (re.compile(r'joins \[\[:lower:\]\]'),
+              'becomes a lower-case letter'))
+    CONVERTS = re.compile(r'upper\(\), lower\(\) and ILIKE: text that is not '
+                          r'ASCII converts on both machines in \d+ locale\(s\)')
+
+    @staticmethod
+    def one(found, what, name):
+        """The single value an example states for `what`, or a refusal: the
+        step block and the summary repeat it, and they must agree."""
+        values = set(found)
+        if len(values) != 1:
+            raise AssertionError(f'{name} states {what} {len(found)} time(s) '
+                                 f'as {sorted(values)}, one value expected')
+        return values.pop()
+
+    def example_of(self, old, new):
+        """(name, flat text, (old el, new el)) of the one worked example
+        whose machines run glibc `old` and `new`, with the RHEL major of each
+        machine's build."""
+        folder = os.path.join(REPO_ROOT, 'examples')
+        hits = []
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith('-audit-output.txt'):
+                continue
+            text = read(os.path.join(folder, name))
+            builds = [re.findall(rf'^{side} machine: glibc-{re.escape(v)}-'
+                                 r'\S*?\.el(\d+)', text, re.M)
+                      for side, v in (('Old', old), ('New', new))]
+            if all(builds):
+                hits.append((name, flat(text),
+                             tuple(self.one(b, 'the RHEL major of a machine',
+                                            name) for b in builds)))
+        self.assertEqual(len(hits), 1, f'{len(hits)} worked example(s) of '
+                                       f'glibc {old} -> {new}, one expected')
+        return hits[0]
+
+    def words(self, change, name):
+        """The README's words for what step 11 says a character gains."""
+        for pattern, form in self.WORDS:
+            m = pattern.fullmatch(change)
+            if m:
+                return form.format(*m.groups())
+        raise AssertionError(f'{name} says a character {change!r}, which the '
+                             f'table has no words for')
+
+    def check_column(self, table, column, name, text, el):
+        """The cells of one column against the flat text of its example, all
+        but the Unicode version, which test_known_answers holds."""
+        rows = table.rows
+        self.assertEqual(table.rhel[column], el,
+                         f'the header names RHEL {table.rhel[column]}, the '
+                         f'machines of {name} are el{el[0]} and el{el[1]}')
+        for m in re.finditer(r'!! Character rules \(LC_CTYPE\)', text):
+            self.assertTrue(self.ALLOWED.match(text, m.end()),
+                            f'{name} says of the character rules what the '
+                            f'table does not: '
+                            f'{text[m.start():m.end() + 80]!r}')
+        for part in text.split('!! '):
+            if part.startswith('upper(), lower() and ILIKE'):
+                self.assertNotIn('UTF-8', part,
+                                 f'{name} says of upper(), lower() and ILIKE '
+                                 f'in locales of UTF-8: {part[:200]!r}')
+        self.assertRegex(text, self.CONVERTS)
+        self.assertNotIn('!! Refused by glibc', text,
+                         f'{name} names locales glibc refused, which the '
+                         f'table counts among the UTF-8 locales on both '
+                         f'machines')
+        count, who, existing, listed, other = self.one(
+            self.GROUP.findall(text), 'the group of the characters that '
+                                      'change', name)
+        self.assertRegex(who, r'the \d+ locale\(s\) compared on both '
+                              r'machines that a UTF8 database can use')
+        self.assertEqual(int(count), int(existing) + int(other))
+        self.assertEqual(rows[self.LABELS['added']][column], f'{int(other):,}')
+        gains = {}
+        for item in listed.rstrip('.').split('; '):
+            m = re.fullmatch(r'(\S+) \(U\+[0-9A-F]+ [^()]+\): (.*)', item)
+            if m:
+                gains[m.group(1)] = m.group(2)
+        cell = rows[self.LABELS['existing']][column]
+        m = re.fullmatch(r'(\d+) \(`(\S+)` (.+), …\)', cell)
+        self.assertIsNotNone(m, f'{cell!r}: a count, one character named and '
+                                f'what it gains, expected')
+        self.assertEqual(m.group(1), existing)
+        self.assertIn(m.group(2), gains, f'{m.group(2)} is not among the '
+                                         f'characters {name} lists as already '
+                                         f'classified')
+        self.assertEqual(m.group(3), self.words(gains[m.group(2)], name))
+        self.assertEqual(rows[self.LABELS['locales']][column],
+                         'every UTF-8 locale on both machines, the same change')
+        self.assertIn('Character rules (LC_CTYPE) of each byte: the same in '
+                      'the', text)
+        self.assertEqual(rows[self.LABELS['bytes']][column], 'no change')
+
+    def tables(self):
+        return [_harness.ctype_table(read(os.path.join(REPO_ROOT, *name)))
+                for name in (('README.md',), ('docs', 'results.md'))]
+
+    def test_both_pages_publish_the_same_table(self):
+        readme, results = self.tables()
+        self.assertEqual(readme.lines, results.lines,
+                         'the character rules table in README.md and in '
+                         'docs/results.md differ')
+
+    def test_the_cells_match_what_step_11_printed(self):
+        table = self.tables()[0]
+        self.assertEqual(set(table.rows), set(self.LABELS.values()),
+                         'a row of the character rules table that nothing '
+                         'ties, or a tied row gone')
+        self.assertEqual(len(table.pairs), 2,
+                         'one column per RHEL pair expected')
+        for column, (old, new) in enumerate(table.pairs):
+            with self.subTest(pair=f'{old} -> {new}'):
+                name, text, el = self.example_of(old, new)
+                self.check_column(table, column, name, text, el)
+
+    def test_what_the_table_does_not_say_is_refused(self):
+        """Guards of check_column, on the real example of 2.28 -> 2.34 with
+        one thing changed: the head of a line a run can print added, a line
+        rewritten or taken out, or a cell of the README's table; and words()
+        given a gain the table has no words for."""
+        table = self.tables()[0]
+        name, text, el = self.example_of('2.28', '2.34')
+        self.check_column(table, 0, name, text, el)
+        marker = 'Character rules (LC_CTYPE) of each byte: the same in'
+        self.assertEqual(text.count(marker), 2)
+        bang = '!! Character rules (LC_CTYPE)'
+        fn = '!! upper(), lower() and ILIKE'
+        added = (
+            ('a locale not checked', f'{bang} NOT checked in 1 locale(s): '
+                                     f'de_DE.utf8 (new machine): x.'),
+            ('an earlier format', f'{bang} NOT checked: the OLD file is of an '
+                                  f'earlier format.'),
+            ('a UTF-8 change', f'{bang} in a UTF8 database: CHANGE for 3 byte '
+                               f'sequence(s) in 2 locale(s): a, b.'),
+            ('a byte change', f'{bang} CHANGE for 1 byte(s) in 2 locale(s): '
+                              f'a, b.'),
+            ('an error in UTF-8 locales',
+             f'{fn} give an ERROR on the new machine in 2 locale(s). UTF-8: '
+             f'a, b.'),
+            ('a locale refused by glibc',
+             '!! Refused by glibc, so a database that uses one does not '
+             'open: 1 locale(s). de_DE.utf8 (new machine): LC_COLLATE and '
+             'LC_CTYPE refused.'),
+            ('conversion not checked in UTF-8 locales',
+             f'{fn}: whether their result converts back is NOT checked in 500 '
+             f'locale(s), nor, in 476 of UTF-8, whether glibc reads all their '
+             f'text as it is: the OLD file was written by an earlier version.'),
+        )
+        for label, line in added:
+            with self.subTest(case=label):
+                with self.assertRaises(AssertionError):
+                    self.check_column(table, 0, name,
+                                      text.replace(marker, line + ' ' + marker,
+                                                   1), el)
+        with self.subTest(case='a group of some of the locales'):
+            whole = ('the 486 locale(s) compared on both machines that a '
+                     'UTF8 database can use')
+            self.assertEqual(text.count(whole), 2)
+            with self.assertRaises(AssertionError):
+                self.check_column(table, 0, name, text.replace(
+                    whole, '485 locale(s): aa_DJ.utf8, aa_ER'), el)
+        with self.subTest(case='no line that each byte is the same'):
+            with self.assertRaises(AssertionError):
+                self.check_column(table, 0, name,
+                                  text.replace(marker, 'x'), el)
+        with self.subTest(case='no line of the group'):
+            heads = self.GROUP.findall(text)
+            self.assertEqual(len(heads), 2)
+            with self.assertRaises(AssertionError):
+                self.check_column(table, 0, name, text.replace(
+                    '!! Character rules (LC_CTYPE) CHANGE for', 'x'), el)
+        with self.subTest(case='no line that the text converts'):
+            self.assertEqual(len(self.CONVERTS.findall(text)), 2)
+            with self.assertRaises(AssertionError):
+                self.check_column(table, 0, name,
+                                  self.CONVERTS.sub('x', text), el)
+        cases = (
+            ('a character new to Unicode', '40 (`ʂ`', '40 (`Ʂ`'),
+            ('what it gains', '(`ʂ` gains the capital `Ʂ`',
+             '(`ʂ` loses the capital `Ʂ`'),
+            ('another capital', '(`ʂ` gains the capital `Ʂ`',
+             '(`ʂ` gains the capital `Ꞔ`'),
+            ('another RHEL major', '| | RHEL8 → RHEL9<br>glibc 2.28',
+             '| | RHEL7 → RHEL9<br>glibc 2.28'),
+            ('the locales of one machine',
+             '| Locales | every UTF-8 locale on both machines',
+             '| Locales | every UTF-8 locale on the new machine'),
+        )
+        readme = read(os.path.join(REPO_ROOT, 'README.md'))
+        for label, old, new in cases:
+            with self.subTest(case=label):
+                self.assertEqual(readme.count(old), 1)
+                changed = _harness.ctype_table(readme.replace(old, new))
+                with self.assertRaises(AssertionError):
+                    self.check_column(changed, 0, name, text, el)
+        with self.subTest(case='a form the table has no words for'):
+            with self.assertRaisesRegex(AssertionError, 'no words for'):
+                self.words('loses its capital Ʂ (U+A7C5)', name)
+
+    def test_the_reader_refuses_a_table_it_cannot_read_whole(self):
+        head = _harness.CTYPE_HEADING
+        top = ('| | RHEL8 → RHEL9<br>glibc 2.28 → 2.34 |\n|---|---|\n'
+               '| Locales | x |')
+        cases = (
+            ('no heading', f'### Other\n\n{top}\n\n## Next', 'appears 0'),
+            ('doubled heading', f'{head}\n\n{top}\n\n{head}\n\n{top}\n\n'
+                                f'## Next', 'appears 2'),
+            ('nothing closes it', f'{head}\n\n{top}\n', 'nothing closes'),
+            ('two tables', f'{head}\n\n{top}\n\nx\n\n{top}\n\n## Next',
+             '2 table'),
+            ('no table', f'{head}\n\nx\n\n## Next', '0 table'),
+            ('a column with no RHEL pair',
+             f'{head}\n\n| | glibc 2.28 → 2.34 |\n|---|---|\n| Locales | x |'
+             f'\n\n## Next', 'is not one RHEL pair'),
+            ('a row short of a cell',
+             f'{head}\n\n{top}\n| Other |\n\n## Next', 'cell'),
+            ('a row with no closing pipe',
+             f'{head}\n\n{top}\n| Other | y\n\n## Next',
+             'not a whole table row'),
+            ('a label twice', f'{head}\n\n{top}\n| Locales | y |\n\n## Next',
+             'twice'),
+            ('a line glued below', f'{head}\n\n{top}\nnote\n\n## Next',
+             'does not start with'),
+            ('a row after a blank line',
+             f'{head}\n\n{top}\n\n| Other | y |\n\n## Next',
+             'outside the table'),
+            ('a blank line made of a no-break space',
+             f'{head}\n\n{top}\n\u00a0\n| Other | y |\n\n## Next',
+             'does not start with'),
+            ('no rows',
+             f'{head}\n\n| | RHEL8 → RHEL9<br>glibc 2.28 → 2.34 |\n'
+             f'|---|---|\n\n## Next', 'no rows'),
+            ('a row of it elsewhere in the file',
+             f'{head}\n\n{top}\n\n## Next\n\n| Locales | y |\n',
+             'outside it'),
+            ('a row of it above the heading',
+             f'| Locales | y |\n\n{head}\n\n{top}\n\n## Next', 'outside it'),
+        )
+        for label, text, message in cases:
+            with self.subTest(case=label):
+                with self.assertRaisesRegex(AssertionError, message):
+                    _harness.ctype_table(text)
+        got = _harness.ctype_table(f'{head}\n\n{top}\n\n### Next')
+        self.assertEqual((got.pairs, got.rhel, got.rows),
+                         ([('2.28', '2.34')], [('8', '9')],
+                          {'Locales': ['x']}))
 
 
 class TheExamplesCarryTheMachineSteps(unittest.TestCase):

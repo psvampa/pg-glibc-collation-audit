@@ -184,13 +184,11 @@ answer and names the characters and bytes whose rules change. It says where it
 could not look.
 Nothing else here compares the character rules, neither a run without the two
 files nor step 2, which reads the transliterations of `LC_CTYPE` only for the
-collating elements they build, which are sort order. No verdict
-this project publishes says anything about them in either direction, including
-"unchanged".
-A 🟢 on the results table is a statement about sort order and nothing else. If
-a `lower()`-based index matters to you, run step 11 with both machines' files,
-and confirm it the way this project confirms collation — on both machines,
-naming the builds.
+collating elements they build, which are sort order.
+A 🟢 on the sort order table is a statement about sort order and nothing else.
+If a `lower()`-based index matters to you, run step 11 with both machines'
+files, and confirm it the way this project confirms collation — on both
+machines, naming the builds.
 
 The remaining categories (`LC_NUMERIC`, `LC_TIME`, `LC_MONETARY`,
 `LC_MESSAGES`) are out of scope. They move `to_char()` output and

@@ -222,6 +222,12 @@ A worked example for each pair is in
 
 ## Results for the two RHEL pairs
 
+The results speak of two parts of a locale: `LC_COLLATE`, the sort order, and
+`LC_CTYPE`, the character rules (whether a character is a letter or
+punctuation, and what its upper and lower case are). Each has its own table.
+
+### Sort order (`LC_COLLATE`)
+
 | Locale | RHEL8 → RHEL9<br>glibc 2.28 → 2.34 | RHEL9 → RHEL10<br>glibc 2.34 → 2.39 | Caught by |
 |---|---|---|---|
 | `sv_SE`, `sv_FI`, `sv_FI@euro` | 🔴 **Changed** | 🟢 No difference | step 2 — `sv_FI` only via `copy`; the second pair is cleared by step 11's measurement |
@@ -252,6 +258,39 @@ both verdicts come from the machines themselves
 (RHEL 8.2). Staying on one RHEL major is not a control for this locale. The
 evidence is in
 [docs/results.md](docs/results.md#cutf-8--from-the-nodes-own-files-because-no-tag-has-them).
+
+### Character rules (`LC_CTYPE`)
+
+| | RHEL8 → RHEL9<br>glibc 2.28 → 2.34 | RHEL9 → RHEL10<br>glibc 2.34 → 2.39 |
+|---|---|---|
+| Unicode version glibc takes them from | 11.0 → 13.0 | 13.0 → 15.1 |
+| Characters Unicode added, which the older glibc does not know | 6,485 | 5,954 |
+| Characters that already existed and change their rules | 40 (`ʂ` gains the capital `Ʂ`, …) | 7 (`ꭩ` becomes a lower-case letter, …) |
+| Locales | every UTF-8 locale on both machines, the same change | every UTF-8 locale on both machines, the same change |
+| A database of a one-byte encoding (`LATIN1`, `KOI8-R`, …) | no change | no change |
+
+Every UTF-8 locale on both machines gets the change, `es_ES.utf8` as much as
+`zh_CN.utf8`, because every UTF-8 locale takes its character rules from
+Unicode. It changes a result only where a text holds one of these characters.
+Most are rare Chinese, Japanese and Korean ideographs, scripts of ancient or
+minority languages, and new emoji. An ordinary Spanish or English text uses
+none of them, though it may hold the emoji. Unicode never removes a character,
+and step 11's report lists each one that already existed.
+
+To see the added characters yourself, Unicode lists what each version added,
+with charts that draw every new character:
+[12.0](https://www.unicode.org/versions/Unicode12.0.0/),
+[12.1](https://www.unicode.org/versions/Unicode12.1.0/) and
+[13.0](https://www.unicode.org/versions/Unicode13.0.0/) between RHEL 8 and 9;
+[14.0](https://www.unicode.org/versions/Unicode14.0.0/),
+[15.0](https://www.unicode.org/versions/Unicode15.0.0/) and
+[15.1](https://www.unicode.org/versions/Unicode15.1.0/) between RHEL 9 and 10.
+Its emoji pages draw the new emoji of each version:
+[12.0](https://unicode.org/emoji/charts-12.0/emoji-released.html),
+[13.0](https://unicode.org/emoji/charts-13.0/emoji-released.html),
+[14.0](https://unicode.org/emoji/charts-14.0/emoji-released.html) and
+[15.0](https://unicode.org/emoji/charts-15.0/emoji-released.html); 12.1 and 15.1
+added no new emoji character.
 
 ## Scope
 
