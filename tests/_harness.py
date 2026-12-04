@@ -5445,12 +5445,14 @@ def step11_counts_held(report, summary, path, where, *, warnings,
     (step11_charmaps_held), and the locales the tables alone decided
     (step11_tables_only_held). VERDICTS: what the run's --verdicts-to
     wrote, as report.json holds it (_verdicts_of), which report_data's
-    readers of the verdicts' words, the closing, the tables alone and the
-    character sets hold the data to; 'missing' where the run was given
-    one and wrote none, refused once a report was printed. SQL_TO: the
-    run's --sql-to, None where it was given none. What step 11 wrote of
-    its SQL files is held on every comparison, its report read or not
-    (step11_sql_files_held): to 'not asked' where SQL_TO is None, and
+    readers of the verdicts' words, the closing, the tables alone, the
+    character sets, the counts (_counts_held), the groups of findings
+    (_findings) and the `!!` that name locales by their verdict, but
+    glibc_refused (_warned_held), hold the data to; 'missing' where the
+    run was given one and wrote none, refused once a report was printed.
+    SQL_TO: the run's --sql-to, None where it was given none. What step 11
+    wrote of its SQL files is held on every comparison, its report read or
+    not (step11_sql_files_held): to 'not asked' where SQL_TO is None, and
     otherwise to SQL_TO and to the files themselves; and to the printed
     lines where the report is read (step11_sql_held).
     A file that is not there is right only where no report was printed
@@ -5459,11 +5461,14 @@ def step11_counts_held(report, summary, path, where, *, warnings,
     is not read, and the file only by report_data's reader and by
     step11_sql_files_held. Its readers of each group's
     findings, of how its pairs were compared and of its sort table run in
-    either case: _finding, _table_route_held, _sort_table and
+    either case: _findings where the run wrote verdicts (_finding and
+    _sort_table alone where it was given none), _table_route_held and
     _tables_held, and,
-    where the characters file was written, _table_rows_held against its
-    rows; and so do its readers of the verdicts, the closing, the tables
-    alone and the line on the character sets."""
+    where the characters file was written, _table_rows_held and
+    _ctype_labels_held against its rows; _sql_groups_held where the SQL
+    files were written; and so do its readers of the verdicts, the
+    closing, the tables alone, the line on the character sets, the counts
+    and the `!!` named by verdict."""
     import report_data as rd
     printed = any(ln.startswith('Old machine: ')
                   for ln in report.split('\n'))
@@ -5480,26 +5485,31 @@ def step11_counts_held(report, summary, path, where, *, warnings,
     rd._checks(f'{where}: step11.checks', rd.step11_checks(path), c,
                warnings)
     # report_data's reader of each group's sort table and of its rows in
-    # the characters file, on every comparison too.
+    # the characters file, on every comparison too (the sort tables here
+    # where the run wrote no verdicts, through _findings below where it
+    # did).
     fnd = rd.step11_findings(path)
-    for i, g in enumerate(fnd['groups']):
-        rd._sort_table(f'{where}: groups[{i}].sort_table', g['sort_table'],
-                       g['found_by'])
+    if verdicts is None:
+        for i, g in enumerate(fnd['groups']):
+            rd._sort_table(f'{where}: groups[{i}].sort_table',
+                           g['sort_table'], g['found_by'])
     if characters is not None:
         rows = [ln.split('\t') for ln in characters.split('\n')[2:]
                 if ln and not ln.startswith('# ')]
         rd._table_rows_held(where, fnd['groups'], rows)
     rd._tables_held(where, fnd['groups'], warnings)
     # report_data's reader of each finding and of how each group's pairs
-    # were compared, against the run's `!!`, on every comparison too.
-    for i, g in enumerate(fnd['groups']):
-        for k, x in enumerate(g['findings']):
-            rd._finding(f'{where}: groups[{i}].findings[{k}]', x)
+    # were compared, against the run's `!!`, on every comparison too (each
+    # finding here where the run wrote no verdicts, through _findings
+    # below where it did).
+    if verdicts is None:
+        for i, g in enumerate(fnd['groups']):
+            for k, x in enumerate(g['findings']):
+                rd._finding(f'{where}: groups[{i}].findings[{k}]', x)
     rd._table_route_held(where, fnd['groups'], warnings)
     cm = rd.step11_data(path)['checks']['charmaps']
-    # report_data's readers of the verdicts' words, the closing, the
-    # locales the tables alone decided and the line on the character sets,
-    # against the verdicts of the same run, on every comparison too.
+    # report_data's readers that hold the data to the verdicts of the same
+    # run (the docstring names them), on every comparison too.
     if verdicts == 'missing':
         raise AssertionError(f'{where} printed a report and wrote no '
                              'verdicts file')
@@ -5511,7 +5521,16 @@ def step11_counts_held(report, summary, path, where, *, warnings,
                              rd.step11_data(path)['checks']['control'])
         rd._charmaps_held(f'{where}: checks.charmaps', cm, fnd['groups'],
                           basis, warnings)
+        rd._counts_held(f'{where}: counts', c, verdicts)
+        rd._findings(f'{where}: findings', fnd, verdicts)
+        rd._warned_held(where, verdicts, fnd['groups'], warnings)
+    if characters is not None:
+        rd._ctype_labels_held(f'{where}: characters', rd.step11_checks(path),
+                              warnings, rows)
     sql = rd.step11_data(path)['sql']
+    if sql.get('state') == 'written':
+        rd._sql_groups_held(f'{where}: sql.not_checked', sql['not_checked'],
+                            fnd['groups'])
     step11_sql_files_held(sql, sql_to, path, where)
     if unread is not None:
         if not (isinstance(unread, str) and unread):
@@ -6864,7 +6883,7 @@ def _characters_of(argv, out):
         return f.read()
 
 
-def held_main(main, stdout):
+def held_main(main, stdout, kept=None):
     """main() of locale_order.py, run in process with its stdout sent to
     the StringIO `stdout`, under glibc_locale_data.WARNINGS_ENV and
     locale_order.STEP11_DATA_ENV: what it printed and what it wrote of its
@@ -6874,7 +6893,9 @@ def held_main(main, stdout):
     from its --sql-to), on a refusal too; the
     sys.argv of a --compare given a --verdicts-to in its temporary folder
     where it has none (_with_verdicts), whose verdicts step11_counts_held
-    holds the data to.
+    holds the data to. KEPT, where given, a dict filled with the run's step
+    11 data, `!!` and verdicts (_keep), which fails where the run wrote no
+    data file or no verdicts file.
     Returns what main() returns."""
     import tempfile
     from unittest import mock
@@ -6900,10 +6921,13 @@ def held_main(main, stdout):
                                              'items': recs},
                                    verdicts=_verdicts_of(vpath),
                                    sql_to=_sql_to_of(argv))
+                if kept is not None:
+                    _keep(kept, data, recs, vpath)
     return rc
 
 
-def held_compare(argv, *, counts_unread=None, data_to=None, **kw):
+def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
+                 **kw):
     """subprocess.run(argv, capture_output=True, **kw) of a
     `locale_order.py --compare`, under glibc_locale_data.WARNINGS_ENV and
     locale_order.STEP11_DATA_ENV: what it printed and what it wrote of its
@@ -6915,8 +6939,10 @@ def held_compare(argv, *, counts_unread=None, data_to=None, **kw):
     (_with_verdicts), whose verdicts step11_counts_held holds the data to.
     COUNTS_UNREAD is why the readers cannot read its report
     (step11_counts_held's unread); DATA_TO, where to keep a copy of the
-    data file it wrote. Returns the CompletedProcess, whose args are those
-    run."""
+    data file it wrote; KEPT, where given, a dict filled with its step 11
+    data, `!!` and verdicts (_keep), which fails where the comparison
+    wrote no data file or no verdicts file. Returns the CompletedProcess,
+    whose args are those run."""
     import tempfile
     import glibc_locale_data as g
     import locale_order
@@ -6941,7 +6967,43 @@ def held_compare(argv, *, counts_unread=None, data_to=None, **kw):
                            sql_to=_sql_to_of(argv))
         if data_to is not None:
             shutil.copy(data, data_to)
+        if kept is not None:
+            _keep(kept, data, recs, vpath)
     return p
+
+
+def _keep(kept, data, recs, vpath):
+    """Fill KEPT with what a comparison wrote of step 11: its data file
+    (report_data.step11_data), its `!!` as report.json holds them and its
+    verdicts (_verdicts_of). A comparison that wrote no data file or no
+    verdicts file fails here, rather than leave a test that asks for them
+    nothing to read; KEPT is then left as it was."""
+    import report_data as rd
+    v = _verdicts_of(vpath)
+    if not os.path.exists(data) or not isinstance(v, dict):
+        raise AssertionError(f'no step 11 data or verdicts to keep: {data}, '
+                             f'{vpath}')
+    kept.clear()
+    kept.update(data=rd.step11_data(data),
+                warnings={'state': 'reported', 'items': recs}, verdicts=v)
+
+
+def step11_kept(out_dir, slug):
+    """What an audit.sh run in OUT_DIR wrote of step 11 for the pair SLUG,
+    as _keep gives a comparison's: its data file, and its `!!` and
+    verdicts as its report.json holds them (report_data.load). Step 11
+    not run, or step 11 or its warnings not reported, fails here."""
+    import report_data as rd
+    r = rd.load(os.path.join(out_dir, f'report.{slug}.json'))
+    if r['step11']['state'] != 'reported' or \
+            r['warnings']['step11']['state'] != 'reported':
+        raise AssertionError(f'{out_dir}: step 11 of {slug} is '
+                             f"{r['step11']['state']!r}, its warnings "
+                             f"{r['warnings']['step11']['state']!r}")
+    return {'data': rd.step11_data(os.path.join(
+                out_dir, f'step11.{slug}.data.json')),
+            'warnings': r['warnings']['step11'],
+            'verdicts': r['step11']['verdicts']}
 
 
 def bang_blocks(log):

@@ -21451,5 +21451,170 @@ class TablePairsPrinted(Checks):
                     read()
 
 
+class Step11DataHeldOnEveryComparison(unittest.TestCase):
+    """What a comparison wrote of step 11, kept for a test to read
+    (_harness.held_compare's KEPT), and the holder's readers of the counts,
+    the groups and the `!!` named by verdict, run on every comparison
+    (_harness.step11_counts_held), each refusing a verdict, a `!!`, a row
+    of the characters file or an entry no SQL file checks of the
+    first-format pair changed by hand."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix='pg-glibc-kept-')
+        cls.data = os.path.join(cls.tmp, 'data.json')
+        cls.vpath = os.path.join(cls.tmp, 'verdicts.json')
+        cls.chars = os.path.join(cls.tmp, 'characters.tsv')
+        cls.sql = os.path.join(cls.tmp, 'confirm')
+        cls.kept = {}
+        p = _harness.held_compare(
+            [sys.executable, SCRIPT, '--compare', RHEL8_V1, RHEL9_V1,
+             '--verdicts-to', cls.vpath, '--characters-to', cls.chars,
+             '--sql-to', cls.sql], kept=cls.kept, data_to=cls.data,
+            env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+        cls.rc, cls.out = p.returncode, p.stdout.decode('utf-8')
+        with open(cls.chars, encoding='utf-8') as f:
+            cls.characters = f.read()
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_kept_is_what_the_comparison_wrote(self):
+        import report_data as rd
+        self.assertEqual(self.rc, 0)
+        self.assertEqual(sorted(self.kept), ['data', 'verdicts', 'warnings'])
+        self.assertEqual(self.kept['data'], rd.step11_data(self.data))
+        self.assertEqual(self.kept['verdicts'],
+                         _harness._verdicts_of(self.vpath))
+        self.assertEqual(self.kept['warnings']['state'], 'reported')
+        self.assertEqual([i['text'] for i in self.kept['warnings']['items']],
+                         _harness.step11_blocks(self.out))
+        # The pair's own: the changed ones, those unchanged only as far as
+        # measured, and those only on the old machine, each kind named.
+        tally = collections.Counter(
+            v['verdict'] for v in self.kept['verdicts'].values())
+        self.assertEqual((tally['changed'], tally['far'], tally['only old']),
+                         (14, 849, 2))
+
+    def test_kept_fails_where_nothing_was_written(self):
+        kept = {'left': 'over'}
+        with self.assertRaisesRegex(AssertionError,
+                                    'no step 11 data or verdicts to keep'):
+            _harness.held_compare(
+                [sys.executable, SCRIPT, '--compare', RHEL9_V1, RHEL9_V1],
+                kept=kept)
+        self.assertEqual(kept, {'left': 'over'})
+
+    def held(self, verdicts=None, warnings=None, characters=None,
+             data=None):
+        """step11_counts_held of the run, with what is given in place of
+        its own; CHARACTERS '' for none."""
+        _harness.step11_counts_held(
+            self.out, None, data or self.data, 'this test',
+            warnings=warnings or self.kept['warnings'],
+            unread='its verdicts or `!!` are changed by hand',
+            characters=(self.characters if characters is None
+                        else characters or None),
+            verdicts=verdicts or self.kept['verdicts'], sql_to=self.sql)
+
+    def test_the_holder_hands_the_groups_to_the_warnings(self):
+        """_warned_held gets the groups of the run's findings: a changed
+        locale the cut list of those not compared by their sort table
+        does not print, its table given a line in the data, leaves that
+        list counting one more than it can name (863 against 862):
+        refused, where with every changed one counted it would pass."""
+        import report_data as rd
+        listed = {x for i in self.kept['warnings']['items']
+                  if i['kind'] == 'tables_not_compared'
+                  for g in i['data']['groups'] for x in g['names']}
+        with open(self.data, encoding='utf-8') as f:
+            d = json.load(f)
+        g = next(g for g in d['findings']['groups']
+                 if g['sort_table']['state'] == 'no line'
+                 and not set(g['locales']) & listed)
+        g['sort_table'] = {'state': 'changed', 'step11': 'changed',
+                           'reason': 'no levels on one machine'}
+        p = os.path.join(self.tmp, 'a-line.json')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(d, f)
+        with self.assertRaisesRegex(rd.ReportError,
+                                    'tables_not_compared counts 863, more '
+                                    'than the 862 it can name'):
+            self.held(data=p, characters='')
+
+    def test_the_holder_reads_the_pair_as_written(self):
+        self.held()
+
+    def test_the_holder_refuses_what_is_changed_by_hand(self):
+        import report_data as rd
+        v = self.kept['verdicts']
+        changed = sorted(n for n, x in v.items() if x['verdict'] == 'changed')
+        far = sorted(n for n, x in v.items() if x['verdict'] == 'far')
+
+        def verdicts(**to):
+            out = copy.deepcopy(v)
+            out.update(to)
+            return out
+
+        def twice(w):
+            w = copy.deepcopy(w)
+            found = 0
+            for i in w['items']:
+                if i['kind'] == 'not_on_new_machine':
+                    i['data']['locales'] += i['data']['locales'][:1]
+                    found += 1
+            self.assertEqual(found, 1)
+            return w
+        cases = [
+            # A changed one written as unchanged: the counts
+            # (_counts_held).
+            ('a changed one unchanged', verdicts(**{changed[0]: v[far[0]]}),
+             None, 'its verdicts count otherwise'),
+            # A changed one and one unchanged as far as measured swapped:
+            # every count the same, the groups otherwise (_findings).
+            ('two swapped', verdicts(**{
+                changed[0]: v[far[0]], far[0]: v[changed[0]]}), None,
+             'otherwise than the verdicts'),
+            # One locale twice in a `!!` of locales (_warned_held).
+            ('a locale twice', None, twice(self.kept['warnings']),
+             'not_on_new_machine names a locale twice'),
+        ]
+        for name, vs, w, message in cases:
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(rd.ReportError, message):
+                    self.held(vs, w)
+
+    def test_the_holder_refuses_a_row_or_an_entry_of_no_group(self):
+        """A label row of a group of upper(), lower() and ILIKE that the run
+        has not (_ctype_labels_held), and an entry no SQL file checks
+        about the order of locales that are no group (_sql_groups_held):
+        each refused, on a comparison as on an audit.sh run."""
+        import report_data as rd
+        lines = self.characters.split('\n')
+        row = '\t'.join(['xx', 'upper/lower/ILIKE group', '-',
+                         'upper_lower_ILIKE_group_1: the x', '-', '-', '-',
+                         '-'])
+        with self.subTest(case='a label row'):
+            with self.assertRaisesRegex(rd.ReportError,
+                                        'the characters file has the label '
+                                        'rows'):
+                self.held(characters='\n'.join(lines[:2] + [row]
+                                               + lines[2:]))
+        with open(self.data, encoding='utf-8') as f:
+            d = json.load(f)
+        self.assertEqual(d['sql']['state'], 'written')
+        d['sql']['not_checked'].append(
+            {'names': ['zz'], 'why': 'x', 'about': 'order'})
+        p = os.path.join(self.tmp, 'entry.json')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(d, f)
+        with self.subTest(case='an SQL entry'):
+            with self.assertRaisesRegex(rd.ReportError,
+                                        r"about the order of \['zz'\], "
+                                        'which is no group'):
+                self.held(data=p)
+
+
 if __name__ == '__main__':
     unittest.main()

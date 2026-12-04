@@ -2245,6 +2245,29 @@ class TheReaderIsStrict(_Folder):
                             'more': more}]}, '!! x'))
         return r
 
+    def second_changed(self, r):
+        """R with a second changed locale, xx, beside sv_SE in its group,
+        every count and line of the run that holds a locale holding it too:
+        a list of the tables' `!!` can then name one and cut the other, as
+        a real run's list cuts past its first 20."""
+        s = r['step11']
+        g = s['findings']['groups'][0]
+        g['locales']['xx'] = copy.deepcopy(g['locales']['sv_SE'])
+        s['verdicts']['xx'] = {'verdict': 'changed',
+                               'words': 'the order changes'}
+        s['counts']['changed'] += 1
+        for m in s['counts']['machines'].values():
+            m['locales'] += 1
+        c = s['checks']
+        c['charmaps']['checked'] += 1
+        c['money']['compared'] += 1
+        c['postgres_use']['lines']['xx'] = 'converts'
+        c['postgres_use']['converts'] += 1
+        c['ctype']['lines']['xx'] = 'utf8'
+        by_name = r['step2']['rules_by_name']['locales']['by_name']
+        by_name['xx'] = copy.deepcopy(by_name['sv_SE'])
+        return r
+
     def test_sort_tables_that_do_not_hang_together(self):
         """A group's sort table (locale_order.table_data), its rows in the
         characters file and the tables' `!!`, each written wrong alone,
@@ -2290,8 +2313,8 @@ class TheReaderIsStrict(_Folder):
             ('no line', lambda r: self.tables_warned(self.sort_table(
                 r, {'state': 'no line'}), not_compared=['sv_SE'])),
             ('no line, a list cut', lambda r: self.tables_warned(
-                self.sort_table(r, {'state': 'no line'}), disagree=['xx'],
-                more=1)),
+                self.second_changed(self.sort_table(r, {'state': 'no line'})),
+                disagree=['xx'], more=1)),
             ('the record', lambda r: self.tables_warned(self.sort_table(
                 r, table(naming={'state': 'record'})), disagree=['sv_SE'])),
             ('the numbering, step 11 the same', lambda r: self.sort_table(
@@ -4344,6 +4367,191 @@ class TheReaderIsStrict(_Folder):
             r['step11'] = {'state': 'not run', 'why': 'x', 'not_done': []}
         self.refuses(change)
 
+    def test_a_warning_that_names_a_locale_otherwise_than_its_verdict(self):
+        """load() holds step 11's `!!` named by verdict to the verdicts
+        (_warned_held): a locale said not on the new machine that the
+        verdicts say changed is refused."""
+        def change(r):
+            r['warnings']['step11']['items'].append(rd.warning_item(
+                'x', 'not_on_new_machine', {'locales': ['sv_SE']}, '!! x'))
+        r = copy.deepcopy(self.good)
+        change(r)
+        p = os.path.join(self.d, 'changed.json')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        with self.assertRaisesRegex(rd.ReportError,
+                                    r"not_on_new_machine names \['sv_SE'\], "
+                                    r"the verdicts \[\]"):
+            rd.load(p)
+
+
+    def test_a_warning_that_counts_a_changed_locale_its_table_names(self):
+        """load() hands _warned_held the groups of step 11's findings: C
+        unchanged only as far as measured, and a cut list of the locales
+        not compared by their sort table that counts one more than C,
+        where the only changed one, sv_SE, has a line of its table: refused
+        (read with every changed one counted, as where the groups are not
+        reported, it would pass)."""
+        r = copy.deepcopy(self.good)
+        s = r['step11']
+        self.assertEqual(s['findings']['groups'][0]['sort_table']['state'],
+                         'changed')
+        s['verdicts']['C'] = {
+            'verdict': 'far',
+            'words': 'unchanged only as far as step 11 measured it'}
+        s['counts']['unchanged_as_far_as_measured'] = 1
+        r = self.tables_warned(r, not_compared=['C'], more=1)
+        items = r['warnings']['step11']['items']
+        k = [n for n, i in enumerate(items) if i['kind'] == 'closing']
+        self.assertEqual(len(k), 1)
+        items[k[0]] = rd.warning_item('x', 'closing', {'state': 'plain'},
+                                      items[k[0]]['text'])
+        p = os.path.join(self.d, 'changed.json')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        with self.assertRaisesRegex(rd.ReportError,
+                                    'tables_not_compared counts 2, more than '
+                                    'the 1 it can name'):
+            rd.load(p)
+
+
+class StepElevensWarningsNameTheVerdicts(unittest.TestCase):
+    """report_data._warned_held: the `!!` of step 11 that name locales by
+    their verdict, against the verdicts of the same run. A run of every
+    verdict, each `!!` right, read; then each rule, and each half of a rule
+    of two, written wrong alone and refused for its reason."""
+
+    VERDICTS = {'c1': 'changed', 'c2': 'changed', 'f1': 'far', 'f2': 'far',
+                'f3': 'far', 'u1': 'unmeasured', 'o1': 'only old',
+                'n1': 'only new', 'x': 'firm'}
+
+    def verdicts(self):
+        return {n: {'verdict': v, 'words': '-'}
+                for n, v in self.VERDICTS.items()}
+
+    def groups(self):
+        # c1's sort table printed no line; c2's changed.
+        return [{'locales': {'c1': {}}, 'sort_table': {'state': 'no line'}},
+                {'locales': {'c2': {}}, 'sort_table': {'state': 'changed'}}]
+
+    def data(self):
+        """{kind: data} of a run whose `!!` say each what the verdicts
+        say."""
+        return {
+            'not_measured': {'locales': [
+                {'name': 'u1', 'reason': 'error', 'side': 'both',
+                 'why': 'x'}]},
+            'not_on_new_machine': {'locales': ['o1']},
+            'partly_measured': {'locales': [{'name': 'f1', 'count': 1}]},
+            'measured_in_part': {'groups': [
+                {'names': ['c2', 'f2'], 'side': 'old', 'charmap': 'UTF-8',
+                 'count': 1, 'examples': ['x']}]},
+            'tables_disagree': {'names': ['c1'], 'more': 0},
+            'tables_not_compared': {'groups': [
+                {'why': 'x', 'names': ['c1', 'f1', 'f2', 'f3', 'u1'],
+                 'more': 0}]},
+        }
+
+    def warned(self, data):
+        return {'state': 'reported', 'items': [
+            rd.warning_item('x', kind, d, '!! x')
+            for kind, d in data.items()]}
+
+    def held(self, data, groups='these', verdicts=None):
+        rd._warned_held('run', verdicts or self.verdicts(),
+                        self.groups() if groups == 'these' else groups,
+                        self.warned(data))
+
+    def cut(self, names, more):
+        d = self.data()
+        d['tables_not_compared']['groups'][0].update(names=names, more=more)
+        return d
+
+    def test_each_warning_as_its_verdicts_say_is_read(self):
+        self.held(self.data())
+        # No `!!` at all, where no verdict calls for one.
+        self.held({}, verdicts={n: {'verdict': v, 'words': '-'}
+                                for n, v in (('c1', 'changed'),
+                                             ('x', 'firm'))})
+        # A list cut: as many as the unchanged ones as far as measured
+        # (3), and as many as it can name (3, c1 and u1): 5.
+        self.held(self.cut(['f1'], 2))
+        self.held(self.cut(['f1'], 4))
+        # The groups not reported: every changed one may be in it.
+        self.held(self.cut(['f1'], 5), groups=None)
+        self.held(self.cut(['c2', 'f1', 'f2', 'f3'], 0), groups=None)
+        # The warnings not reported: which locales they name is not known.
+        rd._warned_held('run', self.verdicts(), self.groups(),
+                        {'state': 'not reported', 'why': ['x']})
+
+    def test_each_rule_written_wrong_alone(self):
+        def edit(kind, **to):
+            d = self.data()
+            if to.get('drop'):
+                del d[kind]
+            else:
+                d[kind].update(to)
+            return d
+        nm = self.data()['not_measured']['locales'][0]
+        cases = [
+            ('not measured left out', edit('not_measured', drop=True),
+             r"not_measured names \[\], the verdicts \['u1'\]"),
+            ('not measured, one more', edit('not_measured', locales=[
+                nm, dict(nm, name='x')]),
+             r"not_measured names \['u1', 'x'\]"),
+            ('not on the new machine twice',
+             edit('not_on_new_machine', locales=['o1', 'o1']),
+             'not_on_new_machine names a locale twice'),
+            ('not on the new machine left out',
+             edit('not_on_new_machine', drop=True),
+             r"not_on_new_machine names \[\], the verdicts \['o1'\]"),
+            ('not on the new machine, one only new',
+             edit('not_on_new_machine', locales=['o1', 'n1']),
+             r"not_on_new_machine names \['n1', 'o1'\]"),
+            ('partly twice', edit('partly_measured', locales=[
+                {'name': 'f1', 'count': 1}, {'name': 'f1', 'count': 2}]),
+             'partly_measured names a locale twice'),
+            ('partly, a changed one', edit('partly_measured', locales=[
+                {'name': 'c1', 'count': 1}]),
+             r"partly_measured names \['c1'\], not unchanged only"),
+            ('in part, a firm one', edit('measured_in_part', groups=[
+                {'names': ['x'], 'side': 'new', 'charmap': 'UTF-8',
+                 'count': 1, 'examples': ['x']}]),
+             r"measured_in_part names \['x'\], neither"),
+            ('in part, one not measured', edit('measured_in_part', groups=[
+                {'names': ['u1'], 'side': 'new', 'charmap': 'UTF-8',
+                 'count': 1, 'examples': ['x']}]),
+             r"measured_in_part names \['u1'\], neither"),
+            ('disagree, an unchanged one',
+             edit('tables_disagree', names=['f1']),
+             r"tables_disagree names \['f1'\], not changed"),
+            ('disagree, more than the changed',
+             edit('tables_disagree', more=2),
+             'tables_disagree counts more than the 2 changed'),
+            ('not compared, a firm one', self.cut(['f1', 'f2', 'f3', 'x'], 0),
+             r"tables_not_compared names \['x'\], neither"),
+            ('not compared, a changed one its table names',
+             self.cut(['c2', 'f1', 'f2', 'f3'], 0),
+             r"tables_not_compared names \['c2'\], neither"),
+            ('not compared, one left out', self.cut(['c1', 'f1', 'f2'], 0),
+             r"leaves out 1 unchanged only as far as measured, such as "
+             r"\['f3'\], and cuts 0"),
+            ('not compared, cut short of them', self.cut(['f1'], 1),
+             r"leaves out 2 .* such as \['f2', 'f3'\], and cuts 1"),
+            ('not compared, others printed, them cut short',
+             self.cut(['c1', 'f1', 'u1'], 1),
+             r"leaves out 2 .* such as \['f2', 'f3'\], and cuts 1"),
+            ('not compared, more than it can name', self.cut(['f1'], 5),
+             'tables_not_compared counts 6, more than the 5'),
+        ]
+        for name, data, message in cases:
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(rd.ReportError, message):
+                    self.held(data)
+        with self.subTest(case='more than it can name, no groups'):
+            with self.assertRaisesRegex(rd.ReportError,
+                                        'counts 7, more than the 6'):
+                self.held(self.cut(['f1'], 6), groups=None)
 
 
 class StepTwosRulesHangTogether(_Folder):
