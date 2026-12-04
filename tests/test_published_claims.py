@@ -2228,13 +2228,20 @@ class EveryLinkResolves(unittest.TestCase):
         link: a page under docs/ or tests/, and since 2026-09-27 also an
         example, a SQL file or a script. Until then only the .md half was read,
         so a path to a deleted example sat in audit.sh with this test green
-        (backlog 12.2 d)."""
+        (backlog 12.2 d). The files of each folder are those git tracks:
+        one the checkout holds and git does not (macOS's .DS_Store, an
+        editor's backup) is not the repository's, and reading it as text
+        failed the test."""
         named = {}
         candidates = [os.path.join(REPO_ROOT, 'audit.sh')]
         for sub in ('sql', 'examples', 'scripts'):
-            folder = os.path.join(REPO_ROOT, sub)
-            candidates += [os.path.join(folder, f) for f in os.listdir(folder)
-                           if os.path.isfile(os.path.join(folder, f))]
+            tracked = subprocess.run(
+                ['git', '-C', REPO_ROOT, 'ls-files', '-z', '--', sub],
+                capture_output=True, check=True).stdout.decode('utf-8')
+            files = [f for f in tracked.split('\0')
+                     if f and f.count('/') == 1]
+            self.assertTrue(files, f'git tracks no file directly in {sub}/')
+            candidates += [os.path.join(REPO_ROOT, f) for f in files]
         for cand in candidates:
             for rel in re.findall(
                     r'\b((?:docs|tests|examples|sql|scripts)/[\w./-]+'

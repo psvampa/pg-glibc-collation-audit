@@ -5,3 +5,4 @@ scripts/build-sources-cache/
 __pycache__/
 .claude/
 tests/.class-times.json
+.DS_Store
