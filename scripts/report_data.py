@@ -1080,7 +1080,9 @@ def _charmaps_held(where, cm, groups, basis, warned):
     one step 11 could not measure, found by its table alone, is not
     checked); C and POSIX said aside where either is firm or checked; and
     'not needed' exactly where none was checked and the tables decided
-    some, and no `!!` named a locale by its bytes."""
+    some, and no `!!` named a locale by its bytes; and a `!!` on a
+    machine's character sets says a sort table decides some locales
+    exactly where the firm verdicts count one, C and POSIX aside."""
     bangs = [i for i in warned['items'] if i['kind'] in CHARMAPS_BANGS] \
         if warned['state'] == 'reported' else None
     if bangs is not None and bool(bangs) != (cm['state'] == 'not checked'):
@@ -1100,6 +1102,14 @@ def _charmaps_held(where, cm, groups, basis, warned):
         if due and bangs is not None:
             raise ReportError(f'{where} is not checked where it was not '
                               'needed')
+        for i in bangs or ():
+            if i['kind'] == 'charmaps_machine_not_checked' and \
+                    i['data']['tables_decide'] != bool(other):
+                raise ReportError(
+                    f'{where}: a `!!` on the character sets of '
+                    f"{i['data']['side']} says a sort table decides: "
+                    f"{i['data']['tables_decide']}, the verdicts count "
+                    f'{other} locale(s) unchanged by theirs')
         return
     want = {'state': due or 'checked', 'by_table': other, 'builtin': aside}
     if not due:
@@ -2472,7 +2482,7 @@ KINDS = {
     'charmaps_machine_not_checked': (
         'not checked',
         {'side': _one_of_f('old', 'new', 'either'), 'why': _is_str,
-         'named_by_bytes': _is_bool},
+         'named_by_bytes': _is_bool, 'tables_decide': _is_bool},
         lambda d: "The character sets of " + (
             'either machine' if d['side'] == 'either'
             else f"the {d['side']} machine")),

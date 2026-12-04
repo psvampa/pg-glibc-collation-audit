@@ -425,26 +425,30 @@ NOTES = (m.OTHER_STRINGS, m.SEVERAL_CHARACTERS,
          m.OTHER_STRINGS + ' ' + m.SEVERAL_CHARACTERS)
 
 
-def run_compare(old, new, *more, counts_unread=None):
+def run_compare(old, new, *more, counts_unread=None, kept=None):
     """(exit status, stdout, stderr) of `locale_order.py --compare old new`.
 
     A subprocess, because what the script offers a reader is its printed
     report and its exit status. The output is UTF-8 whatever the runner's
     locale, so that the characters print the same way everywhere.
     COUNTS_UNREAD is why parse_report cannot read this report, so that its
-    counts are not held to it (_harness.step11_counts_held).
+    counts are not held to it (_harness.step11_counts_held). KEPT, where
+    given, a dict filled with the comparison's step 11 data, `!!` and
+    verdicts (_harness.held_compare), which the step11_* readers below
+    read.
     """
     return run_script('--compare', old, new, *more,
-                      counts_unread=counts_unread)
+                      counts_unread=counts_unread, kept=kept)
 
 
-def run_script(*args, counts_unread=None):
+def run_script(*args, counts_unread=None, kept=None):
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
     if '--compare' in args:
         # Every `!!` a comparison prints is one it writes as data, and so
         # are its counts.
         p = _harness.held_compare([sys.executable, SCRIPT, *args],
-                                  counts_unread=counts_unread, env=env)
+                                  counts_unread=counts_unread, env=env,
+                                  kept=kept)
     else:
         p = subprocess.run([sys.executable, SCRIPT, *args],
                            capture_output=True, env=env)
@@ -2797,6 +2801,124 @@ def by_name(report):
     return {n: c for c in report['changes'] for n in c['names']}
 
 
+# --- step 11's answers as data -----------------------------------------------
+# What a comparison wrote of step 11 (KEPT: _harness.held_compare's kept, or
+# _harness.step11_kept of an audit.sh run), read as the tests of fixed
+# answers read it. A reader given a kind or a verdict raises where step 11
+# writes no such kind or verdict, so that a name spelt wrong cannot read as
+# one absent; step11_kinds gives a group's whole list and step11_warned the
+# run's, to compare with one written out.
+
+def step11_groups(kept):
+    """{locale: its group of the data's findings}."""
+    return {n: g for g in kept['data']['findings']['groups']
+            for n in g['locales']}
+
+
+def step11_kinds(group):
+    """The kinds of GROUP's findings, in the order written."""
+    return [x['kind'] for x in group['findings']]
+
+
+def step11_finding(group, kind):
+    """GROUP's one finding of KIND; none, more than one, or a kind step 11
+    cannot write, raises (step11_has says whether it holds one)."""
+    import report_data as rd
+    if kind not in rd.FINDING_KINDS:
+        raise AssertionError(f'step 11 writes no finding {kind!r}')
+    got = [x for x in group['findings'] if x['kind'] == kind]
+    if len(got) != 1:
+        raise AssertionError(f'{sorted(group["locales"])} holds {len(got)} '
+                             f'finding(s) {kind!r}')
+    return got[0]
+
+
+def step11_has(group, *kinds):
+    """Whether GROUP holds a finding of any of KINDS; a kind step 11
+    cannot write raises."""
+    import report_data as rd
+    if not kinds or set(kinds) - set(rd.FINDING_KINDS):
+        raise AssertionError(f'step 11 writes no finding {kinds!r}')
+    return bool(set(kinds) & set(step11_kinds(group)))
+
+
+_STEP11_BANGS = []
+
+
+def step11_bang_kinds():
+    """The kinds of `!!` step 11 writes, as test_report_data's
+    Warnings.step11_kinds reads them from locale_order.py: the one list
+    that test holds to report_data.KINDS, which also holds every other
+    step's. Read once."""
+    if not _STEP11_BANGS:
+        import test_report_data as tr
+        got = tr.Warnings('step11_kinds').step11_kinds()
+        if not got:
+            raise AssertionError('no kind of `!!` read from locale_order.py')
+        _STEP11_BANGS.extend(got)
+    return _STEP11_BANGS
+
+
+def _bang_kinds_held(kinds):
+    unknown = set(kinds) - set(step11_bang_kinds())
+    if not kinds or unknown:
+        raise AssertionError(f'step 11 writes no `!!` {sorted(unknown)!r} '
+                             f'(of {kinds!r})')
+
+
+def step11_warned(kept):
+    """The kinds of the run's `!!` of step 11, in the order printed."""
+    if kept['warnings']['state'] != 'reported':
+        raise AssertionError(f"step 11's warnings are "
+                             f"{kept['warnings']['state']!r}")
+    kinds = [i['kind'] for i in kept['warnings']['items']]
+    if kinds:
+        _bang_kinds_held(kinds)
+    return kinds
+
+
+def step11_warns(kept, *kinds):
+    """Whether the run gave a `!!` of any of KINDS; a kind step 11 does
+    not write raises."""
+    _bang_kinds_held(kinds)
+    return bool(set(kinds) & set(step11_warned(kept)))
+
+
+def step11_warning(kept, kind):
+    """The data of the run's one `!!` of KIND; none, more than one, or a
+    kind step 11 does not write, raises."""
+    _bang_kinds_held((kind,))
+    step11_warned(kept)
+    got = [i['data'] for i in kept['warnings']['items']
+           if i['kind'] == kind]
+    if len(got) != 1:
+        raise AssertionError(f'{len(got)} `!!` of {kind!r}')
+    return got[0]
+
+
+# The `!!` step 11 gives on the two machines themselves: one build, an
+# order not known, a tag or a file that names no glibc release.
+HEAD_KINDS = ('same_build', 'machines_order_undetermined',
+              'tag_names_no_release', 'version_names_no_release')
+
+
+def step11_head(kept):
+    """[(kind, data)] of the run's `!!` of HEAD_KINDS, in order."""
+    _bang_kinds_held(HEAD_KINDS)
+    step11_warned(kept)
+    return [(i['kind'], i['data']) for i in kept['warnings']['items']
+            if i['kind'] in HEAD_KINDS]
+
+
+def step11_verdicts(kept, verdict):
+    """The locales of either machine step 11 gives VERDICT
+    (locale_order.VERDICTS)."""
+    if verdict not in m.VERDICTS:
+        raise AssertionError(f'step 11 gives no verdict {verdict!r}')
+    return {n for n, v in kept['verdicts'].items()
+            if v['verdict'] == verdict}
+
+
 # --- the two published pairs -------------------------------------------------
 
 class Rhel8ToRhel9(unittest.TestCase):
@@ -2808,63 +2930,81 @@ class Rhel8ToRhel9(unittest.TestCase):
     byte-identical source, the eight Swedish locales outside UTF-8 change with
     no character moving at all, and C.utf8 changes although no upgrade tag
     carries the C file RHEL8 builds it from.
+
+    Read from what the comparison wrote of step 11 (its data, `!!` and
+    verdicts); what it printed is held to that by _harness.held_compare.
     """
 
     @classmethod
     def setUpClass(cls):
-        cls.rc, out, cls.err = run_compare(RHEL8, RHEL9)
-        cls.report = parse_report(out)
-        cls.changes = by_name(cls.report)
+        cls.kept = {}
+        cls.rc, _, cls.err = run_compare(RHEL8, RHEL9, kept=cls.kept)
+        cls.counts = cls.kept['data']['counts']
+        cls.groups = step11_groups(cls.kept)
 
     def test_a_clean_run_of_the_two_machines(self):
+        """And every `!!` it gives, in order: none on the two machines
+        themselves (one build, an order not known, a tag or a file that
+        names no release)."""
         self.assertEqual((self.rc, self.err), (0, ''))
-        self.assertEqual(self.report['old'],
-                         ('glibc-2.28-251.el8_10.40.x86_64', 867))
-        self.assertEqual(self.report['new'],
-                         ('glibc-2.34-275.el9_8.x86_64', 869))
-        self.assertEqual(self.report['warnings'], [])
+        self.assertEqual(self.counts['machines'], {
+            'old': {'label': 'glibc-2.28-251.el8_10.40.x86_64',
+                    'locales': 867},
+            'new': {'label': 'glibc-2.34-275.el9_8.x86_64', 'locales': 869}})
+        self.assertEqual(step11_warned(self.kept), [
+            'charmaps_machine_not_checked', 'not_on_new_machine',
+            'use_error_new', 'use_error_any_db', 'use_error_partial',
+            'use_wrong_result', 'ctype_characters_changed', 'euc_ascii_same',
+            'other_encoding', 'closing'])
 
     def test_exactly_these_locales_changed(self):
-        self.assertEqual(set(self.changes), CHANGED_8_TO_9)
+        self.assertEqual(step11_verdicts(self.kept, 'changed'),
+                         CHANGED_8_TO_9)
+        self.assertEqual(set(self.groups), CHANGED_8_TO_9)
 
     def test_every_locale_of_the_old_machine_is_counted_once(self):
         """Changed, unchanged, not measured and missing on the new machine are
         separate numbers, and they add up to the old machine's locales."""
-        t = self.report['totals']
-        self.assertEqual(t, {'old': 867, 'changed': 14, 'unchanged': 851,
-                             'partly': 0, 'not measured': 0,
-                             'refused': 0,
-                             'not on new': 2})
-        self.assertEqual(t['changed'] + t['unchanged'] + t['not measured']
-                         + t['refused'] + t['not on new'], t['old'])
-        self.assertEqual(t['unchanged'], self.report['unchanged'])
-        self.assertEqual(t['not measured'], len(self.report['unmeasured']))
-        self.assertEqual(t['not on new'], len(self.report['not_on_new']))
+        c = self.counts
+        self.assertEqual({k: v for k, v in c.items() if k != 'machines'},
+                         {'changed': 14, 'unchanged': 851,
+                          'unchanged_as_far_as_measured': 0,
+                          'not_measured': 0, 'refused': 0, 'only_old': 2,
+                          'only_new': 4})
+        self.assertEqual(c['changed'] + c['unchanged'] + c['not_measured']
+                         + c['refused'] + c['only_old'],
+                         c['machines']['old']['locales'])
         # Every locale on both machines is compared by its sort table, so
         # none is unchanged only as far as measured.
-        self.assertEqual(self.report['not_compared'], {})
-        self.assertEqual(self.report['tables_only'], [])
+        self.assertFalse(step11_warns(self.kept, 'tables_not_compared'))
+        self.assertEqual(self.kept['data']['findings']['tables_only'], [])
 
     def test_ko_KR_utf8_moves_one_character(self):
         """U+D7A3 moved while ko_KR's source did not change: localedef did.
-        And the report gives the name a UTF-8 database knows it by, "ko_KR",
-        which `locale -a` gives to a different, EUC-KR locale that did not
-        change: a reader looking for ko_KR must not find only that one."""
-        ko = self.changes['ko_KR.utf8']
-        self.assertEqual(ko['moved'], [0xD7A3])
-        self.assertEqual(ko['also'], {'aliases': {'UTF-8': ['ko_KR']},
-                                      'spellings': ['ko_KR.UTF-8']})
-        self.assertNotIn('ko_KR', self.changes)
+        And the name a UTF-8 database knows it by is "ko_KR", which `locale
+        -a` gives to a different, EUC-KR locale that did not change: a reader
+        looking for ko_KR must not find only that one."""
+        ko = self.groups['ko_KR.utf8']
+        self.assertEqual(step11_finding(ko, 'moved')['runs'],
+                         [['U+D7A3', 'U+D7A3']])
+        self.assertEqual(ko['locales']['ko_KR.utf8']['postgres'],
+                         {'alias': 'ko_KR', 'spelling': 'ko_KR.UTF-8',
+                          'reach': 'imported'})
+        self.assertNotIn('ko_KR', self.groups)
+        self.assertEqual(self.kept['verdicts']['ko_KR']['verdict'], 'firm')
 
     def test_swedish_in_utf8_moves_W_and_w(self):
         """W and w move; read from the two sort tables, eleven pairs are told
-        apart differently, each in the tables' words, and no probe pair is
-        printed (pairs compared by the tables need none)."""
-        sv = self.changes['sv_SE.utf8']
-        self.assertEqual(set(sv['names']), {'sv_FI.utf8', 'sv_SE.utf8'})
-        self.assertEqual(sv['moved'], [0x57, 0x77])
-        self.assertEqual((sv['pairs_count'], sv['probes'], sv['from_tables']),
-                         (11, None, True))
+        apart differently, and no probe pair changed (pairs compared by the
+        tables need none)."""
+        sv = self.groups['sv_SE.utf8']
+        self.assertEqual(set(sv['locales']), {'sv_FI.utf8', 'sv_SE.utf8'})
+        self.assertEqual(step11_finding(sv, 'moved')['runs'],
+                         [['U+0057', 'U+0057'], ['U+0077', 'U+0077']])
+        told = step11_finding(sv, 'told apart')
+        self.assertEqual((told['count'], told['compared'], sv['pairs_by']),
+                         (11, ['table'], 'tables'))
+        self.assertFalse(step11_has(sv, 'probes changed'))
 
     def test_swedish_outside_utf8_changes_with_no_character_moving(self):
         """Every character keeps its place and V and w are told apart
@@ -2875,47 +3015,57 @@ class Rhel8ToRhel9(unittest.TestCase):
         follows them. ISO-8859-15 also has Ÿ, and Ü and Ÿ do the same, so
         its three locales are a group of their own. Compared with no
         charmaps, so the characters are named by their bytes."""
-        sv = self.changes['sv_SE']
-        latin9 = self.changes['sv_SE.iso885915']
-        self.assertEqual(set(sv['names']) | set(latin9['names']),
+        sv, latin9 = self.groups['sv_SE'], self.groups['sv_SE.iso885915']
+        self.assertEqual(set(sv['locales']) | set(latin9['locales']),
                          SWEDISH_LEGACY)
-        self.assertEqual(set(latin9['names']),
+        self.assertEqual(set(latin9['locales']),
                          {'sv_FI.iso885915@euro', 'sv_FI@euro',
                           'sv_SE.iso885915'})
-        self.assertEqual(sv['names']['sv_SE'], 'ISO-8859-1')
-        self.assertEqual(latin9['names']['sv_SE.iso885915'], 'ISO-8859-15')
-        start = 'at level {}, one the beginning of the other'
-        for c, extra in ((sv, []), (latin9, [(b'\xdc', b'\xbe',
-                                              start.format(4),
-                                              start.format(4))])):
-            self.assertEqual(c['moved'], [])
-            self.assertEqual(c['pairs'], [
-                (b'V', b'w', start.format(2), 'at level 1'),
-                (b'\xfc', b'\xff', start.format(4), start.format(4))]
-                + extra)
-            self.assertEqual((c['undecided'], c['undecided_why']),
-                             (0, None))
+        self.assertEqual(sv['locales']['sv_SE']['codeset'],
+                         {'old': 'ISO-8859-1', 'new': 'ISO-8859-1'})
+        self.assertEqual(latin9['locales']['sv_SE.iso885915']['codeset'],
+                         {'old': 'ISO-8859-15', 'new': 'ISO-8859-15'})
+
+        def pair(a, b, before, now):
+            return {'strings': [a, b], 'before': before, 'now': now}
+        for g, extra in ((sv, []), (latin9, [pair(
+                'bytes DC', 'bytes BE', 'table 4 start', 'table 4 start')])):
+            self.assertEqual(step11_finding(g, 'moved')['count'], 0)
+            self.assertEqual(step11_finding(g, 'told apart')['pairs'], [
+                pair('bytes 56', 'bytes 77', 'table 2 start', 'table 1'),
+                pair('bytes FC', 'bytes FF', 'table 4 start',
+                     'table 4 start')] + extra)
+            self.assertEqual(step11_kinds(g),
+                             ['moved', 'told apart', 'proven'])
 
     def test_a_rewritten_order_is_counted(self):
         """C.utf8: 135,360 characters and 8,531 strings that are not one
         (the lone bytes CE to FF and charmap sequences that are not UTF-8)."""
-        c = self.changes['C.utf8']
-        self.assertEqual((c['moved_count'], c['moved_others']), (143891, 8531))
-        orya = self.changes['or_IN']
-        self.assertEqual(set(orya['names']), {'or_IN', 'or_IN.utf8'})
-        self.assertEqual((orya['moved_count'], orya['moved_others']), (50554, 0))
-        # Read from the sort tables: no probe pair and no level left out
-        # is printed, and nothing says the tables were not read.
-        self.assertEqual((orya['probes'], orya['compared'], orya['unfit']),
-                         (None, None, None))
+        moved = step11_finding(self.groups['C.utf8'], 'moved')
+        self.assertEqual((moved['count'], moved['other_strings']),
+                         (143891, 8531))
+        orya = self.groups['or_IN']
+        self.assertEqual(set(orya['locales']), {'or_IN', 'or_IN.utf8'})
+        moved = step11_finding(orya, 'moved')
+        self.assertEqual((moved['count'], moved['other_strings']), (50554, 0))
+        # Read from the sort tables: no probe pair changed, no level left
+        # out, and nothing says the tables were not read.
+        self.assertEqual(orya['pairs_by'], 'tables')
+        self.assertFalse(step11_has(orya, 'probes changed', 'left out',
+                                    'not from tables'))
 
     def test_what_could_not_be_measured_is_named(self):
         """Every locale is measured, the four Python has no codec for
         among them (their strings are bytes), and those four are
-        unchanged, measured whole (read in both files: the report names no
-        locale measured in part, each decided by its sort table)."""
-        self.assertEqual(self.report['unmeasured'], {})
-        self.assertFalse(NO_PYTHON_CODEC & set(self.changes))
+        unchanged, measured whole (read in both files: none is measured
+        in part, each decided by its sort table)."""
+        self.assertEqual(self.counts['not_measured'], 0)
+        self.assertFalse(step11_warns(self.kept, 'not_measured'))
+        self.assertFalse(NO_PYTHON_CODEC & set(self.groups))
+        for name in NO_PYTHON_CODEC:
+            v = self.kept['verdicts'][name]
+            self.assertEqual([v['verdict'], v['words']],
+                             m.verdict_words('firm', 'sort table'), name)
         self.assertFalse(NO_PYTHON_CODEC & measured_in_part(RHEL8, RHEL9))
 
     def test_the_partly_measured_are_named(self):
@@ -2926,8 +3076,7 @@ class Rhel8ToRhel9(unittest.TestCase):
         GB18030, BIG5, BIG5-HKSCS and EUC-TW are not among them: the
         separator keeps each pair from joining with a neighbour's bytes.
         Each of them that did not change has the same sort table on both
-        machines, so the report names none as unchanged only as far as
-        measured."""
+        machines, so none is unchanged only as far as measured."""
         partly = {name: r['partly'] for name, r in
                   read_json(RHEL8)['locales'].items() if r.get('partly')}
         self.assertEqual(partly,
@@ -2935,24 +3084,35 @@ class Rhel8ToRhel9(unittest.TestCase):
                           'ja_JP.ujis': 2, 'ja_JP.utf8': 3, 'japanese': 2,
                           'japanese.euc': 2, 'ko_KR': 1, 'ko_KR.euckr': 1,
                           'ko_KR.utf8': 3, 'korean': 1, 'korean.euc': 1})
-        self.assertEqual(self.report['partly'], {})
+        self.assertEqual(self.counts['unchanged_as_far_as_measured'], 0)
+        self.assertEqual(step11_verdicts(self.kept, 'far'), set())
+        self.assertFalse(step11_warns(self.kept, 'partly_measured'))
 
     def test_the_charmaps_are_not_checked_without_them(self):
         """Given the two measurements alone, step 11 says once that neither
-        machine's charmaps were checked, and nothing is measured in part."""
-        self.assertEqual(self.report['charmaps_unchecked'],
-                         [('either machine', m.ALONE_BOTH,
-                           'unless the same table')])
-        self.assertEqual(self.report['in_part'], {})
+        machine's charmaps were checked, that a locale its sort table found
+        unchanged needs none, and nothing is measured in part."""
+        self.assertEqual(
+            step11_warning(self.kept, 'charmaps_machine_not_checked'),
+            {'side': 'either', 'why': m.ALONE_BOTH, 'named_by_bytes': True,
+             'tables_decide': True})
+        self.assertFalse(step11_warns(self.kept, 'measured_in_part'))
 
     def test_locales_on_one_machine_only(self):
-        self.assertEqual(self.report['not_on_new'],
-                         ['en_US.utf8@ampm', 'en_US@ampm'])
-        self.assertEqual(self.report['only_new'],
-                         ['ckb_IQ', 'ckb_IQ.utf8', 'mnw_MM', 'mnw_MM.utf8'])
+        self.assertEqual(
+            step11_warning(self.kept, 'not_on_new_machine')['locales'],
+            ['en_US.utf8@ampm', 'en_US@ampm'])
+        self.assertEqual(step11_verdicts(self.kept, 'only old'),
+                         {'en_US.utf8@ampm', 'en_US@ampm'})
+        self.assertEqual(step11_verdicts(self.kept, 'only new'),
+                         {'ckb_IQ', 'ckb_IQ.utf8', 'mnw_MM', 'mnw_MM.utf8'})
 
     def test_the_closing_warning_is_always_printed(self):
-        self.assertTrue(self.report['closing'].startswith('!! Not measured:'))
+        """Last, in the words of a run whose unchanged locales its sort
+        tables decided."""
+        self.assertEqual(step11_warned(self.kept)[-1], 'closing')
+        self.assertEqual(step11_warning(self.kept, 'closing'),
+                         {'state': 'tables'})
 
 
 class Rhel9ToRhel10(unittest.TestCase):
@@ -2962,67 +3122,93 @@ class Rhel9ToRhel10(unittest.TestCase):
     Freezes the other half of what reading files gets wrong: ber_DZ's and
     kab_DZ's sources swapped their rules between these versions, so a check of
     the files flags both, and measured they sort exactly as before.
+
+    Read from what the comparison wrote of step 11 (its data, `!!` and
+    verdicts); what it printed is held to that by _harness.held_compare.
     """
 
     @classmethod
     def setUpClass(cls):
-        cls.rc, out, cls.err = run_compare(RHEL9, RHEL10)
-        cls.report = parse_report(out)
-        cls.changes = by_name(cls.report)
+        cls.kept = {}
+        cls.rc, _, cls.err = run_compare(RHEL9, RHEL10, kept=cls.kept)
+        cls.counts = cls.kept['data']['counts']
+        cls.groups = step11_groups(cls.kept)
 
     def test_a_clean_run_of_the_two_machines(self):
+        """And every `!!` it gives, in order: none on the two machines
+        themselves (one build, an order not known, a tag or a file that
+        names no release)."""
         self.assertEqual((self.rc, self.err), (0, ''))
-        self.assertEqual(self.report['old'],
-                         ('glibc-2.34-275.el9_8.x86_64', 869))
-        self.assertEqual(self.report['new'],
-                         ('glibc-2.39-128.el10_2.x86_64', 885))
-        self.assertEqual(self.report['warnings'], [])
+        self.assertEqual(self.counts['machines'], {
+            'old': {'label': 'glibc-2.34-275.el9_8.x86_64', 'locales': 869},
+            'new': {'label': 'glibc-2.39-128.el10_2.x86_64',
+                    'locales': 885}})
+        self.assertEqual(step11_warned(self.kept), [
+            'charmaps_machine_not_checked', 'not_on_new_machine',
+            'use_error_both', 'use_error_any_db', 'ctype_characters_changed',
+            'euc_ascii_same', 'other_encoding', 'closing'])
 
     def test_exactly_these_locales_changed(self):
-        self.assertEqual(set(self.changes), CHANGED_9_TO_10)
+        self.assertEqual(step11_verdicts(self.kept, 'changed'),
+                         CHANGED_9_TO_10)
+        self.assertEqual(set(self.groups), CHANGED_9_TO_10)
 
     def test_every_locale_of_the_old_machine_is_counted_once(self):
-        t = self.report['totals']
-        self.assertEqual(t, {'old': 869, 'changed': 4, 'unchanged': 863,
-                             'partly': 0, 'not measured': 0,
-                             'refused': 0,
-                             'not on new': 2})
-        self.assertEqual(t['changed'] + t['unchanged'] + t['not measured']
-                         + t['refused'] + t['not on new'], t['old'])
-        self.assertEqual(t['unchanged'], self.report['unchanged'])
-        self.assertEqual(t['not measured'], len(self.report['unmeasured']))
-        self.assertEqual(t['not on new'], len(self.report['not_on_new']))
+        c = self.counts
+        self.assertEqual({k: v for k, v in c.items() if k != 'machines'},
+                         {'changed': 4, 'unchanged': 863,
+                          'unchanged_as_far_as_measured': 0,
+                          'not_measured': 0, 'refused': 0, 'only_old': 2,
+                          'only_new': 18})
+        self.assertEqual(c['changed'] + c['unchanged'] + c['not_measured']
+                         + c['refused'] + c['only_old'],
+                         c['machines']['old']['locales'])
         # Every locale on both machines is compared by its sort table.
-        self.assertEqual(self.report['not_compared'], {})
-        self.assertEqual(self.report['tables_only'], [])
+        self.assertFalse(step11_warns(self.kept, 'tables_not_compared'))
+        self.assertEqual(self.kept['data']['findings']['tables_only'], [])
 
     def test_thai_moves(self):
-        tis = self.changes['th_TH']
-        self.assertEqual(tis['names'], {'th_TH': 'TIS-620',
-                                        'th_TH.tis620': 'TIS-620',
-                                        'thai': 'TIS-620'})
-        self.assertEqual(tis['moved_count'], 88)
-        self.assertEqual(self.changes['th_TH.utf8']['moved_count'], 50584)
+        tis = self.groups['th_TH']
+        self.assertEqual({n: e['codeset'] for n, e in tis['locales'].items()},
+                         dict.fromkeys(('th_TH', 'th_TH.tis620', 'thai'),
+                                       {'old': 'TIS-620', 'new': 'TIS-620'}))
+        self.assertEqual(step11_finding(tis, 'moved')['count'], 88)
+        self.assertEqual(
+            step11_finding(self.groups['th_TH.utf8'], 'moved')['count'],
+            50584)
 
     def test_ber_DZ_and_kab_DZ_are_unchanged(self):
-        """Present on both machines and in no list but the unchanged count."""
-        listed = (set(self.changes) | set(self.report['unmeasured'])
-                  | set(self.report['not_on_new']) | set(self.report['only_new']))
+        """Present on both machines, and unchanged by their sort tables."""
         new = read_json(RHEL10)['locales']
         for name in ('ber_DZ', 'ber_DZ.utf8', 'kab_DZ', 'kab_DZ.utf8'):
             with self.subTest(name=name):
                 self.assertIn(name, new)
-                self.assertNotIn(name, listed)
+                v = self.kept['verdicts'][name]
+                self.assertEqual([v['verdict'], v['words']],
+                                 m.verdict_words('firm', 'sort table'))
+                self.assertNotIn(name, self.groups)
 
     def test_what_could_not_be_measured_is_named(self):
-        self.assertEqual(self.report['unmeasured'], {})
-        self.assertFalse(NO_PYTHON_CODEC & set(self.changes))
+        self.assertEqual(self.counts['not_measured'], 0)
+        self.assertFalse(step11_warns(self.kept, 'not_measured'))
+        self.assertFalse(NO_PYTHON_CODEC & set(self.groups))
+        for name in NO_PYTHON_CODEC:
+            v = self.kept['verdicts'][name]
+            self.assertEqual([v['verdict'], v['words']],
+                             m.verdict_words('firm', 'sort table'), name)
         self.assertFalse(NO_PYTHON_CODEC & measured_in_part(RHEL9, RHEL10))
 
     def test_locales_on_one_machine_only(self):
-        self.assertEqual(self.report['not_on_new'],
-                         ['aa_ER.utf8@saaho', 'aa_ER@saaho'])
-        self.assertEqual(len(self.report['only_new']), 18)
+        self.assertEqual(
+            step11_warning(self.kept, 'not_on_new_machine')['locales'],
+            ['aa_ER.utf8@saaho', 'aa_ER@saaho'])
+        self.assertEqual(step11_verdicts(self.kept, 'only old'),
+                         {'aa_ER.utf8@saaho', 'aa_ER@saaho'})
+        self.assertEqual(step11_verdicts(self.kept, 'only new'), {
+            'crh_RU', 'crh_RU.utf8', 'gbm_IN', 'gbm_IN.utf8', 'kv_RU',
+            'kv_RU.utf8', 'rif_MA', 'rif_MA.utf8', 'ssy_ER', 'ssy_ER.utf8',
+            'su_ID', 'su_ID.utf8', 'syr', 'syr.utf8', 'tok', 'tok.utf8',
+            'zgh_MA', 'zgh_MA.utf8'})
 
 
 # --- every character, in a file ------------------------------------------------
@@ -3792,7 +3978,9 @@ class SummaryForTheAudit(unittest.TestCase):
     comparison found would read as the whole answer. Each list is checked
     against the comparison's own functions run on the measurements, not
     against the report's counts. Both pairs are compared once, for every
-    test here.
+    test here. The fixed answers of the two pairs are read from what each
+    comparison wrote of step 11 (its data, `!!` and verdicts), which
+    _harness.held_compare holds what it printed to.
     """
 
     @classmethod
@@ -3800,7 +3988,7 @@ class SummaryForTheAudit(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix='locale_order_summary_')
         cls.addClassCleanup(shutil.rmtree, cls.tmp)
         cls.summaries, cls.reports, cls.files = {}, {}, {}
-        cls.verdicts = {}
+        cls.verdicts, cls.kept = {}, {}
         # Today's files, whose changed groups are read from the sort
         # tables, and the first format's, which hold no sort table: their
         # pairs are compared by the measured test pairs (' v1').
@@ -3808,9 +3996,11 @@ class SummaryForTheAudit(unittest.TestCase):
                               ('8-9 v1', RHEL8_V1, RHEL9_V1),
                               ('9-10 v1', RHEL9_V1, RHEL10_V1)):
             path = os.path.join(cls.tmp, key)
+            cls.kept[key] = {}
             rc, out, err = run_compare(old, new, '--summary-to', path + '.txt',
                                        '--characters-to', path + '.tsv',
-                                       '--verdicts-to', path + '.json')
+                                       '--verdicts-to', path + '.json',
+                                       kept=cls.kept[key])
             assert (rc, err) == (0, ''), err
             cls.reports[key] = parse_report(out)
             with open(path + '.txt', encoding='utf-8') as f:
@@ -3819,6 +4009,10 @@ class SummaryForTheAudit(unittest.TestCase):
                 cls.files[key] = parse_characters(f.read())
             with open(path + '.json', encoding='utf-8') as f:
                 cls.verdicts[key] = json.load(f)
+
+    def group(self, key, name):
+        """The group of step 11's data that holds NAME."""
+        return step11_groups(self.kept[key])[name]
 
     def summary_and_report(self, key):
         self.assertEqual(self.reports[key]['characters_file'],
@@ -3891,20 +4085,25 @@ class SummaryForTheAudit(unittest.TestCase):
     def test_rhel8_to_rhel9(self):
         summary, report = self.summary_and_report('8-9')
         self.assertSameAnswer(summary, report)
-        self.assertEqual(set(summary['changes']), CHANGED_8_TO_9)
-        self.assertEqual(summary['only_new'], ['ckb_IQ', 'ckb_IQ.utf8',
-                                               'mnw_MM', 'mnw_MM.utf8'])
-        self.assertIn('U+D7A3', summary['changes']['ko_KR.utf8']['brief'])
+        k = self.kept['8-9']
+        self.assertEqual(set(step11_groups(k)), CHANGED_8_TO_9)
+        self.assertEqual(step11_verdicts(k, 'only new'),
+                         {'ckb_IQ', 'ckb_IQ.utf8', 'mnw_MM', 'mnw_MM.utf8'})
+        self.assertEqual(
+            step11_finding(self.group('8-9', 'ko_KR.utf8'), 'moved')['runs'],
+            [['U+D7A3', 'U+D7A3']])
         # C.utf8 counts strings that are not characters, and the sort tables
         # name strings of several: the note on how both are named is under
         # both.
-        self.assertEqual(report['others_note'], m.names_note(True, True))
-        self.assertEqual(summary['unmeasured'], [])
+        self.assertTrue(self.group('8-9', 'C.utf8')['names_bytes'])
+        self.assertTrue(k['data']['findings']['several'])
+        self.assertEqual(k['data']['counts']['not_measured'], 0)
 
     def test_rhel9_to_rhel10(self):
         summary, report = self.summary_and_report('9-10')
         self.assertSameAnswer(summary, report)
-        self.assertEqual(set(summary['changes']), CHANGED_9_TO_10)
+        self.assertEqual(set(step11_groups(self.kept['9-10'])),
+                         CHANGED_9_TO_10)
 
     def rows(self, key, name):
         """The rows of the change that lists name. A locale is named by the
@@ -3982,6 +4181,11 @@ class SummaryForTheAudit(unittest.TestCase):
         for key, named in (('8-9', {'en_US.utf8@ampm'}),
                            ('9-10', {'aa_ER.utf8@saaho'})):
             with self.subTest(pair=key):
+                pg = step11_warning(self.kept[key],
+                                    'not_on_new_machine')['postgres']
+                self.assertEqual({n for n, e in pg.items()
+                                  if (e['alias'], e['spelling'])
+                                  != ('none', 'none')}, named)
                 summary, report = self.summary_and_report(key)
                 in_file = {names[0]: row['also']
                            for names, rows in self.files[key].items()
@@ -4127,8 +4331,8 @@ class SummaryForTheAudit(unittest.TestCase):
                     order_numbers(old, name), order_numbers(new, name))]
                 self.assertEqual(characters_of(self.rows(key, name), 'moved'),
                                  set(moved))
-                change = by_name(self.reports[key])[name]
-                self.assertEqual(change['moved_count'], len(moved))
+                self.assertEqual(step11_finding(self.group(key, name),
+                                                'moved')['count'], len(moved))
 
     def test_every_character_in_a_reversed_pair_is_listed(self):
         """Counted a second way here: a character is in no reversed pair
@@ -4153,24 +4357,25 @@ class SummaryForTheAudit(unittest.TestCase):
                 listed = characters_of(self.rows(key, name), 'sorts differently')
                 self.assertEqual(listed, set(a) - outside)
                 self.assertEqual(len(listed), count)
-                self.assertEqual(by_name(self.reports[key])[name]['reversed'], count)
+                self.assertEqual(step11_finding(self.group(key, name),
+                                                'reversed')['count'], count)
         # The Swedish locales in UTF-8, counted by the comparison alone.
         self.assertEqual(len(characters_of(self.rows('8-9', 'sv_SE.utf8'),
                                            'sorts differently')), 44)
-        self.assertEqual(by_name(self.reports['8-9'])['sv_SE.utf8']['reversed'], 44)
+        self.assertEqual(step11_finding(self.group('8-9', 'sv_SE.utf8'),
+                                        'reversed')['count'], 44)
 
     def test_a_rewritten_order_reverses_every_character(self):
         """Every string of or_IN: the 1,112,063 characters and the 10,111
         that are not one (the lone bytes and the charmap sequences)."""
-        changes = by_name(self.reports['8-9'])
-        self.assertEqual((changes['or_IN']['reversed'],
-                          changes['or_IN']['reversed_others'],
-                          changes['or_IN']['all_reversed']), (1122174, 10111, True))
-        self.assertEqual((changes['C.utf8']['reversed'],
-                          changes['C.utf8']['reversed_others'],
-                          changes['C.utf8']['all_reversed']), (1122173, 10111, False))
-        th = by_name(self.reports['9-10'])['th_TH.utf8']
-        self.assertEqual((th['reversed'], th['reversed_others']), (1122173, 10111))
+        for key, name, want in (
+                ('8-9', 'or_IN', (1122174, 10111, True)),
+                ('8-9', 'C.utf8', (1122173, 10111, False)),
+                ('9-10', 'th_TH.utf8', (1122173, 10111, False))):
+            with self.subTest(locale=name):
+                r = step11_finding(self.group(key, name), 'reversed')
+                self.assertEqual((r['count'], r['other_strings'], r['all']),
+                                 want)
 
     def test_each_moved_run_has_a_test_pair_that_turns_round(self):
         """Two single characters, the first of the run and one that kept its
@@ -4198,9 +4403,11 @@ class SummaryForTheAudit(unittest.TestCase):
         less than case. "0A" against U+0B66 "a" turns round: strcoll on the
         three test machines gave < on glibc 2.28 and > on 2.34 and 2.39.
         None of the ten moved."""
-        orya = by_name(self.reports['8-9 v1'])['or_IN']
-        self.assertEqual(orya['compared'], ['letters', 'case'])
-        self.assertIn((0xB66, 0xB6F), orya['still'])
+        orya = self.group('8-9 v1', 'or_IN')
+        self.assertEqual(step11_finding(orya, 'left out')['compared'],
+                         ['letters', 'case'])
+        self.assertIn(['U+0B66', 'U+0B6F'],
+                      step11_finding(orya, 'did not move')['runs'])
         rows = self.rows('8-9 v1', 'or_IN')
         self.assertFalse(set(range(0xB66, 0xB70)) & characters_of(rows, 'moved'))
         for k in range(10):
@@ -4284,12 +4491,13 @@ class SummaryForTheAudit(unittest.TestCase):
                 ('8-9', RHEL8, RHEL9, 6525, CLASSIFIED_8_TO_9),
                 ('9-10', RHEL9, RHEL10, 5961, CLASSIFIED_9_TO_10)):
             with self.subTest(pair=key):
-                checks = self.reports[key]['checks']
-                line = [d for kind, d in checks
-                        if kind == 'ctype' and d.get('change') == 'character']
-                self.assertEqual(len(line), 1)
-                self.assertEqual((line[0]['count'], set(line[0]['classified'])),
-                                 (count, classified))
+                checks = self.kept[key]['data']['checks']
+                [group] = checks['ctype']['character_groups']
+                self.assertEqual(
+                    (sum(len(c['chars']) for c in group['changes']),
+                     {int(x[2:], 16) for c in group['changes']
+                      if c['classified'] for x in c['chars']}),
+                    (count, classified))
                 rows = [r for label in self.files[key].ctype_groups
                         for r in self.files[key][(label,)]
                         if r['finding'] == 'LC_CTYPE changed']
@@ -4298,8 +4506,9 @@ class SummaryForTheAudit(unittest.TestCase):
                                   if r['before'] == 'classified'}, classified)
                 both = (set(read_json(old)['locales'])
                         & set(read_json(new)['locales']))
-                self.assertEqual([d for kind, d in checks if kind == 'money'],
-                                 [{'same': len(both)}])
+                self.assertEqual(checks['money'], {
+                    'state': 'compared', 'compared': len(both),
+                    'changed': [], 'not_checked': []})
 
     def test_a_pair_the_measurement_cannot_decide_is_counted_not_dropped(self):
         """sv_SE.utf8: W and the fullwidth W were neighbours on RHEL9 only;
@@ -4311,12 +4520,15 @@ class SummaryForTheAudit(unittest.TestCase):
         # Read from the sort tables, its group (sv_FI.utf8 with it) tells
         # 11 pairs apart differently and leaves 12 not decided, each with
         # its reasons in the file.
-        now = by_name(self.reports['8-9'])['sv_SE.utf8']
-        self.assertEqual((now['pairs_count'], now['undecided'],
-                          now['undecided_why'], now['filed']),
-                         (11, 12, 'tables', True))
-        change = by_name(self.reports['8-9 v1'])['sv_SE.utf8']
-        self.assertEqual((change['pairs_count'], change['undecided']), (None, 7))
+        now = self.group('8-9', 'sv_SE.utf8')
+        u = step11_finding(now, 'undecided')
+        self.assertEqual((step11_finding(now, 'told apart')['count'],
+                          u['count'], u['why']), (11, 12, 'tables'))
+        # Its reasons are in the file, and the report says so.
+        self.assertTrue(by_name(self.reports['8-9'])['sv_SE.utf8']['filed'])
+        then = self.group('8-9 v1', 'sv_SE.utf8')
+        self.assertFalse(step11_has(then, 'told apart'))
+        self.assertEqual(step11_finding(then, 'undecided')['count'], 7)
         rows = self.rows('8-9 v1', 'sv_SE.utf8')
         self.assertEqual(sorted(r['chars'] for r in rows
                                 if r['finding'] == 'not decided'),
@@ -4336,9 +4548,11 @@ class SummaryForTheAudit(unittest.TestCase):
                 ('9-10 v1', 'th_TH', ['letters'], 31, 27),
                 ('9-10 v1', 'th_TH.utf8', ['letters'], 45693, 39924)):
             with self.subTest(locale=name):
-                change = by_name(self.reports[key])[name]
-                self.assertEqual((change['compared'], change['pairs_count']),
-                                 (compared, count))
+                g = self.group(key, name)
+                self.assertEqual(
+                    (step11_finding(g, 'left out')['compared'],
+                     step11_finding(g, 'told apart')['count']),
+                    (compared, count))
                 pairs = sum(len(r['chars']) - 1 for r in self.rows(key, name)
                             if r['finding'] == 'told apart differently'
                             and r['measured'] == 'on both machines')
@@ -4354,20 +4568,24 @@ class SummaryForTheAudit(unittest.TestCase):
                            ('9-10', ('th_TH', 'th_TH.utf8'))):
             for name in names:
                 with self.subTest(locale=name, read='from the tables'):
-                    c = by_name(self.reports[key])[name]
-                    self.assertEqual((c['compared'], c['not_measured']),
-                                     (None, None))
+                    self.assertFalse(step11_has(self.group(key, name),
+                                                'left out', 'probes changed'))
                     self.assertFalse([r for r in self.rows(key, name)
                                       if r['finding'] == 'not compared'])
-        changes = by_name(self.reports['8-9 v1'])
         for name in ('C.utf8', 'ko_KR.utf8'):
             with self.subTest(locale=name):
-                self.assertEqual((changes[name]['compared'],
-                                  changes[name]['not_measured']),
-                                 (['letters'], ['accents', 'case']))
-        self.assertEqual((changes['or_IN']['compared'],
-                          changes['or_IN']['not_measured']),
-                         (['letters', 'case'], None))
+                g = self.group('8-9 v1', name)
+                self.assertEqual(step11_finding(g, 'left out'),
+                                 {'kind': 'left out', 'compared': ['letters'],
+                                  'left_out': ['accents', 'case']})
+                self.assertFalse(step11_has(g, 'probes changed'))
+        # or_IN's probe pairs changed: what they leave out is said with
+        # them.
+        g = self.group('8-9 v1', 'or_IN')
+        self.assertEqual(step11_finding(g, 'left out'),
+                         {'kind': 'left out', 'compared': ['letters', 'case'],
+                          'left_out': ['accents']})
+        self.assertTrue(step11_has(g, 'probes changed'))
         for key, name, left_out in (
                 ('8-9 v1', 'C.utf8', ['accents', 'case']),
                 ('8-9 v1', 'ko_KR.utf8', ['accents', 'case']),
@@ -4484,12 +4702,12 @@ class SummaryForTheAudit(unittest.TestCase):
 
     def test_too_many_characters_that_did_not_move_are_counted(self):
         """C.utf8: too many runs to print, so the count, never nothing."""
-        change = by_name(self.reports['8-9 v1'])['C.utf8']
-        self.assertEqual((change['still'], change['still_count'],
-                          change['still_others']), (None, 846975, 1569))
-        change = by_name(self.reports['8-9'])['C.utf8']
-        self.assertEqual((change['still'], change['still_count'],
-                          change['still_others']), (None, 847216, 1580))
+        for key, want in (('8-9 v1', (846975, 1569)),
+                          ('8-9', (847216, 1580))):
+            with self.subTest(pair=key):
+                d = step11_finding(self.group(key, 'C.utf8'), 'did not move')
+                self.assertEqual((d['listed'], d['count'],
+                                  d['other_strings']), ('too many', *want))
 
     def test_no_new_character_where_nothing_else_changed(self):
         """Compared by the measured test pairs (the first format),
@@ -4497,9 +4715,8 @@ class SummaryForTheAudit(unittest.TestCase):
         rule adds is the Oriya case, not noise."""
         for name in ('ko_KR.utf8', 'sv_SE.utf8'):
             with self.subTest(locale=name):
-                change = by_name(self.reports['8-9 v1'])[name]
-                self.assertEqual((change['pairs_count'], change['still']),
-                                 (None, None))
+                self.assertFalse(step11_has(self.group('8-9 v1', name),
+                                            'told apart', 'did not move'))
 
 
 # --- measurements that are not whole ------------------------------------------
@@ -4584,10 +4801,13 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
     """
 
     def test_the_tags_of_the_measured_versions_change_nothing(self):
+        """Neither what it prints nor what it writes of step 11."""
+        tagged, plain = {}, {}
         rc, out, err = run_compare(RHEL8, RHEL9, '--tags', 'glibc-2.28',
-                                   'glibc-2.34')
+                                   'glibc-2.34', kept=tagged)
         self.assertEqual((rc, err), (0, ''))
-        self.assertEqual(out, run_compare(RHEL8, RHEL9)[1])
+        self.assertEqual(out, run_compare(RHEL8, RHEL9, kept=plain)[1])
+        self.assertEqual(tagged, plain)
 
     def assertRefusedWithNoSummary(self, side, old, new, *tags):
         """Refused, naming the side that is wrong: naming the other one
@@ -4611,12 +4831,17 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
                                         'glibc-2.28', 'glibc-2.39')
 
     def test_a_tag_that_names_no_release_is_said_to_be_unchecked(self):
-        for tags, said in (((EXPECTED_2_28, 'glibc-2.34'), 'OLD tag unchecked'),
-                           (('glibc-2.28', 'glibc-2.34.9000'), 'NEW tag unchecked')):
+        for tags, side, tag in (((EXPECTED_2_28, 'glibc-2.34'), 'old',
+                                 EXPECTED_2_28),
+                                (('glibc-2.28', 'glibc-2.34.9000'), 'new',
+                                 'glibc-2.34.9000')):
             with self.subTest(tags=tags):
-                rc, out, err = run_compare(RHEL8, RHEL9, '--tags', *tags)
+                kept = {}
+                rc, out, err = run_compare(RHEL8, RHEL9, '--tags', *tags,
+                                           kept=kept)
                 self.assertEqual((rc, err), (0, ''))
-                self.assertEqual(parse_report(out)['warnings'], [said])
+                self.assertEqual(step11_head(kept), [(
+                    'tag_names_no_release', {'side': side, 'tag': tag})])
 
     def test_a_new_file_from_a_development_glibc_is_said_to_be_unchecked(self):
         """glibc 2.34.9000 is on the way to 2.35: reading it as 2.34 passed
@@ -4624,19 +4849,29 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
         def edit(d):
             d['glibc_version'] = 'glibc 2.34.9000'
             d['glibc_build'] = 'glibc-2.34.9000-1.fc35.x86_64'
+        kept = {}
         rc, out, err = run_compare(RHEL8, self.variant(edit, reseal=True),
-                                   '--tags', 'glibc-2.28', 'glibc-2.34')
+                                   '--tags', 'glibc-2.28', 'glibc-2.34',
+                                   kept=kept)
         self.assertEqual((rc, err), (0, ''))
-        self.assertEqual(parse_report(out)['warnings'], ['NEW file unchecked'])
+        self.assertEqual(step11_head(kept), [(
+            'version_names_no_release', {'side': 'new',
+                                         'version': 'glibc 2.34.9000',
+                                         'tag': 'glibc-2.34'})])
 
     def test_an_old_file_from_a_development_glibc_is_said_to_be_unchecked(self):
         def edit(d):
             d['glibc_version'] = 'glibc 2.28.9000'
             d['glibc_build'] = 'glibc-2.28.9000-1.fc29.x86_64'
+        kept = {}
         rc, out, err = run_compare(self.variant(edit, base=RHEL8, reseal=True),
-                                   RHEL9, '--tags', 'glibc-2.28', 'glibc-2.34')
+                                   RHEL9, '--tags', 'glibc-2.28', 'glibc-2.34',
+                                   kept=kept)
         self.assertEqual((rc, err), (0, ''))
-        self.assertEqual(parse_report(out)['warnings'], ['OLD file unchecked'])
+        self.assertEqual(step11_head(kept), [(
+            'version_names_no_release', {'side': 'old',
+                                         'version': 'glibc 2.28.9000',
+                                         'tag': 'glibc-2.28'})])
 
     def test_a_development_glibc_of_another_version_is_refused(self):
         def edit(d):
@@ -5056,43 +5291,51 @@ class Reports(Variants):
     Freezes the report's own warnings: a locale not measured the same way on
     both machines, measured only in part, or missing on the new machine is
     listed as not known to be unchanged, never counted as unchanged, and two
-    machines on one glibc are named as such.
+    machines on one glibc are named as such. Each is read from what the
+    comparison wrote of step 11 (its data, `!!` and verdicts), which
+    _harness.held_compare holds what it printed to.
     """
 
-    def report(self, old, new):
-        rc, out, err = run_compare(old, new)
+    def kept(self, old, new):
+        """What the comparison of OLD and NEW wrote of step 11."""
+        kept = {}
+        rc, out, err = run_compare(old, new, kept=kept)
         self.assertEqual((rc, err), (0, ''))
-        return parse_report(out)
+        return kept
 
     def test_two_builds_of_one_glibc_in_order(self):
         def edit(d):
             d['glibc_build'] = 'glibc-2.34-999.el9_8.x86_64'
-        r = self.report(RHEL9, self.variant(edit, reseal=True))
-        self.assertEqual(r['warnings'], [])
-        self.assertEqual(r['totals']['changed'], 0)
+        k = self.kept(RHEL9, self.variant(edit, reseal=True))
+        self.assertEqual(step11_head(k), [])
+        self.assertEqual(k['data']['counts']['changed'], 0)
 
     def test_the_same_build_on_both_sides(self):
         def edit(d):
             d['python'] = '0.0'
-        r = self.report(RHEL9, self.variant(edit, reseal=True))
-        self.assertEqual(r['warnings'], ['same build'])
+        k = self.kept(RHEL9, self.variant(edit, reseal=True))
+        self.assertEqual(step11_head(k), [('same_build', {})])
 
     def test_a_build_that_cannot_be_read(self):
         def edit(d):
             d['glibc_build'] = 'weird-build-string'
-        r = self.report(RHEL9, self.variant(edit, reseal=True))
-        self.assertEqual(r['warnings'], ['order unknown'])
+        k = self.kept(RHEL9, self.variant(edit, reseal=True))
+        self.assertEqual(step11_head(k), [('machines_order_undetermined',
+                                           {'version': 'glibc 2.34'})])
 
     def test_a_locale_measured_only_in_part(self):
         @on_first_format
         def edit(d):
             d['locales']['en_US']['partly'] = 5
-        r = self.report(RHEL9_V1, self.variant(edit, reseal=True))
-        self.assertEqual(r['partly'].get('en_US'), 5)
+        k = self.kept(RHEL9_V1, self.variant(edit, reseal=True))
+        self.assertIn({'name': 'en_US', 'count': 5},
+                      step11_warning(k, 'partly_measured')['locales'])
         # Not compared by their tables (a file of the first format), every
         # unchanged locale but C and POSIX is unchanged only as far as
         # measured, the partly ones among them.
-        self.assertEqual(r['totals']['partly'], r['unchanged'] - 2)
+        c = k['data']['counts']
+        self.assertEqual(c['unchanged_as_far_as_measured'],
+                         c['unchanged'] - 2)
 
     def test_the_probe_pairs_changed(self):
         def edit(d):
@@ -5107,14 +5350,18 @@ class Reports(Variants):
                 + zlib.decompress(base64.b64decode(blob))).hexdigest()
             d['pair_data'][e['pairs']] = blob
         path = os.path.join(self.tmp, 'probes-only.tsv')
+        kept = {}
         rc, out, err = run_compare(RHEL9, self.variant(edit, reseal=True),
-                                   '--characters-to', path)
+                                   '--characters-to', path, kept=kept)
         self.assertEqual((rc, err), (0, ''))
+        groups = step11_groups(kept)
+        self.assertEqual(set(groups), {'de_DE.utf8'})
+        g = groups['de_DE.utf8']
+        self.assertEqual(step11_finding(g, 'moved')['count'], 0)
+        self.assertTrue(step11_has(g, 'probes changed'))
+        self.assertEqual(step11_finding(g, 'left out')['compared'],
+                         ['accents', 'case'])
         de = by_name(parse_report(out))
-        self.assertEqual(set(de), {'de_DE.utf8'})
-        self.assertEqual(de['de_DE.utf8']['moved'], [])
-        self.assertIsNotNone(de['de_DE.utf8']['probes'])
-        self.assertEqual(de['de_DE.utf8']['compared'], ['accents', 'case'])
         # Nothing else changed, so the change's only rows say which pairs
         # changed, as the report does, and what was not compared: a change
         # with no row would read as nothing found.
@@ -5137,14 +5384,16 @@ class Reports(Variants):
             d['locales']['ko_KR.utf8'] = {'error': 'cannot be selected: test',
                                           'codeset': 'UTF-8'}
         path = os.path.join(self.tmp, 'one-machine.tsv')
+        kept = {}
         rc, out, err = run_compare(RHEL9_V1, self.variant(edit, reseal=True),
-                                   '--characters-to', path)
+                                   '--characters-to', path, kept=kept)
         self.assertEqual((rc, err), (0, ''))
-        r = parse_report(out)
-        ko = r['unmeasured']['ko_KR.utf8']
-        self.assertEqual(ko['why'], {'new machine': 'cannot be selected: test'})
-        self.assertEqual(ko['also']['aliases'], {'UTF-8': ['ko_KR']})
-        self.assertEqual(by_name(r), {})
+        ko = step11_warning(kept, 'not_measured')
+        self.assertEqual(ko['locales'], [{
+            'name': 'ko_KR.utf8', 'reason': 'error', 'side': 'new',
+            'why': 'cannot be selected: test'}])
+        self.assertEqual(ko['postgres']['ko_KR.utf8']['alias'], 'ko_KR')
+        self.assertEqual(step11_groups(kept), {})
         # The file says which machine, like the report.
         with open(path, encoding='utf-8') as f:
             rows = parse_characters(f.read())
@@ -5155,9 +5404,12 @@ class Reports(Variants):
         def edit(d):
             d['python'] = '0.0'
         path = os.path.join(self.tmp, 'same-build-summary.txt')
+        kept = {}
         rc, out, err = run_compare(RHEL9, self.variant(edit, reseal=True),
-                                   '--summary-to', path)
+                                   '--summary-to', path, kept=kept)
         self.assertEqual((rc, err), (0, ''))
+        self.assertEqual(step11_head(kept), [('same_build', {})])
+        self.assertEqual(step11_groups(kept), {})
         with open(path, encoding='utf-8') as f:
             summary = parse_summary(f.read())
         self.assertEqual(summary['warnings'], ['same build'])
@@ -5187,12 +5439,14 @@ class Reports(Variants):
             d['pair_data'][digest] = m.pack(bytes(raw))
             e['pairs'] = digest
         path = os.path.join(self.tmp, 'many-pairs-summary.txt')
+        kept = {}
         rc, out, err = run_compare(RHEL9, self.variant(edit, reseal=True),
-                                   '--summary-to', path)
+                                   '--summary-to', path, kept=kept)
         self.assertEqual((rc, err), (0, ''))
-        change = by_name(parse_report(out))['de_DE.utf8']
-        self.assertEqual((change['moved'], change['pairs'], change['pairs_count']),
-                         ([], None, len(changed)))
+        g = step11_groups(kept)['de_DE.utf8']
+        told = step11_finding(g, 'told apart')
+        self.assertEqual((step11_finding(g, 'moved')['count'], told['listed'],
+                          told['count']), (0, 'too many', len(changed)))
         with open(path, encoding='utf-8') as f:
             brief = parse_brief(parse_summary(f.read())['changes']
                                 ['de_DE.utf8']['brief'])
@@ -5246,17 +5500,19 @@ class Reports(Variants):
                 d['locales']['ko_KR']['corpus']]
             d['locales']['ko_KR']['corpus'] = '0' * 64
         path = os.path.join(self.tmp, 'different-characters.tsv')
+        kept = {}
         rc, out, err = run_compare(RHEL9_V1, self.variant(edit, reseal=True),
-                                   '--characters-to', path)
+                                   '--characters-to', path, kept=kept)
         self.assertEqual((rc, err), (0, ''))
-        r = parse_report(out)
         with open(path, encoding='utf-8') as f:
             rows = parse_characters(f.read())
         self.assertEqual(rows[('ko_KR',)][0]['why'],
                          'measured over different strings on the two machines')
-        self.assertEqual(r['unmeasured']['ko_KR']['why'],
-                         {'both machines': 'different strings'})
-        self.assertEqual(by_name(r), {})
+        self.assertEqual(
+            [(x['name'], x['reason'], x['side']) for x in
+             step11_warning(kept, 'not_measured')['locales']],
+            [('ko_KR', 'different strings', 'both')])
+        self.assertEqual(step11_groups(kept), {})
 
     def test_each_kind_of_the_run_is_said_alike_in_the_three(self):
         """One edited new machine with each kind of the run: three warnings
@@ -5279,10 +5535,29 @@ class Reports(Variants):
         summary_path = os.path.join(self.tmp, 'run-kinds.txt')
         file_path = os.path.join(self.tmp, 'run-kinds.tsv')
         # Both tags commit ids: two warnings more, one per side.
+        kept = {}
         rc, out, err = run_compare(RHEL9_V1, new, '--summary-to', summary_path,
                                    '--characters-to', file_path,
-                                   '--tags', '3c03baca37fd', '1a2b3c4d5e6f')
+                                   '--tags', '3c03baca37fd', '1a2b3c4d5e6f',
+                                   kept=kept)
         self.assertEqual((rc, err), (0, ''))
+        # What the run wrote of each kind.
+        self.assertEqual(step11_head(kept), [
+            ('same_build', {}),
+            ('tag_names_no_release', {'side': 'old', 'tag': '3c03baca37fd'}),
+            ('tag_names_no_release', {'side': 'new',
+                                      'tag': '1a2b3c4d5e6f'})])
+        self.assertIn({'name': 'en_US', 'count': 5},
+                      step11_warning(kept, 'partly_measured')['locales'])
+        self.assertEqual(
+            {(x['name'], x['reason'], x['side'], x['why']) for x in
+             step11_warning(kept, 'not_measured')['locales']},
+            {(n, 'error', 'new', 'cannot be selected: test')
+             for n in ('ko_KR.utf8', 'fr_FR.utf8')})
+        self.assertEqual(
+            step11_warning(kept, 'not_on_new_machine')['locales'],
+            ['de_DE.utf8'])
+        self.assertEqual(step11_groups(kept), {})
         report = parse_report(out)
         with open(summary_path, encoding='utf-8') as f:
             summary = parse_summary(f.read())
@@ -5290,6 +5565,7 @@ class Reports(Variants):
             files = parse_characters(f.read())
         rows = {names[0]: rows[0] for names, rows in files.items()}
         self.assertEqual(changes_in(files), {})
+        # The three say each alike.
         warned = ['same build', 'OLD tag unchecked', 'NEW tag unchecked']
         self.assertEqual(report['warnings'], warned)
         self.assertEqual(summary['warnings'], warned)
@@ -5331,14 +5607,17 @@ class Reports(Variants):
             d['pair_data'] = {k: v for k, v in d['pair_data'].items()
                               if k in {e.get('pairs') for e in kept.values()}}
             keep.extend(kept)
-        r = self.report(RHEL8, self.variant(edit, reseal=True))
+        k = self.kept(RHEL8, self.variant(edit, reseal=True))
         old = read_json(RHEL8)['locales']
-        self.assertEqual(r['not_on_new'], sorted(set(old) - set(keep)))
-        self.assertEqual(set(by_name(r)), {'C.utf8'})
-        self.assertLessEqual(CHANGED_8_TO_9 - {'C.utf8'}, set(r['not_on_new']))
-        t = r['totals']
-        self.assertEqual(t['changed'] + t['unchanged'] + t['not measured']
-                         + t['not on new'], len(old))
+        gone = step11_verdicts(k, 'only old')
+        self.assertEqual(gone, set(old) - set(keep))
+        self.assertEqual(
+            step11_warning(k, 'not_on_new_machine')['locales'], sorted(gone))
+        self.assertEqual(set(step11_groups(k)), {'C.utf8'})
+        self.assertLessEqual(CHANGED_8_TO_9 - {'C.utf8'}, gone)
+        c = k['data']['counts']
+        self.assertEqual(c['changed'] + c['unchanged'] + c['not_measured']
+                         + c['only_old'], len(old))
 
 
 # --- what the files are, and the pieces with known answers --------------------

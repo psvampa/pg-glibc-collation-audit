@@ -53,10 +53,12 @@ TAGS_NOTICE = (TAGS_FACT + " If the machines run RHEL 8, 9 or 10, name each "
                "machine without the architecture (glibc-2.34-283.el9_8), or as "
                "latest-el8, latest-el9 or latest-el10.")
 from _harness import (GLIBC_CLONE, Step2Report, materialise_tag,
-                      swap_alpha_beta, tag_charmaps)
-from test_locale_order import (CHANGED_8_TO_9, RHEL8, RHEL9, RHEL10,
-                               changes_in, parse_characters, parse_summary,
-                               parse_rules_beside, trimmed)
+                      step11_kept, swap_alpha_beta, tag_charmaps)
+from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
+                               RHEL10, changes_in, parse_characters,
+                               parse_summary, parse_rules_beside,
+                               step11_groups, step11_verdicts, step11_warned,
+                               trimmed)
 
 
 # The classes that run audit.sh on the recorded measurements read them cut
@@ -1374,12 +1376,57 @@ class _PrintsTheMachinesExample:
         self.assertEqual(self.rc, 0, self.out)
         assert_prints_the_example(self, self.out, self.out_dir, self.example)
 
+    def kept(self):
+        """What the run wrote of step 11 (_harness.step11_kept), its one
+        pair named by its report.json."""
+        [name] = [n for n in os.listdir(self.out_dir)
+                  if n.startswith('report.') and n.endswith('.json')]
+        return step11_kept(self.out_dir, name[len('report.'):-len('.json')])
+
 
 @needs_clone
 class PrintsTheRhel8ToRhel9Example(_PrintsTheMachinesExample,
                                    unittest.TestCase):
     sides = (OLD, MID, 'rhel8.extract.tar.gz', 'rhel9.extract.tar.gz')
     example = 'rhel8-to-rhel9-audit-output.txt'
+
+    def test_step_11s_answer_as_data(self):
+        """The one run of the two machines' whole files, with their
+        charmaps: what step 11 wrote of it, as its text says (which
+        check_report holds to it)."""
+        self.assertEqual(self.rc, 0, self.out[-2000:])
+        k = self.kept()
+        d = k['data']
+        self.assertEqual(step11_verdicts(k, 'changed'), CHANGED_8_TO_9)
+        self.assertEqual(set(step11_groups(k)), CHANGED_8_TO_9)
+        self.assertEqual({x: y for x, y in d['counts'].items()
+                          if x != 'machines'},
+                         {'changed': 14, 'unchanged': 851,
+                          'unchanged_as_far_as_measured': 0,
+                          'not_measured': 0, 'refused': 0, 'only_old': 2,
+                          'only_new': 4})
+        self.assertEqual(step11_verdicts(k, 'only old'),
+                         {'en_US.utf8@ampm', 'en_US@ampm'})
+        self.assertEqual(step11_verdicts(k, 'only new'),
+                         {'ckb_IQ', 'ckb_IQ.utf8', 'mnw_MM', 'mnw_MM.utf8'})
+        # Both machines' charmaps read: checked, no `!!` on them.
+        self.assertEqual(d['checks']['charmaps'],
+                         {'state': 'checked', 'checked': 14, 'by_table': 849,
+                          'builtin': ['C', 'POSIX']})
+        self.assertEqual(step11_warned(k), [
+            'not_on_new_machine', 'use_error_new', 'use_error_any_db',
+            'use_error_partial', 'use_wrong_result',
+            'ctype_characters_changed', 'euc_ascii_same', 'other_encoding',
+            'closing'])
+        self.assertEqual(d['sql']['state'], 'written')
+        self.assertEqual([(x['encoding'], x['tests'])
+                          for x in d['sql']['files']],
+                         [('LATIN1', 10), ('LATIN9', 12), ('UTF8', 48762)])
+        [group] = d['checks']['ctype']['character_groups']
+        self.assertEqual((len(group['names']),
+                          sum(len(c['chars']) for c in group['changes']),
+                          sum(len(c['chars']) for c in group['changes']
+                              if c['classified'])), (486, 6525, 40))
 
     def test_the_cross_says_what_step_2_settled_of_c_utf8(self):
         """16.322: step 2's character set check finds a character C's rules
@@ -1423,6 +1470,40 @@ class PrintsTheRhel9ToRhel10Example(_PrintsTheMachinesExample,
                                     unittest.TestCase):
     sides = (MID, NEW, 'rhel9.extract.tar.gz', 'rhel10.extract.tar.gz')
     example = 'rhel9-to-rhel10-audit-output.txt'
+
+    def test_step_11s_answer_as_data(self):
+        """The one run of the two machines' whole files, with their
+        charmaps: what step 11 wrote of it, as its text says (which
+        check_report holds to it)."""
+        self.assertEqual(self.rc, 0, self.out[-2000:])
+        k = self.kept()
+        d = k['data']
+        self.assertEqual(step11_verdicts(k, 'changed'), CHANGED_9_TO_10)
+        self.assertEqual(set(step11_groups(k)), CHANGED_9_TO_10)
+        self.assertEqual({x: y for x, y in d['counts'].items()
+                          if x != 'machines'},
+                         {'changed': 4, 'unchanged': 863,
+                          'unchanged_as_far_as_measured': 0,
+                          'not_measured': 0, 'refused': 0, 'only_old': 2,
+                          'only_new': 18})
+        self.assertEqual(step11_verdicts(k, 'only old'),
+                         {'aa_ER.utf8@saaho', 'aa_ER@saaho'})
+        self.assertEqual(len(step11_verdicts(k, 'only new')), 18)
+        self.assertEqual(d['checks']['charmaps'],
+                         {'state': 'checked', 'checked': 4, 'by_table': 861,
+                          'builtin': ['C', 'POSIX']})
+        self.assertEqual(step11_warned(k), [
+            'not_on_new_machine', 'use_error_both', 'use_error_any_db',
+            'ctype_characters_changed', 'euc_ascii_same', 'other_encoding',
+            'closing'])
+        self.assertEqual(d['sql']['state'], 'written')
+        self.assertEqual([(x['encoding'], x['tests'])
+                          for x in d['sql']['files']], [('UTF8', 44936)])
+        [group] = d['checks']['ctype']['character_groups']
+        self.assertEqual((len(group['names']),
+                          sum(len(c['chars']) for c in group['changes']),
+                          sum(len(c['chars']) for c in group['changes']
+                              if c['classified'])), (488, 5961, 7))
 
 
 class _CommitSides:
@@ -1720,9 +1801,12 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
         and their numbers are not reused."""
         self.assertEqual(numbered(self.out), [(11, 'MEASURED ORDER')])
 
-    def test_the_summary_names_the_fourteen_locales(self):
-        summary = parse_summary(measured_block(self.out))
-        self.assertEqual(set(summary['changes']), CHANGED_8_TO_9)
+    def test_step_11_names_the_fourteen_locales(self):
+        """As step 11 wrote them, which check_report holds the summary
+        to."""
+        k = step11_kept(self.out_dir, self.pair)
+        self.assertEqual(step11_verdicts(k, 'changed'), CHANGED_8_TO_9)
+        self.assertEqual(set(step11_groups(k)), CHANGED_8_TO_9)
         self.assertNotIn('NOT RUN', self.out.split('AUDIT SUMMARY')[1])
 
     def test_a_run_that_prints_step_11_does_not_point_to_its_log(self):
@@ -1750,14 +1834,17 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
         two servers' outputs; nothing of them in the summary."""
         step11 = self.out.split('\n== STEP 11  MEASURED ORDER  ')[1].split(
             'AUDIT SUMMARY')[0]
-        named = re.findall(r'^  (\w+) database, [\d,]+ test\(s\):\n    (\S+)$',
-                           step11, re.M)
+        sql = step11_kept(self.out_dir, self.pair)['data']['sql']
+        self.assertEqual((sql['state'], [x['encoding'] for x in sql['files']]),
+                         ('written', ['LATIN1', 'LATIN9', 'UTF8']))
         prefix = os.path.join(self.out_dir, 'measured_order_confirm.'
                               + self.pair)
-        self.assertEqual(named, [(enc, f'{prefix}.{enc}.sql')
-                                 for enc in ('LATIN1', 'LATIN9', 'UTF8')])
-        for enc, path in named:
+        for x in sql['files']:
+            path = f'{prefix}.{x["encoding"]}.sql'
             self.assertTrue(os.path.isfile(path), path)
+            # Named where step 11 prints it, with its tests.
+            self.assertIn(f'  {x["encoding"]} database, {x["tests"]:,} '
+                          f'test(s):\n    {path}\n', step11)
         self.assertIn('  python3 scripts/confirm_sql.py read FILE old.out '
                       'new.out', step11.split('\n'))
         self.assertNotIn('measured_order_confirm.',

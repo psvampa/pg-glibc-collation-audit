@@ -417,7 +417,8 @@ SAMPLES = {
                     {'names': ['c'], 'why': 'v'}]},
         'The character sets of 3 locales of the new machine'),
     'charmaps_machine_not_checked': (
-        {'side': 'either', 'why': 'w', 'named_by_bytes': True},
+        {'side': 'either', 'why': 'w', 'named_by_bytes': True,
+         'tables_decide': True},
         'The character sets of either machine'),
     'glibc_refused': (
         {'locales': [{'name': 'a', 'side': 'old',
@@ -2951,6 +2952,28 @@ class TheReaderIsStrict(_Folder):
                 'c', {'state': 'not checked'}, [], firm,
                 warned(('charmaps_not_checked', {'named_by_bytes': True}))),
              None),
+            ('a machine `!!`: a table decides, none firm', lambda:
+             rd._charmaps_held('c', {'state': 'not checked'}, [],
+                               basis(a=('changed', '-')),
+                               warned(('charmaps_machine_not_checked', {
+                                   'side': 'either', 'named_by_bytes': False,
+                                   'tables_decide': True}))),
+             'says a sort table decides: True, the verdicts count 0'),
+            ('a machine `!!`: no table decides, one firm', lambda:
+             rd._charmaps_held('c', {'state': 'not checked'}, [],
+                               basis(a=('firm', 'sort table'),
+                                     b=('far', '-')),
+                               warned(('charmaps_machine_not_checked', {
+                                   'side': 'old', 'named_by_bytes': False,
+                                   'tables_decide': False}))),
+             'says a sort table decides: False, the verdicts count 1'),
+            ('a machine `!!`: a table decides, one firm', lambda:
+             rd._charmaps_held('c', {'state': 'not checked'}, [],
+                               basis(a=('firm', 'sort table'),
+                                     b=('far', '-')),
+                               warned(('charmaps_machine_not_checked', {
+                                   'side': 'old', 'named_by_bytes': False,
+                                   'tables_decide': True}))), None),
             ('a changed one step 11 did not measure, checked', lambda:
              rd._charmaps_held('c', dict(checked, checked=2), unseen,
                                basis(a=('changed', '-'), b=('far', '-')),
