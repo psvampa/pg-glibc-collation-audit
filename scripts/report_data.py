@@ -647,6 +647,49 @@ CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
 SQL_ABOUT = ('order', 'ctype', 'unknown')
 
 
+def _sql_also_held(where, entries, groups, warned):
+    """The "also" of each entry no SQL file checks that is about a
+    group's order or about locales not known to be unchanged is what
+    locale_order.also_from says of its names, from the data's PostgreSQL
+    names: a group's locales (groups[].locales[].postgres, the old
+    machine's encoding) and the `!!` of the locales glibc refuses, that
+    could not be measured or are not on the new machine (WARNED, step
+    11's warnings); none where it says nothing. An entry about the
+    character rules names locales the data gives no names of, and is
+    not held here; nor is one about locales not known to be unchanged
+    where the warnings were not reported, which the page says (as
+    _warned_held)."""
+    import locale_order
+    known = {}
+    for g in groups:
+        for x, e in g['locales'].items():
+            p = e['postgres']
+            known[x] = {'codeset': e['codeset']['old'], **p}
+    about = ('order',)
+    if warned['state'] == 'reported':
+        about += ('unknown',)
+        for it in warned['items']:
+            if it['kind'] in ('glibc_refused', 'not_measured',
+                              'not_on_new_machine'):
+                known.update(it['data']['postgres'])
+    written = {locale_order.ascii_name(x): x for x in known}
+    for i, x in enumerate(entries):
+        if x['about'] not in about:
+            continue
+        missing = [n for n in x['names'] if n not in written]
+        if missing:
+            raise ReportError(f'{where}[{i}] names {missing[:5]}, whose '
+                              'PostgreSQL names the data does not give')
+        names = [written[n] for n in x['names']]
+        said = locale_order.also_from(
+            names, locale_order.postgres_entries(
+                {n: known[n] for n in names}))
+        want = said[len(locale_order.ALSO):] if said else None
+        if x.get('also') != want:
+            raise ReportError(f'{where}[{i}].also is {x.get("also")!r}, '
+                              f'its names say {want!r}')
+
+
 def _sql_groups_held(where, entries, groups):
     """Each entry no SQL file checks that is about a group's order names
     one group of step 11's findings, as the SQL files write its names
@@ -1460,6 +1503,18 @@ def _objects(**spec):
                 and all(isinstance(o, dict) and set(o) == set(spec)
                         and all(spec[k](o[k]) for k in spec) for o in v))
     return check
+
+
+def _postgres_names(v):
+    """{locale: {'codeset', 'alias', 'spelling', 'reach'}}, not empty:
+    the names PostgreSQL may know each locale of a `!!` by
+    (locale_order.postgres_data), the reach one of REACHES."""
+    return (isinstance(v, dict) and bool(v)
+            and all(_is_str(k) and isinstance(e, dict)
+                    and set(e) == {'codeset', 'alias', 'spelling', 'reach'}
+                    and all(_is_str(e[x])
+                            for x in ('codeset', 'alias', 'spelling'))
+                    and e['reach'] in REACHES for k, e in v.items()))
 
 
 def _one_of_f(*allowed):
@@ -2425,7 +2480,8 @@ KINDS = {
         'change',
         {'locales': _objects(name=_is_str,
                              side=_one_of_f('both', 'old', 'new'),
-                             categories=_is_strs)},
+                             categories=_is_strs),
+         'postgres': _postgres_names},
         lambda d: f"{_locales({x['name'] for x in d['locales']})} glibc "
                   f"refuses: a database that uses one does not open"),
     'not_measured': (
@@ -2433,11 +2489,12 @@ KINDS = {
         {'locales': _objects(name=_is_str,
                              reason=_one_of_f(*UNMEASURED_REASONS),
                              side=_one_of_f('both', 'old', 'new'),
-                             why=_is_str)},
+                             why=_is_str),
+         'postgres': _postgres_names},
         lambda d: f"{_locales({x['name'] for x in d['locales']})} that "
                   f"could not be measured"),
     'not_on_new_machine': (
-        'change', {'locales': _is_strs},
+        'change', {'locales': _is_strs, 'postgres': _postgres_names},
         lambda d: f"{_n(len(d['locales']), 'locale', 'locales')} not on the "
                   f"new machine: a database that uses one cannot use it "
                   f"there"),
@@ -2659,6 +2716,12 @@ def _control_entries(d):
 # What a kind's values say together, beside each one's check in KINDS:
 # what the step cannot write is refused.
 WHOLE = {
+    # The PostgreSQL names of exactly the locales the `!!` names.
+    'glibc_refused': lambda d: set(d['postgres']) == {
+        x['name'] for x in d['locales']},
+    'not_measured': lambda d: set(d['postgres']) == {
+        x['name'] for x in d['locales']},
+    'not_on_new_machine': lambda d: set(d['postgres']) == set(d['locales']),
     'control_not_checked': _control_entries,
     'money_changed': lambda d: all(x['old'] != x['new']
                                    for x in d['locales']),
@@ -4240,7 +4303,13 @@ def _told_apart(where, x):
                 table and t['state'] == 'pair'):
             raise ReportError(f'{w} is told apart alike before and now')
         if t['state'] == 'pair':
-            _keys(f'{w}.test', t, ['state', 'level', 'before', 'now'])
+            _keys(f'{w}.test', t, ['state', 'level', 'before', 'now']
+                  + (['text'] if table else []))
+            if table and not (
+                    isinstance(t['text'], list) and len(t['text']) == 2
+                    and all(isinstance(h, str) and TEST_TEXT.fullmatch(h)
+                            for h in t['text'])):
+                raise ReportError(f'{w}.test.text is {t["text"]!r}')
             _one_of(f'{w}.test.level', t['level'], compared)
             _one_of(f'{w}.test.before', t['before'], ('<', '>'))
             _one_of(f'{w}.test.now', t['now'], ('<', '>'))
@@ -4507,7 +4576,7 @@ def _sort_table(where, t, found_by):
             raise ReportError(f'{w} has the levels {nm["old"]!r} and '
                               f'{nm["new"]!r}')
     else:
-        _keys(w, nm, ['state', 'counts', 'more', 'others'])
+        _keys(w, nm, ['state', 'counts', 'more', 'others', 'items'])
         _keys(f'{w}.counts', nm['counts'], list(NAMED_HOW))
         c = nm['counts']
         if not (all(_is_count(v) for v in c.values())
@@ -4519,6 +4588,7 @@ def _sort_table(where, t, found_by):
         if c['flip'] and not c['marked']:
             raise ReportError(f'{w} names {c["flip"]} flip(s) beside none '
                               'marked')
+        _table_items_held(w, nm)
 
 
 def _label(locales):
@@ -4553,18 +4623,57 @@ def _table_item(where, tok):
     return ((0, cps), (0, cps)), 1
 
 
+def _table_items_held(w, nm):
+    """The items a changed sort table names (naming.items, [kind, name]):
+    the kinds in NAMED_HOW's order, each kind's names in table_naming's
+    order (one may repeat the code point of the one before: two byte
+    strings of one character, as ISIRI-3342, GB18030, ARMSCII-8 and
+    EUC-TW have at glibc-2.39), their sequences adding up to each count,
+    one named by its bytes exactly where the data says so (others), and
+    as many as the report lists and leaves out (more)."""
+    items = nm['items']
+    if not (isinstance(items, list) and items and all(
+            isinstance(x, list) and len(x) == 2 for x in items)):
+        raise ReportError(f'{w}.items is {items!r}')
+    counts = dict.fromkeys(NAMED_HOW, 0)
+    kinds, in_bytes, last = [], False, None
+    for kind, tok in items:
+        if kind not in NAMED_HOW:
+            raise ReportError(f'{w}.items: {kind!r} is not a kind')
+        if not kinds or kinds[-1] != kind:
+            if kind in kinds:
+                raise ReportError(f'{w}.items: the {kind} names are not '
+                                  'in one run')
+            kinds.append(kind)
+            last = None
+        (first, end), size = _table_item(f'{w}.items', tok)
+        if last is not None and first < last:
+            raise ReportError(f'{w}.items: {tok!r} is not after the name '
+                              'before it')
+        last = end
+        counts[kind] += size
+        in_bytes = in_bytes or tok.startswith('bytes ')
+    if kinds != [x for x in NAMED_HOW if x in kinds]:
+        raise ReportError(f'{w}.items: the kinds are in the order {kinds!r}')
+    if counts != nm['counts']:
+        raise ReportError(f'{w}.items hold {counts!r}, the data counts '
+                          f'{nm["counts"]!r}')
+    if nm['more'] != max(len(items) - LIST_LIMIT, 0):
+        raise ReportError(f'{w}: {len(items)} name(s), and the data '
+                          f'leaves {nm["more"]} out of the report')
+    if in_bytes != nm['others']:
+        raise ReportError(f'{w}: a name in bytes is {in_bytes}, the data '
+                          f'says {nm["others"]}')
+
+
 def _table_rows_held(where, groups, rows):
     """Each group's sort_table against the characters file's ROWS: one
     run of 'sort table changed' rows per group whose table changed, under
     that group's label (_label), in the groups' order, and no other; its
     first row the line ('-'), and, where the table names sequences, one
-    row per name after it: the kinds in NAMED_HOW's order, each kind's
-    names in table_naming's order (one may repeat the code point of the one
-    before: two byte strings of one character, as ISIRI-3342, GB18030,
-    ARMSCII-8 and EUC-TW have at glibc-2.39), their sequences adding up to
-    each count, one named by its bytes exactly where the data says so, and
-    as many as the report lists and leaves out (more); none where the table
-    names nothing."""
+    row per item of the data (naming.items, which _table_items_held
+    holds), each with its kind's words and its name, in the items'
+    order; none where the table names nothing."""
     # A run is the rows of one label one after the other: a label met
     # again after other rows is a second run of it.
     runs, prev = [], None
@@ -4594,36 +4703,16 @@ def _table_rows_held(where, groups, rows):
                 raise ReportError(f'{w} name {len(named)} sequence(s), its '
                                   'table none')
             continue
-        counts = dict.fromkeys(NAMED_HOW, 0)
-        kinds, in_bytes, last = [], False, None
         for r in named:
             if r[3] not in how or r[4:] != ['-', '-', '-', 'compiled table']:
                 raise ReportError(f'{w}: {r!r}')
-            kind = how[r[3]]
-            if not kinds or kinds[-1] != kind:
-                if kind in kinds:
-                    raise ReportError(f'{w}: the {kind} names are not in one '
-                                      'run')
-                kinds.append(kind)
-                last = None
-            (first, end), size = _table_item(w, r[2])
-            if last is not None and first < last:
-                raise ReportError(f'{w}: {r[2]!r} is not after the name '
-                                  'before it')
-            last = end
-            counts[kind] += size
-            in_bytes = in_bytes or r[2].startswith('bytes ')
-        if kinds != [x for x in NAMED_HOW if x in kinds]:
-            raise ReportError(f'{w}: the kinds are in the order {kinds!r}')
-        if counts != nm['counts']:
-            raise ReportError(f'{w} hold {counts!r}, the data counts '
-                              f'{nm["counts"]!r}')
-        if nm['more'] != max(len(named) - LIST_LIMIT, 0):
-            raise ReportError(f'{w}: {len(named)} name(s), and the data '
-                              f'leaves {nm["more"]} out of the report')
-        if in_bytes != nm['others']:
-            raise ReportError(f'{w}: a name in bytes is {in_bytes}, the data '
-                              f'says {nm["others"]}')
+        got = [[how[r[3]], r[2]] for r in named]
+        if got != nm['items']:
+            bad = next((i for i, (a, b) in enumerate(zip(got, nm['items']))
+                        if a != b), min(len(got), len(nm['items'])))
+            raise ReportError(f'{w}: {len(got)} name(s), the data '
+                              f'{len(nm["items"])}; the first that '
+                              f'differs is number {bad + 1}')
 
 
 def _tables_held(where, groups, warned):
@@ -4759,16 +4848,47 @@ def _table_route_held(where, groups, warned):
                               f'the run say {want!r}')
 
 
+# A test text read from the sort tables, as locale_order's Naming.text_of
+# names it: its code points, or its bytes.
+TEST_TEXT = re.compile(r'U\+[0-9A-F]{4,6}( U\+[0-9A-F]{4,6})*'
+                       r'|bytes [0-9A-F]{2}( [0-9A-F]{2})*')
+
+
+def _several(tok):
+    """Whether a name is of several code points ('U+0063 U+0068')."""
+    return tok.startswith('U+') and ' ' in tok
+
+
+def _several_held(where, f):
+    """findings.several, a bool, is whether the note under the changes
+    says how a name of several code points reads (locale_order.
+    SEVERAL_CHARACTERS): exactly where a changed table's items or a test
+    text read from the sort tables name one (compare())."""
+    if not _is_bool(f.get('several')):
+        raise ReportError(f'{where}.several is {f.get("several")!r}')
+    named = False
+    for g in f['groups']:
+        nm = g['sort_table'].get('naming', {})
+        named = named or any(_several(tok) for kind, tok in
+                             nm.get('items', []))
+        for x in g['findings']:
+            if x['kind'] == 'told apart' and x['compared'] == ['table']:
+                named = named or any(
+                    _several(h) for c in x['chains']
+                    for h in c['test'].get('text', []))
+    if named != f['several']:
+        raise ReportError(f'{where}.several is {f["several"]}, and a name '
+                          f'of several code points is named: {named}')
+
+
 def _findings(where, f, verdicts):
-    """step 11's findings (locale_order.change_groups, and compare()'s
-    tables_only): each changed locale
-    of VERDICTS in one group and none other, the groups sorted by their
-    names, the headings they print under numbered from 0 with none
-    skipped, each group's findings in the order step 11 finds them, and
-    each group's sort table (_sort_table); and the locales the tables
-    alone found unchanged (tables_only), each once, which load() holds to
-    the verdicts and the control of the same run (_tables_only_held)."""
-    _keys(where, f, ['state', 'groups', 'tables_only'])
+    """step 11's findings (locale_order.change_groups, and what
+    compare() adds to them), each part written as step 11 writes it and
+    the parts held to one another and to VERDICTS: each changed locale
+    of VERDICTS in one group and none other. Which check holds which
+    part is said by the code below, not here; tables_only is held to the
+    verdicts and the control by load() (_tables_only_held)."""
+    _keys(where, f, ['state', 'groups', 'tables_only', 'several'])
     if not (_is_strs(f['tables_only']) or f['tables_only'] == []) or \
             len(set(f['tables_only'])) != len(f['tables_only']):
         raise ReportError(f'{where}.tables_only is {f["tables_only"]!r}')
@@ -4849,6 +4969,7 @@ def _findings(where, f, verdicts):
                     _spans(w, dn['runs'] if dn else []):
                 raise ReportError(f'{w}: what did not move is not the strings '
                                   'of the chains that did not move')
+    _several_held(where, f)
     changed = {n for n, v in verdicts.items() if v['verdict'] == 'changed'}
     if seen != changed:
         raise ReportError(f'{where} groups {sorted(seen ^ changed)[:5]} '
@@ -5305,6 +5426,9 @@ def load(path):
                 o['sql']['state'] == 'reported':
             _sql_groups_held(f'{where}.sql.not_checked',
                              o['sql']['not_checked'], o['findings']['groups'])
+            _sql_also_held(f'{where}.sql.not_checked',
+                           o['sql']['not_checked'], o['findings']['groups'],
+                           r['warnings']['step11'])
         if o['findings']['state'] == 'reported' and \
                 o['checks']['state'] == 'reported':
             _charmaps_held(f'{where}.checks.charmaps',

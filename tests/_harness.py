@@ -5198,7 +5198,10 @@ def data_in_text(kind, data, text):
             # A count, written as the block prints it (0 is a part the
             # block leaves out, as "and N more" with none more).
             yield key, v
-    for key, v in leaves(data):
+    # The PostgreSQL names of the locales not known to be unchanged
+    # (locale_order.postgres_data) print as the "also" line they make,
+    # which step11_names_held rebuilds whole from them, not as values.
+    for key, v in leaves({k: x for k, x in data.items() if k != 'postgres'}):
         if key == 'label' and kind in LABELLED:
             continue
         if isinstance(v, int):
@@ -5429,46 +5432,30 @@ def _with_verdicts(argv, tmp):
 def step11_counts_held(report, summary, path, where, *, warnings,
                        unread=None, characters=None, verdicts=None,
                        sql_to=None):
-    """The counts step 11 wrote to `path` (locale_order.write_counts)
-    against what test_locale_order's readers take from the text it
-    printed: parse_report of its report (`report`), and parse_summary of
-    its summary (`summary`, None where it wrote none). Each count, each
-    machine's name and number of locales, and the line of totals of both;
-    then the findings it wrote beside them (step11_groups_held) and each
-    group's sort table (step11_table_held), with the characters file's
-    text (`characters`, None where none was written); and the checks
-    beside the order (step11_checks_held),
-    upper(), lower() and ILIKE (step11_use_held) and the character rules
-    (step11_ctype_held), read by report_data's
-    reader too, against the run's `!!` (WARNINGS, as report.json holds
-    step 11's warnings); the line on the character sets and the closing
-    (step11_charmaps_held), and the locales the tables alone decided
-    (step11_tables_only_held). VERDICTS: what the run's --verdicts-to
-    wrote, as report.json holds it (_verdicts_of), which report_data's
-    readers of the verdicts' words, the closing, the tables alone, the
-    character sets, the counts (_counts_held), the groups of findings
-    (_findings) and the `!!` that name locales by their verdict, but
-    glibc_refused (_warned_held), hold the data to; 'missing' where the
-    run was given one and wrote none, refused once a report was printed.
-    SQL_TO: the run's --sql-to, None where it was given none. What step 11
-    wrote of its SQL files is held on every comparison, its report read or
-    not (step11_sql_files_held): to 'not asked' where SQL_TO is None, and
-    otherwise to SQL_TO and to the files themselves; and to the printed
-    lines where the report is read (step11_sql_held).
+    """What step 11 wrote to `path`, its data file, held on every
+    comparison in two halves. report_data's readers, which audit.sh
+    runs on the data at the end of a run, read it here too, against the
+    run's `!!` (WARNINGS, as report.json holds step 11's warnings), its
+    verdicts and its characters file (`characters`, its text, None where
+    none was written), the report read or not. And where the report is
+    read, the holders of this module hold the data to what
+    test_locale_order's readers take from the text it printed:
+    parse_report of its report (`report`) and parse_summary of its
+    summary (`summary`, None where it wrote none). Which part each
+    function below holds is said in its own docstring, not here, so that
+    a check added below leaves nothing here to correct.
+    VERDICTS: what the run's --verdicts-to wrote, as report.json holds it
+    (_verdicts_of), which report_data's readers hold the data to; None
+    where the run was given none; 'missing' where it was given one and
+    wrote none, refused once a report was printed.
+    SQL_TO: the run's --sql-to, None where it was given none; what step
+    11 wrote of its SQL files is held to it on every comparison
+    (step11_sql_files_held).
     A file that is not there is right only where no report was printed
     (a comparison refused). UNREAD is why the readers cannot read this
     report (a test whose locale names they cannot split): then the text
-    is not read, and the file only by report_data's reader and by
-    step11_sql_files_held. Its readers of each group's
-    findings, of how its pairs were compared and of its sort table run in
-    either case: _findings where the run wrote verdicts (_finding and
-    _sort_table alone where it was given none), _table_route_held and
-    _tables_held, and,
-    where the characters file was written, _table_rows_held and
-    _ctype_labels_held against its rows; _sql_groups_held where the SQL
-    files were written; and so do its readers of the verdicts, the
-    closing, the tables alone, the line on the character sets, the counts
-    and the `!!` named by verdict."""
+    is not read, and the data only by report_data's readers and
+    step11_sql_files_held."""
     import report_data as rd
     printed = any(ln.startswith('Old machine: ')
                   for ln in report.split('\n'))
@@ -5506,10 +5493,11 @@ def step11_counts_held(report, summary, path, where, *, warnings,
         for i, g in enumerate(fnd['groups']):
             for k, x in enumerate(g['findings']):
                 rd._finding(f'{where}: groups[{i}].findings[{k}]', x)
+        rd._several_held(f'{where}: findings', fnd)
     rd._table_route_held(where, fnd['groups'], warnings)
     cm = rd.step11_data(path)['checks']['charmaps']
     # report_data's readers that hold the data to the verdicts of the same
-    # run (the docstring names them), on every comparison too.
+    # run, on every comparison too.
     if verdicts == 'missing':
         raise AssertionError(f'{where} printed a report and wrote no '
                              'verdicts file')
@@ -5531,6 +5519,8 @@ def step11_counts_held(report, summary, path, where, *, warnings,
     if sql.get('state') == 'written':
         rd._sql_groups_held(f'{where}: sql.not_checked', sql['not_checked'],
                             fnd['groups'])
+        rd._sql_also_held(f'{where}: sql.not_checked', sql['not_checked'],
+                          fnd['groups'], warnings)
     step11_sql_files_held(sql, sql_to, path, where)
     if unread is not None:
         if not (isinstance(unread, str) and unread):
@@ -5574,6 +5564,8 @@ def step11_counts_held(report, summary, path, where, *, warnings,
         if got != want:
             raise AssertionError(f'the summary of {where} prints the counts '
                                  f'{got!r}, {path} holds {want!r}')
+    step11_names_held(r, s if summary is not None else None, verdicts,
+                      warnings, path, where)
     files = (t.parse_characters(characters) if characters is not None
              else None)
     step11_groups_held(r, s if summary is not None else None, fnd, path,
@@ -5594,6 +5586,136 @@ def step11_counts_held(report, summary, path, where, *, warnings,
                             fnd['tables_only'], path, where)
     step11_sql_held(r, sql, sql_to, path, where)
     return c
+
+
+def step11_names_held(r, s, verdicts, warnings, path, where):
+    """The names the report (R, parse_report) and the summary (S,
+    parse_summary, None where none was written) list, held by name to
+    what step 11 wrote of them, not by their number: the locales only on
+    the new machine to the verdicts 'only new' (VERDICTS; nothing to hold
+    where the run wrote none), and those not on the new machine to the
+    verdicts 'only old', or, with no verdicts, to the data of their `!!`;
+    in the summary, the locales glibc refuses, each under where it is
+    refused, and those that could not be measured, to the data of their
+    `!!` (in the report the `!!` blocks print them, held to their data);
+    and the "also, in PostgreSQL" line under each locale glibc refuses,
+    that could not be measured or that is not on the new machine, in
+    the report one per locale and in the summary one per list (the
+    refused: one per place glibc refuses them, both machines, the old one
+    or the new one, as refused_summary), to
+    what locale_order.also_from says of the PostgreSQL names their `!!`
+    write (postgres_data), none where it says nothing."""
+    import test_locale_order as t
+    import locale_order as lo
+    if warnings['state'] != 'reported':
+        raise AssertionError(f'{where}: no warnings of {path} to hold its '
+                             'names to')
+    bang = {it['kind']: it['data'] for it in warnings['items']
+            if it['kind'] in ('glibc_refused', 'not_measured',
+                              'not_on_new_machine')}
+    if verdicts is not None:
+        by = {}
+        for name, v in sorted(verdicts.items()):
+            by.setdefault(v['verdict'], []).append(name)
+        only_old = by.get('only old', [])
+        only_new = [lo.shown(x) for x in by.get('only new', [])]
+        for text, got in (('report', r['only_new']),
+                          ('summary', s and s['only_new'])):
+            if not (text == 'summary' and s is None) and got != only_new:
+                raise AssertionError(
+                    f'{where}: the {text} lists {got!r} only on the new '
+                    f'machine, the verdicts of {path} {only_new!r}')
+    else:
+        only_old = list(bang.get('not_on_new_machine',
+                                 {'locales': []})['locales'])
+    only_old = [lo.shown(x) for x in only_old]
+    for text, got in (('report', r['not_on_new']),
+                      ('summary', s and s['not_on_new'])):
+        if not (text == 'summary' and s is None) and got != only_old:
+            raise AssertionError(
+                f'{where}: the {text} lists {got!r} as not on the new '
+                f'machine, {path} {only_old!r}')
+
+    def also(kind, names):
+        pg = bang[kind]['postgres']
+        said = lo.also_from(names, lo.postgres_entries(
+            {x: pg[x] for x in names}))
+        return t.parse_also(flat(said)) if said else None
+
+    # The names each `!!` gives, kept by its kind, so that a locale
+    # listed under another kind is refused by name.
+    names = {kind: {lo.shown(x['name'] if isinstance(x, dict) else x):
+                    (x['name'] if isinstance(x, dict) else x)
+                    for x in bang.get(kind, {'locales': []})['locales']}
+             for kind in ('glibc_refused', 'not_measured',
+                          'not_on_new_machine')}
+    got = {('glibc_refused', n): e['also'] for n, e in r['refused'].items()}
+    got.update({('not_measured', n): e['also']
+                for n, e in r['unmeasured'].items()})
+    got.update({('not_on_new_machine', n): r['not_on_new_also'].get(n)
+                for n in r['not_on_new']})
+    for (kind, n), said in got.items():
+        if n not in names[kind]:
+            raise AssertionError(f'{where}: the report lists {n!r}, which '
+                                 f'no {kind} `!!` of {path} names')
+        want = also(kind, [names[kind][n]])
+        if said != want:
+            raise AssertionError(
+                f'{where}: the report says {n!r} is also {said!r}, the '
+                f'PostgreSQL names {path} gives it {want!r}')
+    if s is None:
+        return
+    # The summary groups the refused by where glibc refuses them
+    # (locale_order.refused_summary): on both machines a locale refused
+    # on each, whatever categories each refuses (the data then names it
+    # once a side), else on its one machine.
+    sides = {}
+    for x in bang.get('glibc_refused', {'locales': []})['locales']:
+        sides.setdefault(x['name'], set()).add(x['side'])
+    groups = {}
+    for name, sd in sides.items():
+        side = ('both' if 'both' in sd or {'old', 'new'} <= sd
+                else next(iter(sd)))
+        groups.setdefault(side, []).append(name)
+    # Each refused locale by name, under where it is refused, in the
+    # order printed.
+    places = {'both': 'both machines', 'old': 'the old machine',
+              'new': 'the new machine'}
+    want = [(lo.shown(n), places[side]) for side in ('both', 'old', 'new')
+            for n in groups.get(side, [])]
+    if list(s['refused'].items()) != want:
+        raise AssertionError(f'{where}: the summary lists the refused as '
+                             f'{list(s["refused"].items())!r}, {path} '
+                             f'{want!r}')
+    want = [a for a in (also('glibc_refused', groups[side])
+                        for side in ('both', 'old', 'new')
+                        if side in groups) if a is not None]
+    if s['refused_also'] != want:
+        raise AssertionError(f'{where}: the summary says the refused are '
+                             f'also {s["refused_also"]!r}, {path} gives '
+                             f'{want!r}')
+    # Those not measured by name, one name a locale, in the order
+    # printed (those not on the new machine are held above).
+    want = [lo.shown(n) for n in dict.fromkeys(
+        x['name'] for x in bang.get('not_measured',
+                                    {'locales': []})['locales'])]
+    if s['unmeasured'] != want:
+        raise AssertionError(f'{where}: the summary lists {s["unmeasured"]!r}'
+                             f' as not measured, {path} {want!r}')
+    for kind, key in (('not_measured', 'unmeasured_also'),
+                      ('not_on_new_machine', 'not_on_new_also')):
+        if kind not in bang:
+            want = None
+        else:
+            # One name a locale, as the summary prints them: the data of
+            # not_measured names a locale once per line it prints
+            # (unmeasured_data).
+            ls = bang[kind]['locales']
+            want = also(kind, list(dict.fromkeys(
+                x['name'] if isinstance(x, dict) else x for x in ls)))
+        if s[key] != want:
+            raise AssertionError(f'{where}: the summary says {kind} are '
+                                 f'also {s[key]!r}, {path} gives {want!r}')
 
 
 def step11_sql_files_held(sql, sql_to, path, where):
@@ -6559,7 +6681,8 @@ def step11_table_held(r, s, findings, path, where, files=None):
             heads[0]['table'], heads[0]['named'] and {
                 k: v for k, v in heads[0]['named'].items() if k != 'items'})
         # The file's line counts and names nothing: its rows hold the
-        # names (held to the counts by report_data._table_rows_held).
+        # names (held to the data's items by report_data._table_rows_held,
+        # the items to the counts by _table_items_held).
         fwant = want and (want[0], want[1] and dict(want[1], more=0))
         if len(heads) > 1 or fgot != fwant:
             raise AssertionError(f'{where}: the characters file holds the '
@@ -6588,8 +6711,9 @@ def step11_groups_held(r, s, findings, path, where, files=None,
     names the heading prints, the groups that share a heading exactly
     those that say so; and what moved, what sorts differently, what did
     not move and the pairs no measurement decides, counted and named as
-    parse_details and parse_brief read them; and the note on names in
-    bytes where a group names one; and, where the run wrote its
+    parse_details and parse_brief read them; and the note under the
+    changes, whole, as locale_order.names_note writes it from the data;
+    and, where the run wrote its
     characters file (TEXT, and FILES, parse_characters of it; else None),
     every run that moved or sorts differently and every pair no
     measurement decides, as its rows name them, what did not move, as the
@@ -6832,15 +6956,23 @@ def step11_groups_held(r, s, findings, path, where, files=None,
             files.get(tuple(names), []) if files is not None else None,
             f'{where}: {names} in {path}',
             codesets.pop() if len(codesets) == 1 else None)
-    if any(g['names_bytes'] for g in groups):
-        for text, said in (('report', r.get('others_note')),
-                           ('summary', s and s.get('others_note'))):
-            if text == 'summary' and s is None:
-                continue
-            if not (said or '').startswith(t.OTHERS_NOTE):
-                raise AssertionError(f'{where}: {path} names a string by its '
-                                     f'bytes and the {text} does not say how '
-                                     'such a string is named')
+    # The note under the changes, whole: how a string named by its bytes
+    # reads where a group or its table names one, and how a name of
+    # several code points reads where the data says one is named
+    # (findings.several, which report_data holds to the items and test
+    # texts).
+    want = lo.names_note(any(
+        g['names_bytes']
+        or g['sort_table'].get('naming', {}).get('others', False)
+        for g in groups), findings['several'])
+    for text, said in (('report', r.get('others_note')),
+                       ('summary', s and s.get('others_note'))):
+        if text == 'summary' and s is None:
+            continue
+        if said != want:
+            raise AssertionError(f'{where}: the {text} notes {said!r} on '
+                                 f'how names read, {path} calls for '
+                                 f'{want!r}')
 
 
 def _summary_of(argv, out, where):

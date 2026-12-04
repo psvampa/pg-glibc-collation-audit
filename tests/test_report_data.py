@@ -156,18 +156,28 @@ def step11_files(d):
 
 
 # What step 11 says of step11_files' SQL files (locale_order.sql_data):
-# two files, and two entries no file checks: locales the new machine
-# lacks ('unknown'), with what else PostgreSQL calls them, and the
-# character rules of every locale ('ctype'), without.
+# two files, and one entry no file checks, the character rules of every
+# locale ('ctype'). An entry of locales not known to be unchanged
+# ('unknown') comes with the `!!` that names them, which step11_files
+# does not write: UNKNOWN_SQL is one.
 SQL = {'state': 'written',
        'files': [{'encoding': 'LATIN1', 'tests': 4},
                  {'encoding': 'UTF8', 'tests': 38761}],
        'not_checked': [
-           {'names': ['en_US.utf8@ampm', 'en_US@ampm'],
-            'why': 'it is not on the new machine', 'about': 'unknown',
-            'also': 'database locale en_US.UTF-8@ampm'},
            {'names': ['the character rules (LC_CTYPE) of every locale'],
             'why': 'not compared', 'about': 'ctype'}]}
+UNKNOWN_SQL = {'names': ['en_US.utf8@ampm', 'en_US@ampm'],
+               'why': 'it is not on the new machine', 'about': 'unknown',
+               'also': 'database locale en_US.UTF-8@ampm'}
+
+
+def pg_of(*names):
+    """The PostgreSQL names of each of NAMES as a `!!` of locales not
+    known to be unchanged writes them (locale_order.postgres_data): an
+    encoding read, no alias, no other spelling, imported by initdb;
+    a new dict on every call."""
+    return {n: {'codeset': 'UTF-8', 'alias': 'none', 'spelling': 'none',
+                'reach': 'imported'} for n in names}
 
 
 # The findings of step11_files' changed locale, sv_SE, as
@@ -227,7 +237,8 @@ FINDINGS = {'state': 'reported', 'groups': [{
          'why': 'measured'}],
     'names_bytes': True, 'sort_table': {
         'state': 'changed', 'step11': 'changed',
-        'reason': 'no levels on one machine'}}], 'tables_only': []}
+        'reason': 'no levels on one machine'}}], 'tables_only': [],
+    'several': False}
 
 
 # The counts of step11_files' two locales, C unchanged (firm, built into
@@ -414,16 +425,18 @@ SAMPLES = {
                      {'name': 'a', 'side': 'new',
                       'categories': ['LC_CTYPE']},
                      {'name': 'b', 'side': 'both',
-                      'categories': ['LC_COLLATE', 'LC_CTYPE']}]},
+                      'categories': ['LC_COLLATE', 'LC_CTYPE']}],
+         'postgres': pg_of('a', 'b')},
         '2 locales glibc refuses: a database that uses one does not open'),
     'not_measured': (
         {'locales': [{'name': 'a', 'reason': 'error', 'side': 'old',
                       'why': 'w'},
                      {'name': 'b', 'reason': 'different strings',
-                      'side': 'both', 'why': 'v'}]},
+                      'side': 'both', 'why': 'v'}],
+         'postgres': pg_of('a', 'b')},
         '2 locales that could not be measured'),
     'not_on_new_machine': (
-        {'locales': ['a', 'b']},
+        {'locales': ['a', 'b'], 'postgres': pg_of('a', 'b')},
         '2 locales not on the new machine: a database that uses one cannot '
         'use it there'),
     'closing': ({'state': 'tables'},
@@ -1923,7 +1936,8 @@ class TheReaderIsStrict(_Folder):
             t['chains'][0].update(before='table 2', now='table 1',
                                   measured='table', test={
                                       'state': 'pair', 'level': 'table',
-                                      'before': '>', 'now': '<'})
+                                      'before': '>', 'now': '<',
+                                      'text': ['U+00E4', 'U+00E5']})
             t['chains'][1].update(before='not at all', now='table 3 start',
                                   measured='table')
             found(r, 'undecided').update(
@@ -2015,8 +2029,53 @@ class TheReaderIsStrict(_Folder):
             ('no test text, the chain tested', on_tables(
                 lambda r: chain(r, 1).update(test={
                     'state': 'pair', 'level': 'table', 'before': '>',
-                    'now': '<'})),
+                    'now': '<',
+                    'text': ['U+00E4', 'U+00E5']})),
              'no test text names 1 pair(s), told apart has 0 chain(s)'),
+            # The test text of a chain read from the tables (TEST_TEXT),
+            # and only there.
+            ('a test text left out', on_tables(
+                lambda r: chain(r, 0)['test'].pop('text')),
+             ".test has the keys ['before', 'level', 'now', 'state'], not "
+             "['before', 'level', 'now', 'state', 'text']"),
+            ('a test text of a pair measured',
+             lambda r: chain(r, 0)['test'].update(text=['U+00E4', 'U+00E5']),
+             ".test has the keys ['before', 'level', 'now', 'state', "
+             "'text'], not ['before', 'level', 'now', 'state']"),
+            ('a test text not a list', on_tables(
+                lambda r: chain(r, 0)['test'].update(text='U+00E4')),
+             ".test.text is 'U+00E4'"),
+            ('a test text of one string', on_tables(
+                lambda r: chain(r, 0)['test'].update(text=['U+00E4'])),
+             ".test.text is ['U+00E4']"),
+            ('a test text of three strings', on_tables(
+                lambda r: chain(r, 0)['test'].update(
+                    text=['U+00E4', 'U+00E5', 'U+00E6'])),
+             ".test.text is ['U+00E4', 'U+00E5', 'U+00E6']"),
+            ('a test text not named', on_tables(
+                lambda r: chain(r, 0)['test'].update(text=['U+00E4', 'x'])),
+             ".test.text is ['U+00E4', 'x']"),
+            ('a test text in lower case', on_tables(
+                lambda r: chain(r, 0)['test'].update(
+                    text=['U+00e4', 'U+00E5'])),
+             ".test.text is ['U+00e4', 'U+00E5']"),
+            # findings.several (_several_held).
+            ('several left out',
+             lambda r: r['step11']['findings'].pop('several'),
+             "has the keys ['groups', 'state', 'tables_only'], not "
+             "['groups', 'several', 'state', 'tables_only']"),
+            ('several not a bool',
+             lambda r: r['step11']['findings'].update(several=1),
+             '.several is 1'),
+            ('several said of none',
+             lambda r: r['step11']['findings'].update(several=True),
+             '.several is True, and a name of several code points is '
+             'named: False'),
+            ('several not said of a test text', on_tables(
+                lambda r: chain(r, 0)['test'].update(
+                    text=['U+0063 U+0068', 'U+00E5'])),
+             '.several is False, and a name of several code points is '
+             'named: True'),
             # undecided from the tables: relations and reasons
             ('undecided from the tables, no reasons', on_tables(
                 lambda r: undecided(r).pop('reasons')),
@@ -2192,6 +2251,19 @@ class TheReaderIsStrict(_Folder):
                 json.dump(r, f)
             self.assertEqual(rd.load(p), r)
         undecided(r)['relations'] = [['bytes start', 'bytes start']]
+        # A test text of several code points, which the note under the
+        # changes explains (findings.several); one in bytes with a space,
+        # which it does not; and two strings named alike (two byte strings
+        # of one character): each read whole.
+        for txt, several in ((['U+0063 U+0068', 'U+00E5'], True),
+                             (['bytes 80 81', 'U+00E5'], False),
+                             (['U+00E4', 'U+00E4'], False)):
+            t = tables(copy.deepcopy(self.good))
+            chain(t, 0)['test']['text'] = txt
+            t['step11']['findings']['several'] = several
+            with open(p, 'w', encoding='utf-8') as f:
+                json.dump(t, f)
+            self.assertEqual(rd.load(p), t)
         for name, change, msg in cases:
             with self.subTest(case=name):
                 r = copy.deepcopy(self.good)
@@ -2201,11 +2273,118 @@ class TheReaderIsStrict(_Folder):
                 with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
                     rd.load(p)
 
+    def test_the_postgres_names_of_the_locales_not_known(self):
+        """Each `!!` of locales not known to be unchanged writes the
+        PostgreSQL names of exactly the locales it names (KINDS'
+        _postgres_names, WHOLE): each written otherwise alone refused."""
+        datas = {
+            'glibc_refused': {'locales': [
+                {'name': 'a', 'side': 'old', 'categories': ['LC_COLLATE']},
+                {'name': 'a', 'side': 'new', 'categories': ['LC_CTYPE']}]},
+            'not_measured': {'locales': [
+                {'name': 'a', 'reason': 'error', 'side': 'both',
+                 'why': 'w'}]},
+            'not_on_new_machine': {'locales': ['a']}}
+        for kind, d in datas.items():
+            ok = dict(d, postgres=pg_of('a'))
+            rd.warning_item('x', kind, ok, '!! x')
+            entry = pg_of('a')['a']
+            for name, pg, msg in (
+                    ('left out', None, 'has not the keys'),
+                    ('not an object', [], 'data postgres is []'),
+                    ('empty', {}, 'data postgres is {}'),
+                    ('a key more', {'a': dict(entry, x=1)},
+                     'data postgres is'),
+                    ('a key less', {'a': {k: v for k, v in entry.items()
+                                          if k != 'alias'}},
+                     'data postgres is'),
+                    ('a reach of none', {'a': dict(entry, reach='nowhere')},
+                     'data postgres is'),
+                    ('an alias not a string', {'a': dict(entry, alias=0)},
+                     'data postgres is'),
+                    ('a locale more', pg_of('a', 'b'), 'cannot be written'),
+                    ('another locale', pg_of('b'), 'cannot be written')):
+                with self.subTest(kind=kind, case=name):
+                    bad = dict(d) if pg is None else dict(d, postgres=pg)
+                    with self.assertRaisesRegex(rd.ReportError,
+                                                re.escape(msg)):
+                        rd.warning_item('x', kind, bad, '!! x')
+
+    def test_the_also_of_each_entry_no_sql_file_checks(self):
+        """_sql_also_held: the "also" of an entry about a group's order
+        or about locales not known to be unchanged is what also_from says
+        of the PostgreSQL names the data gives them (the group's, the
+        `!!`'s), none where it says nothing; an entry about the character
+        rules is not held, nor one of locales not known where the warnings
+        were not reported. Each written otherwise alone refused, and in
+        load() too."""
+        groups = copy.deepcopy(FINDINGS['groups'])
+        pg = {'en_US.utf8@ampm': {'codeset': 'UTF-8', 'alias': 'none',
+                                  'spelling': 'en_US.UTF-8@ampm',
+                                  'reach': 'imported'},
+              'en_US@ampm': {'codeset': 'ISO-8859-1', 'alias': 'none',
+                             'spelling': 'none', 'reach': 'imported'}}
+        warned = {'state': 'reported', 'items': [rd.warning_item(
+            'x', 'not_on_new_machine', {'locales': sorted(pg),
+                                        'postgres': pg}, '!! x')]}
+        order = {'about': 'order', 'names': ['sv_SE'], 'why': 'w'}
+        ctype = SQL['not_checked'][0]
+        held = [order, dict(UNKNOWN_SQL), ctype]
+        rd._sql_also_held('x', held, groups, warned)
+        # The warnings not reported: the entry of locales not known is not
+        # held, the one of a group still is.
+        rd._sql_also_held('x', [order, dict(UNKNOWN_SQL, also='y'), ctype],
+                          groups, {'state': 'not reported', 'why': 'w'})
+        spelt = copy.deepcopy(groups)
+        spelt[0]['locales']['sv_SE']['postgres']['spelling'] = 'sv_SE.x'
+        rd._sql_also_held('x', [dict(order, also='database locale sv_SE.x')],
+                          spelt, warned)
+        for name, entries, gs, w, msg in (
+                ('a group also called by another name',
+                 [dict(order, also='database locale sv_SE.x')], groups,
+                 warned, "x[0].also is 'database locale sv_SE.x', its "
+                 "names say None"),
+                ('a group not also called by its other name', [order], spelt,
+                 warned, "x[0].also is None, its names say 'database "
+                 "locale sv_SE.x'"),
+                ('locales not known also called otherwise',
+                 [dict(UNKNOWN_SQL, also='database locale x')], groups,
+                 warned, "x[0].also is 'database locale x', its names say "
+                 "'database locale en_US.UTF-8@ampm'"),
+                ('locales not known, no `!!` names them', [UNKNOWN_SQL],
+                 groups, {'state': 'reported', 'items': []},
+                 "x[0] names ['en_US.utf8@ampm', 'en_US@ampm'], whose "
+                 "PostgreSQL names the data does not give"),
+                ('a group of another locale', [dict(order, names=['xx'])],
+                 groups, warned, "x[0] names ['xx'], whose PostgreSQL "
+                 "names the data does not give")):
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
+                    rd._sql_also_held('x', entries, gs, w)
+        # load(): the run's entries held at the end of an audit.sh run.
+        r = copy.deepcopy(self.good)
+        r['step11']['sql']['not_checked'].append(
+            dict(order, also='database locale sv_SE.x'))
+        p = os.path.join(self.d, 'changed.json')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        with self.assertRaisesRegex(rd.ReportError, re.escape(
+                "step11.sql.not_checked[1].also is 'database locale "
+                "sv_SE.x', its names say None")):
+            rd.load(p)
+
     def sort_table(self, r, table, rows=(), found_by='step 11'):
         """R with its one group's sort table TABLE, found by FOUND_BY,
         and ROWS of the characters file under the line of its table
-        (where the table changed): (characters, kind) each."""
+        (where the table changed): (characters, kind) each. A table that
+        names items and writes none (naming.items) is given ROWS as its
+        items, as locale_order.table_data writes them."""
         g = r['step11']['findings']['groups'][0]
+        nm = table.get('naming') if isinstance(table, dict) else None
+        if isinstance(nm, dict) and nm.get('state') == 'named' and \
+                'items' not in nm:
+            table = dict(table, naming=dict(nm, items=[
+                [kind, chars] for chars, kind in rows]))
         g['sort_table'] = table
         if found_by != 'step 11':
             g.update(found_by=found_by, findings=[], names_bytes=False,
@@ -2283,6 +2462,9 @@ class TheReaderIsStrict(_Folder):
         rows = [('U+0061..U+0062', 'marked'), ('bytes 80', 'new'),
                 ('U+0063', 'flip')]
         many = [(f'U+{0x100 + 2 * k:04X}', 'marked') for k in range(21)]
+        # A name of several code points, which the note under the changes
+        # then explains (findings.several).
+        several = rows[:2] + [('U+0063 U+0068', 'flip')]
 
         def table(**over):
             t = copy.deepcopy(named)
@@ -2331,6 +2513,9 @@ class TheReaderIsStrict(_Folder):
             ('no levels, not measured', lambda r: self.sort_table(
                 r, dict(bare, step11='unmeasured'),
                 found_by='its sort table alone')),
+            ('a name of several code points', lambda r: self.sort_table(
+                r, named, several)['step11']['findings'].update(
+                    several=True) or r),
         ]
         for name, change in reads:
             with self.subTest(reads=name):
@@ -2402,7 +2587,8 @@ class TheReaderIsStrict(_Folder):
              'names no sequence marked or on one side only'),
             ('flips beside none marked', wrong(table(naming=counts(
                 marked=0)), rows[1:]), 'flip(s) beside none marked'),
-            # _table_rows_held.
+            # _table_rows_held, and the rules of _table_items_held on
+            # the items sort_table() gives from the rows.
             ('no rows', lambda r: self.sort_table(r, named, rows).__setitem__(
                 'step11', dict(r['step11'], characters=dict(
                     r['step11']['characters'], rows=[
@@ -2483,6 +2669,43 @@ class TheReaderIsStrict(_Folder):
             ('a name of nothing', wrong(named, [rows[0], ('80', 'new'),
                                                 rows[2]]),
              "'80' is not a name of a sequence"),
+            # The items, written wrong alone where the rows are right
+            # (_table_items_held, then _table_rows_held).
+            ('items left out', lambda r: self.sort_table(
+                r, named, rows)['step11']['findings']['groups'][0][
+                'sort_table']['naming'].pop('items'),
+             "naming has the keys ['counts', 'more', 'others', 'state'], "
+             "not ['counts', 'items', 'more', 'others', 'state']"),
+            ('no items', lambda r: self.sort_table(
+                r, named, rows)['step11']['findings']['groups'][0][
+                'sort_table']['naming'].update(items=[]), '.items is []'),
+            ('an item not a pair', lambda r: self.sort_table(
+                r, named, rows)['step11']['findings']['groups'][0][
+                'sort_table']['naming']['items'].__setitem__(0, ['marked']),
+             ".items is [['marked'], ['new', 'bytes 80'], ['flip', "
+             "'U+0063']]"),
+            ('an item of no kind', lambda r: self.sort_table(
+                r, named, rows)['step11']['findings']['groups'][0][
+                'sort_table']['naming']['items'][2].__setitem__(0, 'moved'),
+             ".items: 'moved' is not a kind"),
+            ('an item named otherwise', lambda r: self.sort_table(
+                r, named, rows)['step11']['findings']['groups'][0][
+                'sort_table']['naming']['items'][2].__setitem__(1, 'U+0064'),
+             '3 name(s), the data 3; the first that differs is number 3'),
+            ('a row named otherwise', lambda r: self.sort_table(
+                r, named, rows)['step11']['characters']['rows'][3]
+             .__setitem__(2, 'U+0064'),
+             '3 name(s), the data 3; the first that differs is number 3'),
+            ('a row of another kind', lambda r: self.sort_table(
+                r, named, rows)['step11']['characters']['rows'][3]
+             .__setitem__(3, rd.NAMED_HOW['new']),
+             '3 name(s), the data 3; the first that differs is number 3'),
+            ('a row left out', lambda r: self.sort_table(
+                r, named, rows)['step11']['characters']['rows'].pop(3),
+             '2 name(s), the data 3; the first that differs is number 3'),
+            ('a name of several code points not said', wrong(
+                named, several), '.several is False, and a name of several '
+             'code points is named: True'),
             # _tables_held.
             ('no line in no list', wrong({'state': 'no line'}),
              "'sv_SE' is said otherwise by the tables' warnings"),
@@ -2547,7 +2770,8 @@ class TheReaderIsStrict(_Folder):
             r['warnings']['step11']['items'].append(rd.warning_item(
                 os.path.join(self.d, 'w.jsonl'), 'glibc_refused', {
                     'locales': [{'name': 'sv_SE', 'side': 'old',
-                                 'categories': ['LC_COLLATE']}]}, '!! x'))
+                                 'categories': ['LC_COLLATE']}],
+                    'postgres': pg_of('sv_SE')}, '!! x'))
         cases = [
             ('a state', lambda r: cm(r).update(state='x'), '.state is'),
             ('a key less', lambda r: cm(r).pop('by_table'), 'has the keys'),
@@ -4373,7 +4597,8 @@ class TheReaderIsStrict(_Folder):
         verdicts say changed is refused."""
         def change(r):
             r['warnings']['step11']['items'].append(rd.warning_item(
-                'x', 'not_on_new_machine', {'locales': ['sv_SE']}, '!! x'))
+                'x', 'not_on_new_machine',
+                {'locales': ['sv_SE'], 'postgres': pg_of('sv_SE')}, '!! x'))
         r = copy.deepcopy(self.good)
         change(r)
         p = os.path.join(self.d, 'changed.json')
@@ -4440,8 +4665,9 @@ class StepElevensWarningsNameTheVerdicts(unittest.TestCase):
         return {
             'not_measured': {'locales': [
                 {'name': 'u1', 'reason': 'error', 'side': 'both',
-                 'why': 'x'}]},
-            'not_on_new_machine': {'locales': ['o1']},
+                 'why': 'x'}], 'postgres': pg_of('u1')},
+            'not_on_new_machine': {'locales': ['o1'],
+                                   'postgres': pg_of('o1')},
             'partly_measured': {'locales': [{'name': 'f1', 'count': 1}]},
             'measured_in_part': {'groups': [
                 {'names': ['c2', 'f2'], 'side': 'old', 'charmap': 'UTF-8',
@@ -4491,6 +4717,13 @@ class StepElevensWarningsNameTheVerdicts(unittest.TestCase):
                 del d[kind]
             else:
                 d[kind].update(to)
+                # Its PostgreSQL names those of the locales it names, as
+                # report_data's WHOLE asks, so the case is refused by the
+                # rule it names.
+                if 'postgres' in d[kind]:
+                    d[kind]['postgres'] = pg_of(*(
+                        x['name'] if isinstance(x, dict) else x
+                        for x in d[kind]['locales']))
             return d
         nm = self.data()['not_measured']['locales'][0]
         cases = [
@@ -6617,6 +6850,15 @@ class TheSummaryPage(_Folder):
         r['compared'] = compared_run(True)['compared']
         return self.loaded(r)
 
+    def on_machines_unknown(self):
+        """on_machines with, first among the entries no SQL file checks,
+        one of locales not known to be unchanged (UNKNOWN_SQL), and no
+        `!!` that names them: a run no step 11 writes, for the page alone,
+        not read back by load()."""
+        r = self.on_machines()
+        r['step11']['sql']['not_checked'].insert(0, dict(UNKNOWN_SQL))
+        return r
+
     def on_machines_unreported(self):
         """Two machines' files, step 11's summary not reported, and its
         `!!` of a locale not on the new machine, which the page places
@@ -6625,7 +6867,8 @@ class TheSummaryPage(_Folder):
         r['step11'] = {'state': 'not reported', 'why': 'no summary file'}
         r['warnings']['step11'] = {'state': 'reported', 'items': [
             rd.warning_item('x', 'not_on_new_machine',
-                            {'locales': ['xx_YY']},
+                            {'locales': ['xx_YY'],
+                             'postgres': pg_of('xx_YY')},
                             '!! Not on the new machine: xx_YY')]}
         return self.loaded(r)
 
@@ -6766,7 +7009,8 @@ class TheSummaryPage(_Folder):
             ('on_machines', lambda r: r['step11']['sql'].__setitem__(
                 'files', []),
              ['(no SQL file was written) NOT VERIFIED by these files: '
-              'en_US.utf8@ampm, en_US@ampm - it is not on the new machine']),
+              'the character rules (LC_CTYPE) of every locale - not '
+              'compared']),
             ('on_machines', lambda r: r['step11'].__setitem__('sql', {
                 'state': 'not reported', 'why': 'no data file'}),
              ['Confirm in PostgreSQL NOT REPORTED - no data file']),
@@ -6902,7 +7146,8 @@ class TheSummaryPage(_Folder):
         t['chains'][0].update(before='table 2', now='table 1',
                               measured='table', test={
                                   'state': 'pair', 'level': 'table',
-                                  'before': '>', 'now': '<'})
+                                  'before': '>', 'now': '<',
+                                  'text': ['U+00E4', 'U+00E5']})
         t['chains'][1].update(before='not at all', now='table 3 start',
                               measured='table')
         g['findings'].append({'kind': 'no test text', 'count': 1,
@@ -6965,7 +7210,8 @@ class TheSummaryPage(_Folder):
                 t['chains'][0].update(before=before, now=now,
                                       measured='table', test={
                                           'state': 'pair', 'level': 'table',
-                                          'before': '>', 'now': '<'})
+                                          'before': '>', 'now': '<',
+                                          'text': ['U+00E4', 'U+00E5']})
                 self.assertIn(said, self.page(r))
 
     def test_two_kinds_not_settled_in_their_order(self):
@@ -7049,7 +7295,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('9 checks this run could not do', text)
+        self.assertIn('8 checks this run could not do', text)
         # A list longer than the page draws: a sample of what draws, how
         # many more and where; and more undecided pairs than it shows.
         f = {x['kind']: x for x in r['step11']['findings']['groups'][0]
@@ -7106,8 +7352,8 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('10 checks this run could not do', text)
-        self.assertEqual(text.count('NOT VERIFIED in PostgreSQL'), 5)
+        self.assertIn('9 checks this run could not do', text)
+        self.assertEqual(text.count('NOT VERIFIED in PostgreSQL'), 4)
         r['step11']['sql'] = {'state': 'not reported', 'why': 'no data file'}
         text = self.page(r)
         self.assertIn('Whether an SQL file checks these locales: NOT '
@@ -7476,7 +7722,8 @@ class TheSummaryPage(_Folder):
         b['items'].append(report_data.warning_item(
             'refused()', 'glibc_refused',
             {'locales': [{'name': n, 'side': 'both',
-                          'categories': ['LC_COLLATE']} for n in names]},
+                          'categories': ['LC_COLLATE']} for n in names],
+             'postgres': pg_of(*names)},
             locale_order.REFUSED.format(len(names)) + '\n' + '\n'.join(
                 f'  {n} (both machines): LC_COLLATE refused'
                 for n in names)))
@@ -7846,17 +8093,21 @@ class TheSummaryPage(_Folder):
             ('on_machines', r' test\(s\)', lambda m: ' tests', 'does not know|SQL file said'),
             ('on_machines', r'<b>NOT VERIFIED</b>', lambda m: '<b>NOTED</b>',
              'says'),
-            ('on_machines', r', <span data-p="step11/sql/not_checked#0/'
+            ('on_machines_unknown',
+             r', <span data-p="step11/sql/not_checked#0/'
              r'names#1">en_US@ampm</span>', lambda m: '', 'holds'),
-            ('on_machines', r'<div class="hint">also, in PostgreSQL: <span '
+            ('on_machines_unknown',
+             r'<div class="hint">also, in PostgreSQL: <span '
              r'data-p="step11/sql/not_checked#0/also">[^<]*</span></div>',
              lambda m: '', 'holds'),
-            ('on_machines', r'<div class="nd" data-l="not checked">.*?'
+            ('on_machines_unknown',
+             r'<div class="nd" data-l="not checked">.*?'
              r'</div>(?=<div class="nd" data-l="not checked">)',
              lambda m: '', 'labels'),
             # Each entry once and in the data's order: the two entries,
             # and the two files, swapped.
-            ('on_machines', r'(<div class="nd" data-l="not checked">.*?'
+            ('on_machines_unknown',
+             r'(<div class="nd" data-l="not checked">.*?'
              r'</div></div>)(<div class="nd" data-l="not checked">.*?'
              r'</div>)(?=</div></details>)',
              lambda m: m.group(2) + m.group(1), 'shows the entries'),
@@ -7875,7 +8126,8 @@ class TheSummaryPage(_Folder):
              r'</details>)(?=</div></details>)(.*?<h2>Not verified</h2>'
              r'</summary><div class="secb">)',
              lambda m: m.group(2) + m.group(1), 'shown under'),
-            ('on_machines', r'<div class="card nd-card" data-l="nv not '
+            ('on_machines_unknown',
+             r'<div class="card nd-card" data-l="nv not '
              r'checked">.*?</div></div>', lambda m: '', 'labels'),
             ('on_machines', r'(data-d="characters file">)measured',
              lambda m: m.group(1) + 'Measured', 'characters file'),
@@ -9046,7 +9298,8 @@ class TheSummaryPage(_Folder):
                     w['items'].append(rd.warning_item(
                         'x', 'not_measured', {'locales': [{
                             'name': card, 'reason': 'error', 'side': 'both',
-                            'why': 'w'}]}, f'!! Could not be measured: {card}'))
+                            'why': 'w'}], 'postgres': pg_of(card)},
+                            f'!! Could not be measured: {card}'))
             return f
         entry = ('Whether this locale sorts differently (step 11): zz_ZZ NOT '
                  'MEASURED - step 11 could not measure it')
@@ -9202,12 +9455,18 @@ class TheSummaryPage(_Folder):
                 'words': 'unchanged only as far as step 11 measured it'}
             r['step11']['counts']['unchanged_as_far_as_measured'] = 1
         add('machines, unchanged as far as measured', 'on_machines', far)
-        add('machines, a group no SQL file checks', 'on_machines',
-            lambda r: r['step11']['sql']['not_checked'].append({
+        def no_sql_file(r):
+            # Its "also" is what sv_SE's PostgreSQL names say
+            # (report_data._sql_also_held): another spelling here.
+            r['step11']['findings']['groups'][0]['locales']['sv_SE'][
+                'postgres']['spelling'] = 'sv_SE.ISO-8859-1'
+            r['step11']['sql']['not_checked'].append({
                 'about': 'order', 'names': ['sv_SE'],
                 'why': 'PostgreSQL imports no collation of its encoding, '
                        'ISO-8859-1',
-                'also': 'database locale sv_SE.ISO-8859-1'}))
+                'also': 'database locale sv_SE.ISO-8859-1'})
+        add('machines, a group no SQL file checks', 'on_machines',
+            no_sql_file)
         r = self.on_one_commit()
         for st in ('step1', 'step2'):
             r['warnings'][st]['items'] = [
@@ -9310,7 +9569,7 @@ class TheSummaryPage(_Folder):
             w['items'].append(rd.warning_item(
                 'card_two()', 'not_measured', {'locales': [
                     {'name': n, 'reason': 'error', 'side': 'both',
-                     'why': 'w'} for n in names]},
+                     'why': 'w'} for n in names], 'postgres': pg_of(*names)},
                 '!! Could not be measured: ' + ', '.join(names)))
         add('machines, a card names two locales not measured', 'on_machines',
             card_two, load=False)
@@ -9561,7 +9820,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2400))
+        self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2398))
 
 
 if __name__ == '__main__':
