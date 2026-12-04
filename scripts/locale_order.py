@@ -13630,6 +13630,9 @@ NAMED_BY_BYTES_MACHINE = (" Without them, the strings of the old machine's "
                           "by their bytes.")
 NAMED_BY_BYTES_LOCALES = ("; the strings of those of an encoding other than "
                           "UTF-8 are named by their bytes")
+# The end of the machine's line where some locale other than C and POSIX
+# is unchanged by its sort table, which needs no charmap (charmap_findings).
+UNLESS_BY_TABLE = ', unless its sort table found it unchanged.'
 
 
 class MachineCharmaps:
@@ -13852,12 +13855,12 @@ def charmap_findings(old, new, charmaps, compared, firm=(), named=()):
                 + ' give a character to byte sequences that are not among the '
                 f'strings measured, because {why.rstrip(".")}. Where one does, '
                 'a locale of that encoding is unchanged only as far as '
-                'measured' + (', unless its sort table found it unchanged.'
-                              if other else '.')
+                'measured' + (UNLESS_BY_TABLE if other else '.')
                 + (NAMED_BY_BYTES_MACHINE if named and side != 'new' else ''),
         'names': [], 'kind': 'charmaps_machine_not_checked',
         'data': {'side': side, 'why': why.rstrip('.'),
-                 'named_by_bytes': bool(named) and side != 'new'}})
+                 'named_by_bytes': bool(named) and side != 'new',
+                 'tables_decide': bool(other)}})
         for side, why in whole]
     found += [('in part', {'name': name, 'sides': lacking[name]})
               for name in sorted(lacking)]

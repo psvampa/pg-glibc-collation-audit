@@ -4603,7 +4603,7 @@ FIRST_SIDE = {'same_commit': 'old', 'same_tree': 'old',
 def closed_phrases(kind, data):
     """[(phrase, whether the block holds it)]: what step 11's block says
     of each closed word or flag its data holds (CLOSED_WORDS: a side, a
-    state, a reason; named_by_bytes), of how many names its lists hold,
+    state, a reason), of how many names its lists hold,
     and each entry of a list as the line that prints it, from that
     entry's own values, and, for the checks beside the order, the
     block's words around its data (_check_phrases): so that the word
@@ -4712,7 +4712,8 @@ def _closed_words(kind, data, lo, on):
     if kind == 'charmaps_machine_not_checked':
         return [('either machine' if data['side'] == 'either'
                  else f"the {data['side']} machine", True),
-                (lo.NAMED_BY_BYTES_MACHINE, data['named_by_bytes'])]
+                (lo.NAMED_BY_BYTES_MACHINE, data['named_by_bytes']),
+                (lo.UNLESS_BY_TABLE, data['tables_decide'])]
     if kind == 'tables_not_used':
         # Each why of no pair read from the sort tables, written out here
         # (locale_order.TABLES_NOT_USED): the block says its own, whole,
@@ -6704,26 +6705,25 @@ def step11_table_held(r, s, findings, path, where, files=None):
 
 def step11_groups_held(r, s, findings, path, where, files=None,
                        text=None):
-    """step 11's findings, as it wrote them to PATH (change_groups),
-    against what test_locale_order's readers take from the text: each
-    group's locales under one heading of the report (parse_report) and
-    of the summary (parse_summary), with the encodings and the PostgreSQL
-    names the heading prints, the groups that share a heading exactly
-    those that say so; and what moved, what sorts differently, what did
-    not move and the pairs no measurement decides, counted and named as
-    parse_details and parse_brief read them; and the note under the
-    changes, whole, as locale_order.names_note writes it from the data;
-    and, where the run wrote its
-    characters file (TEXT, and FILES, parse_characters of it; else None),
-    every run that moved or sorts differently and every pair no
-    measurement decides, as its rows name them, what did not move, as the
-    strings of its chains that no moved row names, and each group's
-    names_bytes, as whether its rows of step 11 name a string by its
-    bytes; and the probe pairs that changed, the levels left out and the
-    pairs told apart differently (step11_levels_held), in the report and
-    the characters file, and in the summary what its phrase says of them.
-    What did not move is counted, not named, where the report lists too
-    many; then only the characters file holds it. S is None where no
+    """step 11's findings, as it wrote them to PATH (change_groups), against
+    what test_locale_order's readers take from the text: each group's
+    locales under one heading of the report (parse_report), the summary's
+    changed locales by name exactly the groups' (parse_summary), with the
+    encodings and the PostgreSQL names the heading prints, the groups that
+    share a heading exactly those that say so; and what moved, what sorts
+    differently, what did not move and the pairs no measurement decides,
+    counted and named as parse_details and parse_brief read them; and the
+    note under the changes, whole, as locale_order.names_note writes it from
+    the data; and, where the run wrote its characters file (TEXT, and FILES,
+    parse_characters of it; else None), every run that moved or sorts
+    differently and every pair no measurement decides, as its rows name
+    them, what did not move, as the strings of its chains that no moved row
+    names, and each group's names_bytes, as whether its rows of step 11 name
+    a string by its bytes; and the probe pairs that changed, the levels left
+    out and the pairs told apart differently (step11_levels_held), in the
+    report and the characters file, and in the summary what its phrase says
+    of them. What did not move is counted, not named, where the report lists
+    too many; then only the characters file holds it. S is None where no
     summary was written."""
     import test_locale_order as t
     import locale_order as lo
@@ -6751,6 +6751,15 @@ def step11_groups_held(r, s, findings, path, where, files=None,
             raise AssertionError(f'{where}: {path} groups {names}, which the '
                                  'report does not print under one heading')
         printed.setdefault(g['printed_under'], set()).update(heads)
+    # The summary's changed locales by name: every one the groups hold,
+    # and no other (its count alone passes a name spelt otherwise).
+    if s is not None:
+        named = {x for g in groups for x in g['locales']}
+        if set(s['changes']) != named:
+            raise AssertionError(
+                f'{where}: the summary lists '
+                f'{sorted(set(s["changes"]) ^ named)!r} otherwise than '
+                f'{path}')
     if any(len(v) != 1 for v in printed.values()) or \
             len({next(iter(v)) for v in printed.values()}) != len(printed) \
             or len(printed) != len(r['changes']):
