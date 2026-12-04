@@ -4779,10 +4779,10 @@ class TheCountsFile(SmallFiles, Variants):
         self.assertEqual(uses, ['test_locale_order.py'])
 
     def test_a_string_in_bytes_the_rule_misses_stops_the_run(self):
-        """names_bytes alone decides the note on names in bytes: a change
-        whose lines name a string by its bytes that the rule does not see
-        stops the comparison before a line is printed (RHEL8 to RHEL9
-        names some by their bytes)."""
+        """names_bytes decides the note on names in bytes, with a sort
+        table's names (naming.others): a change whose lines name a string
+        by its bytes that the rule does not see stops the comparison before
+        a line is printed (RHEL8 to RHEL9 names some by their bytes)."""
         out = io.StringIO()
         with unittest.mock.patch.object(m, 'names_bytes', lambda *a: False), \
                 contextlib.redirect_stdout(out):
@@ -4793,9 +4793,10 @@ class TheCountsFile(SmallFiles, Variants):
 
 
 class NamesBytesEachRoute(unittest.TestCase):
-    """names_bytes, the one rule for the note on names in bytes, sees a
-    string that is not a character on each route a finding names one by,
-    alone: what moved, the string a run is tested against, what sorts
+    """names_bytes, the rule for the note on names in bytes over step
+    11's findings (a sort table's names are the other), sees a string
+    that is not a character on each route a finding names one by, alone:
+    what moved, the string a run is tested against, what sorts
     differently, what did not move, a pair no measurement decides, a
     probe pair that changed, a chain of neighbours, and the probe pair
     its test takes. No comparison of the suite reaches every route alone,
@@ -21449,6 +21450,229 @@ class TablePairsPrinted(Checks):
                 with self.assertRaisesRegex(ReportShapeError,
                                             re.escape(msg)):
                     read()
+
+
+class Step11NamesHeldByName(Checks):
+    """_harness.step11_names_held and the note under the changes held
+    whole (step11_groups_held), on RHEL8 and RHEL9 cut to USE_NAMES with
+    de_DE refused on both machines (by other categories) and th_TH.tis620
+    on the new one: the report's and the summary's lists of the locales
+    only on the new machine and not on it, the summary's of those glibc
+    refuses, each under where it is refused, and of those not measured,
+    and the "also, in PostgreSQL" line of each locale not known to be
+    unchanged, held by name to the verdicts, to the data of their `!!`
+    and to the PostgreSQL names the `!!` write; each written otherwise
+    alone, the same number of names kept, refused by its own message.
+    Two locales not measured (one also called by another name), one not
+    on the new machine and one only on it are added to what the run
+    printed and wrote (no pair here has one with an "also" line), each
+    as the tool writes it (locale_order.postgres_data, also_from)."""
+
+    @classmethod
+    def setUpClass(cls):
+        super(Checks, cls).setUpClass()
+        for p in (RHEL8, RHEL9):
+            cls.texts[p] = trimmed(cls.texts[p], USE_NAMES)
+
+    def run_refused(self):
+        """(report text, parse_report, parse_summary, KEPT) of the
+        run."""
+        old_use = measured_use(8, de_DE=refused_use('de_DE', 8,
+                                                    ctype='accepted'))
+        new_use = measured_use(9, **{
+            'de_DE': refused_use('de_DE', 9),
+            'th_TH.tis620': refused_use('th_TH.tis620', 9,
+                                        collate='accepted')})
+        old = self.made(RHEL8, 'old', with_parts(use=old_use),
+                        selected_not('de_DE'))
+        new = self.made(RHEL9, 'new', with_parts(use=new_use),
+                        selected_not('de_DE', 'th_TH.tis620'))
+        summary = os.path.join(self.tmp, 'names.sum')
+        kept, stdout = {}, io.StringIO()
+        with unittest.mock.patch.object(m.sys, 'argv', [
+                SCRIPT, '--compare', old, new, '--summary-to', summary]), \
+                contextlib.redirect_stdout(stdout):
+            self.assertEqual(_harness.held_main(m.main, stdout, kept), 0)
+        with open(summary, encoding='utf-8') as f:
+            s = parse_summary(f.read())
+        out = stdout.getvalue()
+        return out, parse_report(out), s, kept
+
+    def added(self, r, s, kept):
+        """R, S and KEPT with uu (a line on each machine) and vv not
+        measured, oo not on the new machine and nn only on it, uu and oo
+        also called by another name, as the tool prints and writes them."""
+        pg = {'uu': {'codeset': 'UTF-8', 'alias': 'none',
+                     'spelling': 'uu.UTF-8', 'reach': 'imported'},
+              'vv': {'codeset': 'UTF-8', 'alias': 'none',
+                     'spelling': 'none', 'reach': 'imported'},
+              'oo': {'codeset': 'ISO-8859-1', 'alias': 'oo',
+                     'spelling': 'none', 'reach': 'imported'}}
+
+        def also(names):
+            said = m.also_from(names, m.postgres_entries(
+                {x: pg[x] for x in names}))
+            return parse_also(flat(said))
+        import report_data as rd
+        items = kept['warnings']['items']
+        items.append(rd.warning_item('x', 'not_measured', {
+            'locales': [{'name': 'uu', 'reason': 'error', 'side': side,
+                         'why': 'w'} for side in ('old', 'new')]
+            + [{'name': 'vv', 'reason': 'error', 'side': 'both',
+                'why': 'w'}],
+            'postgres': {x: dict(pg[x]) for x in ('uu', 'vv')}}, '!! x'))
+        items.append(rd.warning_item('x', 'not_on_new_machine', {
+            'locales': ['oo'], 'postgres': {'oo': dict(pg['oo'])}}, '!! x'))
+        v = kept['verdicts']
+        v['oo'] = {'verdict': 'only old', 'words': 'not on the new machine'}
+        v['nn'] = {'verdict': 'only new', 'words': 'only on the new machine'}
+        r['unmeasured']['uu'] = {'also': also(['uu'])}
+        r['unmeasured']['vv'] = {'also': None}
+        r['not_on_new'], r['not_on_new_also'] = ['oo'], {'oo': also(['oo'])}
+        r['only_new'] = ['nn']
+        s['unmeasured'] = ['uu', 'vv']
+        s['unmeasured_also'] = also(['uu', 'vv'])
+        s['not_on_new'], s['not_on_new_also'] = ['oo'], also(['oo'])
+        s['only_new'] = ['nn']
+        return r, s, kept
+
+    def held(self, r, s, kept):
+        _harness.step11_names_held(r, s, kept['verdicts'], kept['warnings'],
+                                   'data.json', 'this test')
+
+    def test_each_name_and_also_line_held(self):
+        out, r0, s0, kept0 = self.run_refused()
+        # The run as printed: the two refused, th_TH.tis620 also called
+        # th_TH.TIS-620, de_DE (both machines, one line a side in the data)
+        # by no other name.
+        self.assertEqual(r0['refused']['de_DE']['also'], None)
+        self.assertEqual(s0['refused'], {'de_DE': 'both machines',
+                                         'th_TH.tis620': 'the new machine'})
+        self.assertEqual(len(s0['refused_also']), 1)
+        self.held(r0, s0, kept0)
+        self.held(*self.added(copy.deepcopy(r0), copy.deepcopy(s0),
+                              copy.deepcopy(kept0)))
+        self.held(r0, None, kept0)
+        th = r0['refused']['th_TH.tis620']['also']
+        cases = [
+            ('a refused one also called as another is',
+             lambda r, s, k: r['refused']['de_DE'].update(also=th),
+             "the report says 'de_DE' is also"),
+            ('a refused one also called by no other name',
+             lambda r, s, k: r['refused']['th_TH.tis620'].update(also=None),
+             "the report says 'th_TH.tis620' is also None"),
+            ('one not measured listed among the refused',
+             lambda r, s, k: r['refused'].update(
+                 uu=r['refused'].pop('de_DE')),
+             "the report lists 'uu', which no glibc_refused `!!`"),
+            ('a refused one no `!!` names',
+             lambda r, s, k: r['refused'].update(
+                 xx=r['refused'].pop('de_DE')),
+             "the report lists 'xx', which no glibc_refused `!!`"),
+            ('the refused also called by no other name in the summary',
+             lambda r, s, k: s.update(refused_also=[]),
+             'the summary says the refused are also []'),
+            ('one not measured also called as another is',
+             lambda r, s, k: r['unmeasured']['uu'].update(
+                 also=r['not_on_new_also']['oo']),
+             "the report says 'uu' is also"),
+            ('those not measured, in the summary',
+             lambda r, s, k: s.update(unmeasured_also=None),
+             'the summary says not_measured are also None'),
+            ('those not measured, the first twice in the summary',
+             lambda r, s, k: s.update(unmeasured=['uu', 'uu']),
+             "the summary lists ['uu', 'uu'] as not measured"),
+            ('a refused one under another place in the summary',
+             lambda r, s, k: s['refused'].update(de_DE='the old machine'),
+             'the summary lists the refused as'),
+            ('a refused one by another name in the summary',
+             lambda r, s, k: s.update(refused={
+                 'xx': 'both machines',
+                 'th_TH.tis620': 'the new machine'}),
+             'the summary lists the refused as'),
+            ('one not on the new machine, its also line left out',
+             lambda r, s, k: r['not_on_new_also'].pop('oo'),
+             "the report says 'oo' is also None"),
+            ('those not on the new machine, in the summary',
+             lambda r, s, k: s.update(not_on_new_also=s['unmeasured_also']),
+             'the summary says not_on_new_machine are also'),
+            ('not on the new machine, another name in the report',
+             lambda r, s, k: r.update(not_on_new=['nn']),
+             "the report lists ['nn'] as not on the new machine"),
+            ('not on the new machine, another name in the summary',
+             lambda r, s, k: s.update(not_on_new=['nn']),
+             "the summary lists ['nn'] as not on the new machine"),
+            ('only on the new machine, another name in the report',
+             lambda r, s, k: r.update(only_new=['oo']),
+             "the report lists ['oo'] only on the new machine"),
+            ('only on the new machine, another name in the summary',
+             lambda r, s, k: s.update(only_new=['oo']),
+             "the summary lists ['oo'] only on the new machine"),
+        ]
+        for name, change, msg in cases:
+            with self.subTest(case=name):
+                r, s, k = self.added(copy.deepcopy(r0), copy.deepcopy(s0),
+                                     copy.deepcopy(kept0))
+                change(r, s, k)
+                with self.assertRaisesRegex(AssertionError, re.escape(msg)):
+                    self.held(r, s, k)
+        # Without verdicts, those not on the new machine are held to the
+        # data of their `!!`.
+        r, s, k = self.added(copy.deepcopy(r0), copy.deepcopy(s0),
+                             copy.deepcopy(kept0))
+        k['verdicts'] = None
+        r['only_new'] = s['only_new'] = []
+        self.held(r, s, k)
+        r['not_on_new'] = ['nn']
+        with self.assertRaisesRegex(AssertionError, re.escape(
+                "the report lists ['nn'] as not on the new machine")):
+            self.held(r, s, k)
+        # And from the text: an "also" line the run printed under one
+        # refused locale moved to the other, read through the holder
+        # (step11_counts_held) as audit.sh's runs and every comparison of
+        # the suite are.
+        lines = out.split('\n')
+        at = [i for i, x in enumerate(lines)
+              if 'also, in PostgreSQL: database locale th_TH.TIS-620' in x]
+        self.assertEqual(len(at), 1)
+        also = lines[at[0]:at[0] + 2]   # the line and the one it wraps to
+        del lines[at[0]:at[0] + 2]
+        de = [i for i, x in enumerate(lines)
+              if x.strip().startswith('de_DE (new machine)')]
+        self.assertEqual(len(de), 1)
+        lines[de[0] + 1:de[0] + 1] = also
+        moved = '\n'.join(lines)
+        data = os.path.join(self.tmp, 'names.data.json')
+        with open(data, 'w', encoding='utf-8') as f:
+            json.dump(kept0['data'], f)
+        with self.assertRaisesRegex(AssertionError, re.escape(
+                "the report says 'de_DE' is also")):
+            _harness.step11_counts_held(
+                moved, None, data, 'moved', warnings=kept0['warnings'],
+                verdicts=kept0['verdicts'])
+
+    def test_the_note_on_names_held_whole(self):
+        """The note under the changes is what the data calls for, whole:
+        here none (no name in bytes, no name of several code points);
+        the note of names in bytes printed, or the data saying a name of
+        several code points is named, each refused."""
+        out, r, s, kept = self.run_refused()
+        f = kept['data']['findings']
+        self.assertEqual((r.get('others_note'), f['several']), (None, False))
+        _harness.step11_groups_held(r, s, f, 'data.json', 'this test')
+        for name, change, msg in (
+                ('the bytes note printed', lambda r, s, f: r.update(
+                    others_note=m.OTHER_STRINGS), 'the report notes'),
+                ('in the summary', lambda r, s, f: s.update(
+                    others_note=m.OTHER_STRINGS), 'the summary notes'),
+                ('several in the data', lambda r, s, f: f.update(
+                    several=True), 'the report notes None')):
+            with self.subTest(case=name):
+                rr, ss, ff = (copy.deepcopy(x) for x in (r, s, f))
+                change(rr, ss, ff)
+                with self.assertRaisesRegex(AssertionError, re.escape(msg)):
+                    _harness.step11_groups_held(rr, ss, ff, 'data.json',
+                                                'this test')
 
 
 class Step11DataHeldOnEveryComparison(unittest.TestCase):

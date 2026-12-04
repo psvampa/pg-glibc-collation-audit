@@ -4923,6 +4923,27 @@ def postgres_of(names, pg_names, locales):
     return out
 
 
+def postgres_data(names, pg_names, locales):
+    """{name: {'codeset', 'alias', 'spelling', 'reach'}}: postgres_of's
+    entry of each locale of NAMES as data, 'unknown' for an encoding not
+    read and 'none' for a name PostgreSQL does not give it: what the `!!`
+    of the locales not known to be unchanged write of the names their
+    "also" lines print (also_known_as), from which also_from gives those
+    lines again (postgres_entries)."""
+    return {x: {'codeset': c or 'unknown', 'alias': a or 'none',
+                'spelling': sp or 'none', 'reach': r}
+            for x, (c, a, sp, r) in postgres_of(names, pg_names,
+                                                locales).items()}
+
+
+def postgres_entries(data):
+    """postgres_of's entries again from postgres_data's DATA, for also_from."""
+    def nm(v):
+        return None if v in ('none', 'unknown') else v
+    return {x: (nm(d['codeset']), nm(d['alias']), nm(d['spelling']),
+                d['reach']) for x, d in data.items()}
+
+
 def also_known_as(names, pg_names, locales):
     """What else a PostgreSQL user may call the locales of one change or
     of one finding, and, for those PostgreSQL never imports, where a
@@ -5757,7 +5778,8 @@ def change_data(found, naming, probes):
     or 'none' where no level compared shows the change. Read from the
     sort tables, told apart compares ['table'], each chain's before and
     now are table_state's, it is measured 'table', and its test is the
-    text table_witness found, at level 'table', or 'none'."""
+    text table_witness found, at level 'table', with its two strings
+    as Naming.text_of names them ('text'), or 'none'."""
     names = naming.names
 
     def split(elements):
@@ -5812,7 +5834,8 @@ def change_data(found, naming, probes):
                        'measured': 'table',
                        'test': ({'state': 'none'} if t is None else
                                 {'state': 'pair', 'level': 'table',
-                                 'before': t[2], 'now': t[3]})}
+                                 'before': t[2], 'now': t[3],
+                                 'text': [t[0], t[1]]})}
                       for chain, before, now, t, tb, side in d['chains']]
             x = {'kind': kind, 'count': d['count'], 'compared': ['table'],
                  'probes': probe_data(probes, names),
@@ -6699,7 +6722,9 @@ def refused_sides(d):
 def refused_lines(items, ctx):
     data = {'locales': [{'name': d['name'], 'side': where.split()[0],
                          'categories': list(cats)}
-                        for d in items for where, cats in refused_sides(d)]}
+                        for d in items for where, cats in refused_sides(d)],
+            'postgres': postgres_data([d['name'] for d in items],
+                                      ctx['pg_names'], ctx['o'])}
     out = [Bang(fill_columns(REFUSED.format(len(items)), width=78,
                              subsequent_indent='   ',
                              break_on_hyphens=False), 'glibc_refused', data)]
@@ -9936,15 +9961,20 @@ def table_data(why, s11, named):
     """The sort_table of a group whose table changed (change_groups), from
     table_verdicts' (why, what step 11 said, named): {'state': 'changed',
     'step11': TABLE_STEP11, 'reason': TABLE_REASONS, and, where the six
-    items differ, 'naming': table_named's data}."""
+    items differ, 'naming': table_named's data, and where it names
+    items, every one of them as [kind, how the characters file names it]
+    under 'items', in their order}."""
     if s11 not in TABLE_STEP11:
         raise ValueError(f'step 11 said {s11!r} of a changed table')
     if why == NO_LEVELS_ONE and named is None:
         return {'state': 'changed', 'step11': s11,
                 'reason': 'no levels on one machine'}
     if why is None and named is not None:
+        naming = json.loads(named[0])
+        if named[1]:
+            naming['items'] = [[kind, tok] for kind, _, tok in named[1]]
         return {'state': 'changed', 'step11': s11, 'reason': 'items differ',
-                'naming': json.loads(named[0])}
+                'naming': naming}
     raise ValueError(f'a changed table with why {why!r}')
 
 
@@ -13199,7 +13229,9 @@ def unmeasured_data(d):
 def unmeasured_lines(items, ctx):
     out = [Bang(f'!! Could not be measured, so NOT known to be unchanged: '
                 f'{len(items)} locale(s):', 'not_measured',
-                {'locales': [x for d in items for x in unmeasured_data(d)]})]
+                {'locales': [x for d in items for x in unmeasured_data(d)],
+                 'postgres': postgres_data([d['name'] for d in items],
+                                           ctx['pg_names'], ctx['o'])})]
     for d in items:
         name = d['name']
         for x in unmeasured_data(d):
@@ -13253,7 +13285,9 @@ def only_old_lines(items, ctx):
         'collation that uses one cannot use it on the new machine. If a '
         'language pack is missing, install it and measure the new machine '
         'again.', width=78, subsequent_indent='   '), 'not_on_new_machine',
-        {'locales': [d['name'] for d in items]})]
+        {'locales': [d['name'] for d in items],
+         'postgres': postgres_data([d['name'] for d in items],
+                                   ctx['pg_names'], ctx['o'])})]
     for d in items:
         out.append(f'  {shown(d["name"])}')
         also = also_known_as([d['name']], ctx['pg_names'], ctx['o'])
@@ -14680,6 +14714,10 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # each group measured alike (change_groups).
     entries = change_locales(changed, o, n, pg_names)
     findings = change_groups(measured, groups, entries)
+    # Whether the note under the changes says how a name of several code
+    # points reads (SEVERAL_CHARACTERS): from a table's items or a test
+    # text read from the tables, both of which the data holds.
+    findings['several'] = several
     # The locales its table alone found unchanged, step 11 not measuring
     # them (table_verdicts' 'tables only'), whose line prints these names.
     findings['tables_only'] = [x for kind, d in table_found
