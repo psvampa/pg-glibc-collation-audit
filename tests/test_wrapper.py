@@ -442,6 +442,14 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
             OLD, MID, out_dir=cls.out_dir,
             env_extra={g.STEP11_ENV: '1', **NO_GPG})
 
+    def test_no_step_11_to_keep(self):
+        """Step 11 did not run: _harness.step11_kept fails, never an empty
+        answer."""
+        import _harness
+        with self.assertRaisesRegex(AssertionError,
+                                    "step 11 of .* is 'not run'"):
+            _harness.step11_kept(self.out_dir, pair_slug(OLD, MID))
+
     def test_the_warnings_of_steps_0_to_2_as_data(self):
         """Step 0 did not run (no machine files); step 1's three `!!` and
         step 2's two, each its kind and data. Step 11 set in the reader's
@@ -1664,6 +1672,22 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.out_dir, ignore_errors=True)
 
+
+    def test_step_11_kept_as_the_run_wrote_it(self):
+        """_harness.step11_kept: the run's step 11 data file, and the `!!`
+        and verdicts its report.json holds, which are its verdicts file's."""
+        import _harness
+        import report_data
+        k = _harness.step11_kept(self.out_dir, self.pair)
+        self.assertEqual(sorted(k), ['data', 'verdicts', 'warnings'])
+        self.assertEqual(k['data'], report_data.step11_data(os.path.join(
+            self.out_dir, f'step11.{self.pair}.data.json')))
+        r = report_data.load(os.path.join(self.out_dir,
+                                          f'report.{self.pair}.json'))
+        self.assertEqual(k['warnings'], r['warnings']['step11'])
+        self.assertEqual(k['verdicts'], _harness._verdicts_of(os.path.join(
+            self.out_dir, f'measured_order_verdicts.{self.pair}.json')))
+        self.assertTrue(k['verdicts'])
 
     def test_the_warnings_of_steps_0_and_1_as_data(self):
         """Step 0 ran and printed none; step 1's `!!` with their data, step

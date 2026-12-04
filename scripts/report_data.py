@@ -4936,6 +4936,132 @@ def _tokens(x):
             yield from _tokens(v)
 
 
+def _counts_held(w, c, verdicts):
+    """Step 11's counts C (as report.json holds them): every count, each
+    machine's, that they add up as the line of totals says, and that the
+    VERDICTS of the same run ({locale: {'verdict', 'words'}}) count them
+    so."""
+    _keys(w, c, ['state', 'machines', *COUNT_KEYS])
+    _keys(f'{w}.machines', c['machines'], ['old', 'new'])
+    for side, m in c['machines'].items():
+        _keys(f'{w}.machines.{side}', m, ['label', 'locales'])
+        if not (_is_str(m['label']) and _is_count(m['locales'])):
+            raise ReportError(f'{w}.machines.{side} is {m!r}')
+    for k in COUNT_KEYS:
+        if not _is_count(c[k]):
+            raise ReportError(f'{w}.{k} is {c[k]!r}')
+    old = c['machines']['old']['locales']
+    new = c['machines']['new']['locales']
+    if old != (c['changed'] + c['unchanged'] + c['not_measured']
+               + c['refused'] + c['only_old']):
+        raise ReportError(f"{w}: the old machine's {old} locale(s) "
+                          'are not the sum of its counts')
+    if new != old - c['only_old'] + c['only_new']:
+        raise ReportError(f"{w}: the new machine's {new} locale(s) "
+                          'are not the old ones less those only on '
+                          'the old and more those only on the new')
+    tally = {v: 0 for v in VERDICTS}
+    for x in verdicts.values():
+        tally[x['verdict']] += 1
+    told = {'changed': tally['changed'],
+            'unchanged': tally['firm'] + tally['far'],
+            'unchanged_as_far_as_measured': tally['far'],
+            'not_measured': tally['unmeasured'],
+            'refused': tally['refused'],
+            'only_old': tally['only old'],
+            'only_new': tally['only new']}
+    wrong = {k: (c[k], v) for k, v in told.items() if c[k] != v}
+    if wrong:
+        raise ReportError(f'{w} and its verdicts count '
+                          f'otherwise: {wrong}')
+
+
+def _warned_held(where, verdicts, groups, warned):
+    """The `!!` of step 11 that name locales by their verdict against the
+    VERDICTS of the same run ({locale: {'verdict', 'words'}}; WARNED, step
+    11's warnings as report.json holds them), each rule with its own
+    refusal:
+    not_measured names exactly the locales not measured;
+    not_on_new_machine exactly those only on the old machine, each once;
+    partly_measured only locales unchanged as far as measured, each once;
+    measured_in_part only changed ones and those unchanged as far as
+    measured;
+    tables_disagree only changed ones, and no more than there are;
+    tables_not_compared only changed ones whose sort table printed no line
+    (GROUPS, step 11's findings' groups; None where they were not
+    reported, and then any changed one), those unchanged as far as
+    measured and those not measured, and no more than those; and no more
+    of those unchanged as far as measured left out of its names than its
+    cut lists count (which ones a list cuts is not written).
+    glibc_refused, which names the refused ones, is held by
+    _verdicts_held.
+    Where the warnings were not reported, which locales they name is not
+    known, and none of this is held."""
+    if warned['state'] != 'reported':
+        return
+    by = {v: set() for v in VERDICTS}
+    for n, x in verdicts.items():
+        by[x['verdict']].add(n)
+    data = {}
+    for i in warned['items']:
+        data.setdefault(i['kind'], []).append(i['data'])
+
+    def refuse(what):
+        raise ReportError(f'{where}: {what}')
+    nm = {x['name'] for d in data.get('not_measured', ())
+          for x in d['locales']}
+    if nm != by['unmeasured']:
+        refuse(f"not_measured names {sorted(nm)[:5]}, the verdicts "
+               f"{sorted(by['unmeasured'])[:5]}")
+    nn = [x for d in data.get('not_on_new_machine', ()) for x in d['locales']]
+    if len(nn) != len(set(nn)):
+        refuse(f'not_on_new_machine names a locale twice: {sorted(nn)[:5]}')
+    if set(nn) != by['only old']:
+        refuse(f"not_on_new_machine names {sorted(nn)[:5]}, the verdicts "
+               f"{sorted(by['only old'])[:5]}")
+    pm = [x['name'] for d in data.get('partly_measured', ())
+          for x in d['locales']]
+    if len(pm) != len(set(pm)):
+        refuse(f'partly_measured names a locale twice: {sorted(pm)[:5]}')
+    if not set(pm) <= by['far']:
+        refuse(f"partly_measured names {sorted(set(pm) - by['far'])[:5]}, "
+               'not unchanged only as far as measured')
+    ip = {x for d in data.get('measured_in_part', ())
+          for g in d['groups'] for x in g['names']}
+    if not ip <= by['changed'] | by['far']:
+        refuse(f"measured_in_part names "
+               f"{sorted(ip - by['changed'] - by['far'])[:5]}, neither "
+               'changed nor unchanged only as far as measured')
+    dis = data.get('tables_disagree', ())
+    dn = {x for d in dis for x in d['names']}
+    if not dn <= by['changed']:
+        refuse(f"tables_disagree names {sorted(dn - by['changed'])[:5]}, "
+               'not changed')
+    if sum(len(d['names']) + d['more'] for d in dis) > len(by['changed']):
+        refuse(f"tables_disagree counts more than the "
+               f"{len(by['changed'])} changed")
+    nc = [g for d in data.get('tables_not_compared', ()) for g in d['groups']]
+    listed = {x for g in nc for x in g['names']}
+    cut = sum(g['more'] for g in nc)
+    total = len(listed) + cut
+    noline = by['changed'] if groups is None else {
+        n for g in groups if g['sort_table']['state'] == 'no line'
+        for n in g['locales']}
+    allowed = by['far'] | (noline & by['changed']) | by['unmeasured']
+    if not listed <= allowed:
+        refuse(f'tables_not_compared names {sorted(listed - allowed)[:5]}, '
+               'neither a changed one whose sort table printed no line, nor '
+               'unchanged only as far as measured, nor not measured')
+    if len(by['far'] - listed) > cut:
+        refuse(f"tables_not_compared leaves out "
+               f"{len(by['far'] - listed)} unchanged only as far as "
+               f"measured, such as {sorted(by['far'] - listed)[:5]}, and "
+               f"cuts {cut}")
+    if total > len(allowed):
+        refuse(f'tables_not_compared counts {total}, more than the '
+               f'{len(allowed)} it can name')
+
+
 def load(path):
     """The report at PATH, checked whole: every key, and every state from
     its list. Raises ReportError on anything else."""
@@ -5137,43 +5263,7 @@ def load(path):
                 raise ReportError('step 2 and step 11 are of different '
                                   'measurements')
         def counts(w, c):
-            # Every count, each machine's, and that they add up as the
-            # report's line of totals says and as the verdicts above
-            # count them: a count that does not add up, or that the
-            # verdicts of the same run count otherwise, is refused here.
-            _keys(w, c, ['state', 'machines', *COUNT_KEYS])
-            _keys(f'{w}.machines', c['machines'], ['old', 'new'])
-            for side, m in c['machines'].items():
-                _keys(f'{w}.machines.{side}', m, ['label', 'locales'])
-                if not (_is_str(m['label']) and _is_count(m['locales'])):
-                    raise ReportError(f'{w}.machines.{side} is {m!r}')
-            for k in COUNT_KEYS:
-                if not _is_count(c[k]):
-                    raise ReportError(f'{w}.{k} is {c[k]!r}')
-            old = c['machines']['old']['locales']
-            new = c['machines']['new']['locales']
-            if old != (c['changed'] + c['unchanged'] + c['not_measured']
-                       + c['refused'] + c['only_old']):
-                raise ReportError(f"{w}: the old machine's {old} locale(s) "
-                                  'are not the sum of its counts')
-            if new != old - c['only_old'] + c['only_new']:
-                raise ReportError(f"{w}: the new machine's {new} locale(s) "
-                                  'are not the old ones less those only on '
-                                  'the old and more those only on the new')
-            tally = {v: 0 for v in VERDICTS}
-            for x in o['verdicts'].values():
-                tally[x['verdict']] += 1
-            told = {'changed': tally['changed'],
-                    'unchanged': tally['firm'] + tally['far'],
-                    'unchanged_as_far_as_measured': tally['far'],
-                    'not_measured': tally['unmeasured'],
-                    'refused': tally['refused'],
-                    'only_old': tally['only old'],
-                    'only_new': tally['only new']}
-            wrong = {k: (c[k], v) for k, v in told.items() if c[k] != v}
-            if wrong:
-                raise ReportError(f'{w} and {where}.verdicts count '
-                                  f'otherwise: {wrong}')
+            _counts_held(w, c, o['verdicts'])
         _stated(f'{where}.counts', o['counts'], ('reported', 'not reported'),
                 {'reported': counts, **nr})
         _stated(f'{where}.findings', o['findings'],
@@ -5202,6 +5292,10 @@ def load(path):
         basis = _verdicts_held(f'{where}.verdicts', o['verdicts'],
                                r['warnings']['step11'])
         _closing_held(where, basis, r['warnings']['step11'])
+        _warned_held(where, o['verdicts'],
+                     o['findings']['groups']
+                     if o['findings']['state'] == 'reported' else None,
+                     r['warnings']['step11'])
         if o['findings']['state'] == 'reported' and \
                 o['checks']['state'] == 'reported':
             _tables_only_held(f'{where}.findings.tables_only',
