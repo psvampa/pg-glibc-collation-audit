@@ -5586,7 +5586,88 @@ def step11_counts_held(report, summary, path, where, *, warnings,
     step11_tables_only_held(r, s if summary is not None else None, files,
                             fnd['tables_only'], path, where)
     step11_sql_held(r, sql, sql_to, path, where)
+    if summary is not None:
+        step11_summary_bangs_held(r, s, warnings, path, where)
     return c
+
+
+# What test_locale_order.warning_kind reads of each `!!` of the run's
+# head (test_locale_order.HEAD_KINDS, which step11_summary_bangs_held holds
+# to these keys).
+HEAD_SAID = {'same_build': lambda d: 'same build',
+             'machines_order_undetermined': lambda d: 'order unknown',
+             'tag_names_no_release':
+                 lambda d: f"{d['side'].upper()} tag unchecked",
+             'version_names_no_release':
+                 lambda d: f"{d['side'].upper()} file unchecked"}
+
+
+def step11_summary_bangs_held(r, s, warnings, path, where):
+    """The `!!` of step 11 the summary (S, parse_summary) repeats, each
+    held by name to its record in the run's warnings: those it prints
+    whole, which its checks lines read as the report's do (R,
+    parse_report, whose blocks step11_written holds to the records), and
+    those it prints in brief, each field to the data of its kind. The
+    locales measured in part are compared in no order: the summary lists
+    them by locale, the data by the charmap that lacks sequences."""
+    import locale_order as lo
+    import test_locale_order as t
+    if set(HEAD_SAID) != set(t.HEAD_KINDS):
+        raise AssertionError(f'HEAD_SAID reads {sorted(HEAD_SAID)}, step '
+                             f'11 heads its run with {t.HEAD_KINDS}')
+    items = [(i['kind'], i['data']) for i in warnings['items']]
+
+    def one(kind):
+        got = [d for k, d in items if k == kind]
+        if len(got) > 1:
+            raise AssertionError(f'{where}: {len(got)} `!!` {kind} in {path}')
+        return got[0] if got else None
+
+    def held(field, got, want):
+        if got != want:
+            raise AssertionError(f'{where}: the summary prints {field} '
+                                 f'{got!r}, the `!!` of {path} {want!r}')
+    held('the warnings', s['warnings'],
+         [HEAD_SAID[k](d) for k, d in items if k in HEAD_SAID])
+    held('the checks', s['checks'], r['checks'])
+    d = one('tables_disagree')
+    held('the tables that disagree',
+         (s['disagree'], s.get('disagree_count')),
+         ([lo.shown(x) for x in d['names']], len(d['names']) + d['more'])
+         if d else ([], None))
+    d = one('tables_not_used')
+    held('the pairs not read from the tables', s['tables_not_used'],
+         d['code'] if d else None)
+    d = one('tables_not_compared')
+    held('the locales not compared by their tables', s['not_compared'],
+         {g['why']: ([lo.shown(x) for x in g['names']],
+                     len(g['names']) + g['more']) for g in d['groups']}
+         if d else {})
+    d = one('partly_measured')
+    held('the locales unchanged only as far as measured', s['partly'],
+         [lo.shown(x['name']) for x in d['locales']] if d else [])
+    d = one('measured_in_part')
+    held('the locales measured in part', sorted(s['in_part']),
+         sorted(lo.shown(x) for x in dict.fromkeys(
+             x for g in d['groups'] for x in g['names'])) if d else [])
+    want, by_bytes = [], []
+    for k, d in items:
+        if k == 'charmaps_machine_not_checked':
+            side = ('either machine' if d['side'] == 'either'
+                    else f"the {d['side']} machine")
+            want.append((side, d['why'], 'unless the same table'
+                         if d['tables_decide'] else None))
+        elif k == 'charmaps_not_checked':
+            side = d['side']
+            want.append((side, None, {lo.shown(x): g['why']
+                                      for g in d['groups']
+                                      for x in g['names']}))
+        else:
+            continue
+        if d['named_by_bytes']:
+            by_bytes.append(side)
+    held('the charmaps not checked', s['charmaps_unchecked'], want)
+    held('the charmaps that name by bytes', s['charmaps_by_bytes'], by_bytes)
 
 
 def step11_names_held(r, s, verdicts, warnings, path, where):
@@ -7028,8 +7109,8 @@ def held_main(main, stdout, kept=None):
     """main() of locale_order.py, run in process with its stdout sent to
     the StringIO `stdout`, under glibc_locale_data.WARNINGS_ENV and
     locale_order.STEP11_DATA_ENV: what it printed and what it wrote of its
-    `!!` agree (step11_written), and so do its counts, findings, checks
-    and SQL files (step11_counts_held, its summary and characters file read
+    `!!` agree (step11_written), and so do its data file and its outputs
+    (step11_counts_held, its summary and characters file read
     from the --summary-to and --characters-to of sys.argv, its SQL files
     from its --sql-to), on a refusal too; the
     sys.argv of a --compare given a --verdicts-to in its temporary folder
@@ -7072,8 +7153,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
     """subprocess.run(argv, capture_output=True, **kw) of a
     `locale_order.py --compare`, under glibc_locale_data.WARNINGS_ENV and
     locale_order.STEP11_DATA_ENV: what it printed and what it wrote of its
-    `!!` agree (step11_written), and so do its counts, findings, checks
-    and SQL files (step11_counts_held, with the summary of its --summary-to,
+    `!!` agree (step11_written), and so do its data file and its outputs
+    (step11_counts_held, with the summary of its --summary-to,
     the characters file of its --characters-to and the SQL files of its
     --sql-to), on a refusal too. ARGV is run
     with a --verdicts-to in its temporary folder where it has none

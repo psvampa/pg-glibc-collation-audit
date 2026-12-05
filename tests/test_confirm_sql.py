@@ -216,18 +216,20 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                          ['LATIN1', 'LATIN9', 'UTF8'])
         self.assertEqual(sorted(self.written('910')), ['UTF8'])
 
-    def test_the_report_names_each_file_with_its_count(self):
+    def test_each_file_is_written_with_its_count(self):
+        """Each file step 11 wrote of its SQL files (its data, whose
+        lines in the report _harness.step11_sql_held holds to it) is on
+        disk, under its encoding, with that many tests."""
         for pair in ('89', '910'):
             rc, stdout, stderr, prefix = self.runs[pair]
-            named = {path: (enc, int(n.replace(',', '')))
-                     for enc, n, path in re.findall(
-                         r'^  (\w+) database, ([\d,]+) test\(s\):\n'
-                         r'    (\S+)$', stdout, re.M)}
+            with open(os.path.join(self.dir, f'data.{pair}.json')) as f:
+                said = json.load(f)['sql']['files']
             files = self.written(pair)
-            self.assertEqual(sorted(named), sorted(files.values()))
-            for path, (enc, count) in named.items():
-                self.assertEqual(files[enc], path)
-                self.assertEqual(c.Sql(path).tests, count)
+            self.assertEqual(sorted(x['encoding'] for x in said),
+                             sorted(files))
+            for x in said:
+                self.assertEqual(c.Sql(files[x['encoding']]).tests,
+                                 x['tests'])
             self.assertIn('  python3 scripts/confirm_sql.py read FILE old.out '
                           'new.out', stdout.split('\n'))
 
@@ -321,8 +323,6 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                 'thai: PostgreSQL imports no collation of its encoding, '
                 'TIS-620')
         self.assertIn(line, self.notes('910', 'UTF8'))
-        self.assertIn('Not checked in PostgreSQL by these files: th_TH, '
-                      'th_TH.tis620, thai:', stdout)
         # Written as the entry of that group's order (16.413), which the
         # summary page marks on the group.
         with open(os.path.join(self.dir, 'data.910.json')) as f:

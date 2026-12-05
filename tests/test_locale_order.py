@@ -2896,6 +2896,27 @@ def step11_warning(kept, kind):
     return got[0]
 
 
+def step11_warnings(kept, kind):
+    """The data of every `!!` of KIND the run gave, in the order printed,
+    for a kind step 11 can give more than once in a run (one a machine, a
+    group or a reason); a kind it does not write raises."""
+    _bang_kinds_held((kind,))
+    step11_warned(kept)
+    return [i['data'] for i in kept['warnings']['items']
+            if i['kind'] == kind]
+
+
+def step11_check(kept, part):
+    """What step 11 wrote of its check PART beside the order
+    (data['checks'], whose keys report_data._checks holds on every
+    comparison); a part it does not write raises."""
+    checks = kept['data']['checks']
+    if part not in checks:
+        raise AssertionError(f'step 11 writes no check {part!r} '
+                             f'(of {sorted(checks)})')
+    return checks[part]
+
+
 # The `!!` step 11 gives on the two machines themselves: one build, an
 # order not known, a tag or a file that names no glibc release.
 HEAD_KINDS = ('same_build', 'machines_order_undetermined',
@@ -7249,7 +7270,13 @@ class FindingKinds(unittest.TestCase):
         said = ('also, in PostgreSQL: this name, also spelt zh_CN.GB18030, '
                 'only in a SQL_ASCII database, as its locale or in CREATE '
                 'COLLATION, which only initdb or a superuser can set')
-        report = flat(' '.join(m.only_old_lines(items, ctx)))
+        lines = m.only_old_lines(items, ctx)
+        # What the `!!` writes of its names: GB18030, no other name, the
+        # spelling, and where it reaches (superuser).
+        self.assertEqual(lines[0].data['postgres'], {'zh_CN.gb18030': {
+            'codeset': 'GB18030', 'alias': 'none',
+            'spelling': 'zh_CN.GB18030', 'reach': 'superuser'}})
+        report = flat(' '.join(lines))
         self.assertIn('zh_CN.gb18030 ' + said, report)
         summary = flat(' '.join(m.only_old_summary(items, ctx)))
         self.assertTrue(summary.endswith(': zh_CN.gb18030 ' + said), summary)
@@ -9074,6 +9101,140 @@ CTYPE_FEW = [('ctype', {'same': 'character', 'count': 4, 'other': False,
              ('ctype', {'builtin': ['C', 'POSIX']})]
 
 
+def kinds_of(found):
+    """The kinds of the lines a run names beside the order (Checks.checks),
+    in the order its report prints them."""
+    return [kind for kind, _ in found]
+
+
+def kinds_and_sides(found):
+    """(kind, side) of each such line, the side None where it names none."""
+    return [(kind, d.get('side')) for kind, d in found]
+
+
+# The lines of CTYPE_FEW, in their order.
+CTYPE_ORDER = [('ctype', None)] * len(CTYPE_FEW)
+
+
+def step11_named(groups):
+    """{name: encoding} of by_codeset_data's GROUPS, as use_kind reads the
+    names of a line; a name in two groups raises."""
+    out = {}
+    for g in groups:
+        for name in g['names']:
+            if name in out:
+                raise AssertionError(f'{name} in two groups: {groups!r}')
+            out[name] = g['encoding']
+    return out
+
+
+def control_held():
+    """control_data where C and POSIX measured as byte order on both
+    machines, a new dict each call."""
+    return {side: {name: {'state': 'byte order'} for name in ('C', 'POSIX')}
+            for side in ('old', 'new')}
+
+
+def money_same(compared):
+    """money_data where COMPARED locales were read on both machines and
+    none changed."""
+    return {'state': 'compared', 'compared': compared, 'changed': [],
+            'not_checked': []}
+
+
+# The names step 11 looks for a PostgreSQL process by (CLEAN_LIBC).
+LOOKED_FOR = ['postgres', 'postmaster']
+
+
+def libc_named(reason, count=1, processes=2):
+    """One reason of libc_why_data's 'named'."""
+    return {'reason': reason, 'count': count, 'processes': processes,
+            'looked_for': LOOKED_FOR}
+
+
+def libc_flagged(stale=0, other=0, replaced=False, machine=(), named=(),
+                 unnamed=0):
+    """libc_data of a machine with a `!!` (LIBC_RESULTS 'flagged')."""
+    return {'state': 'checked', 'replaced': replaced, 'stale': stale,
+            'other': other, 'not_checked': {'machine': list(machine),
+                                            'named': list(named),
+                                            'unnamed': unnamed},
+            'result': 'flagged'}
+
+
+def libc_clean(processes=2):
+    """libc_data of a machine whose PROCESSES all run the glibc measured
+    there (CLEAN_LIBC's two by default)."""
+    return dict(libc_flagged(), result='clean', processes=processes,
+                looked_for=LOOKED_FOR)
+
+
+def libc_none():
+    """libc_data of a machine where no PostgreSQL process was found."""
+    return dict(libc_flagged(), result='no process found',
+                looked_for=LOOKED_FOR)
+
+
+def use_few(test, kept):
+    """USE_FEW, as the run wrote it (use_texts): the four UTF-8 locales of
+    FEW convert, C and POSIX are of one byte, none is left out."""
+    u = step11_check(kept, 'postgres_use')
+    test.assertEqual((u['state'], u.get('converts'), u.get('one_byte'),
+                      u.get('left_out'), u.get('elsewhere')),
+                     ('checked', 4, 2, [], 0))
+
+
+def ctype_few(test, kept):
+    """CTYPE_FEW, as the run wrote it (ctype_texts): the four UTF-8
+    locales of FEW on one table of rules, unchanged, C and POSIX built
+    in."""
+    c = step11_check(kept, 'ctype')
+    test.assertEqual(
+        (c['state'], c.get('character_groups'), c.get('byte_groups'),
+         c.get('lines')),
+        ('compared', [], [], dict({n: 'utf8' for n in FEW[2:]},
+                                  C='built in', POSIX='built in')))
+
+
+def tables_not_read(test, kepts, form):
+    """The locales not compared by their sort tables in two runs whose
+    old file is of FORM, then of this format, which build no sort table:
+    the same in both, for the reason of each; the first one's names the
+    format that did not read them."""
+    groups = [step11_warning(kept, 'tables_not_compared')['groups']
+              for kept in kepts]
+    test.assertEqual([g['why'] for g in groups[0]], [
+        'the OLD file was written by an earlier version of locale_order.py, '
+        f'which did not read the sort tables ({form}); run --extract again '
+        'on the old machine'])
+    return [[(g['names'], g['more']) for g in x] for x in groups]
+
+
+def back_unknown(kept):
+    """The locales whose line on upper(), lower() and ILIKE says what
+    their text converts back to is not known, as the run wrote them."""
+    return {n for n, v in step11_check(kept, 'postgres_use')['lines'].items()
+            if v == 'back unknown'}
+
+
+def two_formats_alike(kept, said, out, lines=(), rows=()):
+    """What a run wrote that two runs of two formats of one machine's
+    file are to write alike: every check whole, but for the keys OUT
+    gives each part ({part: keys}, each one there), the lines of
+    upper(), lower() and ILIKE of the locales LINES and their rows of
+    the locales ROWS; and each `!!` as SAID(kind, data) gives it, None
+    for one left out."""
+    c = copy.deepcopy(kept['data']['checks'])
+    for part, keys in out.items():
+        for key in keys:
+            del c[part][key]
+    u = c['postgres_use']
+    u['lines'] = {n: v for n, v in u['lines'].items() if n not in lines}
+    u['rows'] = [x for x in u['rows'] if x['name'] not in rows]
+    return c, [(i['kind'], d) for i in kept['warnings']['items']
+               for d in [said(i['kind'], i['data'])] if d is not None]
+
+
 # Kept of each machine by the classes below, as the machines measured them:
 # C and POSIX (the control), and locales whose order did not change from
 # RHEL 9 to 10, two of them with money decimals that differ (2 and 0). A
@@ -9122,23 +9283,26 @@ class Checks(Variants):
             f.write(json.dumps(data, sort_keys=True) + '\n')
         return path
 
-    def checks(self, old, new, command_line=False):
+    def checks(self, old, new, command_line=False, kept=None):
         """[(kind, data)] the run names beside the order, the same in its
         three outputs. Run through main() in this process, with the argv a
-        command line would give it, unless command_line."""
+        command line would give it, unless command_line. KEPT, where
+        given, a dict filled with the run's step 11 data, `!!` and
+        verdicts (_harness.held_main, or held_compare through
+        run_compare), which the step11_* readers read."""
         tag = self.id().rsplit('.', 1)[-1]
         summary = os.path.join(self.tmp, f'{tag}.sum')
         chars = os.path.join(self.tmp, f'{tag}.tsv')
         args = ['--compare', old, new, '--summary-to', summary,
                 '--characters-to', chars]
         if command_line:
-            rc, out, err = run_compare(*args[1:])
+            rc, out, err = run_compare(*args[1:], kept=kept)
         else:
             stdout, stderr = io.StringIO(), io.StringIO()
             with unittest.mock.patch.object(m.sys, 'argv', [SCRIPT] + args), \
                     contextlib.redirect_stdout(stdout), \
                     contextlib.redirect_stderr(stderr):
-                rc = _harness.held_main(m.main, stdout)
+                rc = _harness.held_main(m.main, stdout, kept=kept)
             out, err = stdout.getvalue(), stderr.getvalue()
         self.assertEqual((rc, err), (0, ''))
         report = parse_report(out)['checks']
@@ -9149,6 +9313,13 @@ class Checks(Variants):
         self.assertEqual(report, brief)
         self.assertEqual(report, notes)
         return report
+
+    def run_kept(self, old, new, command_line=False):
+        """(what checks() returns, the run's step 11 data, `!!` and
+        verdicts) of one run, for the step11_* readers."""
+        kept = {}
+        found = self.checks(old, new, command_line, kept=kept)
+        return found, kept
 
     def common(self, old, new):
         """The locales on both machines."""
@@ -10000,65 +10171,105 @@ class FilesOfEachFormat(Checks):
     whole, and is compared: each part it lacks is NOT checked, naming the
     side that lacks it, and never reads as "the same". The control needs
     nothing such a file lacks, and runs on it. (One an earlier version
-    wrote, over other strings, is refused: load.)"""
+    wrote, over other strings, is refused: load.) What a comparison
+    answers is read from the run's data; the order of its lines from its
+    report."""
 
     HELD = [('control', {'held': True})]
+
+    def earlier(self, kept, side):
+        """The parts a file of the first format lacks, NOT checked on
+        SIDE ('old', 'new' or 'both'), and the control held."""
+        self.assertEqual(step11_check(kept, 'control'), control_held())
+        self.assertEqual(step11_check(kept, 'money'),
+                         {'state': 'earlier format', 'side': side})
+        libc = step11_check(kept, 'postgres_libc')
+        self.assertEqual(sorted(s for s in ('old', 'new')
+                                if libc[s] == {'state': 'earlier format'}),
+                         ['new', 'old'] if side == 'both' else [side])
+        self.assertEqual(libc['note'], side != 'both')
+        for kind in ('use_earlier_format', 'ctype_earlier_format'):
+            self.assertEqual(step11_warning(kept, kind), {'side': side})
 
     def test_two_files_of_the_first_format(self):
         """The two whole files as recorded, on the command line. The line
         on databases of another encoding needs nothing such a file lacks,
         and is said."""
-        self.assertEqual(self.checks(RHEL9_V1, RHEL10_V1, command_line=True),
-                         self.HELD + EARLIER_BOTH + STORED_9_TO_10)
+        found, kept = self.run_kept(RHEL9_V1, RHEL10_V1, command_line=True)
+        self.assertEqual(kinds_of(found), kinds_of(
+            self.HELD + EARLIER_BOTH + STORED_9_TO_10))
+        self.earlier(kept, 'both')
+        # Neither machine measured its converter: nothing is known there,
+        # not even the bytes it lacks.
+        other = step11_warning(kept, 'other_encoding')
+        self.assertEqual(dict(other, groups=step11_named(other['groups'])), {
+            'groups': STORED_9_TO_10[0][1]['other encoding'], 'same': [],
+            'told': False, 'unknown': [], 'errors': [], 'whole': [],
+            'other': []})
 
     def test_two_files_of_the_first_format_cut(self):
         """The same cut to FEW: what the classes below build on."""
-        self.assertEqual(self.checks(self.made(RHEL9, 'old', AS_FIRST),
-                                     self.made(RHEL10, 'new', AS_FIRST)),
-                         self.HELD + EARLIER_BOTH)
+        found, kept = self.run_kept(self.made(RHEL9, 'old', AS_FIRST),
+                                    self.made(RHEL10, 'new', AS_FIRST))
+        self.assertEqual(kinds_of(found), kinds_of(self.HELD + EARLIER_BOTH))
+        self.earlier(kept, 'both')
+        self.assertFalse(step11_warns(kept, 'other_encoding'))
 
     def test_the_first_format_on_the_old_side(self):
-        old = self.made(RHEL9, 'old', AS_FIRST)
-        new = self.made(RHEL10, 'new', with_parts())
-        self.assertEqual(self.checks(old, new), self.HELD + [
-            ('money', {'earlier': ['OLD']}), ('libc', {'earlier': ['OLD']}),
-            ('libc', {'side': 'NEW', 'clean': 2}), ('libc', {'note': True}),
-            ('use', {'earlier': ['OLD']}), ('ctype', {'earlier': ['OLD']})])
+        found, kept = self.run_kept(self.made(RHEL9, 'old', AS_FIRST),
+                                    self.made(RHEL10, 'new', with_parts()))
+        self.assertEqual(kinds_of(found), ['control', 'money', 'libc', 'libc',
+                                           'libc', 'use', 'ctype'])
+        self.earlier(kept, 'old')
+        self.assertEqual(step11_check(kept, 'postgres_libc')['new'],
+                         libc_clean())
 
     def test_the_first_format_on_the_new_side(self):
-        old = self.made(RHEL9, 'old', with_parts())
-        new = self.made(RHEL10, 'new', AS_FIRST)
-        self.assertEqual(self.checks(old, new), self.HELD + [
-            ('money', {'earlier': ['NEW']}), ('libc', {'earlier': ['NEW']}),
-            ('libc', {'side': 'OLD', 'clean': 2}), ('libc', {'note': True}),
-            ('use', {'earlier': ['NEW']}), ('ctype', {'earlier': ['NEW']})])
+        found, kept = self.run_kept(self.made(RHEL9, 'old', with_parts()),
+                                    self.made(RHEL10, 'new', AS_FIRST))
+        self.assertEqual(kinds_of(found), ['control', 'money', 'libc', 'libc',
+                                           'libc', 'use', 'ctype'])
+        self.earlier(kept, 'new')
+        self.assertEqual(step11_check(kept, 'postgres_libc')['old'],
+                         libc_clean())
 
     def test_two_files_of_this_format(self):
-        old = self.made(RHEL9, 'old', with_parts())
-        new = self.made(RHEL10, 'new', with_parts())
-        self.assertEqual(self.checks(old, new), self.HELD + [
-            ('money', {'same': len(self.common(RHEL9, RHEL10))}),
-            ('libc', {'side': 'OLD', 'clean': 2}),
-            ('libc', {'side': 'NEW', 'clean': 2}), ('libc', {'note': True}),
-            USE_FEW] + CTYPE_FEW)
+        found, kept = self.run_kept(self.made(RHEL9, 'old', with_parts()),
+                                    self.made(RHEL10, 'new', with_parts()))
+        self.assertEqual(kinds_of(found), kinds_of(
+            self.HELD + [('money', {})] + [('libc', {})] * 3 + [USE_FEW]
+            + CTYPE_FEW))
+        self.assertEqual(step11_check(kept, 'control'), control_held())
+        self.assertEqual(step11_check(kept, 'money'), money_same(
+            len(self.common(RHEL9, RHEL10))))
+        self.assertEqual(step11_check(kept, 'postgres_libc'), {
+            'old': libc_clean(), 'new': libc_clean(), 'note': True})
+        use_few(self, kept)
+        ctype_few(self, kept)
 
     def test_two_files_of_the_second_format(self):
         """Written by step 2's version: money and the processes checked,
         how PostgreSQL uses each locale NOT checked, on both sides."""
-        old = self.made(RHEL9, 'old', with_parts(form='locale_order/2'))
-        new = self.made(RHEL10, 'new', with_parts(form='locale_order/2'))
-        self.assertEqual(self.checks(old, new), self.HELD + [
-            ('money', {'same': len(self.common(RHEL9, RHEL10))}),
-            ('libc', {'side': 'OLD', 'clean': 2}),
-            ('libc', {'side': 'NEW', 'clean': 2}), ('libc', {'note': True}),
-            ('use', {'earlier': ['OLD', 'NEW']}),
-            ('ctype', {'earlier': ['OLD', 'NEW']})])
+        found, kept = self.run_kept(
+            self.made(RHEL9, 'old', with_parts(form='locale_order/2')),
+            self.made(RHEL10, 'new', with_parts(form='locale_order/2')))
+        self.assertEqual(kinds_of(found), ['control', 'money', 'libc', 'libc',
+                                           'libc', 'use', 'ctype'])
+        self.assertEqual(step11_check(kept, 'control'), control_held())
+        self.assertEqual(step11_check(kept, 'money'), money_same(
+            len(self.common(RHEL9, RHEL10))))
+        self.assertEqual(step11_check(kept, 'postgres_libc'), {
+            'old': libc_clean(), 'new': libc_clean(), 'note': True})
+        for kind in ('use_earlier_format', 'ctype_earlier_format'):
+            self.assertEqual(step11_warning(kept, kind), {'side': 'both'})
 
     def test_the_second_format_beside_this_one(self):
-        old = self.made(RHEL9, 'old', with_parts(form='locale_order/2'))
-        new = self.made(RHEL10, 'new', with_parts())
-        self.assertEqual(self.checks(old, new)[-2:], [
-            ('use', {'earlier': ['OLD']}), ('ctype', {'earlier': ['OLD']})])
+        found, kept = self.run_kept(
+            self.made(RHEL9, 'old', with_parts(form='locale_order/2')),
+            self.made(RHEL10, 'new', with_parts()))
+        self.assertEqual(kinds_of(found)[-2:], ['use', 'ctype'])
+        for kind in ('use_earlier_format', 'ctype_earlier_format'):
+            self.assertEqual(step11_warning(kept, kind), {'side': 'old'})
 
     def test_the_corpus_digest_did_not_move_with_the_format(self):
         """The recorded measurements' corpus digest is still this script's
@@ -10187,96 +10398,127 @@ class ControlLocale(Checks):
         return lambda d: d['locales'][side].update(partly=1)
 
     def control(self, old, new):
-        """Every line the run says about the control, none left out."""
-        return [d for kind, d in self.checks(old, new) if kind == 'control']
+        """What the run wrote of the control (control_data), each side's
+        C and POSIX."""
+        return self.run_kept(old, new)[1]['data']['checks']['control']
 
     def test_failed_on_the_new_machine(self):
         new = self.made(RHEL10, 'new', self.without('C'))
-        self.assertEqual(self.control(self.made(RHEL9, 'old'), new),
-                         [{'failed': 'NEW', 'names': ['C']}])
+        want = control_held()
+        want['new']['C'] = {'state': 'not byte order'}
+        self.assertEqual(self.control(self.made(RHEL9, 'old'), new), want)
 
     def test_failed_on_the_old_machine(self):
         old = self.made(RHEL9, 'old', lambda d: d['locales']['POSIX'].update(
             probes='61.62> none ?'))
-        self.assertEqual(self.control(old, self.made(RHEL10, 'new')),
-                         [{'failed': 'OLD', 'names': ['POSIX']}])
+        want = control_held()
+        want['old']['POSIX'] = {'state': 'not byte order'}
+        self.assertEqual(self.control(old, self.made(RHEL10, 'new')), want)
 
     def test_both_failed_on_one_machine(self):
         new = self.made(RHEL10, 'new', self.without('C'), self.without('POSIX'))
-        self.assertEqual(self.control(self.made(RHEL9, 'old'), new),
-                         [{'failed': 'NEW', 'names': ['C', 'POSIX']}])
+        want = control_held()
+        want['new'] = {'C': {'state': 'not byte order'},
+                       'POSIX': {'state': 'not byte order'}}
+        self.assertEqual(self.control(self.made(RHEL9, 'old'), new), want)
 
     def test_failed_on_both_machines(self):
+        """One `!!` a machine, each naming its own side."""
         old = self.made(RHEL9, 'old', self.without('POSIX'))
         new = self.made(RHEL10, 'new', self.without('C'))
-        self.assertEqual(self.control(old, new), [
-            {'failed': 'OLD', 'names': ['POSIX']},
-            {'failed': 'NEW', 'names': ['C']}])
+        found, kept = self.run_kept(old, new)
+        want = control_held()
+        want['old']['POSIX'] = want['new']['C'] = {'state': 'not byte order'}
+        self.assertEqual(step11_check(kept, 'control'), want)
+        self.assertEqual(step11_warnings(kept, 'control_failed'), [
+            {'side': 'old', 'names': ['POSIX']},
+            {'side': 'new', 'names': ['C']}])
 
     def test_not_checked_without_C_and_POSIX(self):
         def gone(d):
             del d['locales']['C'], d['locales']['POSIX']
             d['locales_listed'] -= 2
         new = self.made(RHEL10, 'new', gone)
-        self.assertEqual(self.control(self.made(RHEL9, 'old'), new), [{'unknown': [
-            'C is not in the NEW file', 'POSIX is not in the NEW file']}])
+        want = control_held()
+        want['new'] = {'C': {'state': 'not in the file'},
+                       'POSIX': {'state': 'not in the file'}}
+        self.assertEqual(self.control(self.made(RHEL9, 'old'), new), want)
 
     def test_not_checked_where_C_was_not_measured(self):
         old = self.made(RHEL9, 'old', lambda d: d['locales'].update(
             C={'error': 'measuring failed: x', 'codeset': 'ANSI_X3.4-1968'}))
-        self.assertEqual(self.control(old, self.made(RHEL10, 'new')), [{'unknown': [
-            'C could not be measured on the OLD machine (measuring failed: x)']}])
+        want = control_held()
+        want['old']['C'] = {'state': 'not measured',
+                            'error': 'measuring failed: x'}
+        self.assertEqual(self.control(old, self.made(RHEL10, 'new')), want)
 
 
 class DecimalsOfMoney(Checks):
     """What a stored money value means is frac_digits of the session's
     lc_monetary, as cash.c reads it: outside 0 to 10 it keeps 2. A change
     is named with both numbers, a locale that could not be read is NOT
-    checked, and none of either is said with the count of locales read."""
+    checked, and none of either is said with the count of locales read.
+    What a comparison answers is read from the run's data (money_data);
+    the order of its lines from its report."""
 
     def pair(self, old_money=None, new_money=None):
         return (self.made(RHEL9, 'old', with_parts(money=old_money)),
                 self.made(RHEL10, 'new', with_parts(money=new_money)))
 
     def money(self, *pair):
-        return [d for kind, d in self.checks(*pair) if kind == 'money']
+        return self.run_kept(*pair)[1]['data']['checks']['money']
 
     def test_the_same_everywhere(self):
         self.assertEqual(self.money(*self.pair()),
-                         [{'same': len(self.common(RHEL9, RHEL10))}])
+                         money_same(len(self.common(RHEL9, RHEL10))))
 
     def test_two_locales_change(self):
         self.assertEqual(
             self.money(*self.pair({'ja_JP.utf8': 0}, {'de_DE.utf8': 3})),
-            [{'changed': {'de_DE.utf8': (2, 3), 'ja_JP.utf8': (0, 2)}}])
+            dict(money_same(len(self.common(RHEL9, RHEL10))), changed=[
+                {'name': 'de_DE.utf8', 'old': 2, 'new': 3},
+                {'name': 'ja_JP.utf8', 'old': 0, 'new': 2}]))
 
     def test_what_cash_c_reads_alike_is_alike(self):
         names = sorted(self.common(RHEL9, RHEL10))[:6]
         old = dict(zip(names, (127, 11, -1, -128, 10, 0)))
         new = dict(zip(names, (2, 2, 2, 127, 11, -1)))
-        self.assertEqual(self.money(*self.pair(old, new)), [
-            {'changed': {names[4]: (10, 2), names[5]: (0, 2)}}])
+        self.assertEqual(
+            self.money(*self.pair(old, new)),
+            dict(money_same(len(self.common(RHEL9, RHEL10))), changed=[
+                {'name': names[4], 'old': 10, 'new': 2},
+                {'name': names[5], 'old': 0, 'new': 2}]))
 
     def test_two_locales_not_read(self):
+        """Their line stands above the count of the others (the report's
+        order); each is named with its side and reason (the data)."""
         names = sorted(self.common(RHEL9, RHEL10))[:2]
+        pair = self.pair({names[0]: 'cannot be selected: x'},
+                         {names[1]: 'cannot be selected: y'})
+        found, kept = self.run_kept(*pair)
+        self.assertEqual([list(d) for kind, d in found if kind == 'money'],
+                         [['unknown'], ['same']])
         self.assertEqual(
-            self.money(*self.pair({names[0]: 'cannot be selected: x'},
-                                  {names[1]: 'cannot be selected: y'})),
-            [{'unknown': {names[0]: {'old': 'cannot be selected: x'},
-                          names[1]: {'new': 'cannot be selected: y'}}},
-             {'same': len(self.common(RHEL9, RHEL10)) - 2}])
+            step11_check(kept, 'money'),
+            dict(money_same(len(self.common(RHEL9, RHEL10)) - 2),
+                 not_checked=[{'name': names[0], 'side': 'old',
+                               'why': 'cannot be selected: x'},
+                              {'name': names[1], 'side': 'new',
+                               'why': 'cannot be selected: y'}]))
 
     def test_one_locale_not_read_on_either_machine(self):
-        """Named once, and counted once out of those read on both: the
-        data hold it once a machine (report_data's reader counts it once
-        against the counts)."""
+        """Counted once out of those read on both, and held once a
+        machine (report_data's reader counts it once against the
+        counts)."""
         name = sorted(self.common(RHEL9, RHEL10))[0]
         self.assertEqual(
             self.money(*self.pair({name: 'cannot be selected: x'},
                                   {name: 'cannot be selected: y'})),
-            [{'unknown': {name: {'old': 'cannot be selected: x',
-                                 'new': 'cannot be selected: y'}}},
-             {'same': len(self.common(RHEL9, RHEL10)) - 1}])
+            dict(money_same(len(self.common(RHEL9, RHEL10)) - 1),
+                 not_checked=[{'name': name, 'side': 'old',
+                               'why': 'cannot be selected: x'},
+                              {'name': name, 'side': 'new',
+                               'why': 'cannot be selected: y'}]))
 
     def test_the_scale_cash_c_keeps(self):
         self.assertEqual([m.money_scale(v) for v in (-128, -1, 0, 1, 10, 11, 127)],
@@ -10310,134 +10552,137 @@ class DecimalsOfMoney(Checks):
 class PostgresProcessesCompared(Checks):
     """Each machine's PostgreSQL processes against its glibc on disk, said
     for each side: those still on a replaced glibc, those not read, and the
-    reason any could not be. What it does not look at is said beside it."""
+    reason any could not be. What it does not look at is said beside it.
+    Each answer is read from the run's data (libc_data); where a line
+    stands, from its report."""
 
-    def libc(self, old=None, new=None):
+    def found(self, old=None, new=None):
         old = self.made(RHEL9, 'old', with_parts(libc=old))
         new = self.made(RHEL10, 'new', with_parts(libc=new))
-        return [d for kind, d in self.checks(old, new) if kind == 'libc']
+        return self.run_kept(old, new)
+
+    def libc(self, old=None, new=None):
+        """What the run wrote of each machine's processes."""
+        return self.found(old, new)[1]['data']['checks']['postgres_libc']
 
     def test_stale_on_the_new_unread_on_the_old(self):
         self.assertEqual(self.libc(
             old={'unreadable': 1},
-            new={'stale': [[7, '/usr/lib64/libc.so.6 (deleted)']]}), [
-            {'side': 'OLD', 'why': '1 of 2 process(es) named postgres or '
-                                   'postmaster could not be read'},
-            {'side': 'NEW', 'stale': 1}, {'note': True}])
+            new={'stale': [[7, '/usr/lib64/libc.so.6 (deleted)']]}), {
+            'old': libc_flagged(named=[libc_named('could not be read')]),
+            'new': libc_flagged(stale=1), 'note': True})
 
     def test_stale_on_the_old_unread_on_the_new_order(self):
         """The order the three outputs give them: above first."""
-        self.assertEqual(self.libc(old={'stale': [[7, 'a (deleted)']]},
-                                   new={'unnamed': 3})[:2], [
-            {'side': 'OLD', 'stale': 1},
-            {'side': 'NEW', 'why': 'the name of 3 other process(es) could not '
-                                   'be read'}])
+        found, kept = self.found(old={'stale': [[7, 'a (deleted)']]},
+                                 new={'unnamed': 3})
+        self.assertEqual([(d.get('side'), list(d)) for kind, d in found
+                          if kind == 'libc'][:2],
+                         [('OLD', ['side', 'stale']),
+                          ('NEW', ['side', 'why'])])
 
     def test_stale_on_the_old_unread_on_the_new(self):
         self.assertEqual(self.libc(
             old={'stale': [[7, 'a (deleted)'], [8, 'b (deleted)']]},
-            new={'unnamed': 3}), [
-            {'side': 'OLD', 'stale': 2},
-            {'side': 'NEW', 'why': 'the name of 3 other process(es) could not '
-                                   'be read'}, {'note': True}])
+            new={'unnamed': 3}), {
+            'old': libc_flagged(stale=2), 'new': libc_flagged(unnamed=3),
+            'note': True})
 
     def test_stale_and_hidden_on_one_machine(self):
+        why = ('/proc is mounted with hidepid=2, which hides other users\' '
+               'processes')
         self.assertEqual(self.libc(new={
-            'stale': [[7, 'x (deleted)']],
-            'not_checked': '/proc is mounted with hidepid=2, which hides other '
-                           'users\' processes'}), [
-            {'side': 'OLD', 'clean': 2}, {'side': 'NEW', 'stale': 1},
-            {'side': 'NEW', 'why': '/proc is mounted with hidepid=2, which '
-                                   'hides other users\' processes'},
-            {'note': True}])
+            'stale': [[7, 'x (deleted)']], 'not_checked': why}), {
+            'old': libc_clean(),
+            'new': libc_flagged(stale=1, machine=[why]), 'note': True})
 
     def test_none_found(self):
         """No PostgreSQL seen says nothing was checked, with !!: it may run
         in a container, or under another name, or not yet."""
-        self.assertEqual(self.libc(old={'processes': 0}), [
-            {'side': 'OLD', 'none': True}, {'side': 'NEW', 'clean': 2},
-            {'note': True}])
+        self.assertEqual(self.libc(old={'processes': 0}), {
+            'old': libc_none(), 'new': libc_clean(), 'note': True})
 
     def test_another_c_library_on_both(self):
         """Another C library on either side voids the comparison and stands
         above the list; the NEW side still on the replaced glibc does not."""
-        self.assertEqual(self.libc(
+        found, kept = self.found(
             old={'other': [[7, '/x/libc.so.6']]},
             new={'other': [[7, '/x/libc.so.6'], [8, '/y/libc.so.6']],
                  'stale': [[9, '/usr/lib64/libc.so.6 (deleted)']],
-                 'processes': 3}), [
-            {'side': 'OLD', 'other': 1}, {'side': 'NEW', 'other': 2},
-            {'side': 'NEW', 'stale': 1}, {'note': True}])
+                 'processes': 3})
+        self.assertEqual(step11_check(kept, 'postgres_libc'), {
+            'old': libc_flagged(other=1),
+            'new': libc_flagged(other=2, stale=1), 'note': True})
+        self.assertEqual([(d.get('side'), list(d)) for kind, d in found
+                          if kind == 'libc'],
+                         [('OLD', ['side', 'other']),
+                          ('NEW', ['side', 'other']),
+                          ('NEW', ['side', 'stale']), (None, ['note'])])
 
     def where(self, old=None, new=None):
-        old = self.made(RHEL9, 'old', with_parts(libc=old))
-        new = self.made(RHEL10, 'new', with_parts(libc=new))
-        return self.checks(old, new)
+        """The lines in the report's order, by kind and side, and the
+        processes as the run wrote them."""
+        found, kept = self.found(old, new)
+        return (kinds_and_sides(found),
+                step11_check(kept, 'postgres_libc'))
 
     def test_the_old_side_on_the_replaced_glibc_stands_above(self):
-        same = ('money', {'same': len(self.common(RHEL9, RHEL10))})
-        self.assertEqual(self.where(old={'stale': [[7, 'x (deleted)']]}), [
-            ('control', {'held': True}), ('libc', {'side': 'OLD', 'stale': 1}),
-            same, ('libc', {'side': 'NEW', 'clean': 2}), ('libc', {'note': True}),
-            USE_FEW] + CTYPE_FEW)
+        self.assertEqual(self.where(old={'stale': [[7, 'x (deleted)']]}), (
+            [('control', None), ('libc', 'OLD'), ('money', None),
+             ('libc', 'NEW'), ('libc', None), ('use', None)] + CTYPE_ORDER,
+            {'old': libc_flagged(stale=1), 'new': libc_clean(),
+             'note': True}))
 
     def test_the_new_side_on_the_replaced_glibc_stands_below(self):
-        same = ('money', {'same': len(self.common(RHEL9, RHEL10))})
-        self.assertEqual(self.where(new={'stale': [[7, 'x (deleted)']]}), [
-            ('control', {'held': True}), same,
-            ('libc', {'side': 'OLD', 'clean': 2}),
-            ('libc', {'side': 'NEW', 'stale': 1}), ('libc', {'note': True}),
-            USE_FEW] + CTYPE_FEW)
+        self.assertEqual(self.where(new={'stale': [[7, 'x (deleted)']]}), (
+            [('control', None), ('money', None), ('libc', 'OLD'),
+             ('libc', 'NEW'), ('libc', None), ('use', None)] + CTYPE_ORDER,
+            {'old': libc_clean(), 'new': libc_flagged(stale=1),
+             'note': True}))
 
     def test_replaced_while_measured_stands_above(self):
-        same = ('money', {'same': len(self.common(RHEL9, RHEL10))})
-        self.assertEqual(self.where(new={'replaced': True}), [
-            ('control', {'held': True}),
-            ('libc', {'side': 'NEW', 'replaced': True}), same,
-            ('libc', {'side': 'OLD', 'clean': 2}), ('libc', {'note': True}),
-            USE_FEW] + CTYPE_FEW)
+        self.assertEqual(self.where(new={'replaced': True}), (
+            [('control', None), ('libc', 'NEW'), ('money', None),
+             ('libc', 'OLD'), ('libc', None), ('use', None)] + CTYPE_ORDER,
+            {'old': libc_clean(), 'new': libc_flagged(replaced=True),
+             'note': True}))
 
     def test_no_c_library_is_not_known(self):
-        self.assertEqual(self.libc(new={'no_libc': 1}), [
-            {'side': 'OLD', 'clean': 2},
-            {'side': 'NEW', 'why': '1 of 2 process(es) named postgres or '
-                                   'postmaster show no C library'},
-            {'note': True}])
+        self.assertEqual(self.libc(new={'no_libc': 1}), {
+            'old': libc_clean(),
+            'new': libc_flagged(named=[libc_named('show no C library')]),
+            'note': True})
 
-    # The cases no other run of the suite reaches, each held to its data
+    # The cases no other run of the suite reaches, each held to its text
     # (_harness.step11_checks_held) and read by report_data's reader on
     # the way.
 
     def test_the_old_machine_not_checked_as_a_whole(self):
         why = '/proc could not be read (Permission denied)'
-        self.assertEqual(self.libc(old={'not_checked': why}), [
-            {'side': 'OLD', 'why': why}, {'side': 'NEW', 'clean': 2},
-            {'note': True}])
+        self.assertEqual(self.libc(old={'not_checked': why}), {
+            'old': libc_flagged(machine=[why]), 'new': libc_clean(),
+            'note': True})
 
     def test_replaced_on_the_old_machine(self):
-        self.assertEqual(self.libc(old={'replaced': True}), [
-            {'side': 'OLD', 'replaced': True}, {'side': 'NEW', 'clean': 2},
-            {'note': True}])
+        self.assertEqual(self.libc(old={'replaced': True}), {
+            'old': libc_flagged(replaced=True), 'new': libc_clean(),
+            'note': True})
 
     def test_none_found_on_the_new_machine(self):
-        self.assertEqual(self.libc(new={'processes': 0}), [
-            {'side': 'OLD', 'clean': 2}, {'side': 'NEW', 'none': True},
-            {'note': True}])
+        self.assertEqual(self.libc(new={'processes': 0}), {
+            'old': libc_clean(), 'new': libc_none(), 'note': True})
 
     def test_names_unread_on_the_old_machine(self):
-        self.assertEqual(self.libc(old={'unnamed': 2}), [
-            {'side': 'OLD', 'why': 'the name of 2 other process(es) could '
-                                   'not be read'},
-            {'side': 'NEW', 'clean': 2}, {'note': True}])
+        self.assertEqual(self.libc(old={'unnamed': 2}), {
+            'old': libc_flagged(unnamed=2), 'new': libc_clean(),
+            'note': True})
 
     def test_both_reasons_of_the_processes_named(self):
-        self.assertEqual(self.libc(new={'unreadable': 1, 'no_libc': 1}), [
-            {'side': 'OLD', 'clean': 2},
-            {'side': 'NEW', 'why': '1 of 2 process(es) named postgres or '
-                                   'postmaster could not be read; 1 of 2 '
-                                   'process(es) named postgres or postmaster '
-                                   'show no C library'},
-            {'note': True}])
+        self.assertEqual(self.libc(new={'unreadable': 1, 'no_libc': 1}), {
+            'old': libc_clean(),
+            'new': libc_flagged(named=[libc_named('could not be read'),
+                                       libc_named('show no C library')]),
+            'note': True})
 
 
 class PostgresProcessesRead(unittest.TestCase):
@@ -14630,8 +14875,10 @@ class ConverterRead(Checks):
         converter part says, a pair with one names the same checks as a
         pair of two files of this format, but for what only the part
         measures, the bytes a converter lacks and what an EUC database
-        hands glibc's character rules."""
-        pairs = []
+        hands glibc's character rules; for the conversion back, which that
+        format did not measure either; and for why the sort tables were
+        not compared. Read from each run's data."""
+        kepts = []
         for form in ('locale_order/4', m.FORMAT):
             data = json.loads(first_format_text(RHEL8, self.texts[RHEL8]))
             with_parts(form=form, use=measured_use(8))(data)
@@ -14639,54 +14886,93 @@ class ConverterRead(Checks):
             path = os.path.join(self.tmp, f'fourth-{form[-1]}.out')
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(json.dumps(data, sort_keys=True) + '\n')
-            pairs.append(self.checks(path, self.made(RHEL9, 'new', with_parts(
-                use=measured_use(9)))))
-        said = [{k: d.pop(k) for k in ('upper unknown', 'lacking', 'whole') if k in d}
-                for found in pairs for kind, d in found
-                if kind == 'bytes' and 'other encoding' in d]
-        self.assertEqual(said, [
-            {'upper unknown': {'on the old machine': {
-                'hy_AM.armscii8': 'ARMSCII-8', 'th_TH.tis620': 'TIS-620'}}},
-            {'lacking': {}, 'whole': {'ARMSCII-8': 'on the old machine',
-                                      'TIS-620': 'on the old machine'}}])
-        euc = [[found.pop(i) for i in reversed(range(len(found)))
-                if found[i][0] == 'ctype' and any(k.startswith('euc')
-                                                  for k in found[i][1])]
-               for found in pairs]
-        why = ('the OLD file was written by an earlier version of locale_order.py, '
-               "which did not measure glibc's converter")
+            kepts.append({})
+            self.checks(path, self.made(RHEL9, 'new', with_parts(
+                use=measured_use(9))), kept=kepts[-1])
+        before, now = kepts
+        # Which bytes each converter lacks, which only the part measures:
+        # not known on the old machine with the file before, the whole of
+        # both encodings converted there with this one.
+        said = [{k: v for k, v in
+                 step11_warning(kept, 'other_encoding').items()
+                 if k in ('unknown', 'errors', 'whole')} for kept in kepts]
+        self.assertEqual([[(u['side'], step11_named(u['groups']))
+                           for u in d['unknown']] for d in said],
+                         [[('old', {'hy_AM.armscii8': 'ARMSCII-8',
+                                    'th_TH.tis620': 'TIS-620'})], []])
+        self.assertEqual([(d['errors'], d['whole']) for d in said], [
+            ([], []),
+            ([], [{'side': 'old', 'encodings': ['ARMSCII-8', 'TIS-620']}])])
+        # What an EUC database hands the character rules: not checked on
+        # the old machine with the file before, compared for ASCII alone
+        # on the new one with this one.
         names = ('ja_JP', 'ja_JP.eucjp', 'ko_KR', 'ko_KR.euckr', 'zh_CN')
-        self.assertEqual(euc, [
-            [('ctype', {'euc unknown': {n: {'old machine': why} for n in names}})],
-            [('ctype', {'euc ascii': 'new', 'same': True,
-                        'names': {n: EUC_OF[n] for n in names}})]])
+        euc = {n: EUC_OF[n] for n in names}
+        self.assertEqual([[k for k in step11_warned(kept)
+                           if k.startswith('euc_')] for kept in kepts],
+                         [['euc_not_checked'], ['euc_ascii_same']])
+        [why] = step11_warning(before, 'euc_not_checked')['reasons']
+        self.assertEqual((why['why'], why['side'],
+                          step11_named(why['groups'])),
+                         (m.sentence('the OLD file was written by an earlier '
+                                     'version of locale_order.py, which did '
+                                     "not measure glibc's converter"),
+                          'old', euc))
+        same = step11_warning(now, 'euc_ascii_same')
+        self.assertEqual((same['side'], step11_named(same['groups'])),
+                         ('new', euc))
         # The old file tried one character of each EUC encoding: where the
         # pair of this format says the old machine converts, the other
         # says the rest of the text is not known there (16.18 c).
-        changed = [pairs[1].pop(i) for i, (kind, d) in enumerate(pairs[1])
-                   if kind == 'use' and 'changed' in d]
-        unsaid = [pairs[0].pop(i) for i, (kind, d) in enumerate(pairs[0])
-                  if kind == 'use' and d.get('why') == m.UNSAID]
-        self.assertEqual(changed, [('use', {'changed': {n: EUC_OF[n] for n in names}})])
-        self.assertEqual(unsaid, [('use', {'one side': 'new', 'why': m.UNSAID,
-                                           'names': {n: EUC_OF[n] for n in names}})])
+        self.assertFalse(step11_warns(before, 'use_error_new'))
+        self.assertEqual(step11_named(step11_warning(
+            now, 'use_error_new')['groups']), euc)
+        unsaid = [(x['side'], x['reason'], step11_named(x['groups']))
+                  for kept in kepts
+                  for x in step11_warnings(kept, 'use_error_one_side')
+                  if x['why'] == [m.UNSAID]]
+        self.assertEqual(unsaid, [('new', 'unknown', euc)])
         # Nor did it measure the conversion back, nor UTF-8 past one
         # character: every locale whose text it reads past ASCII is counted
         # in the line on that, de_DE.utf8 among them, never as converting;
         # th_TH.tis620 is not, as the line on another encoding says that
         # machine is not known there.
-        early = [pairs[0].pop(i) for i, (kind, d) in enumerate(pairs[0])
-                 if kind == 'use' and 'back earlier' in d]
-        self.assertEqual(early, [('use', {
-            'back earlier': ['OLD'], 'utf8': 1, 'counts': {
-                'EUC-JP': 2, 'EUC-KR': 2, 'GB2312': 1, 'UTF-8': 1}})])
-        self.assertEqual([d['converts'] for found in pairs for kind, d in found
-                          if kind == 'use' and 'converts' in d], [0, 1])
-        for kind, d in pairs[0]:
-            d.pop('converts', None)
-        for kind, d in pairs[1]:
-            d.pop('converts', None)
-        self.assertEqual(pairs[0], pairs[1])
+        self.assertFalse(step11_warns(now, 'use_back_not_checked'))
+        self.assertEqual(step11_warning(before, 'use_back_not_checked'), {
+            'side': 'old', 'utf8': 1, 'encodings': [
+                {'encoding': 'EUC-JP', 'count': 2},
+                {'encoding': 'EUC-KR', 'count': 2},
+                {'encoding': 'GB2312', 'count': 1},
+                {'encoding': 'UTF-8', 'count': 1}]})
+        self.assertEqual([step11_check(kept, 'postgres_use')['converts']
+                          for kept in kepts], [0, 1])
+        self.assertEqual(*tables_not_read(self, kepts, 'locale_order/4'))
+        # The rest is the same in both: every check but what the part
+        # measures and the conversion back, every `!!` but those read
+        # above, and the line on another encoding but which bytes each
+        # converter lacks.
+        drop = ('euc_not_checked', 'euc_ascii_same', 'use_error_new',
+                'use_back_not_checked', 'tables_not_compared')
+
+        def compared(kind, d):
+            if kind in drop or (kind == 'use_error_one_side'
+                                and d['why'] == [m.UNSAID]):
+                return None
+            if kind == 'other_encoding':
+                return {k: v for k, v in d.items()
+                        if k not in ('unknown', 'errors', 'whole')}
+            return d
+        out = {'ctype': ('euc',),
+               'postgres_use': ('converts', 'back_not_checked')}
+        # Aside, as measured: the line of the locale of UTF-8 the old file
+        # could not measure back (counted in use_back_not_checked above),
+        # and the rows of those whose converter the line on another
+        # encoding says is not known on the old machine.
+        unknown = {n for u in said[0]['unknown']
+                   for n in step11_named(u['groups'])}
+        self.assertEqual(*(two_formats_alike(
+            kept, compared, out, lines=back_unknown(before), rows=unknown)
+            for kept in kepts))
 
 
 # --- the conversion back to bytes, and UTF-8's converter --------------------
@@ -15253,22 +15539,33 @@ class BackRead(Checks):
         not measure (the conversion back, and UTF-8 past one character),
         where it counts every locale whose text the old machine reads past
         ASCII, those in a line of their own on the new machine's error
-        too, and none as converting."""
-        pairs = []
+        too, and none as converting. Why the sort tables were not
+        compared differs too. Read from each run's data."""
+        kepts = []
         for form in ('locale_order/5', m.FORMAT):
             old = self.made(RHEL8, f'old{form[-1]}', with_parts(form=form,
                                                                 use=measured_use(8)))
-            pairs.append(self.checks(old, self.made(RHEL9, 'new', with_parts(
-                use=measured_use(9)))))
-        early = [pairs[0].pop(i) for i, (kind, d) in enumerate(pairs[0])
-                 if kind == 'use' and 'back earlier' in d]
-        self.assertEqual(early, [('use', {
-            'back earlier': ['OLD'], 'utf8': 1, 'counts': {
-                'ARMSCII-8': 1, 'EUC-JP': 2, 'EUC-KR': 2, 'GB2312': 1, 'TIS-620': 1,
-                'UTF-8': 1}})])
-        self.assertEqual([d.pop('converts') for found in pairs for kind, d in found
-                          if kind == 'use' and 'converts' in d], [0, 1])
-        self.assertEqual(pairs[0], pairs[1])
+            kepts.append({})
+            self.checks(old, self.made(RHEL9, 'new', with_parts(
+                use=measured_use(9))), kept=kepts[-1])
+        before, now = kepts
+        self.assertFalse(step11_warns(now, 'use_back_not_checked'))
+        self.assertEqual(step11_warning(before, 'use_back_not_checked'), {
+            'side': 'old', 'utf8': 1, 'encodings': [
+                {'encoding': 'ARMSCII-8', 'count': 1},
+                {'encoding': 'EUC-JP', 'count': 2},
+                {'encoding': 'EUC-KR', 'count': 2},
+                {'encoding': 'GB2312', 'count': 1},
+                {'encoding': 'TIS-620', 'count': 1},
+                {'encoding': 'UTF-8', 'count': 1}]})
+        self.assertEqual([step11_check(kept, 'postgres_use')['converts']
+                          for kept in kepts], [0, 1])
+        self.assertEqual(*tables_not_read(self, kepts, 'locale_order/5'))
+        self.assertEqual(*(two_formats_alike(
+            kept, lambda kind, d: None if kind in (
+                'use_back_not_checked', 'tables_not_compared') else d,
+            {'postgres_use': ('converts', 'back_not_checked')},
+            lines=back_unknown(before)) for kept in kepts))
 
 
 # --- the one model of a database's text on a machine (16.19) ---------------
