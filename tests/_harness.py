@@ -704,6 +704,8 @@ def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
         env['PG_GLIBC_AUDIT_OUT'] = out_dir
     if env_extra:
         env.update(env_extra)
+    RUN_REPORTS.pop(os.path.realpath(env.get('PG_GLIBC_AUDIT_OUT',
+                                             DEFAULT_OUT_DIR)), None)
     p = subprocess.run([os.path.join(REPO_ROOT, 'audit.sh'), *args],
                        cwd=REPO_ROOT, env=env, capture_output=True)
     out = (p.stdout + p.stderr).decode('utf-8', 'replace')
@@ -720,47 +722,18 @@ MEASURED_RUN = "-- Measured order: each machine's own glibc"
 MEASURED_NOT_RUN = '-- Measured order: NOT RUN'
 
 
-def _summary_names(lines, end):
-    """The names printed one per line before a line starting with one of
-    END, and the rest; C.UTF-8 read back as glibc's file C."""
-    names = []
-    for at, line in enumerate(lines):
-        if line.startswith(end):
-            return names, lines[at:]
-        names.append('C' if line == 'C.UTF-8' else line)
-    raise AssertionError(f'no line starting with {end!r}: {lines!r}')
-
-
 def check_report(returncode, out, out_dir):
     """A run that printed its summary wrote report.<pair>.json, which
-    report_data.load reads whole, and whose facts are the ones the run
-    printed: step 2's names, compared and not, or that it compared
-    nothing; whether its character set check ran; the Removed rows and
-    where they come from; whether step 11 ran and whether its rules were
-    set beside; every `!!` block of the logs of steps 0, 1 and 2, one by
-    one, as a warning of the data file with the same text; the
-    summary's warnings block, those warnings once each; and step 11's
-    log against its warnings file, and that file against the report's
-    warnings of step 11 (check_step11_warnings); step 11's log, summary,
-    characters file and SQL files against its data file, and that file
-    against the report's step11.counts, step11.findings, step11.checks
-    and step11.sql (check_step11_counts); and what step 2 printed of its rules, as
-    Step2Report reads it, against the report's step2.rules, kept in
-    STEP2_RUNS for a test that cuts the step's text out of the run its own
-    way; and what it printed of its character set check and of its
-    transliterations against the report's step2.character_sets and
-    step2.transliteration (charmaps_held, translit_held); and what it
-    printed before and under 'What was compared' against the report's
-    compared (compared_held); and the summary page beside the data file,
-    report.<pair>.html, against the report (report_page_held). A run that
-    printed the summary and has no data file or no page fails here,
-    whatever its exit code. No run leaves a report.*.partial.
-    Called on the runs of run_wrapper (the one with check=False asserts
-    that this refuses it), _AuditOnBuilds and the two other runs that
-    reach the summary (test_wrapper, test_build_sources), with no run of
-    its own, until the text is turned off (branch 24 of the plan).
-    A run that stopped before the summary is not checked here beyond the
-    .partial."""
+    report_data.load reads whole, and the summary page beside it; what the
+    run printed before and under 'What was compared', in step 2's section,
+    in step 11's outputs, among the `!!` and in the summary is held to that
+    data, or, where audit.sh copies a file a step wrote, to that file. A run
+    that printed the summary and has no data file or no page fails here,
+    whatever its exit code; no run leaves a report.*.partial. Called on
+    every run of the suite that reaches the summary, with no run of its own,
+    until the text is turned off (branch 24 of the plan); a run that stopped
+    before the summary is not checked here beyond the .partial. The report
+    of a run that passes is kept for its tests (run_report)."""
     import glibc_locale_data
     import report_data
     names = os.listdir(out_dir) if os.path.isdir(out_dir) else []
@@ -780,40 +753,6 @@ def check_report(returncode, out, out_dir):
                              f'{path}; written: {reports}')
     r = report_data.load(path)
     s2 = r['step2']
-    # Step 2's list.
-    body = summary_block(out, LISTED)
-    listed = s2['listed']
-    if listed['state'] == 'not reported':
-        raise AssertionError(f'{path}: step 2 list {listed!r}, but audit.sh '
-                             'went on')
-    if listed['state'] == 'not compared':
-        if not body or not body[0].startswith('none -- nothing was '
-                                              'compared'):
-            raise AssertionError(f'{path}: step 2 compared nothing, summary '
-                                 f'says {body[:1]!r}')
-        total = None
-    else:
-        total = len(listed['compared']) + len(listed['not_compared'])
-    if total is None:
-        pass
-    elif total:
-        shown, rest = _summary_names(body, ('Listed because', '('))
-        if shown != listed['compared']:
-            raise AssertionError(f'summary lists {shown!r}, {path} '
-                                 f'{listed["compared"]!r}')
-        if listed['not_compared']:
-            if rest[:1] != ['Listed because step 2 could not compare them '
-                            '(the reason for each']:
-                raise AssertionError(f'no not-compared lines: {rest!r}')
-            shown, rest = _summary_names(rest[2:], ('(',))
-            if shown != listed['not_compared']:
-                raise AssertionError(f'summary does not compare {shown!r}, '
-                                     f'{path} {listed["not_compared"]!r}')
-        if not rest[0].startswith(f'({total} name(s); full list: '):
-            raise AssertionError(f'{total} names, summary says {rest[0]!r}')
-    elif not body or not body[0].startswith(
-            'none -- of what step 2 compared, nothing differs'):
-        raise AssertionError(f'{path}: no names, summary says {body[:1]!r}')
     # What step 2 printed of what it compared, and of its character set
     # check, against step2_rules_by_name as the data file holds it.
     rb = s2['rules_by_name']
@@ -875,45 +814,6 @@ def check_report(returncode, out, out_dir):
         raise AssertionError(f'{path}: step 2 machines={rb["machines"]}, '
                              f'run {r["run"]["route"]!r} with machines '
                              f'{r["run"]["machines"]["state"]!r}')
-    # Removed.
-    body = summary_block(out, REMOVED_HEADING)
-    removed = s2['removed']
-    first = ' '.join(body)
-    source = ('machine sources' if first.startswith("Each machine's locale")
-              else 'build packages' if first.startswith("Each build's locale")
-              else 'old side is a tag' if 'what your old distro adds' in first
-              else 'new side is a tag' if 'what your new distro adds' in first
-              else "tags, because of a machine's file"
-              if "A machine's file made both sides read their tags" in first
-              else 'tags' if 'cannot show what your distro adds' in first
-              else None)
-    if removed['state'] == 'not reported':
-        if 'NOT REPORTED -- step 2 wrote no removal list' not in first:
-            raise AssertionError(f'{path}: removed not reported, summary '
-                                 f'{body!r}')
-    else:
-        if source != removed['source']:
-            raise AssertionError(f'summary reads as {source!r}, {path} says '
-                                 f'{removed["source"]!r}: {body!r}')
-        rows = [f"{x['name']} (deleted)" if x['how'] == 'deleted' else
-                f"{x['name']} (renamed to {x['to']})"
-                for x in removed['rows']]
-        rows = ['C.UTF-8 ' + x[2:] if x.startswith('C ') else x
-                for x in rows]
-        heads = [i for i, x in enumerate(body) if x.startswith('Between the ')]
-        if len(heads) != 1:
-            raise AssertionError(f'Removed has {len(heads)} Between lines')
-        after = body[heads[0]:]
-        if rows:
-            if not after[0].endswith(':') or \
-                    after[1:1 + len(rows)] != rows or \
-                    not after[1 + len(rows)].startswith(
-                        f'({len(rows)} name(s); full list: '):
-                raise AssertionError(f'{path} removes {rows!r}, summary '
-                                     f'says {after!r}')
-        elif ': none -- ' not in after[0]:
-            raise AssertionError(f'{path} removes nothing, summary says '
-                                 f'{after!r}')
     # Step 11, and its rules beside step 2's.
     s11 = r['step11']['state']
     summary = out.split('AUDIT SUMMARY', 1)[-1].splitlines()
@@ -941,6 +841,8 @@ def check_report(returncode, out, out_dir):
     check_step11_counts(r, out_dir, path)
     compared_held(out, r, path)
     report_page_held(path, r)
+    printed_held(out, r, out_dir, path)
+    RUN_REPORTS[os.path.realpath(out_dir)] = r
 
 
 def page_unsettled(g):
@@ -7238,6 +7140,117 @@ def step11_kept(out_dir, slug):
             'verdicts': r['step11']['verdicts']}
 
 
+# The report check_report read for the last run in each output folder that
+# printed its summary, by the folder's real path. run_wrapper forgets a
+# folder's before each run there, so a run that stopped before its summary,
+# or was refused, in a folder used before leaves none: never the report of
+# another run.
+RUN_REPORTS = {}
+
+
+def run_report(out_dir):
+    """The report.<pair>.json of the last run in OUT_DIR, as check_report
+    read and held it; a run it did not hold fails here."""
+    r = RUN_REPORTS.get(os.path.realpath(out_dir))
+    if r is None:
+        raise AssertionError(f'{out_dir}: no run that check_report held '
+                             f'wrote its report here')
+    return r
+
+
+# The functions of glibc_locale_data.py whose `!!` each step prints:
+# audit.sh's step 0 runs its `machines`, step 1 its `sides` (compared_sides
+# and what it calls, the order check included), and step 2,
+# filter_lc_collate_changes.py, runs the order check again. Every `!!` of
+# filter_lc_collate_changes.py and of node_charmaps.py, which step 2 runs,
+# is step 2's.
+EARLY_FUNCTIONS = {
+    'machine_sides': ('step0',),
+    'compared_sides': ('step1',),
+    'report_tag_provenance': ('step1',),
+    'print_collation_version': ('step1',),
+    'report_machine_provenance': ('step1',),
+    'report_build_provenance': ('step1',),
+    'pair_check': ('step1', 'step2'),
+}
+_EARLY_KINDS = {}
+
+
+def early_kinds(step):
+    """The kinds of `!!` STEP ('step0', 'step1' or 'step2') can write,
+    read from the calls that print them, each in the function it is
+    written in: glibc_locale_data.py's warn() by EARLY_FUNCTIONS (a call
+    in a function it does not name raises), every warn(), _warn_block()
+    and _bang() of filter_lc_collate_changes.py and node_charmaps.py for
+    step 2. A kind that is not a literal raises, but the one _warn_block
+    hands on from its caller."""
+    if not _EARLY_KINDS:
+        import ast
+        found = {'step0': set(), 'step1': set(), 'step2': set()}
+        at = {'warn': 1, '_warn_block': 2, '_bang': 0}
+        for name in ('glibc_locale_data.py', 'filter_lc_collate_changes.py',
+                     'node_charmaps.py'):
+            with open(os.path.join(SCRIPTS_DIR, name), encoding='utf-8') as f:
+                tree = ast.parse(f.read())
+
+            class Calls(ast.NodeVisitor):
+                stack = []
+
+                def visit_FunctionDef(self, n):
+                    self.stack.append(n.name)
+                    self.generic_visit(n)
+                    self.stack.pop()
+
+                def visit_Call(self, n):
+                    fn = getattr(n.func, 'id', getattr(n.func, 'attr', ''))
+                    here = self.stack[-1] if self.stack else None
+                    if fn in at and (name != 'glibc_locale_data.py'
+                                     or fn == 'warn'):
+                        k = n.args[at[fn]] if len(n.args) > at[fn] else None
+                        if not isinstance(k, ast.Constant):
+                            if here != '_warn_block':
+                                raise AssertionError(
+                                    f'{name}:{n.lineno}: a `!!` whose kind '
+                                    f'is not a literal')
+                        else:
+                            steps = (EARLY_FUNCTIONS.get(here)
+                                     if name == 'glibc_locale_data.py'
+                                     else ('step2',))
+                            if steps is None:
+                                raise AssertionError(
+                                    f'{name}:{n.lineno}: a `!!` in {here}, '
+                                    f'which EARLY_FUNCTIONS gives no step')
+                            for st in steps:
+                                found[st].add(k.value)
+                    self.generic_visit(n)
+            Calls().visit(tree)
+        _EARLY_KINDS.update({k: sorted(v) for k, v in found.items()})
+    return _EARLY_KINDS[step]
+
+
+def early_warned(r, step):
+    """[(kind, data)] of STEP's `!!` in the report R, in the order printed;
+    [] where the step did not run (step 0 without the machines' files); a
+    step whose `!!` were not reported fails here."""
+    w = r['warnings'][step]
+    if w['state'] == 'not run':
+        return []
+    if w['state'] != 'reported':
+        raise AssertionError(f'the `!!` of {step} are {w["state"]!r}')
+    return [(i['kind'], i['data']) for i in w['items']]
+
+
+def early_warns(r, step, *kinds):
+    """Whether STEP gave a `!!` of any of KINDS; a kind STEP cannot write
+    (early_kinds) raises, so that asking for one as absent never passes
+    for a misspelt or misplaced kind."""
+    unknown = sorted(set(kinds) - set(early_kinds(step)))
+    if not kinds or unknown:
+        raise AssertionError(f'{step} writes no `!!` {unknown!r} (of '
+                             f'{kinds!r})')
+    return any(k in kinds for k, _ in early_warned(r, step))
+
+
 def bang_blocks(log):
     """The `!!` blocks of a step's log as audit.sh's warnings block reads
     them: a line opening with `!!` and the lines after it that open with
@@ -7320,6 +7333,1154 @@ def compared_held(out, r, path):
     want += g.collation_version_lines(c['collation_version'])
     if body != want:
         no('the block', body, want)
+
+
+# --- what check_report holds of the summary, the copies and the `!!` -------
+#
+# Each value the run prints, checked against its data in this file's own
+# words, never through the functions the tool prints with (compared_held
+# rebuilds 'What was compared' through those, so a slip inside one is the
+# same in both halves). Each value is checked in its block, and at its
+# line where the block's shape gives one: a whole line, an entry from
+# where its line opens to where the next one opens, or a block's last
+# sentence. A fixed sentence is left to the tests of the text's shape; a
+# variant is told by its own words.
+
+# What the summary's NOT RUN says of each item of step11.not_done.
+NOT_DONE_SAID = {
+    'how each machine sorts every locale':
+        "asked either machine's glibc how it sorts",
+    'the decimals of money': 'compare the decimals of money',
+    'which C library PostgreSQL runs on either machine':
+        'check which C library PostgreSQL runs on either machine',
+    'that each machine accepts every locale and converts its text':
+        'check that each machine accepts every locale and converts its text',
+    "what each machine's character rules (LC_CTYPE) answer":
+        "compare what each machine's character rules (LC_CTYPE) answer",
+}
+MEASURED_FOOTER_LINE = '     Full report: step 11 above.'
+
+
+def _collapsed(text):
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def _blankless(text):
+    return re.sub(r'\s', '', text)
+
+
+def _summary_body(out, heading, path):
+    """The lines under a summary heading, as printed, up to a blank line
+    or the next heading; the heading a whole line once."""
+    lines = out.split('AUDIT SUMMARY', 1)[-1].split('\n')
+    at = [i for i, x in enumerate(lines) if x == heading]
+    if len(at) != 1:
+        raise AssertionError(f'{path}: {heading!r} is a line {len(at)} '
+                             f'time(s)')
+    body = []
+    for x in lines[at[0] + 1:]:
+        if not x.strip() or x.startswith('--'):
+            return body
+        body.append(x)
+    raise AssertionError(f'{path}: {heading!r} never ends')
+
+
+def _held(path, what, got, want):
+    if got != want:
+        raise AssertionError(f'{path}: {what}: printed {got!r}, the data '
+                             f'{want!r}')
+
+
+def _shown_c(name):
+    return 'C.UTF-8' if name == 'C' else name
+
+
+def listed_held(out, r, out_dir, path):
+    """The summary's step 2 list against step2.listed and the run's own
+    facts (its word and route, whether the machines' files were given):
+    each value at its line."""
+    run, li = r['run'], r['step2']['listed']
+    lines = [x.strip() for x in _summary_body(out, LISTED, path)]
+    if run['machines']['state'] == 'given':
+        if run['route'] == 'builds':
+            pointer = ["This list is from each machine's own locale sources. "
+                       "What each", "machine's own glibc says is under "
+                       "'-- Measured order', below."]
+        else:
+            pointer = [f"This list is from the {run['route']}. What each "
+                       f"machine's own glibc says", "is under '-- Measured "
+                       "order', below."]
+        _held(path, 'the list\'s pointer', lines[-2:], pointer)
+        lines = lines[:-2]
+    if any(x.startswith('This list is from') for x in lines):
+        raise AssertionError(f'{path}: a pointer under step 2\'s list with '
+                             f'no machines\' files: {lines!r}')
+    if li['state'] == 'not reported':
+        raise AssertionError(f'{path}: step 2 list {li!r}, but audit.sh '
+                             f'went on')
+    if li['state'] == 'not compared':
+        _held(path, 'nothing compared', lines,
+              [f"none -- nothing was compared: the two {run['word']} are one "
+               f"commit or one", 'source tree (the warnings below say which, '
+               'and what that leaves)'])
+        return
+    names = li['compared'] + li['not_compared']
+    if not names:
+        _held(path, 'nothing differs', lines,
+              ['none -- of what step 2 compared, nothing differs; step 2, '
+               'above,', 'names what it did not compare'])
+        return
+    at = [i for i, x in enumerate(lines)
+          if x.startswith('(') and 'name(s); full list:' in x]
+    if len(at) != 1:
+        raise AssertionError(f'{path}: {len(at)} count lines under step 2\'s '
+                             f'list: {lines!r}')
+    listed = os.path.join(out_dir, f'step2_changed_collate.{_slug(path)}.txt')
+    _held(path, 'the list\'s count', lines[at[0]],
+          f'({len(names)} name(s); full list: {listed})')
+    head = lines[:at[0]]
+    k = len(li['compared'])
+    _held(path, 'the names compared', head[:k],
+          [_shown_c(n) for n in li['compared']])
+    if li['not_compared']:
+        if head[k:k + 1] != ['Listed because step 2 could not compare them '
+                             '(the reason for each']:
+            raise AssertionError(f'{path}: no not-compared lines: '
+                                 f'{head[k:]!r}')
+        _held(path, 'the names not compared', head[k + 2:],
+              [_shown_c(n) for n in li['not_compared']])
+    else:
+        _held(path, 'the names compared', head[k:], [])
+    _held(path, 'the lines on C.UTF-8',
+          "glibc's locale file C" in ' '.join(lines[at[0] + 1:]),
+          'C' in names)
+
+
+def _slug(path):
+    return os.path.basename(path)[len('report.'):-len('.json')]
+
+
+def removed_held(out, r, out_dir, path):
+    """The summary's Removed block against step2.removed and the run's own
+    facts: its source told by its own words, each other value at its
+    line."""
+    run, rem = r['run'], r['step2']['removed']
+    old, new = r['pair']['old'], r['pair']['new']
+    word = run['word']
+    lines = [x.strip() for x in _summary_body(out, REMOVED_HEADING, path)]
+    flat_ = _collapsed(' '.join(lines))
+    if rem['state'] == 'not reported':
+        if 'NOT REPORTED -- step 2 wrote no removal list' not in flat_:
+            raise AssertionError(f'{path}: removed not reported, summary '
+                                 f'{lines!r}')
+        return
+    cannot = (f'The {word} cannot show what your distro adds or drops: NOT '
+              f'CHECKED.')
+    sources = {
+        'machine sources':
+            "Each machine's locale files are its own locale sources as its "
+            "file holds them, checked against no package",
+        'build packages':
+            "Each build's locale files are the ones its glibc-locale-source "
+            "package installs, checked one by one",
+        'old side is a tag':
+            f"{old} is an upstream {run['old_class']}, so what your old "
+            f"distro adds to it is NOT CHECKED: a file only that distro "
+            f"ships, and {new} does not, is not listed.",
+        'new side is a tag':
+            f"{new} is an upstream {run['new_class']}, so what your new "
+            f"distro adds to it or drops is NOT CHECKED",
+        'tags': f"{cannot} Pass --old-node and --new-node, each machine's "
+                f"file, to check it.",
+        "tags, because of a machine's file":
+            f"{cannot} A machine's file made both sides read their tags"}
+    for source, said in sources.items():
+        _held(path, f'Removed says its source is {source!r}', said in flat_,
+              source == rem['source'])
+    rows = [f"{_shown_c(x['name'])} (deleted)" if x['how'] == 'deleted' else
+            f"{_shown_c(x['name'])} (renamed to {x['to']})"
+            for x in rem['rows']]
+    if rows:
+        at = [i for i, x in enumerate(lines) if x.startswith('Between the ')]
+        if len(at) != 1:
+            raise AssertionError(f'{path}: {len(at)} Between lines under '
+                                 f'Removed: {lines!r}')
+        listed = os.path.join(out_dir,
+                              f'step2_removed_locales.{_slug(path)}.txt')
+        _held(path, 'Removed\'s rows', lines[at[0]:],
+              [f'Between the {word}, gone at {new}:'] + rows
+              + [f'({len(rows)} name(s); full list: {listed})'])
+    else:
+        at = [i for i, x in enumerate(lines) if x.startswith('Between the ')]
+        if len(at) != 1:
+            raise AssertionError(f'{path}: {len(at)} Between lines under '
+                                 f'Removed: {lines!r}')
+        _held(path, 'Removed\'s none', lines[at[0]:],
+              [f'Between the {word}: none -- no locale file at {old}',
+               f'is gone at {new}'])
+
+
+def _rules_beside_lines(out_dir, slug):
+    """What audit.sh prints of step 2's rules beside step 11: the file
+    locale_order.py --rules-beside wrote, or, when it wrote none, NOT
+    REPORTED and that command's log."""
+    cross = os.path.join(out_dir, f'measured_order_rules.{slug}.txt')
+    if os.path.isfile(cross) and os.path.getsize(cross):
+        with open(cross, encoding='utf-8') as f:
+            return f.read().rstrip('\n').split('\n')
+    with open(os.path.join(out_dir, f'measured_order_rules.{slug}.log'),
+              encoding='utf-8') as f:
+        log = f.read().rstrip('\n').split('\n')
+    return ["     NOT REPORTED -- step 2's rules could not be set beside each",
+            '     locale of the old machine step 11 names:'] + [
+                '       ' + x for x in log]
+
+
+def measured_held(out, r, out_dir, path):
+    """The summary's measured order block: step 11's summary file and the
+    rules beside, as written; or, without step 11, each item of
+    step11.not_done said in its NOT RUN."""
+    s11 = r['step11']
+    if s11['state'] == 'not run':
+        body = _collapsed(' '.join(_summary_body(out, MEASURED_NOT_RUN,
+                                                 path)))
+        for item in s11['not_done']:
+            if NOT_DONE_SAID[item] not in body:
+                raise AssertionError(f'{path}: NOT RUN does not say '
+                                     f'{item!r}: {body!r}')
+        return
+    slug = _slug(path)
+    summ = os.path.join(out_dir, f'measured_order_summary.{slug}.txt')
+    if not os.path.isfile(summ):
+        raise AssertionError(f'{path}: step 11 {s11["state"]!r} and no '
+                             f'{summ}')
+    with open(summ, encoding='utf-8') as f:
+        want = f.read().rstrip('\n').split('\n')
+    _held(path, 'the measured order block',
+          _summary_body(out, MEASURED_RUN, path),
+          want + [MEASURED_FOOTER_LINE] + _rules_beside_lines(out_dir, slug))
+
+
+def copies_held(out, r, out_dir, path):
+    """What audit.sh copies into its output from a file a step wrote: step
+    11's section is its log, a blank line and the rules beside; the `!!`
+    printed above 'What was compared' are step 0's, as its data holds
+    them, in order."""
+    lines = out.split('\n')
+    at = [i for i, x in enumerate(lines)
+          if x.startswith('== STEP 11  MEASURED ORDER')]
+    if r['step11']['state'] == 'not run':
+        _held(path, 'step 11\'s banner', len(at), 0)
+    else:
+        if len(at) != 1:
+            raise AssertionError(f'{path}: step 11\'s banner {len(at)} times')
+        end = [j for j in range(at[0] + 2, len(lines))
+               if lines[j].startswith('== AUDIT SUMMARY')]
+        if not end:
+            raise AssertionError(f'{path}: nothing ends step 11\'s section')
+        slug = _slug(path)
+        with open(os.path.join(out_dir, f'measured_order.{slug}.log'),
+                  encoding='utf-8') as f:
+            log = f.read().rstrip('\n').split('\n')
+        _held(path, 'step 11\'s section', lines[at[0] + 2:end[0] - 2],
+              log + [''] + _rules_beside_lines(out_dir, slug))
+    w = r['warnings']['step0']
+    _held(path, 'the `!!` above \'What was compared\'',
+          text_bang_blocks(before_compared(out)),
+          [i['text'] for i in w['items']] if w['state'] == 'reported' else [])
+
+
+_ONE = {'tags': 'tag', 'builds': 'build', 'sides': 'side'}
+# A phrase that is the whole block, after its `!! `; one that ends it; and
+# the list of the block's entry lines (each at five blanks, continued at
+# seven), in order.
+WHOLE_BLOCK, ENDS_BLOCK, ENTRIES = 'whole', 'ends', 'entries'
+# The openings of the block's entry lines, in order, where each entry goes
+# on over lines of its own (code points).
+ENTRY_HEADS = 'entry heads'
+
+
+def _block_entries(text):
+    out = []
+    for x in text.split('\n')[1:]:
+        if re.match(r'     (?! )', x):
+            out.append(x.strip())
+        elif x.startswith('       ') and out:
+            out[-1] += ' ' + x.strip()
+    return [_collapsed(e) for e in out]
+
+
+def early_phrases(kind, d, r):
+    """[(how, phrase, whether the block holds it)] for a `!!` of step 0, 1
+    or 2: what its data, or the run's own facts (its route and word,
+    whether step 11 ran, the machines' charmaps), decide in its words;
+    how says where the block holds it: None anywhere, else WHOLE_BLOCK,
+    ENDS_BLOCK, ENTRIES or ENTRY_HEADS (their comment). A kind whose data
+    holds only names and reasons, which data_in_text holds, has none."""
+    run = r['run']
+    step11 = r['step11']['state'] != 'not run'
+    machines = run['machines']['state'] == 'given'
+    out = []
+    if kind == 'sides_read_as_tags':
+        refs, cl = d['refs'], d['classes']
+        one = len(refs) == 1
+        if len(set(cl)) == 1:
+            what = (f'it is an upstream {cl[0]}' if one
+                    else f'they are upstream {cl[0]}s')
+            read = f'that {cl[0]} holds' if one else f'the {cl[0]}s hold'
+        else:
+            what = (f'{refs[0]} is an upstream {cl[0]} and {refs[1]} an '
+                    f'upstream {cl[1]}')
+            read = 'they hold'
+        runs = 'that machine runs' if one else 'the machines run'
+        sides = 'that side' if one else 'each side'
+        out += [(None, f"Not checked for {' and '.join(refs)}: {what}, "
+                       f"which hold{'s' if one else ''} none", True),
+                (None, f'Step 2 reads only what {read}.', True),
+                (None, f"If {runs} RHEL 8, 9 or 10, name {sides} as its "
+                       f"build instead", d['ask'] == 'build'),
+                (None, 'as its build instead', d['ask'] == 'build')]
+    elif kind == 'machine_falls_back_to_tags':
+        said = '; and '.join(
+            f"the {u['side']} machine's file names {u['build']}, which this "
+            f"run cannot read: {u['why']}" for u in d['unread'])
+        out.append((WHOLE_BLOCK, f"{said[0].upper()}{said[1:]}. So step 2 "
+                    f"reads the tags {d['tags'][0]} and {d['tags'][1]}, which "
+                    f"hold neither build's patches.", True))
+    elif kind == 'same_tree_machines':
+        # Whether both files hold charmaps, from what 'What was compared'
+        # says of each machine, not the flag the sentence was chosen by.
+        ms = r['compared']['machines']
+        cm = bool(ms) and all(m['charmaps']['state'] != 'none' for m in ms)
+        out += [(None, 'hold the same locale sources and charmaps', cm),
+                (None, 'their character sets were not compared', not cm)]
+    elif kind in ('same_commit', 'same_tree'):
+        if run['route'] == 'tags':
+            on = 'the tags' if run['word'] == 'tags' else 'upstream commits'
+            out.append((None, f'{on[0].upper()}{on[1:]} say nothing about an '
+                              f'intra-major upgrade' if step11 else
+                              f'A run on {on} says nothing about an '
+                              f'intra-major upgrade', True))
+            if kind == 'same_commit':
+                out.append((None, 'it would compare upstream source against '
+                                  'itself.', True))
+        else:
+            if machines:
+                cm = bool(r['compared']['machines']) and all(
+                    m['charmaps']['state'] != 'none'
+                    for m in r['compared']['machines'])
+                out += [(None, 'hold the same locale sources and charmaps',
+                         cm),
+                        (None, 'their character sets were not compared',
+                         not cm)]
+            else:
+                out.append((None, f"The two {run['route']} hold the same "
+                                  f"locale sources", True))
+            if kind == 'same_commit':
+                out.append((None, 'it would compare that commit against '
+                                  'itself.', True))
+    elif kind == 'direction_undetermined':
+        out += [(None, f"could not be established: {d['detail']}.", True),
+                (ENDS_BLOCK, f"Confirm which {_ONE[run['word']]} is the "
+                             f"older one.", True)]
+    elif kind in ('c_utf8_no_source', 'c_utf8_differs'):
+        if kind == 'c_utf8_no_source':
+            s = d['sides']
+            out.append((None, f"{' and '.join(s)} "
+                              f"{'holds' if len(s) == 1 else 'hold'} no "
+                              f"localedata/locales/C", True))
+        out += [(None, "step 11 measures how each machine's glibc sorts "
+                       "every locale its locale -a lists, and "
+                       "sql/c_utf8_probe.sql", step11),
+                (None, 'C.UTF-8; sql/c_utf8_probe.sql, run on both machines, '
+                       'compares its order', not step11)]
+    elif kind == 'added_not_at_old':
+        out += [(None, f"Not compared, no file at {d['at']} "
+                       f"({len(d['locales'])}).", True),
+                (None, f"an upstream {d['named']} cannot establish that",
+                 True)]
+    elif kind == 'added_rules_unknown':
+        out += [(None, f"not at {d['old']} ({len(d['locales'])}), for the "
+                       f"reason on each line:", True),
+                (ENTRIES, [f"{x['name']}: {x['why']}" for x in d['locales']],
+                 True)]
+    elif kind == 'names_untraced':
+        out += [(None, f"{len(d['names'])} locale name(s) measured on "
+                       f"{d['machine']} could not be traced", True),
+                (ENTRIES, [f"{x['name']}: {x['why']}" for x in d['names']],
+                 True)]
+    elif kind == 'charmap_builds_unsettled':
+        out += [(None, f"{len(d['builds'])} locale build(s) could not be "
+                       f"compared", True),
+                (ENTRIES, [f"{x['build']} ({x['charmap']}): {x['why']}"
+                           for x in d['builds']], True)]
+    elif kind == 'translit_unsettled':
+        out += [(None, f"{len(d['builds'])} locale build(s) could not be "
+                       f"compared for the collating elements", True),
+                (ENTRIES, [f"{x['build']} ({x['charmap']}): {x['why']}"
+                           for x in d['builds']], True)]
+    elif kind == 'charmap_search_not_run':
+        out.append((ENTRIES, [f"{x['charmap']}: {x['why']}"
+                              for x in d['charmaps']], True))
+    elif kind == 'rules_not_compared':
+        n = sum(len(x['names']) for x in d['groups'])
+        out += [(None, f"Not compared, so listed in the summary ({n}):",
+                 True),
+                (ENTRIES, [f"{', '.join(x['names'])}: {x['why']}"
+                           for x in d['groups']], True)]
+    elif kind == 'charmap_distro_buildable':
+        out += [(None, f"{len(d['locales'])} locale(s) that SUPPORTED never "
+                       f"builds", True),
+                (ENTRY_HEADS, [f"{x['source']} ({x['charmap']}):"
+                               for x in d['locales']], True)]
+    elif kind == 'charmap_sources_missing':
+        n = len(d['entries'])
+        one = n == 1
+        is_are = 'is' if one else 'are'
+        out += [(None, f"{n} locale build{'' if one else 's'} measured on "
+                       f"both machines {is_are} not compared"
+                 if d['basis'] == 'measured' else
+                 f"{n} SUPPORTED entr{'y' if one else 'ies'} at both "
+                 f"{run['word']} {is_are} not compared", True),
+                (ENTRIES, [', '.join(d['entries'])], True)]
+    elif kind == 'machine_entries_skipped':
+        n = len(d['entries'])
+        out.append((WHOLE_BLOCK, f"{d['machine']}: {n} entr"
+                    f"{'y' if n == 1 else 'ies'} of the machine's files "
+                    f"{'was' if n == 1 else 'were'} not read, so a locale "
+                    f"that is, or copies, one of them is not compared: "
+                    + ', '.join(f"{e['entry']} ({e['why']})"
+                                for e in d['entries']) + '.', True))
+    elif kind == 'build_not_checked':
+        out.append((None, "and the mirror metadata's (the sha256 it records "
+                          "for each file is checked)", d['metadata']))
+        u = d['unlisted']
+        if u:
+            many = len(u) > 1
+            whose = "each one's" if many else 'its'
+            out.append((None, f"but no metadata gives one for the "
+                              f"SRPM{'s' if many else ''} of "
+                        + ' and '.join(f"{x['build']} ({x['folder']} "
+                                       f"publishes no source metadata)"
+                                       for x in u)
+                        + f": {whose} sha256 is the file's as downloaded",
+                        True))
+    return out
+
+
+def early_facts(kind, r):
+    """{key: value}: values of a `!!` of KIND's data that this file takes
+    from the run's own facts, not from its sentence, so that a value
+    written with its sentence, wrong in both, is refused; {} for any other
+    kind."""
+    run = r['run']
+
+    def tags():
+        return [s for s in ('old', 'new') if run[f'{s}_class'] != 'build']
+
+    def charmaps():
+        ms = r['compared']['machines']
+        return bool(ms) and all(m['charmaps']['state'] != 'none' for m in ms)
+    return {
+        # step11.state comes from the --step11 audit.sh passes to
+        # report_data.py when step 11 ran.
+        'code_not_compared': lambda: {
+            'step11': r['step11']['state'] != 'not run'},
+        'same_tree_machines': lambda: {'charmaps': charmaps()},
+        'sides_read_as_tags': lambda: {
+            'refs': [r['pair'][s] for s in tags()],
+            'classes': [run[f'{s}_class'] for s in tags()],
+            # audit.sh asks for nothing (PG_GLIBC_AUDIT_TAG_ASK) when the
+            # machines' files were given.
+            'ask': 'none' if run['machines']['state'] == 'given'
+                   else 'build'},
+        'added_not_at_old': lambda: {'named': run['old_class']},
+    }.get(kind, dict)()
+
+
+def early_held(r, path):
+    """Each `!!` of steps 0, 1 and 2 against what its data and the run's
+    own facts decide in its words (early_phrases), and the values of its
+    data that early_facts takes from the run's own facts."""
+    for step in ('step0', 'step1', 'step2'):
+        w = r['warnings'][step]
+        if w['state'] != 'reported':
+            continue
+        for i in w['items']:
+            text, kind = i['text'], i['kind']
+            for what, want in early_facts(kind, r).items():
+                _held(path, f'{kind}\'s {what}', i['data'][what], want)
+            for how, phrase, held in early_phrases(kind, i['data'], r):
+                if how == ENTRIES:
+                    _held(path, f'{step} {kind}\'s entries',
+                          _block_entries(text),
+                          [_collapsed(x) for x in phrase])
+                    continue
+                if how == ENTRY_HEADS:
+                    got = [x.strip() for x in text.split('\n')[1:]
+                           if re.match(r'     (?! )', x)]
+                    _held(path, f'{step} {kind}\'s entries',
+                          [x[:len(h)] for x, h in zip(got, phrase)]
+                          + got[len(phrase):], phrase)
+                    continue
+                if how == WHOLE_BLOCK:
+                    found = _blankless(text) == _blankless('!! ' + phrase)
+                elif how == ENDS_BLOCK:
+                    found = _blankless(text).endswith(_blankless(phrase))
+                elif phrase[:1].isdigit():
+                    # A count: no digit or comma right before it, so 12
+                    # is not read as 2.
+                    found = re.search(r'(?<![\d,])'
+                                      + re.escape(_blankless(phrase)),
+                                      _blankless(text)) is not None
+                else:
+                    found = _blankless(phrase) in _blankless(text)
+                if found != held:
+                    raise AssertionError(
+                        f"{path}: {step} {kind}: its data says its block "
+                        f"{'holds' if held else 'does not hold'} {phrase!r}: "
+                        f"{text!r}")
+
+
+# The word 'Tag provenance' marks each status with (this file's own rule:
+# good, bad, and no signature to check; every other status is unchecked).
+TAG_MARKS = {'good': 'OK', 'bad': 'INVALID', 'unsigned': 'UNSIGNED',
+             'not-a-tag': 'UNSIGNED'}
+
+
+def _indented_under(lines, title, path):
+    """The lines at two blanks or more after the heading opening with
+    TITLE, which may wrap onto a line of its own."""
+    heads = [i for i, x in enumerate(lines) if x.startswith(title)]
+    if len(heads) != 1:
+        raise AssertionError(f'{path}: {len(heads)} {title!r} headings')
+    got = []
+    for x in lines[heads[0] + 1:]:
+        if x.startswith('  '):
+            got.append(x)
+        elif got:
+            break
+    return got
+
+
+def _entry_runs(lines):
+    out = []
+    for x in lines:
+        if re.match(r'  (?! )', x):
+            out.append(x.strip())
+        elif out:
+            out[-1] += ' ' + x.strip()
+    return [_collapsed(e) for e in out]
+
+
+def compared_values_held(out, r, path):
+    """What 'What was compared' and the lines above it print against the
+    report's compared, each value beside the words that carry it, entry by
+    entry (which, not only what)."""
+    c = r['compared']
+    lines = compared_text(out).split('\n')
+    flat_ = _collapsed(' '.join(lines))
+    _held(path, 'the tag lines',
+          _entry_runs(_indented_under(lines, 'Tag provenance', path)),
+          [_collapsed(f"{TAG_MARKS.get(e['status'], 'UNCHECKED')} "
+                      f"{e['ref']} = {e['commit']} {e['detail']}")
+           for e in c['tags']])
+    v = c['collation_version']
+    if v['state'] == 'differ':
+        o, n = v['old'], v['new']
+        for said in (f"glibc {o} on the old side, {n} on the new: the "
+                     f"version",
+                     f"the version it recorded is not {n} ({o} if it was "
+                     f"recorded on the old side)",
+                     f"Where it recorded {n}, it does not warn",
+                     f"record {n} for every collation"):
+            if said not in flat_:
+                raise AssertionError(f'{path}: the collation version line '
+                                     f'does not say {said!r}')
+    if c['machines']:
+        joined = []
+        for x in _indented_under(lines, 'Machine provenance', path):
+            # "charmaps none, because" wraps onto lines at 19 blanks.
+            if joined and x.startswith(' ' * 19):
+                joined[-1] += ' ' + _collapsed(x)
+            else:
+                joined.append(_collapsed(x))
+        want = []
+        for e in c['machines']:
+            cm = e['charmaps']
+            want += [f"{e['build']} = {e['commit']}, one parent: {e['tag']}",
+                     f"rpm -q glibc {e['word']}",
+                     f"measurement sha256 {e['measurement_sha256']}",
+                     f"locale sources {e['locales']} file(s)",
+                     _collapsed(f"charmaps none, because {cm['why']}")
+                     if cm['state'] == 'none'
+                     else f"charmaps {cm['count']} file(s)"]
+        _held(path, 'the machine lines', joined, want)
+    if c['builds']['state'] != 'none':
+        # Each build's lines, from its header to the next one's.
+        runs = _entry_runs(_indented_under(lines, 'Build provenance', path))
+        entries = c['builds']['entries']
+        if len(runs) != len(entries):
+            raise AssertionError(f'{path}: {len(runs)} builds printed, the '
+                                 f'data {len(entries)}')
+        for run, e in zip(runs, entries):
+            line = f"{e['build']} = {e['commit']}, one parent: {e['tag']} "
+            if not (run + ' ').startswith(line):
+                raise AssertionError(f'{path}: no line {line.strip()!r} '
+                                     f'opening {run[:120]!r}')
+            _held(path, f"{e['build']}'s files",
+                  re.findall(r' (\S+) sha256 ([0-9a-f]{64})(?= |$)', run),
+                  [(f['url'], f['sha256']) for f in e['files']])
+            _held(path, f"{e['build']}'s checked lines",
+                  re.findall(r' checked: (.*?)(?= checked: | patches: )',
+                             run),
+                  [_collapsed(x) for x in e['checked']])
+            for f in e['files']:
+                note = (f" {f['url']} sha256 {f['sha256']} no metadata gives "
+                        f"this sha256")
+                _held(path, f"{e['build']}'s note on {f['url']}",
+                      note in run, not f['listed'])
+            p = e['patches']
+            said = f"patches: {p['applied']} of the SRPM's {p['of']} change"
+            if said not in run:
+                raise AssertionError(f"{path}: no {said!r} in "
+                                     f"{e['build']}'s lines")
+    above = _collapsed(before_compared(out))
+    note = c['note']
+    if note['state'] == 'printed':
+        b, g = note['builds'], note['given']
+        said = (f"Each machine's file names the build it runs: step 2 reads "
+                f"{b[0]} and {b[1]}, in place of {g[0]} and {g[1]}, from "
+                f"each machine's own locale sources.")
+        if said not in above:
+            raise AssertionError(f'{path}: step 0\'s note {said!r} is not '
+                                 f'printed above \'What was compared\'')
+    if c['latest']['state'] == 'reported':
+        for e in c['latest']['resolved']:
+            when = (f"by its metadata of {e['when']['utc']}"
+                    if e['when']['state'] == 'dated'
+                    else 'and its metadata gives no date this reads')
+            said = (f"{e['name']} is {e['build']}: the newest glibc build in "
+                    f"{e['folder']}, {when}.")
+            if said not in above:
+                raise AssertionError(f'{path}: {said!r} is not printed above '
+                                     f'\'What was compared\'')
+
+
+
+def printed_held(out, r, out_dir, path):
+    """What the run printed of its summary, of the files audit.sh copies
+    into its output, of the `!!` of steps 0 to 2 and of 'What was
+    compared', against the report R read from PATH or, where audit.sh
+    copies a file a step wrote, that file, in this file's own words (a
+    `!!` through the report's copy of it, which check_warnings and
+    check_summary_warnings hold to the printed text); called by
+    check_report on every run that printed its summary, and by the tests
+    that plant one wrong value at a time."""
+    listed_held(out, r, out_dir, path)
+    removed_held(out, r, out_dir, path)
+    measured_held(out, r, out_dir, path)
+    copies_held(out, r, out_dir, path)
+    early_held(r, path)
+    compared_values_held(out, r, path)
+
+
+def report_path(out_dir):
+    """The one report.<pair>.json in OUT_DIR."""
+    found = [n for n in os.listdir(out_dir)
+             if n.startswith('report.') and n.endswith('.json')]
+    if len(found) != 1:
+        raise AssertionError(f'{out_dir}: report files {found!r}')
+    return os.path.join(out_dir, found[0])
+
+
+def sub_once(text, old, new):
+    """TEXT with OLD, which it holds exactly once, replaced by NEW."""
+    if text.count(old) != 1:
+        raise AssertionError(f'{old!r} is in the text {text.count(old)} '
+                             f'time(s)')
+    return text.replace(old, new)
+
+
+def _with_item_data(r, kind, key, value):
+    """A deep copy of the report R in which the data of its first `!!` of
+    KIND among steps 0 to 2 has KEY set to VALUE."""
+    import copy
+    r = copy.deepcopy(r)
+    items = [i for step in ('step0', 'step1', 'step2')
+             if r['warnings'][step]['state'] == 'reported'
+             for i in r['warnings'][step]['items'] if i['kind'] == kind]
+    if not items:
+        raise AssertionError(f'no `!!` {kind}')
+    items[0]['data'][key] = value
+    return r
+
+
+def with_item_text(r, kind, old, new):
+    """A deep copy of the report R in which the text of its first `!!` of
+    KIND among steps 0 to 2, and of each copy of that same text (a block
+    steps 1 and 2 both print), has OLD replaced by NEW once (_sub, a
+    sentence matched across the lines it wraps over)."""
+    import copy
+    r = copy.deepcopy(r)
+    items = [i for step in ('step0', 'step1', 'step2')
+             if r['warnings'][step]['state'] == 'reported'
+             for i in r['warnings'][step]['items'] if i['kind'] == kind]
+    if not items:
+        raise AssertionError(f'no `!!` {kind}')
+    first = items[0]['text']
+    for i in items:
+        if i['text'] == first:
+            i['text'] = _sub(first, old, new, exact=False)
+    return r
+
+
+def refuses(case, out, r, out_dir, plants):
+    """printed_held passes on the run (OUT, its report R in OUT_DIR), and
+    each plant (name, out, report, words) makes it raise with WORDS in
+    its message."""
+    path = report_path(out_dir)
+    printed_held(out, r, out_dir, path)
+    for name, o, rr, words in plants:
+        with case.subTest(name):
+            with case.assertRaisesRegex(AssertionError, words):
+                printed_held(o, rr, out_dir, path)
+
+
+def _sub(text, old, new, exact=True):
+    """TEXT with OLD replaced by NEW once: exactly (sub_once), or with each
+    run of blanks inside OLD matching any run of blanks and line ends, as a
+    sentence wraps where its line ends; the blanks that open or close OLD
+    are matched as they are, so that one anchored at an entry's opening
+    finds that entry."""
+    if exact:
+        return sub_once(text, old, new)
+    core = old.strip()
+    lead, trail = old[:len(old) - len(old.lstrip())], old[len(old.rstrip()):]
+    pattern = (re.escape(lead) + r'\s+'.join(map(re.escape, core.split()))
+               + re.escape(trail))
+    found = list(re.finditer(pattern, text))
+    if len(found) != 1:
+        raise AssertionError(f'{old!r} is in the text {len(found)} time(s)')
+    return text[:found[0].start()] + new + text[found[0].end():]
+
+
+def _edit_region(out, start, end, old, new, exact=True):
+    """OUT with OLD replaced by NEW once between line indices START and
+    END of its lines (_sub); building the plant fails unless OLD is there
+    once."""
+    lines = out.split('\n')
+    region = '\n'.join(lines[start:end])
+    return '\n'.join(lines[:start] + _sub(region, old, new, exact).split('\n')
+                     + lines[end:])
+
+
+def _edit_line(out, at, old, new):
+    """OUT with OLD replaced by NEW once in its line AT."""
+    lines = out.split('\n')
+    return '\n'.join(lines[:at] + [sub_once(lines[at], old, new)]
+                     + lines[at + 1:])
+
+
+def _summary_region(out, heading):
+    lines = out.split('\n')
+    at = max(i for i, x in enumerate(lines) if x.startswith('== AUDIT SUM'))
+    head = [i for i in range(at, len(lines)) if lines[i] == heading]
+    if len(head) != 1:
+        raise AssertionError(f'{heading!r} is a line {len(head)} time(s)')
+    end = head[0] + 1
+    while end < len(lines) and lines[end].strip() and \
+            not lines[end].startswith('--'):
+        end += 1
+    return head[0] + 1, end
+
+
+def _compared_region(out):
+    lines, at = _compared_at(out)
+    end = next(j for j in range(at + 2, len(lines))
+               if lines[j].startswith(('== STEP ', '== AUDIT SUMMARY ')))
+    return at + 2, end - 2
+
+
+def printed_plants(out, r, out_dir):
+    """[(name, out, report, words)]: copies of the run or of its report R,
+    each with one value printed_held holds changed, added or cut, and the
+    words printed_held's refusal of it says. Built from the run's own
+    data, so that each run of the classes that call it plants what that
+    run printed."""
+    import copy
+    plants = []
+
+    def summ(name, heading, old, new, words, exact=True):
+        a, b = _summary_region(out, heading)
+        plants.append((name, _edit_region(out, a, b, old, new, exact), r,
+                       words))
+
+    def comp(name, old, new, words):
+        a, b = _compared_region(out)
+        plants.append((name, _edit_region(out, a, b, old, new, False), r,
+                       words))
+
+    def item(name, kind, old, new, words):
+        rr = with_item_text(r, kind, old, new)
+        o = out
+        if kind in early_kinds('step0'):
+            # Printed above 'What was compared' too (copies_held).
+            o = _edit_region(out, 0, _compared_at(out)[1], old, new, False)
+        plants.append((name, o, rr, words))
+
+    run, li, rem = r['run'], r['step2']['listed'], r['step2']['removed']
+    old, new, word = r['pair']['old'], r['pair']['new'], run['word']
+    # The summary's step 2 list.
+    if li['state'] == 'not compared':
+        summ('listed word', LISTED, f'the two {word} are',
+             f'the two {word}x are', 'nothing compared')
+    elif li['compared'] or li['not_compared']:
+        names = li['compared'] + li['not_compared']
+        if li['compared']:
+            n = _shown_c(li['compared'][0])
+            summ('listed name', LISTED, f'     {n}\n', f'     {n}x\n',
+                 'names compared')
+        if li['not_compared']:
+            n = _shown_c(li['not_compared'][-1])
+            summ('listed not compared', LISTED, f'     {n}\n', f'     {n}x\n',
+                 'names not compared')
+        summ('listed count', LISTED, f'({len(names)} name(s); full list:',
+             f'({len(names) + 1} name(s); full list:', 'count')
+        summ('listed path', LISTED, 'step2_changed_collate.',
+             'step2_removed_locales.', 'count')
+        if 'C' in names:
+            summ('listed C lines', LISTED, "glibc's locale file C",
+                 "glibc's locale file X", 'C.UTF-8')
+    else:
+        summ('listed nothing differs', LISTED, 'nothing differs;',
+             'nothing differed;', 'nothing differs')
+    if run['machines']['state'] == 'given':
+        summ('listed pointer', LISTED, 'This list is from ',
+             'This list is from x', 'pointer')
+    else:
+        a, b = _summary_region(out, LISTED)
+        ls = out.split('\n')
+        plants.append(('listed pointer', '\n'.join(
+            ls[:b] + ["     This list is from the tags. What each machine's "
+                      "own glibc says"] + ls[b:]), r, 'pointer'))
+    if li['state'] == 'reported' and li['compared'] and \
+            not li['not_compared']:
+        n = _shown_c(li['compared'][-1])
+        summ('listed one name more', LISTED, f'     {n}\n',
+             f'     {n}\n     xx_YY\n', 'names compared')
+    # Removed.
+    src = rem['source']
+    said = {'machine sources': ("Each machine's locale files",
+                                "Each machine's locale filez"),
+            'build packages': ("Each build's locale files",
+                               "Each build's locale filez"),
+            'old side is a tag': (f"is an upstream {run['old_class']},",
+                                  f"is an upstream {run['old_class']}x,"),
+            'new side is a tag': (f"is an upstream {run['new_class']},",
+                                  f"is an upstream {run['new_class']}x,"),
+            'tags': ('cannot show what your distro', 'can show what your '
+                     'distro'),
+            "tags, because of a machine's file": (
+                'cannot show what your distro', 'can show what your distro')}
+    summ('removed source', REMOVED_HEADING, *said[src], 'source',
+         exact=False)
+    files_said = {'machine sources': ('checked against no package',
+                                      'checked against its package'),
+                  'build packages': ('checked one by one',
+                                     'checked as a whole')}
+    if src in files_said:
+        summ('removed distro files', REMOVED_HEADING, *files_said[src],
+             'source', exact=False)
+    if rem['rows']:
+        x = rem['rows'][0]
+        summ('removed row', REMOVED_HEADING, f"{_shown_c(x['name'])} (",
+             f"{_shown_c(x['name'])}x (", 'rows')
+        summ('removed word', REMOVED_HEADING, f'Between the {word},',
+             f'Between the {word}x,', 'rows')
+        summ('removed new', REMOVED_HEADING, f'gone at {new}:',
+             f'gone at {new}x:', 'rows')
+        summ('removed count', REMOVED_HEADING,
+             f"({len(rem['rows'])} name(s); full list:",
+             f"({len(rem['rows']) + 1} name(s); full list:", 'rows')
+    else:
+        summ('removed none word', REMOVED_HEADING, f'Between the {word}:',
+             f'Between the {word}x:', 'none')
+        summ('removed none old', REMOVED_HEADING, f'no locale file at {old}',
+             f'no locale file at {old}x', 'none')
+    # The measured order block, and step 11's section.
+    lines = out.split('\n')
+    if r['step11']['state'] == 'not run':
+        summ('not run', MEASURED_NOT_RUN, 'the decimals of money',
+             'the decimals of salary', 'NOT RUN does not say')
+        at = max(i for i, x in enumerate(lines)
+                 if x.startswith('== AUDIT SUM'))
+        plants.append(('step 11 banner', '\n'.join(
+            lines[:at] + ['== STEP 11  MEASURED ORDER  x'] + lines[at:]), r,
+            "step 11's banner"))
+    else:
+        a, b = _summary_region(out, MEASURED_RUN)
+        plants.append(('measured relay', '\n'.join(lines[:a + 1]
+                                                   + lines[a + 2:]), r,
+                       'measured order block'))
+        at = [i for i, x in enumerate(lines)
+              if x.startswith('== STEP 11  MEASURED ORDER')][0]
+        plants.append(('step 11 section', '\n'.join(
+            lines[:at + 2] + [lines[at + 2] + 'x'] + lines[at + 3:]), r,
+            "step 11's section"))
+    # The `!!` above 'What was compared'.
+    _, at = _compared_at(out)
+    w0 = r['warnings']['step0']
+    if w0['state'] == 'reported' and w0['items']:
+        side = w0['items'][0]['data']['unread'][0]['side']
+        plants.append(('step 0 above', _edit_region(
+            out, 0, at, f"{side} machine's file names",
+            f"{side} machine's file namez"), r, "above 'What was compared'"))
+    else:
+        plants.append(('step 0 above', '\n'.join(
+            lines[:at - 2] + ['!! Not printed by step 0.'] + lines[at - 2:]),
+            r, "above 'What was compared'"))
+    # The `!!` of steps 0 to 2, in the report's copy of each.
+    kinds = {}
+    for step in ('step0', 'step1', 'step2'):
+        if r['warnings'][step]['state'] == 'reported':
+            for i in r['warnings'][step]['items']:
+                kinds.setdefault(i['kind'], i)
+    step11 = r['step11']['state'] != 'not run'
+    for kind, i in kinds.items():
+        d = i['data']
+        if kind == 'sides_read_as_tags':
+            item('tags class', kind, f"upstream {d['classes'][-1]}",
+                 f"upstream x{d['classes'][-1]}", kind)
+            for what, value in (('refs', d['refs'] + d['refs'][:1]),
+                                ('classes', ['commit' if x == 'tag' else 'tag'
+                                             for x in d['classes']]),
+                                ('ask', 'none' if d['ask'] == 'build'
+                                 else 'build')):
+                plants.append((f'tags data {what}', out,
+                               _with_item_data(r, kind, what, value),
+                               f"{kind}'s {what}"))
+            if d['ask'] == 'none':
+                item('tags asks', kind, 'what the tags hold.',
+                     'what the tags hold. Name each side as its build '
+                     'instead.', kind)
+            item('tags read', kind, 'Step 2 reads only what',
+                 'Step 2 reads all of what', kind)
+            if d['ask'] == 'build':
+                item('tags ask', kind, 'as its build instead',
+                     'as its buildx instead', kind)
+        elif kind == 'machine_falls_back_to_tags':
+            item('fallback side', kind, f"{d['unread'][0]['side']} machine's",
+                 f"{d['unread'][0]['side']}x machine's", kind)
+        elif kind in ('same_tree_machines', 'same_commit', 'same_tree'):
+            for a, b in (('hold the same locale sources and charmaps',
+                          'hold the same locale sources and charmapz'),
+                         ('their character sets were not compared',
+                          'their character sets were not comparex'),
+                         ('says nothing about', 'says little about'),
+                         ('say nothing about', 'say little about'),
+                         ('hold the same locale sources and the same code',
+                          'hold the same locale sourcez and the same code')):
+                if a in i['text']:
+                    item(f'{kind} words', kind, a, b, kind)
+                    break
+            if kind == 'same_commit':
+                item('same commit against itself', kind, 'against itself.',
+                     'against itselfx.', kind)
+            if kind == 'same_tree_machines':
+                plants.append(('tree data charmaps', out, _with_item_data(
+                    r, kind, 'charmaps', not d['charmaps']),
+                    f"{kind}'s charmaps"))
+        elif kind == 'direction_undetermined':
+            item('direction word', kind, 'is the older one.',
+                 'is the newer one.', kind)
+            item('direction detail', kind, f"established: {d['detail']}",
+                 f"established: {d['detail']}x", kind)
+        elif kind in ('c_utf8_no_source', 'c_utf8_differs'):
+            item('C.UTF-8 variant', kind, 'sql/c_utf8_probe.sql',
+                 'sql/c_utf8.sql', kind)
+            if kind == 'c_utf8_no_source':
+                item('C.UTF-8 sides', kind, f"{d['sides'][-1]} hold",
+                     f"{d['sides'][-1]}x hold", kind)
+        elif kind == 'added_not_at_old':
+            item('added count', kind, f"({len(d['locales'])}).",
+                 f"({len(d['locales']) + 1}).", kind)
+            item('added named', kind, f"an upstream {d['named']} cannot",
+                 f"an upstream x{d['named']} cannot", kind)
+            plants.append(('added data named', out, _with_item_data(
+                r, kind, 'named', 'commit' if d['named'] == 'tag' else 'tag'),
+                f"{kind}'s named"))
+        elif kind == 'machine_entries_skipped':
+            n = len(d['entries'])
+            item('skipped count', kind, f"{n} entr", f"{n + 1} entr", kind)
+        elif kind == 'build_not_checked' and d['metadata']:
+            item('build metadata', kind, 'for each file is checked',
+                 'for each file is not checked', kind)
+        elif kind in ('names_untraced', 'added_rules_unknown'):
+            n = (d.get('names') or d['locales'])[0]['name']
+            item(f'{kind} entry', kind, f'     {n}: ', f'     {n}x: ',
+                 'entries')
+            if kind == 'names_untraced':
+                k = len(d['names'])
+                item(f'{kind} count', kind, f"!! {k} locale",
+                     f"!! 1{k} locale", kind)
+        elif kind in ('translit_unsettled', 'charmap_search_not_run',
+                      'rules_not_compared', 'charmap_distro_buildable'):
+            first = {'translit_unsettled': lambda: d['builds'][0]['build'],
+                     'charmap_search_not_run':
+                         lambda: d['charmaps'][0]['charmap'],
+                     'rules_not_compared':
+                         lambda: d['groups'][0]['names'][0],
+                     'charmap_distro_buildable':
+                         lambda: d['locales'][0]['source']}[kind]()
+            item(f'{kind} entry', kind, f'     {first}', f'     {first}x',
+                 'entries')
+            if kind in ('translit_unsettled', 'charmap_distro_buildable'):
+                k = len(d['builds'] if kind == 'translit_unsettled'
+                        else d['locales'])
+                item(f'{kind} count', kind, f"!! {k} locale",
+                     f"!! 1{k} locale", kind)
+        elif kind == 'charmap_sources_missing':
+            n = len(d['entries'])
+            item(f'{kind} count', kind, f"!! {n} ", f"!! 1{n} ", kind)
+        elif kind == 'charmap_builds_unsettled':
+            k = len(d['builds'])
+            item(f'{kind} count', kind, f"!! {k} locale",
+                 f"!! 1{k} locale", kind)
+            n = d['builds'][0]['build']
+            item(f'{kind} entry', kind, f'     {n} (', f'     {n}x (',
+                 'entries')
+        elif kind == 'code_not_compared':
+            rr = copy.deepcopy(r)
+            for step in ('step1',):
+                for x in rr['warnings'][step]['items']:
+                    if x['kind'] == kind:
+                        x['data']['step11'] = not step11
+            plants.append(('code_not_compared step11', out, rr, 'step11'))
+    # 'What was compared'.
+    c = r['compared']
+    for e in c['tags'][:1]:
+        # The mark is padded to a width; the line is found by its ref and
+        # commit, and its first word swapped for another mark.
+        a, b = _compared_region(out)
+        ls = out.split('\n')
+        at = [j for j in range(a, b) if ls[j].startswith('  ')
+              and f" {e['ref']} = {e['commit']}" in ls[j]]
+        if len(at) != 1:
+            raise AssertionError(f"{len(at)} lines of the tag {e['ref']}")
+        mark = ls[at[0]].split()[0]
+        other = 'UNCHECKED' if mark == 'OK' else 'OK'
+        plants.append(('tag mark', '\n'.join(
+            ls[:at[0]] + [ls[at[0]].replace(mark, other, 1)]
+            + ls[at[0] + 1:]), r, 'tag lines'))
+        comp('tag commit', f"{e['ref']} = {e['commit']}",
+             f"{e['ref']} = {e['commit'][:-1]}x", 'tag lines')
+    v = c['collation_version']
+    if v['state'] == 'differ':
+        for a in (f"glibc {v['old']} on the old side, {v['new']} on the new",
+                  f"({v['old']} if it was recorded",
+                  f"Where it recorded {v['new']}, it",
+                  f"record {v['new']} for every"):
+            comp('collation line', a, a.replace(v['new'], v['new'] + 'x', 1)
+                 if v['new'] in a else a.replace(v['old'], v['old'] + 'x',
+                                                  1),
+                 'collation version line')
+    if c['machines']:
+        # The first machine's own lines, by their place after its header:
+        # two machines can print the same value.
+        e = c['machines'][0]
+        a, b = _compared_region(out)
+        ls = out.split('\n')
+        head = [j for j in range(a, b) if ls[j].startswith(
+            f"  {e['build']} = {e['commit']},")][0]
+        for name, old_, new_ in (
+                ('machine word', f"   {e['word']}", f"   {e['word']}x"),
+                ('machine sha', f"sha256 {e['measurement_sha256']}",
+                 f"sha256 {e['measurement_sha256'][:-1]}x"),
+                ('machine locales', f"locale sources {e['locales']} file(s)",
+                 f"locale sources {e['locales'] + 1} file(s)")):
+            at = [j for j in range(head + 1, head + 5) if old_ in ls[j]][0]
+            plants.append((name, _edit_line(out, at, old_, new_), r,
+                           'machine lines'))
+        cm = e['charmaps']
+        old_, new_ = (('none, because', 'none, becausex')
+                      if cm['state'] == 'none' else
+                      (f"charmaps       {cm['count']} file(s)",
+                       f"charmaps       {cm['count'] + 1} file(s)"))
+        at = [j for j in range(head + 1, head + 7) if old_ in ls[j]][0]
+        plants.append(('machine charmaps', _edit_line(out, at, old_, new_), r,
+                       'machine lines'))
+    if len(c['machines']) == 2 and \
+            c['machines'][0]['build'] != c['machines'][1]['build']:
+        b0, b1 = (m['build'] for m in c['machines'])
+        a, b = _compared_region(out)
+        region = '\n'.join(out.split('\n')[a:b])
+        swapped = region.replace(f'  {b0} = ', '\0').replace(
+            f'  {b1} = ', f'  {b0} = ').replace('\0', f'  {b1} = ')
+        ls = out.split('\n')
+        plants.append(('machines swapped', '\n'.join(
+            ls[:a] + swapped.split('\n') + ls[b:]), r, 'machine lines'))
+    built = [e for e in c['builds']['entries'] if e['files']] \
+        if c['builds']['state'] != 'none' else []
+    if built:
+        e = built[0]
+        f = e['files'][0]
+        a, b = _compared_region(out)
+        ls = out.split('\n')
+        head = [j for j in range(a, b) if ls[j].startswith(
+            f"  {e['build']} = {e['commit']},")][0]
+        plants.append(('build line', _edit_line(
+            out, head, f"{e['commit']},", f"{e['commit'][:-1]}x,"), r,
+            'no line'))
+        at = [j for j in range(head + 1, b)
+              if ls[j].rstrip().endswith(' ' + f['url'])][0]
+        plants.append(('build url', _edit_line(out, at, f['url'],
+                                               f['url'] + 'x'), r,
+                       "'s files"))
+        plants.append(('build sha', _edit_line(
+            out, at + 1, f"sha256 {f['sha256']}",
+            f"sha256 {f['sha256'][:-1]}x"), r, "'s files"))
+        p = e['patches']
+        at = [j for j in range(head + 1, b) if 'patches: ' in ls[j]][0]
+        plants.append(('build patches', _edit_line(
+            out, at, f"patches: {p['applied']} of",
+            f"patches: {p['applied'] + 1} of"), r, 'patches:'))
+        nxt = [j for j in range(head + 1, b)
+               if re.match(r'  (?! )', ls[j]) or not ls[j].startswith('  ')]
+        stop = nxt[0] if nxt else b
+        if e['checked']:
+            w = e['checked'][0].split()[0]
+            plants.append(('build checked', _edit_region(
+                out, head, stop, f"checked: {w}", f"checked: x{w}"), r,
+                'checked lines'))
+        # A build the data has and the output leaves out: its lines cut.
+        plants.append(('build left out', '\n'.join(ls[:head] + ls[stop:]),
+                       r, 'builds printed'))
+        plants.append(('build checked more', '\n'.join(
+            ls[:at] + ['    checked: one more'] + ls[at:]), r,
+            'checked lines'))
+        first = [j for j in range(head + 1, stop) if 'checked: ' in ls[j]][0]
+        plants.append(('build file more', '\n'.join(
+            ls[:first] + ['    one more file        file:///one/more',
+                          '                         sha256 ' + 'a' * 64]
+            + ls[first:]), r, "'s files"))
+        rr = copy.deepcopy(r)
+        [x for x in rr['compared']['builds']['entries']
+         if x['build'] == e['build']][0]['files'][0]['listed'] = False
+        plants.append(('build note', out, rr, 'note on'))
+    _, at = _compared_at(out)
+    note = c['note']
+    if note['state'] == 'printed':
+        plants.append(('note', _edit_region(
+            out, 0, at, f"reads {note['builds'][0]} and",
+            f"reads {note['builds'][0]}x and", False), r, "step 0's note"))
+    if c['latest']['state'] == 'reported':
+        e = c['latest']['resolved'][0]
+        plants.append(('latest', _edit_region(
+            out, 0, at, f"{e['name']} is {e['build']}:",
+            f"{e['name']} is {e['build']}x:", False), r,
+            'is not printed above'))
+    return plants
 
 
 def text_bang_blocks(text):
@@ -7720,15 +8881,21 @@ def pg_version_of(name):
     return m.group(1)
 
 
-def assert_collation_version(case, out, old, new, label=None):
-    """16.166 on one whole run whose sides are glibc `old` and `new`:
-    'What was compared' says once, in full, what PostgreSQL does about the
-    pair's collation version, and no other of the three sentences is said
+def assert_collation_version(case, out, r, old, new, label=None):
+    """16.166 on one whole run, OUT with its report R, whose sides are
+    glibc `old` and `new`: the report holds those versions (one, or two
+    that differ); 'What was compared' says once, in full, what PostgreSQL
+    does about them, and no other of the three sentences is said
     anywhere; a `!!` (one version) is repeated once among the summary's
     warnings, the plain line (two versions) never."""
     kind = 'same' if old == new else 'differ'
-    want = (PG_VERSION_SAME.format(v=new) if kind == 'same' else
-            PG_VERSION_DIFFER.format(old=old, new=new))
+    v = r['compared']['collation_version']
+    case.assertEqual(v, {'state': 'same', 'version': new} if kind == 'same'
+                     else {'state': 'differ', 'old': old, 'new': new}, label)
+    case.assertEqual(early_warns(r, 'step1', 'collation_version_same'),
+                     kind == 'same', label)
+    want = (PG_VERSION_SAME.format(v=v['version']) if kind == 'same' else
+            PG_VERSION_DIFFER.format(old=v['old'], new=v['new']))
     case.assertEqual(flat(compared_text(out)).count(want), 1,
                      (label, want, compared_text(out)[-3000:]))
     for k, mark in _PG_VERSION_MARKS.items():
@@ -7739,10 +8906,12 @@ def assert_collation_version(case, out, old, new, label=None):
                      1 if kind == 'same' else 0, label)
 
 
-def assert_no_route_looks(case, out, label=None):
-    """13.9 on one whole run: the P13 sentence is said once under 'What was
-    compared', inside the `!! Not compared on any route` block, and once
-    among the summary's warnings, and nowhere else."""
+def assert_no_route_looks(case, out, r, label=None):
+    """13.9 on one whole run, OUT with its report R: the report holds step
+    1's `!!` that no route compares the code (code_not_compared); its P13
+    sentence is said once under 'What was compared', inside that block,
+    and once among the summary's warnings, and nowhere else."""
+    case.assertTrue(early_warns(r, 'step1', 'code_not_compared'), label)
     case.assertEqual(flat(compared_text(out)).count(NO_ROUTE_LOOKS), 1, label)
     case.assertEqual(summary_warnings(out).count(NO_ROUTE_LOOKS), 1, label)
     case.assertEqual(flat(out).count(NO_ROUTE_LOOKS), 2, label)

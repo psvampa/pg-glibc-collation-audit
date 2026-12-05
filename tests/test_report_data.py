@@ -9846,5 +9846,216 @@ class EachPartOfThePageBroken(_Folder):
         self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2398))
 
 
+
+def _early_report(step, kind, data, text, word='tags', step11=False):
+    """A report of steps 0 to 2 holding one `!!` of KIND in STEP, with what
+    early_phrases reads of the run: its route and word, whether step 11
+    ran, the machines (none)."""
+    steps = {'step0': {'state': 'not run', 'why': 'x'},
+             'step1': {'state': 'reported', 'items': []},
+             'step2': {'state': 'reported', 'items': []}}
+    steps[step]['items'].append({'kind': kind, 'data': data, 'text': text})
+    return {'run': {'route': word, 'word': word,
+                    'machines': {'state': 'not given', 'why': 'x'}},
+            'step11': {'state': 'reported' if step11 else 'not run'},
+            'compared': {'machines': []}, 'warnings': steps}
+
+
+def _block(head, entries):
+    """A `!!` block of step 2 as _warn_block prints one: its head at `!! `
+    and three blanks, each entry at five blanks and seven."""
+    import textwrap
+    return '\n'.join(
+        [textwrap.fill(head, width=78, initial_indent='!! ',
+                       subsequent_indent='   ')]
+        + [textwrap.fill(e, width=78, initial_indent='     ',
+                         subsequent_indent='       ') for e in entries])
+
+
+class EarlyWarningsHeld(unittest.TestCase):
+    """24.5b: the `!!` of steps 0 to 2, read by step (early_kinds,
+    early_warns), and held to what their data decides in their words
+    (early_held) for the kinds, or the variant of a kind, no run of the
+    suite prints; what a run prints is planted on that run
+    (printed_plants)."""
+
+    def test_each_kind_of_steps_0_to_2_has_its_step(self):
+        """The kinds the three steps can write are every kind but step
+        11's; step 0's only its fallback to the tags."""
+        s11 = set(Warnings('step11_kinds').step11_kinds())
+        kinds = set().union(*(_harness.early_kinds(s)
+                              for s in ('step0', 'step1', 'step2')))
+        self.assertEqual(sorted(kinds), sorted(set(rd.KINDS) - s11))
+        self.assertEqual(_harness.early_kinds('step0'),
+                         ['machine_falls_back_to_tags'])
+
+    def test_early_functions_match_their_callers(self):
+        """EARLY_FUNCTIONS against the code, followed from steps 1 and 2
+        through glibc_locale_data.py's functions: a function it gives step
+        1 is reached from compared_sides, one it gives step 2 from a call of
+        filter_lc_collate_changes.py or node_charmaps.py, and the reverse
+        for each function of either that holds a warn(); only
+        glibc_locale_data.py's own _main calls machine_sides, step 0."""
+        import ast
+
+        def tree(name):
+            with open(os.path.join(_harness.SCRIPTS_DIR, name),
+                      encoding='utf-8') as f:
+                return ast.parse(f.read())
+
+        def called(node):
+            return {getattr(n.func, 'id', getattr(n.func, 'attr', None))
+                    for n in ast.walk(node) if isinstance(n, ast.Call)}
+
+        def defs(t):
+            return {n.name: n for n in ast.walk(t)
+                    if isinstance(n, ast.FunctionDef)}
+        gld = defs(tree('glibc_locale_data.py'))
+        steps = _harness.EARLY_FUNCTIONS
+        for fn, where in steps.items():
+            if 'step1' in where and fn != 'compared_sides':
+                with self.subTest(fn):
+                    self.assertIn(fn, called(gld['compared_sides']))
+        self.assertEqual(steps['pair_check'], ('step1', 'step2'))
+        self.assertIn('pair_check', called(tree(
+            'filter_lc_collate_changes.py')))
+        self.assertEqual(steps['machine_sides'], ('step0',))
+        self.assertEqual(sorted(n for n, d in gld.items()
+                                if 'machine_sides' in called(d)), ['_main'])
+        for name in ('filter_lc_collate_changes.py', 'node_charmaps.py'):
+            with self.subTest(name):
+                self.assertNotIn('machine_sides', called(tree(name)))
+
+        def reach(start):
+            seen, todo = set(), [x for x in start if x in gld]
+            while todo:
+                fn = todo.pop()
+                if fn not in seen:
+                    seen.add(fn)
+                    todo += [x for x in called(gld[fn]) if x in gld]
+            return seen
+        def g_calls(t):
+            # glibc_locale_data's functions a step 2 module calls, as g.<f>.
+            return {n.func.attr for n in ast.walk(t)
+                    if isinstance(n, ast.Call)
+                    and isinstance(n.func, ast.Attribute)
+                    and getattr(n.func.value, 'id', None) == 'g'}
+        step2 = reach(g_calls(tree('filter_lc_collate_changes.py'))
+                      | g_calls(tree('node_charmaps.py')))
+        warns = {n for n, d in gld.items() if 'warn' in called(d)
+                 and n != 'warn'}
+        for fn, start in (('step1', reach({'compared_sides'})),
+                          ('step2', step2)):
+            with self.subTest(fn):
+                self.assertEqual(
+                    sorted(n for n in warns & start),
+                    sorted(n for n, w in steps.items() if fn in w))
+
+    def test_a_kind_its_step_cannot_write_is_refused(self):
+        r = _early_report('step1', 'code_not_compared', {'step11': False},
+                          '!! x')
+        self.assertTrue(_harness.early_warns(r, 'step1', 'code_not_compared'))
+        self.assertFalse(_harness.early_warns(r, 'step0',
+                                              'machine_falls_back_to_tags'))
+        for step, kind in (('step1', 'added_not_at_old'),
+                           ('step0', 'code_not_compared'),
+                           ('step2', 'machine_falls_back_to_tags'),
+                           ('step2', 'tables_disagree'),
+                           ('step1', 'code_not_compare')):
+            with self.subTest(kind), self.assertRaisesRegex(
+                    AssertionError, 'writes no `!!`'):
+                _harness.early_warns(r, step, kind)
+
+    def held(self, r, plants):
+        _harness.early_held(r, 'report.json')
+        for name, old, new, words in plants:
+            with self.subTest(name), self.assertRaisesRegex(AssertionError,
+                                                            words):
+                kind = next(i['kind'] for s in ('step0', 'step1', 'step2')
+                            if r['warnings'][s]['state'] == 'reported'
+                            for i in r['warnings'][s]['items'])
+                _harness.early_held(_harness.with_item_text(r, kind, old, new),
+                                    'report.json')
+
+    def test_added_rules_unknown(self):
+        text = _block('Sort rules not known, of the locale files at '
+                      'glibc-2.34 and not at glibc-2.28 (2), for the reason '
+                      'on each line:', ['xx_YY: no file', 'zz_ZZ: unread'])
+        r = _early_report('step2', 'added_rules_unknown', {
+            'old': 'glibc-2.28', 'new': 'glibc-2.34',
+            'locales': [{'name': 'xx_YY', 'why': 'no file'},
+                        {'name': 'zz_ZZ', 'why': 'unread'}]}, text)
+        self.held(r, [('count', '(2),', '(3),', 'added_rules_unknown'),
+                      ('a reason', ': no file', ': unread', 'entries'),
+                      ('the order', 'xx_YY: no file\n     zz_ZZ: unread',
+                       'zz_ZZ: unread\n     xx_YY: no file', 'entries')])
+
+    def test_rules_not_compared(self):
+        text = _block('Not compared, so listed in the summary (3): the '
+                      'reader could not settle how localedef builds them, '
+                      'or LC_COLLATE is stored on one side only, or an alias '
+                      'does not resolve on both sides:',
+                      ['aa_BB, cc_DD: both sides: a reason',
+                       'ee_FF: old side: another'])
+        r = _early_report('step2', 'rules_not_compared', {'groups': [
+            {'names': ['aa_BB', 'cc_DD'], 'why': 'both sides: a reason'},
+            {'names': ['ee_FF'], 'why': 'old side: another'}]}, text)
+        self.held(r, [('count', '(3):', '(2):', 'rules_not_compared'),
+                      ('a name', 'aa_BB, cc_DD', 'aa_BB', 'entries'),
+                      ('a reason changed', 'a reason', 'another',
+                       'entries')])
+
+    def test_charmap_search_not_run(self):
+        text = _block('The search for locales a distro can build in a '
+                      'changed charmap, which SUPPORTED does not build in it, '
+                      'did not run for these charmaps, so no such locale is '
+                      'listed for them:', ['KOI8-R: why one', 'CP1251: '
+                                           'why two'])
+        r = _early_report('step2', 'charmap_search_not_run', {'charmaps': [
+            {'charmap': 'KOI8-R', 'why': 'why one'},
+            {'charmap': 'CP1251', 'why': 'why two'}]}, text)
+        self.held(r, [('a reason changed', 'why one', 'why three',
+                       'entries')])
+
+    def test_charmap_distro_buildable(self):
+        text = ('!! 2 locale(s) that SUPPORTED never builds in a charmap '
+                'that changed name one of the characters it changed. A '
+                'distro can build them in it (Red Hat builds en_US in '
+                'ISO-8859-15), so they are listed in the summary:\n'
+                '     en_US (ISO-8859-15): one character\n'
+                '       U+20AC\n'
+                '     de_DE (ISO-8859-15): one character\n'
+                '       U+20AC')
+        r = _early_report('step2', 'charmap_distro_buildable', {'locales': [
+            {'source': 'en_US', 'charmap': 'ISO-8859-15'},
+            {'source': 'de_DE', 'charmap': 'ISO-8859-15'}]}, text)
+        self.held(r, [('count', '!! 2 locale', '!! 3 locale',
+                       'charmap_distro_buildable'),
+                      ('a charmap', 'de_DE (ISO-8859-15)', 'de_DE (KOI8-R)',
+                       'entries')])
+
+    def test_build_not_checked_names_each_srpm_no_metadata_gives(self):
+        for unlisted, whose in (([('B1', 'f1')], 'its'),
+                                ([('B1', 'f1'), ('B2', 'f2')], "each one's")):
+            many = len(unlisted) > 1
+            text = ("!! Not checked for these builds: the GPG signatures, "
+                    "and the mirror metadata's (the sha256 it records for "
+                    "each file is checked), but no metadata gives one for "
+                    f"the SRPM{'s' if many else ''} of "
+                    + ' and '.join(f'{b} ({f} publishes no source metadata)'
+                                   for b, f in unlisted)
+                    + f": {whose} sha256 is the file's as downloaded.")
+            r = _early_report('step1', 'build_not_checked', {
+                'metadata': True, 'unlisted': [{'build': b, 'folder': f}
+                                               for b, f in unlisted]},
+                text, word='builds')
+            with self.subTest(len(unlisted)):
+                self.held(r, [('whose', f'{whose} sha256', 'the sha256',
+                               'build_not_checked'),
+                              ('metadata', 'each file is checked',
+                               'each file is not checked',
+                               'build_not_checked')])
+
+
 if __name__ == '__main__':
     unittest.main()

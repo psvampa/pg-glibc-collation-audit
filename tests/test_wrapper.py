@@ -34,7 +34,8 @@ from _harness import (COMPARED_BANNER, DEFAULT_OUT_DIR, STEP2_LISTED,
                       needs_clone, assert_no_deleted_block,
                       nothing_compared_lines, summary_warnings,
                       run_wrapper, upstream_c, summary_block,
-                      check_report)
+                      check_report, run_report, printed_plants,
+                      refuses)
 
 
 import filter_lc_collate_changes as step2
@@ -349,9 +350,10 @@ class _CodeNotComparedAndNoDeletedStep:
         version; and 13.9: no route looks for a user's or an extension's
         function, said once and repeated once by the summary."""
         self.assertEqual(self.rc, 0, self.out[-2000:])
-        assert_collation_version(self, self.out,
+        r = run_report(self.out_dir)
+        assert_collation_version(self, self.out, r,
                                  *map(pg_version_of, self.SIDES))
-        assert_no_route_looks(self, self.out)
+        assert_no_route_looks(self, self.out, r)
 
     def test_the_code_no_step_compares_is_said_once_in_the_summary(self):
         self.assertEqual(self.rc, 0, self.out[-2000:])
@@ -430,8 +432,21 @@ def warnings_data(out_dir, step):
     return [(i['kind'], i['data']) for i in w['items']]
 
 
+class _PrintedHeldRefuses:
+    """24.5b: values printed_held holds, planted one at a time in a copy of
+    the class's run or of its report (printed_plants), are refused in their
+    own words; the run itself passes."""
+
+    def test_printed_held_refuses_each_value_planted(self):
+        self.assertEqual(self.rc, 0, self.out[-2000:])
+        r = run_report(self.out_dir)
+        refuses(self, self.out, r, self.out_dir,
+                printed_plants(self.out, r, self.out_dir))
+
+
 @needs_clone
-class Wrapper(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
+class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
+              unittest.TestCase):
     """A pair with real findings: the wrapper must not change the answer."""
 
     @classmethod
@@ -632,7 +647,8 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
 
 
 @needs_clone
-class WrapperTakesTheKeyedListToReindex(unittest.TestCase):
+class WrapperTakesTheKeyedListToReindex(_PrintedHeldRefuses,
+                                        unittest.TestCase):
     """What step 2's character set check lists (backlog 13.7, PR B) reaches
     the summary's step 2 list, beside the locales whose rules differ. No pinned
     pair lists a locale there, so the check's answer is injected: a
@@ -714,7 +730,8 @@ del sys.path[0]
 
 
 @needs_clone
-class WrapperSaysWhatTheCharmapCheckSettled(unittest.TestCase):
+class WrapperSaysWhatTheCharmapCheckSettled(_PrintedHeldRefuses,
+                                            unittest.TestCase):
     """What step 2's character set check settled of each source reaches
     the summary and the cross with step 11 as it was settled: one it could
     not compare is listed apart, under the line that says so, and its line
@@ -789,7 +806,8 @@ class WrapperSaysWhatTheCharmapCheckSettled(unittest.TestCase):
 
 
 @needs_clone
-class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
+class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
+                       _PrintedHeldRefuses, unittest.TestCase):
     """A pair with no LC_COLLATE change at all.
 
     glibc-2.39 against itself: no new tag to pin, so EXPECTED_SHA and
@@ -906,7 +924,7 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
 
 
 @needs_clone
-class WrapperSameCommitSpeltTwoWays(unittest.TestCase):
+class WrapperSameCommitSpeltTwoWays(_PrintedHeldRefuses, unittest.TestCase):
     """"The same-tag guard compared text, not commits."
 
     `./audit.sh glibc-2.39 ef321e23...` -- the tag and the sha this run's own
@@ -973,7 +991,8 @@ class WrapperSameCommitSpeltTwoWays(unittest.TestCase):
     def test_postgresql_warns_about_none_of_one_commit(self):
         """The sha's version is read from version.h at that commit, as the
         tag's is (16.166): one version, so the `!!`."""
-        assert_collation_version(self, self.out, '2.39', '2.39')
+        assert_collation_version(self, self.out,
+                                 run_report(self.out_dir), '2.39', '2.39')
 
 
 @needs_clone
@@ -1018,8 +1037,8 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         and check_report refuses the run for printing otherwise."""
         rc, out = run_wrapper(NEW, NEW, out_dir=self.out_dir,
                               env_extra=self.env, check=False)
-        with self.assertRaisesRegex(AssertionError, 'step 2 compared '
-                                    'nothing, summary says'):
+        with self.assertRaisesRegex(AssertionError,
+                                    'nothing compared: printed'):
             check_report(rc, out, self.out_dir)
         self.assertEqual(rc, 0, out)
         self.assertEqual(summary_block(out, REINDEX), [
@@ -1313,7 +1332,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
 
 
 @needs_clone
-class WrapperTagsRemoveALocale(unittest.TestCase):
+class WrapperTagsRemoveALocale(_PrintedHeldRefuses, unittest.TestCase):
     """Tags only, over the one published pair whose tags remove a locale
     file: aa_ER@saaho, renamed to ssy_ER at 2.39. Step 2 printed the rename
     in its own output and the summary never named it."""
@@ -1349,7 +1368,7 @@ class WrapperTagsRemoveALocale(unittest.TestCase):
         self.assertNotIn('none', ' '.join(lines))
 
 
-class _PrintsTheMachinesExample:
+class _PrintsTheMachinesExample(_PrintedHeldRefuses):
     """16.45: the example run with both machines' recorded files, whole.
 
     The files are given as the example gives them, relative to the
@@ -1506,7 +1525,7 @@ class PrintsTheRhel9ToRhel10Example(_PrintsTheMachinesExample,
                               if c['classified'])), (488, 5961, 7))
 
 
-class _CommitSides:
+class _CommitSides(_PrintedHeldRefuses):
     """16.183: one side or both given by its commit id, over the pair whose
     tags remove a locale file (WrapperTagsRemoveALocale). The route is the
     tags', the words are the sides': each sentence about both says sides,
@@ -1731,7 +1750,8 @@ def banners(out):
 
 
 @needs_clone
-class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep, unittest.TestCase):
+class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
+                       _PrintedHeldRefuses, unittest.TestCase):
     """--old-node and --new-node on RHEL8 -> RHEL9, each file holding a
     tag's locale sources and charmaps in place of its machine's: the run
     reads each machine's own files as the build it runs, and step 11
@@ -2055,6 +2075,14 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         self.assertIn('AUDIT SUMMARY', out)
         return out
 
+    def test_printed_held_refuses_each_value_planted(self):
+        """24.5b, on each of the class's runs (_PrintedHeldRefuses)."""
+        for label, (out_dir, _, _) in self.runs.items():
+            with self.subTest(label):
+                out, r = self.out(label), run_report(out_dir)
+                refuses(self, out, r, out_dir,
+                        printed_plants(out, r, out_dir))
+
     def step(self, out, n):
         """Step n's output: from the line after its banner to the next
         banner, which must be there."""
@@ -2290,7 +2318,7 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
                          r'holds no charmaps this reads, because ')
 
 
-class NodeFileWithoutSources:
+class NodeFileWithoutSources(_PrintedHeldRefuses):
     """One side's file holds no locale sources. Both sides read their tags
     (glibc_locale_data.machine_sides), the first warning names that side's
     file and why, and Removed points to it instead of telling the reader to
@@ -2366,7 +2394,7 @@ class WrapperNodeFileNewWithoutSources(NodeFileWithoutSources,
     BARE = 'new'
 
 
-class NodeFileCharmaps:
+class NodeFileCharmaps(_PrintedHeldRefuses):
     """13.7 PR D in the summary: what a node file's character set check
     found, per side, or why it did not run. A side's charmaps are 'greek'
     (alpha and beta swapped by hand in ISO-8859-7, so its step lists the
@@ -2452,7 +2480,7 @@ class WrapperNodeFileCharmapsUnread(NodeFileCharmaps, unittest.TestCase):
 
 
 @needs_clone
-class WrapperNodeFilesWithoutSources(unittest.TestCase):
+class WrapperNodeFilesWithoutSources(_PrintedHeldRefuses, unittest.TestCase):
     """Neither file holds sources: no step reads a node's files, and every
     block names both files, the old one first."""
 
@@ -2526,7 +2554,7 @@ class WrapperNodeFilesWithoutSources(unittest.TestCase):
 
 
 @needs_clone
-class WrapperOneTagFromTheFiles(unittest.TestCase):
+class WrapperOneTagFromTheFiles(_PrintedHeldRefuses, unittest.TestCase):
     """Two machines of one RHEL 9 build whose files hold no sources, given
     as its tag on both sides: both sides read that one tag, so nothing is
     compared. The one-commit block must not send the reader to the files
@@ -2960,7 +2988,8 @@ class WrapperWarningsKeepEachBlockOnce(unittest.TestCase):
     would eat the second). No step prints such blocks on its own, so step
     2's are injected by a sitecustomize on PYTHONPATH, each written as
     data too, as step 2 writes its own (check_report holds the log to the
-    data file)."""
+    data file), each holding the sentence of its kind, c_utf8_differs, for
+    a run without step 11."""
 
     @classmethod
     def setUpClass(cls):
@@ -2969,12 +2998,16 @@ class WrapperWarningsKeepEachBlockOnce(unittest.TestCase):
         os.makedirs(hook)
         with open(os.path.join(hook, 'sitecustomize.py'), 'w',
                   encoding='utf-8') as fh:
-            fh.write("import json, os, sys\n"
+            fh.write("import json, os, sys, textwrap\n"
+                     f"said = {step2.C_NO_VERSION!r}\n"
                      "if sys.argv[0].endswith(\n"
                      "        'filter_lc_collate_changes.py'):\n"
                      "    for tail in ('tail A.', 'tail A.', 'tail B.'):\n"
                      "        text = ('!! Injected: one opening line.\\n'\n"
-                     "                '   ' + tail)\n"
+                     "                + textwrap.fill(\n"
+                     "                    tail + ' ' + said, width=78,\n"
+                     "                    initial_indent='   ',\n"
+                     "                    subsequent_indent='   '))\n"
                      "        print(text)\n"
                      "        print()\n"
                      "        with open(os.environ["
