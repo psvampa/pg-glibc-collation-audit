@@ -9217,6 +9217,348 @@ def back_unknown(kept):
             if v == 'back unknown'}
 
 
+# Why a locale of an encoding PostgreSQL does not know is in a line of
+# its own on upper(), lower() and ILIKE (use_on's 'elsewhere').
+ANYDB_WHY = ('its encoding is one PostgreSQL does not know, so a database of '
+             'any encoding can use it')
+
+
+def use_lines(found):
+    """Which line each line on upper(), lower() and ILIKE of a report is,
+    in the order printed: the first key of each, as use_kind reads it."""
+    return [next(iter(d)) for d in found]
+
+
+# The keys of a `!!` on upper(), lower() and ILIKE that hold locales, and
+# those that hold none (use_texts).
+USE_NAMED = ('groups', 'entries', 'reasons', 'places')
+USE_UNNAMED = ('side', 'reason', 'why', 'from', 'to', 'utf8', 'encodings')
+
+
+def step11_used(kept):
+    """Every locale a line on upper(), lower() and ILIKE names, as the run
+    wrote it: each of their `!!` (a key it does not know raises), and the
+    lines on what converts again and on what is left out."""
+    names = set()
+    for i in kept['warnings']['items']:
+        if not i['kind'].startswith('use_'):
+            continue
+        d = i['data']
+        if set(d) - set(USE_NAMED) - set(USE_UNNAMED):
+            raise AssertionError(f'{i["kind"]}: unknown keys in {d!r}')
+        for e in d.get('entries', []):
+            names |= set(e['names'])
+        for x in d.get('groups', []) + [g for k in ('reasons', 'places')
+                                        for y in d.get(k, [])
+                                        for g in y['groups']]:
+            names |= set(x['names'])
+    u = step11_check(kept, 'postgres_use')
+    for g in u.get('back', []) + u.get('left_out', []):
+        names |= set(g['names'])
+    return names
+
+
+def use_said(kept, kind):
+    """[(side, reason or None, why, {name: encoding})] of each `!!` of KIND
+    (use_error_one_side, use_error_moved with its from and to, or
+    use_error_any_db) the run gave, in order."""
+    out = []
+    for d in step11_warnings(kept, kind):
+        x = (d['side'], d.get('reason'), d['why'], step11_named(d['groups']))
+        out.append(x + ((d['from'], d['to']) if 'from' in d else ()))
+    return out
+
+
+def use_unknown(kept):
+    """{name: why} of the `!!` that upper(), lower() and ILIKE are NOT
+    checked in, as the run wrote it; a name under two reasons raises."""
+    out = {}
+    for d in step11_warnings(kept, 'use_not_checked'):
+        for r in d['reasons']:
+            for n in step11_named(r['groups']):
+                if n in out:
+                    raise AssertionError(f'{n} under two reasons: {d!r}')
+                out[n] = r['why']
+    return out
+
+
+# The sides of a `!!` as the readers of the report name them.
+SIDE_FILES = {'old': ['OLD'], 'new': ['NEW'], 'both': ['OLD', 'NEW']}
+SIDE_MACHINES = {'old': 'old machine', 'new': 'new machine',
+                 'both': 'both machines'}
+# The `!!` of the character rules that name a change, printed in the order
+# of their records, and those that name none (ctype_texts, euc_texts,
+# utf8_texts).
+CTYPE_CHANGES = ('ctype_characters_changed', 'ctype_bytes_changed',
+                 'euc_sequences_changed', 'euc_characters_changed',
+                 'utf8_changed', 'utf8_one_side')
+CTYPE_BANGS = CTYPE_CHANGES + ('ctype_earlier_format', 'ctype_not_checked',
+                               'euc_same', 'euc_ascii_same', 'euc_not_checked')
+
+
+def ctype_from(kept):
+    """The lines on the character rules a run wrote, from its data (its
+    `!!` and data['checks']['ctype']), each as ctype_kind reads its line of
+    the report and in the report's order, but the line that points at the
+    characters file, which has no data (wheres reads it). A `!!` of the
+    character rules this does not read raises."""
+    c = step11_check(kept, 'ctype')
+    _bang_kinds_held(CTYPE_BANGS)
+    items = [(i['kind'], i['data']) for i in kept['warnings']['items']
+             if i['kind'].startswith(('ctype_', 'euc_', 'utf8_'))]
+    # Those read whatever the state, and those only where compared.
+    read = {'ctype_earlier_format'} | set(CTYPE_CHANGES)
+    if c['state'] == 'compared':
+        read |= {'ctype_not_checked', 'euc_same', 'euc_ascii_same',
+                 'euc_not_checked'}
+    unread = {k for k, _ in items} - read
+    if unread:
+        raise AssertionError(f'no reading of the `!!` {sorted(unread)} '
+                             f'(the character rules {c["state"]!r})')
+
+    def group(d):
+        return {'all': d['locales']} if not d['names'] else {'names': d['names']}
+
+    def sequences(d):
+        return {x['bytes']: (int(x['old'][2:], 16), int(x['new'][2:], 16))
+                for x in d['sequences']}
+
+    def classified(d):
+        return {int(x['character'][2:], 16): x['change']
+                for x in d['classified']}
+
+    def change(kind, d):
+        if kind == 'ctype_characters_changed':
+            return dict(group(d), change='character', count=d['count'],
+                        classified=classified(d),
+                        other=d['count'] - len(d['classified']))
+        if kind == 'ctype_bytes_changed':
+            return dict(group(d), change='byte', count=len(d['bytes']),
+                        bytes={int(x['byte'], 16): x['change']
+                               for x in d['bytes']})
+        if kind == 'euc_sequences_changed':
+            return {'euc converted': sequences(d),
+                    'names': step11_named(d['groups'])}
+        if kind == 'euc_characters_changed':
+            return {'euc change': classified(d),
+                    'other': d['count'] - len(d['classified']),
+                    'names': step11_named(d['groups'])}
+        if kind == 'utf8_changed':
+            return {'utf8 converted': sequences(d), 'count': d['locales']}
+        other = 'old' if d['side'] == 'new' else 'new'
+        why = (f'the {other.upper()} file did not measure this'
+               if not d['why'] else
+               f'the {other} machine could not measure this ({d["why"][0]})')
+        return {'utf8 read': sequences(d), 'side': d['side'],
+                'count': d['locales'], 'why': why}
+    out = [{'earlier': SIDE_FILES[d['side']]} for k, d in items
+           if k == 'ctype_earlier_format']
+    out += [change(k, d) for k, d in items if k in CTYPE_CHANGES]
+    if c['state'] == 'compared':
+        lines = c['lines']
+
+        def count(*kinds):
+            return sum(1 for v in lines.values() if v in kinds)
+        # The kinds of line whose locales each kind of group compares
+        # (locale_order.CTYPE_COMPARED), written out here.
+        for what, key, compared in (
+                ('character', 'character_groups', ('utf8',)),
+                ('byte', 'byte_groups', ('utf8', 'other encoding', 'euc'))):
+            same = count(*compared) - sum(len(g['names']) for g in c[key])
+            if same:
+                out.append({'same': what, 'count': same,
+                            'other': bool(c[key]),
+                            'utf8': what == 'character'})
+            builtin = [n for n in ('C', 'POSIX') if lines.get(n) == 'built in']
+            if what == 'byte' and builtin:
+                out.append({'builtin': builtin})
+            if what == 'character' and count('other encoding', 'euc'):
+                out.append({'elsewhere': count('other encoding', 'euc'),
+                            'with euc': bool(count('euc'))})
+        unknown = {}
+        for k, d in items:
+            if k == 'ctype_not_checked':
+                for x in d['locales']:
+                    unknown.setdefault(x['name'], {})[
+                        SIDE_MACHINES[x['side']]] = x['why']
+        if unknown:
+            out.append({'unknown': unknown})
+        out += [{'euc same': step11_named(d['groups']), 'other': d['other']}
+                for k, d in items if k == 'euc_same']
+        ascii = {(d['side'], True): d for k, d in items
+                 if k == 'euc_ascii_same'}
+        ascii.update({(d['side'], False): d for d in c['euc']['ascii_alone']})
+        out += [{'euc ascii': side, 'same': same,
+                 'names': step11_named(ascii[side, same]['groups'])}
+                for side in sorted({x for x, _ in ascii})
+                for same in (True, False) if (side, same) in ascii]
+        # Why each is NOT checked, as its `!!` prints it: a reason that
+        # starts the sentence keeps its first letter only where it is a
+        # name (locale_order.SENTENCE_AS_IS), as ctype_kind reads it.
+        euc = {}
+        for k, d in items:
+            if k != 'euc_not_checked':
+                continue
+            for r in d['reasons']:
+                why = (r['why'] if r['why'].startswith(('glibc', 'iconv_open'))
+                       else r['why'][:1].lower() + r['why'][1:])
+                for n in step11_named(r['groups']):
+                    euc.setdefault(n, {})[SIDE_MACHINES[r['side']]] = why
+        rows = {}
+        for x in c['euc']['not_checked']:
+            rows.setdefault(x['name'], {})[SIDE_MACHINES[x['side']]] = x['why']
+        if rows != euc:
+            raise AssertionError(f'EUC not checked: the data says {rows!r}, '
+                                 f'its `!!` {euc!r}')
+        if euc:
+            out.append({'euc unknown': euc})
+    return out
+
+
+# Where a line names a machine, as the readers of the report give it.
+SIDE_ON = {'old': 'on the old machine', 'new': 'on the new machine',
+           'both': 'on both machines'}
+SIDE_THE = {'old': 'the old machine', 'new': 'the new machine',
+            'both': 'both machines'}
+
+
+def lacking_from(p):
+    """{side or 'both' or 'each, not the same': count}, with 'mixed', of
+    one lacking_data P, as lacking_item reads it."""
+    sides = p['sides']
+    if p['alike'] == 'same':
+        return {'both': sides[0]['count']}
+    if p['alike'] == 'as many':
+        return {'each, not the same': sides[0]['count']}
+    out = {x['side']: x['count'] for x in sides}
+    if p['alike'] == 'mixed':
+        out['mixed'] = True
+    return out
+
+
+def use_from(kept):
+    """The lines on upper(), lower() and ILIKE a run wrote, from its data
+    (its `!!` and data['checks']['postgres_use']), each as use_kind reads
+    its line of the report and in the report's order. A `!!` on them this
+    does not read raises."""
+    u = step11_check(kept, 'postgres_use')
+    items = [(i['kind'], i['data']) for i in kept['warnings']['items']
+             if i['kind'].startswith('use_')]
+
+    def one(kind, d):
+        if kind == 'use_earlier_format':
+            return {'earlier': SIDE_FILES[d['side']]}
+        if kind == 'use_error_new':
+            return {'changed': step11_named(d['groups'])}
+        if kind == 'use_error_both':
+            return {'both': step11_named(d['groups'])}
+        if kind == 'use_error_moved':
+            out = {'moved': d['side'], 'from': d['from'], 'to': d['to'],
+                   'names': step11_named(d['groups'])}
+            if d['why']:
+                out['why'], = d['why']
+            return out
+        if kind == 'use_error_any_db':
+            return {'anydb': d['side'], 'why': d['why'],
+                    'names': step11_named(d['groups'])}
+        if kind == 'use_error_one_side':
+            out = {'one side': d['side'], 'names': step11_named(d['groups'])}
+            if d['reason'] == 'unknown':
+                out['why'], = d['why']
+            else:
+                out[d['reason']] = True
+            return out
+        if kind == 'use_error_partial':
+            out = {}
+            for e in d['entries']:
+                said = {p['encoding']: lacking_from(p) for p in e['parts']}
+                if e['unknown_on']:
+                    said['not known'] = e['unknown_on']
+                out.update({n: said for n in e['names']})
+            return {'partly': out}
+        if kind == 'use_wrong_result':
+            out = {}
+            for e in d['entries']:
+                said = {p['encoding']: lacking_from(p) for p in e['parts']}
+                said['lower'] = (e['lower'][0]['count'] if len(e['lower']) == 1
+                                 else {x['side']: x['count'] for x in e['lower']})
+                out.update({n: said for n in e['names']})
+            return {'back error': out}
+        if kind == 'use_back_changed':
+            return {'back change': {n: (e['encoding'], e['count'])
+                                    for e in d['entries'] for n in e['names']}}
+        if kind == 'use_partial_unknown':
+            return {'untold': {SIDE_THE[p['side']]: step11_named(p['groups'])
+                               for p in d['places']}}
+        if kind == 'use_back_not_checked':
+            out = {'back earlier': SIDE_FILES[d['side']],
+                   'counts': {x['encoding']: x['count']
+                              for x in d['encodings']}}
+            if d['utf8']:
+                out['utf8'] = d['utf8']
+            return out
+        if kind == 'use_not_checked':
+            return {'unknown': use_unknown(kept)}
+        raise AssertionError(f'no reading of the `!!` {kind}: {d!r}')
+    out = [one(k, d) for k, d in items]
+    if u.get('back'):
+        # Printed after the line of errors on the new machine, else after
+        # the line on a file of an earlier format, else first.
+        at = next((i + 1 for i, (k, _) in enumerate(items)
+                   if k == 'use_error_new'),
+                  1 if items and items[0][0] == 'use_earlier_format' else 0)
+        out.insert(at, {'back': step11_named(u['back'])})
+    if u['state'] == 'checked':
+        line = {'converts': u['converts'], 'one byte': u['one_byte'],
+                'left out': step11_named(u['left_out'])}
+        if u['elsewhere']:
+            line['elsewhere'] = u['elsewhere']
+        out.append(line)
+    return out
+
+
+def other_from(d):
+    """The line on a database of another encoding, as bytes_kind reads it,
+    from the data of its `!!` (other_encoding)."""
+    out = {'other encoding': step11_named(d['groups'])}
+    if not d['told']:
+        if d['same']:
+            out['same table'] = d['same']
+        return out
+    if d['unknown']:
+        out['upper unknown'] = {SIDE_ON[x['side']]: step11_named(x['groups'])
+                                for x in d['unknown']}
+    if d['errors'] or d['whole']:
+        out['lacking'] = {p['encoding']: lacking_from(p) for p in d['errors']}
+        out['whole'] = {cs: SIDE_ON[x['side']] for x in d['whole']
+                        for cs in x['encodings']}
+    if d['other']:
+        out['other character'] = {x['encoding']: x['count']
+                                  for x in d['other']}
+    if d['same']:
+        out['same table'] = d['same']
+    return out
+
+
+def checks_from(kept):
+    """[(kind, data)] of the lines on upper(), lower() and ILIKE ('use'),
+    the character rules ('ctype') and another encoding ('bytes') a run
+    wrote, from its data, as Checks.checks reads them from its report (each
+    kind in the report's order; no other kind), but the line that points at
+    the characters file (wheres)."""
+    return ([('use', d) for d in use_from(kept)]
+            + [('ctype', d) for d in ctype_from(kept)]
+            + [('bytes', other_from(d))
+               for d in step11_warnings(kept, 'other_encoding')])
+
+
+def wheres(found):
+    """[(place, what)] of the lines of a report's character rules (FOUND,
+    Checks.checks' 'ctype' data) that point at the characters file, which
+    no data holds."""
+    return [(i, d['where']) for i, d in enumerate(found) if 'where' in d]
+
+
 def two_formats_alike(kept, said, out, lines=(), rows=()):
     """What a run wrote that two runs of two formats of one machine's
     file are to write alike: every check whole, but for the keys OUT
@@ -11896,12 +12238,14 @@ class PostgresUseCompared(Checks):
         for path in (RHEL8, RHEL9):
             cls.texts[path] = trimmed(cls.texts[path], USE_NAMES)
 
-    def outputs(self, old, new):
-        """(report, summary, file) of the run, each read whole."""
+    def outputs(self, old, new, kept=None):
+        """(report, summary, file) of the run, each read whole. KEPT, where
+        given, is filled by checks() with the step 11 data of the same
+        pair (Checks.checks)."""
         tag = self.id().rsplit('.', 1)[-1]
         summary = os.path.join(self.tmp, f'{tag}.sum')
         chars = os.path.join(self.tmp, f'{tag}.tsv')
-        self.checks(old, new)
+        self.checks(old, new, kept=kept)
         stdout = io.StringIO()
         with unittest.mock.patch.object(m.sys, 'argv', [
                 SCRIPT, '--compare', old, new, '--summary-to', summary,
@@ -11911,13 +12255,6 @@ class PostgresUseCompared(Checks):
                 open(chars, encoding='utf-8') as g:
             return parse_report(stdout.getvalue()), parse_summary(f.read()), \
                 parse_characters(g.read())
-
-    def report_text(self, old, new):
-        stdout = io.StringIO()
-        with unittest.mock.patch.object(m.sys, 'argv', [SCRIPT, '--compare', old, new]), \
-                contextlib.redirect_stdout(stdout):
-            self.assertEqual(_harness.held_main(m.main, stdout), 0)
-        return stdout.getvalue()
 
     def pair(self, old_use, new_use, old_edits=(), new_edits=(), form=m.FORMAT,
              old_converter=None, new_converter=None):
@@ -11929,46 +12266,73 @@ class PostgresUseCompared(Checks):
                           *new_edits))
 
     def use(self, *pair):
-        return [d for kind, d in self.checks(*pair) if kind == 'use']
+        """(the lines on upper(), lower() and ILIKE the run's report names,
+        in order; the run's step 11 data, `!!` and verdicts)."""
+        found, kept = self.run_kept(*pair)
+        return [d for kind, d in found if kind == 'use'], kept
+
+    def used(self, *pair):
+        """The lines on upper(), lower() and ILIKE the run wrote, from its
+        data (use_from)."""
+        return use_from(self.use(*pair)[1])
+
+    def converts(self, kept, converts, one_byte, left_out, elsewhere=0):
+        """The run's line on what converts, as it wrote it (use_texts)."""
+        u = step11_check(kept, 'postgres_use')
+        self.assertEqual((u['converts'], u['one_byte'],
+                          step11_named(u['left_out']), u['elsewhere']),
+                         (converts, one_byte, left_out, elsewhere))
+
+    # The locales of EUC that a machine measured as measured_use(9) does
+    # not convert.
+    EUC_9 = {'ja_JP': 'EUC-JP', 'ja_JP.eucjp': 'EUC-JP', 'ko_KR': 'EUC-KR',
+             'ko_KR.euckr': 'EUC-KR', 'zh_CN': 'GB2312'}
+    LEFT_OUT = {'zh_CN.gbk': 'GBK', 'zh_TW': 'BIG5'}
 
     def test_rhel8_to_rhel9_as_measured(self):
-        self.assertEqual(self.use(*self.pair(measured_use(8), measured_use(9))), [
-            {'changed': {'ja_JP': 'EUC-JP', 'ja_JP.eucjp': 'EUC-JP',
-                         'ko_KR': 'EUC-KR', 'ko_KR.euckr': 'EUC-KR',
-                         'zh_CN': 'GB2312'}},
-            {'anydb': 'new', 'why': 'its encoding is one PostgreSQL does not know, so a database of any encoding can use it', 'names': OTHER_9},
-            {'converts': 1, 'one byte': 3,
-             'left out': {'zh_CN.gbk': 'GBK', 'zh_TW': 'BIG5'}}])
+        found, kept = self.use(*self.pair(measured_use(8), measured_use(9)))
+        self.assertEqual(use_lines(found), ['changed', 'anydb', 'converts'])
+        self.assertEqual([k for k in step11_warned(kept) if k.startswith('use_')],
+                         ['use_error_new', 'use_error_any_db'])
+        self.assertEqual(step11_named(step11_warning(kept, 'use_error_new')['groups']),
+                         self.EUC_9)
+        self.assertEqual(use_said(kept, 'use_error_any_db'),
+                         [('new', None, ANYDB_WHY, OTHER_9)])
+        self.converts(kept, 1, 3, self.LEFT_OUT)
+        self.assertEqual(step11_check(kept, 'postgres_use')['back'], [])
 
     def test_failing_on_both_machines(self):
-        self.assertEqual(self.use(*self.pair(measured_use(9), measured_use(9))), [
-            {'both': {'ja_JP': 'EUC-JP', 'ja_JP.eucjp': 'EUC-JP',
-                      'ko_KR': 'EUC-KR', 'ko_KR.euckr': 'EUC-KR',
-                      'zh_CN': 'GB2312'}},
-            {'anydb': 'both', 'why': 'its encoding is one PostgreSQL does not know, so a database of any encoding can use it', 'names': OTHER_9},
-            {'converts': 1, 'one byte': 3,
-             'left out': {'zh_CN.gbk': 'GBK', 'zh_TW': 'BIG5'}}])
+        found, kept = self.use(*self.pair(measured_use(9), measured_use(9)))
+        self.assertEqual(use_lines(found), ['both', 'anydb', 'converts'])
+        self.assertEqual([k for k in step11_warned(kept) if k.startswith('use_')],
+                         ['use_error_both', 'use_error_any_db'])
+        self.assertEqual(step11_named(step11_warning(kept, 'use_error_both')['groups']),
+                         self.EUC_9)
+        self.assertEqual(use_said(kept, 'use_error_any_db'),
+                         [('both', None, ANYDB_WHY, OTHER_9)])
+        self.converts(kept, 1, 3, self.LEFT_OUT)
 
     def test_working_again_on_the_new_machine(self):
-        found = self.use(*self.pair(measured_use(9), measured_use(8)))
-        self.assertEqual(found[0], {'back': {
-            'ja_JP': 'EUC-JP', 'ja_JP.eucjp': 'EUC-JP', 'ko_KR': 'EUC-KR',
-            'ko_KR.euckr': 'EUC-KR', 'zh_CN': 'GB2312'}})
+        found, kept = self.use(*self.pair(measured_use(9), measured_use(8)))
+        self.assertEqual(use_lines(found)[0], 'back')
+        self.assertEqual(step11_named(step11_check(kept, 'postgres_use')['back']),
+                         self.EUC_9)
 
     def test_one_side_not_checked_is_named_with_its_side(self):
         new = measured_use(9, **{'de_DE.utf8': use_of('not checked', 'UTF-8',
                                                       'checking failed: x')})
-        found = self.use(*self.pair(measured_use(8), new))
-        self.assertEqual(found[2], {'unknown': {
-            'de_DE.utf8': 'checking failed: x (on the new machine)'}})
-        self.assertEqual(found[-1]['converts'], 0)
+        found, kept = self.use(*self.pair(measured_use(8), new))
+        self.assertEqual(use_lines(found)[2], 'unknown')
+        self.assertEqual(use_unknown(kept), {
+            'de_DE.utf8': 'checking failed: x (on the new machine)'})
+        self.assertEqual(step11_check(kept, 'postgres_use')['converts'], 0)
         # An encoding of one byte never converts: ISO-8859-1 is of one
         # byte in PostgreSQL (pg_wchar_table), so a check that failed on
         # the new changes nothing for de_DE.
         new = measured_use(9, de_DE=use_of('not checked', 'ISO-8859-1',
                                            'checking failed: x'))
-        found = self.use(*self.pair(measured_use(8), new))
-        self.assertEqual(found[-1]['one byte'], 3)
+        found, kept = self.use(*self.pair(measured_use(8), new))
+        self.assertEqual(step11_check(kept, 'postgres_use')['one_byte'], 3)
 
     def test_an_error_beside_a_file_of_an_earlier_format(self):
         """Review round 1, finding 1: the side that measured an error names
@@ -11976,25 +12340,39 @@ class PostgresUseCompared(Checks):
         each side, and in the file's rows."""
         old = self.made(RHEL8, 'old', with_parts(form='locale_order/2'))
         new = self.made(RHEL9, 'new', with_parts(use=measured_use(9)))
-        report, summary, rows = self.outputs(old, new)
+        kept = {}
+        report, summary, rows = self.outputs(old, new, kept)
         use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertEqual(use, [
-            {'earlier': ['OLD']},
-            {'anydb': 'new', 'why': 'its encoding is one PostgreSQL does not know, so a database of any encoding can use it', 'names': OTHER_9},
-            {'one side': 'new', 'why': 'the OLD file was written by an earlier '
-                                       'version of locale_order.py',
-             'names': {'ja_JP': 'EUC-JP', 'ja_JP.eucjp': 'EUC-JP',
-                       'ko_KR': 'EUC-KR', 'ko_KR.euckr': 'EUC-KR',
-                       'zh_CN': 'GB2312'}}])
+        self.assertEqual(use_lines(use), ['earlier', 'anydb', 'one side'])
+        self.earlier_beside(kept, 'old', self.EUC_9)
         errors = {names[0]: [(r['before'], r['now'], r['measured']) for r in g
                              if r['finding'] == 'upper/lower/ILIKE error']
                   for names, g in rows.items() if len(names) == 1}
         self.assertEqual(errors['ja_JP'], [('not measured', 'error', 'on the new machine')])
         old = self.made(RHEL8, 'old', with_parts(use=measured_use(9)))
         new = self.made(RHEL9, 'new', with_parts(form='locale_order/2'))
-        use = self.use(old, new)
-        self.assertEqual([d.get('one side') for d in use], [None, None, 'old'])
-        self.assertEqual(len(use[2]['names']), 5)
+        use, kept = self.use(old, new)
+        self.assertEqual(use_lines(use), ['earlier', 'anydb', 'one side'])
+        self.assertEqual([(x[0], len(x[3])) for x in
+                          use_said(kept, 'use_error_one_side')], [('old', 5)])
+
+    def earlier_beside(self, kept, side, names):
+        """What a run wrote of upper(), lower() and ILIKE where its file
+        on SIDE did not measure them and its other machine fails on
+        NAMES."""
+        other = 'new' if side == 'old' else 'old'
+        self.assertEqual([k for k in step11_warned(kept) if k.startswith('use_')],
+                         ['use_earlier_format', 'use_error_any_db',
+                          'use_error_one_side'])
+        self.assertEqual(step11_warning(kept, 'use_earlier_format'),
+                         {'side': side})
+        u = step11_check(kept, 'postgres_use')
+        self.assertEqual((u['state'], u['earlier']), ('partly', side))
+        self.assertEqual(use_said(kept, 'use_error_any_db'),
+                         [(other, None, ANYDB_WHY, OTHER_9)])
+        self.assertEqual(use_said(kept, 'use_error_one_side'), [
+            (other, 'unknown', [f'the {side.upper()} file was written by an '
+                                'earlier version of locale_order.py'], names)])
 
     def test_an_error_beside_a_side_not_checked(self):
         """Review round 1, finding 2: one side not checked does not hide the
@@ -12002,15 +12380,18 @@ class PostgresUseCompared(Checks):
         still add up."""
         why = use_of('not checked', 'GB2312', 'checking failed: x')
         said = "glibc's converter of GB2312 could not be measured: checking failed: x"
-        found = self.use(*self.pair(measured_use(8, zh_CN=why), measured_use(9)))
-        self.assertEqual(found[2], {'one side': 'new', 'why': said,
-                                    'names': {'zh_CN': 'GB2312'}})
-        self.assertNotIn('zh_CN', found[0]['changed'])
-        self.assertEqual(found[3], {'converts': 1, 'one byte': 3, 'left out': {
-            'zh_CN.gbk': 'GBK', 'zh_TW': 'BIG5'}})
-        found = self.use(*self.pair(measured_use(9), measured_use(8, zh_CN=why)))
-        self.assertEqual(found[2], {'one side': 'old', 'why': said,
-                                    'names': {'zh_CN': 'GB2312'}})
+        found, kept = self.use(*self.pair(measured_use(8, zh_CN=why), measured_use(9)))
+        self.assertEqual(use_lines(found), ['changed', 'anydb', 'one side',
+                                            'converts'])
+        self.assertEqual(use_said(kept, 'use_error_one_side'),
+                         [('new', 'unknown', [said], {'zh_CN': 'GB2312'})])
+        self.assertEqual(step11_named(step11_warning(kept, 'use_error_new')['groups']),
+                         {n: e for n, e in self.EUC_9.items() if n != 'zh_CN'})
+        self.converts(kept, 1, 3, self.LEFT_OUT)
+        found, kept = self.use(*self.pair(measured_use(9), measured_use(8, zh_CN=why)))
+        self.assertEqual(use_lines(found)[2], 'one side')
+        self.assertEqual(use_said(kept, 'use_error_one_side'),
+                         [('old', 'unknown', [said], {'zh_CN': 'GB2312'})])
         report, summary, rows = self.outputs(*self.pair(measured_use(8, zh_CN=why),
                                                         measured_use(9)))
         self.assertEqual([(r['finding'], r['before'], r['now'], r['measured'])
@@ -12024,15 +12405,14 @@ class PostgresUseCompared(Checks):
         can use them, and the run says that nothing measured it, on the
         three outputs; C and POSIX, accepted with every encoding, are not
         named."""
-        report, summary, rows = self.outputs(*self.pair(measured_use(8),
-                                                        measured_use(9)))
-        lines = [d for kind, d in report['checks']
-                 if kind == 'bytes' and 'other encoding' in d]
-        self.assertEqual([d['other encoding'] for d in lines], [OTHER_9])
+        found, kept = self.run_kept(*self.pair(measured_use(8),
+                                               measured_use(9)))
+        other = step11_warnings(kept, 'other_encoding')
+        self.assertEqual([step11_named(d['groups']) for d in other], [OTHER_9])
         # The old machine measured both converters, which the double has
         # refuse nothing; the new one has neither (named among the errors).
-        self.assertEqual(lines[0]['whole'], {cs: 'on the old machine'
-                                             for cs in OTHER_9.values()})
+        self.assertEqual(other[0]['whole'], [
+            {'side': 'old', 'encodings': sorted(OTHER_9.values())}])
 
     def test_the_encodings_postgresql_knows(self):
         import collation_keys
@@ -12048,12 +12428,13 @@ class PostgresUseCompared(Checks):
     def test_two_not_checked_for_one_reason(self):
         why = use_of('not checked', 'EUC-JP', 'checking failed: x')
         utf8 = use_of('not checked', 'UTF-8', 'checking failed: x')
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8, ja_JP=why, **{'de_DE.utf8': utf8}),
             measured_use(9, ja_JP=why, **{'de_DE.utf8': utf8})))
         said = "glibc's converter of EUC-JP could not be measured: checking failed: x"
-        self.assertEqual(found[2], {'unknown': {
-            'ja_JP': said, 'ja_JP.eucjp': said, 'de_DE.utf8': 'checking failed: x'}})
+        self.assertEqual(use_lines(found)[2], 'unknown')
+        self.assertEqual(use_unknown(kept), {
+            'ja_JP': said, 'ja_JP.eucjp': said, 'de_DE.utf8': 'checking failed: x'})
 
     def test_one_byte_is_what_postgresql_says(self):
         """Review round 7, findings 3 and 4: an encoding is of one byte
@@ -12064,19 +12445,18 @@ class PostgresUseCompared(Checks):
         tried no character of more than one byte, so what the old machine
         does with the rest of the text is not known there (16.18 c), never
         "converts"."""
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8, de_DE=use_of('not checked', 'ISO-8859-1', 'checking failed: x')),
             measured_use(9, de_DE=use_of('fails', 'BIG5', (0x3000, 'a140'))),
             new_edits=[lambda d: d['locales']['de_DE'].update(codeset='BIG5')]))
-        self.assertNotIn('de_DE', {n for d in found for v in d.values()
-                                   if isinstance(v, dict) for n in v})
-        self.assertEqual(found[-1]['one byte'], 3)
-        found = self.use(*self.pair(
+        self.assertNotIn('de_DE', step11_used(kept))
+        self.assertEqual(step11_check(kept, 'postgres_use')['one_byte'], 3)
+        found, kept = self.use(*self.pair(
             measured_use(9, ja_JP=use_of('one byte', 'EUC-JP')), measured_use(9),
             form='locale_order/4'))
-        self.assertIn({'one side': 'new', 'why': m.UNSAID,
-                       'names': {'ja_JP': 'EUC-JP'}}, found)
-        self.assertFalse([d for d in found if 'changed' in d])
+        self.assertIn(('new', 'unknown', [m.UNSAID], {'ja_JP': 'EUC-JP'}),
+                      use_said(kept, 'use_error_one_side'))
+        self.assertFalse(step11_warns(kept, 'use_error_new'))
 
     def test_a_locale_only_on_the_new_machine(self):
         """Review round 7, finding 1: a locale the old machine does not
@@ -12091,24 +12471,24 @@ class PostgresUseCompared(Checks):
                 d['collate']['locales'].pop('ja_JP.eucjp', None)
             d['locales_listed'] = len(d['locales'])
             refirst(d)
-        found = self.use(*self.pair(measured_use(8), measured_use(9),
-                                    old_edits=[dropped]))
-        self.assertIn({'one side': 'new', 'absent': True,
-                       'names': {'ja_JP.eucjp': 'EUC-JP'}}, found)
-        self.assertNotIn('ja_JP.eucjp', found[0]['changed'])
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(measured_use(8), measured_use(9),
+                                          old_edits=[dropped]))
+        self.assertIn(('new', 'absent', [], {'ja_JP.eucjp': 'EUC-JP'}),
+                      use_said(kept, 'use_error_one_side'))
+        self.assertNotIn('ja_JP.eucjp', step11_named(
+            step11_warning(kept, 'use_error_new')['groups']))
+        found, kept = self.use(*self.pair(
             measured_use(8),
             measured_use(9, **{'ja_JP.eucjp': use_of('not checked', 'EUC-JP',
                                                      'checking failed: x')}),
             old_edits=[dropped]))
-        self.assertEqual([d['unknown']['ja_JP.eucjp'] for d in found if 'unknown' in d],
-                         ["glibc's converter of EUC-JP could not be measured: "
-                          'checking failed: x (on the new machine)'])
-        found = self.use(*self.pair(measured_use(8), measured_use(8),
-                                    old_edits=[dropped]))
-        self.assertNotIn('ja_JP.eucjp', {n for d in found for v in d.values()
-                                         if isinstance(v, dict) for n in v})
-        self.assertEqual(found[-1]['converts'], 5)
+        self.assertEqual(use_unknown(kept).get('ja_JP.eucjp'),
+                         "glibc's converter of EUC-JP could not be measured: "
+                         'checking failed: x (on the new machine)')
+        found, kept = self.use(*self.pair(measured_use(8), measured_use(8),
+                                          old_edits=[dropped]))
+        self.assertNotIn('ja_JP.eucjp', step11_used(kept))
+        self.assertEqual(step11_check(kept, 'postgres_use')['converts'], 5)
         # Of an encoding PostgreSQL does not know: in the line on a
         # database of another encoding, as one on both machines is.
         def gone(d):
@@ -12120,19 +12500,18 @@ class PostgresUseCompared(Checks):
                     d['collate']['locales'].pop(name, None)
             d['locales_listed'] = len(d['locales'])
             refirst(d)
-        checks = self.checks(*self.pair(measured_use(8), measured_use(8),
-                                        old_edits=[gone]))
-        self.assertEqual([d for kind, d in checks if kind == 'use'][-1]['elsewhere'], 2)
-        self.assertEqual([d['other encoding'] for kind, d in checks
-                          if kind == 'bytes' and 'other encoding' in d],
+        checks, kept = self.run_kept(*self.pair(measured_use(8), measured_use(8),
+                                                old_edits=[gone]))
+        self.assertEqual(step11_check(kept, 'postgres_use')['elsewhere'], 2)
+        self.assertEqual([step11_named(d['groups'])
+                          for d in step11_warnings(kept, 'other_encoding')],
                          [{'hy_AM.armscii8': 'ARMSCII-8', 'th_TH.tis620': 'TIS-620'}])
         # Refused there too: no database with it opens anywhere.
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8),
             measured_use(9, **{'ja_JP.eucjp': refused_use('ja_JP.eucjp', 9)}),
             old_edits=[dropped], new_edits=[selected_not('ja_JP.eucjp')]))
-        self.assertNotIn('ja_JP.eucjp', {n for d in found for v in d.values()
-                                         if isinstance(v, dict) for n in v})
+        self.assertNotIn('ja_JP.eucjp', step11_used(kept))
 
     def test_a_refusal_beside_a_side_not_checked(self):
         """Review round 7, finding 2: glibc refused the locale on the old
@@ -12142,20 +12521,17 @@ class PostgresUseCompared(Checks):
         not_checked = use_of('not checked', 'EUC-JP', 'checking failed: x')
         said = ("glibc's converter of EUC-JP could not be measured: checking "
                 'failed: x (on the new machine)')
-        report, summary, rows = self.outputs(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8, **{'ja_JP.eucjp': refused_use('ja_JP.eucjp', 8)}),
             measured_use(9, **{'ja_JP.eucjp': not_checked}),
             old_edits=[selected_not('ja_JP.eucjp')]))
-        self.assertIn('ja_JP.eucjp', report['refused'])
-        use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertEqual([d['unknown'].get('ja_JP.eucjp') for d in use
-                          if 'unknown' in d], [said])
-        found = self.use(*self.pair(
+        self.assertIn('ja_JP.eucjp', step11_verdicts(kept, 'refused'))
+        self.assertEqual(use_unknown(kept).get('ja_JP.eucjp'), said)
+        found, kept = self.use(*self.pair(
             measured_use(8, **{'ja_JP.eucjp': not_checked}),
             measured_use(9, **{'ja_JP.eucjp': refused_use('ja_JP.eucjp', 9)}),
             new_edits=[selected_not('ja_JP.eucjp')]))
-        self.assertNotIn('ja_JP.eucjp', {n for d in found for v in d.values()
-                                         if isinstance(v, dict) for n in v})
+        self.assertNotIn('ja_JP.eucjp', step11_used(kept))
 
     def test_c_and_posix_never_reach_glibc(self):
         """PostgreSQL lowers text under C or POSIX itself (asc_tolower,
@@ -12163,11 +12539,10 @@ class PostgresUseCompared(Checks):
         finding: counted with the encodings of one byte."""
         c = use_of('not checked', 'ANSI_X3.4-1968', 'checking failed: x')
         fails = use_of('fails', 'ANSI_X3.4-1968', (0x80, 'c280'))
-        found = self.use(*self.pair(measured_use(8, C=c, POSIX=fails),
-                                    measured_use(9, C=fails, POSIX=c)))
-        self.assertFalse({'C', 'POSIX'} & {n for d in found for v in d.values()
-                                           if isinstance(v, dict) for n in v})
-        self.assertEqual(found[-1]['one byte'], 3)
+        found, kept = self.use(*self.pair(measured_use(8, C=c, POSIX=fails),
+                                          measured_use(9, C=fails, POSIX=c)))
+        self.assertFalse({'C', 'POSIX'} & step11_used(kept))
+        self.assertEqual(step11_check(kept, 'postgres_use')['one_byte'], 3)
 
     def test_left_out_only_where_every_encoding_is_client_only(self):
         """A locale whose encoding is BIG5 on one machine and one PostgreSQL
@@ -12176,24 +12551,25 @@ class PostgresUseCompared(Checks):
         old['zh_TW'] = use_of('converts', 'EUC-TW', (0x3000, 'a1a1'))
         def euctw(d):
             d['locales']['zh_TW']['codeset'] = 'EUC-TW'
-        found = self.use(*self.pair(old, measured_use(9), old_edits=[euctw]))
+        found, kept = self.use(*self.pair(old, measured_use(9), old_edits=[euctw]))
         # Review round 6: a database of EUC-TW made on the old machine opens
         # on the new one under BIG5, whose converter glibc lacks there.
-        self.assertIn({'moved': 'new', 'from': 'EUC-TW', 'to': 'BIG5',
-                       'names': {'zh_TW': 'EUC-TW'}}, found)
-        self.assertEqual(found[-1]['left out'], {'zh_CN.gbk': 'GBK'})
+        self.assertIn(('new', None, [], {'zh_TW': 'EUC-TW'}, 'EUC-TW', 'BIG5'),
+                      use_said(kept, 'use_error_moved'))
+        self.assertEqual(step11_named(step11_check(kept, 'postgres_use')['left_out']),
+                         {'zh_CN.gbk': 'GBK'})
 
     def test_both_errors_beside_a_client_only_one(self):
         """Review round 6: both sides fail and the encoding changed to
         BIG5: the databases of EUC-JP made on the old machine fail there
         and on the new one, each machine's error a row of its own
         character."""
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
             measured_use(9), measured_use(9, ja_JP=use_of('fails', 'BIG5', (0x3000, 'a140'))),
-            new_edits=[lambda d: d['locales']['ja_JP'].update(codeset='BIG5')]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertIn({'moved': 'both', 'from': 'EUC-JP', 'to': 'BIG5',
-                       'names': {'ja_JP': 'EUC-JP'}}, use)
+            new_edits=[lambda d: d['locales']['ja_JP'].update(codeset='BIG5')]), kept)
+        self.assertIn(('both', None, [], {'ja_JP': 'EUC-JP'}, 'EUC-JP', 'BIG5'),
+                      use_said(kept, 'use_error_moved'))
         self.assertEqual([(r['bytes'], r['before'], r['now'], r['measured'])
                           for r in rows[('ja_JP',)]
                           if r['finding'] == 'upper/lower/ILIKE error'],
@@ -12214,66 +12590,63 @@ class PostgresUseCompared(Checks):
         old = self.made(RHEL8, 'old', with_parts(form='locale_order/2'),
                         lambda d: d['locales']['zh_TW'].update(codeset='EUC-TW'))
         new = self.made(RHEL9, 'new', with_parts(use=measured_use(9)))
-        self.assertIn({'moved': 'new', 'from': 'EUC-TW', 'to': 'BIG5',
-                       'why': 'the OLD file was written by an earlier version of '
-                              'locale_order.py',
-                       'names': {'zh_TW': 'EUC-TW'}}, self.use(old, new))
+        self.assertIn(('new', None, ['the OLD file was written by an earlier '
+                                     'version of locale_order.py'],
+                       {'zh_TW': 'EUC-TW'}, 'EUC-TW', 'BIG5'),
+                      use_said(self.use(old, new)[1], 'use_error_moved'))
 
     def test_a_change_between_encodings_of_one_byte(self):
         """A database of an encoding of one byte never converts, so a
         locale whose encoding changes between two of them is counted
         with those, not NOT checked."""
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8), measured_use(9, de_DE=use_of('one byte', 'ISO-8859-15')),
             new_edits=[lambda d: d['locales']['de_DE'].update(codeset='ISO-8859-15')]))
-        self.assertEqual(found[-1]['one byte'], 3)
-        self.assertNotIn('de_DE', {n for d in found for v in d.values()
-                                   if isinstance(v, dict) for n in v})
+        self.assertEqual(step11_check(kept, 'postgres_use')['one_byte'], 3)
+        self.assertNotIn('de_DE', step11_used(kept))
 
     def test_an_encoding_postgresql_does_not_know_beside_an_error(self):
         """A database of any encoding can use such a locale; where the
         new machine's glibc cannot convert the locale's own encoding, it
         converts no text that is not ASCII, so every such database fails
         there."""
-        found = self.use(*self.pair(measured_use(8), measured_use(8),
-                                    new_converter=ARMSCII_MISSING))
-        self.assertIn({'anydb': 'new', 'why': 'its encoding is one PostgreSQL '
-                       'does not know, so a database of any encoding can use it',
-                       'names': {'hy_AM.armscii8': 'ARMSCII-8'}}, found)
-        self.assertEqual(found[-1]['elsewhere'], 1)
+        found, kept = self.use(*self.pair(measured_use(8), measured_use(8),
+                                          new_converter=ARMSCII_MISSING))
+        self.assertIn(('new', None, ANYDB_WHY, {'hy_AM.armscii8': 'ARMSCII-8'}),
+                      use_said(kept, 'use_error_any_db'))
+        self.assertEqual(step11_check(kept, 'postgres_use')['elsewhere'], 1)
 
     def test_an_encoding_of_the_client_before_one_that_fails(self):
         """BIG5 on the old machine (no database there converts with it),
         EUC-TW failing on the new: the databases made on the new machine
         fail."""
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8), measured_use(9, zh_TW=use_of('fails', 'EUC-TW', (0x3000, 'a1a1'))),
             new_edits=[lambda d: d['locales']['zh_TW'].update(codeset='EUC-TW')]))
-        self.assertIn({'one side': 'new', 'why': 'its encoding changed from BIG5 on '
-                       'the old machine to EUC-TW on the new one',
-                       'names': {'zh_TW': 'EUC-TW'}}, found)
+        self.assertIn(('new', 'unknown', ['its encoding changed from BIG5 on '
+                                          'the old machine to EUC-TW on the new one'],
+                       {'zh_TW': 'EUC-TW'}), use_said(kept, 'use_error_one_side'))
 
     def test_an_old_error_beside_databases_not_checked_on_the_new(self):
         """An error is the worst a locale's databases can give: the old
         machine's EUC-JP error is named, though the databases made on the
         new machine, in EUC-TW, could not be checked there."""
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(9),
             measured_use(9, ja_JP=use_of('not checked', 'EUC-TW', 'checking failed: x')),
             new_edits=[lambda d: d['locales']['ja_JP'].update(codeset='EUC-TW')]))
-        self.assertIn({'one side': 'old', 'why': 'its encoding changed from EUC-JP '
-                       'on the old machine to EUC-TW on the new one',
-                       'names': {'ja_JP': 'EUC-JP'}}, found)
-        self.assertFalse(any('ja_JP' in d.get('unknown', {}) for d in found))
+        self.assertIn(('old', 'unknown', ['its encoding changed from EUC-JP '
+                                          'on the old machine to EUC-TW on the new one'],
+                       {'ja_JP': 'EUC-JP'}), use_said(kept, 'use_error_one_side'))
+        self.assertNotIn('ja_JP', use_unknown(kept))
 
     def test_an_encoding_postgresql_does_not_know_beside_an_old_error(self):
         """The mirror of the test above it: the error the old machine
         measured, named on the old machine."""
-        found = self.use(*self.pair(measured_use(8), measured_use(8),
-                                    old_converter=ARMSCII_MISSING))
-        self.assertIn({'anydb': 'old', 'why': 'its encoding is one PostgreSQL '
-                       'does not know, so a database of any encoding can use it',
-                       'names': {'hy_AM.armscii8': 'ARMSCII-8'}}, found)
+        found, kept = self.use(*self.pair(measured_use(8), measured_use(8),
+                                          old_converter=ARMSCII_MISSING))
+        self.assertIn(('old', None, ANYDB_WHY, {'hy_AM.armscii8': 'ARMSCII-8'}),
+                      use_said(kept, 'use_error_any_db'))
 
     def test_the_rows_of_the_file(self):
         report, summary, rows = self.outputs(*self.pair(measured_use(8),
@@ -12333,34 +12706,46 @@ class PostgresUseCompared(Checks):
                                      'ko_KR.euckr': refused_use('ko_KR.euckr', 9)})
         old, new = self.pair(measured_use(8), new_use,
                              new_edits=[selected_not('ja_JP.eucjp', 'ko_KR.euckr')])
-        report, summary, rows = self.outputs(old, new)
+        kept = {}
+        report, summary, rows = self.outputs(old, new, kept)
         refused = {'ja_JP.eucjp', 'ko_KR.euckr'}
-        self.assertEqual({n: e['sides'] for n, e in report['refused'].items()},
-                         {n: {'new machine': 'LC_COLLATE and LC_CTYPE'} for n in refused})
-        self.assertEqual(summary['refused'], {n: 'the new machine' for n in refused})
+        said = step11_warning(kept, 'glibc_refused')
+        self.assertEqual(sorted((x['name'], x['side'], x['categories'])
+                                for x in said['locales']),
+                         [(n, 'new', ['LC_COLLATE', 'LC_CTYPE'])
+                          for n in sorted(refused)])
+        self.assertEqual(step11_verdicts(kept, 'refused'), refused)
         self.assertEqual({names[0]: [r['why'] for r in g
                                      if r['finding'] == 'refused by glibc']
                           for names, g in rows.items()
                           if any(r['finding'] == 'refused by glibc' for r in g)},
                          {n: [('new', 'LC_COLLATE and LC_CTYPE')] for n in refused})
-        self.assertFalse(refused & set(report['unmeasured']))
-        self.assertFalse(refused & set(summary['unmeasured']))
-        self.assertEqual(report['totals']['refused'], 2)
-        self.assertEqual(report['totals']['unchanged'] + report['totals']['changed']
-                         + report['totals']['not measured'] + 2
-                         + report['totals']['not on new'], len(USE_NAMES))
-        use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertEqual(set(use[0]['changed']), {'ja_JP', 'ko_KR', 'zh_CN'})
+        # Never as only not measured: in no `!!` of those (a verdict is one
+        # a locale, so the verdicts alone could not say it).
+        self.assertFalse(refused & {x['name'] for d in step11_warnings(
+            kept, 'not_measured') for x in d['locales']})
+        c = kept['data']['counts']
+        self.assertEqual(c['refused'], 2)
+        self.assertEqual(c['unchanged'] + c['changed'] + c['not_measured'] + 2
+                         + c['only_old'], len(USE_NAMES))
+        self.assertEqual(set(step11_named(step11_warning(kept, 'use_error_new')['groups'])),
+                         {'ja_JP', 'ko_KR', 'zh_CN'})
         # Named as refused, and in no line about the text as well.
-        self.assertFalse(refused & {name for d in use for v in d.values()
-                                    if isinstance(v, dict) for name in v})
-        self.assertEqual(use[-1]['converts'] + use[-1]['one byte']
-                         + len(use[-1]['left out']) + use[-1].get('elsewhere', 0)
-                         + sum(len(d.get(k, {})) for d in use
-                               for k in ('changed', 'back', 'both', 'unknown'))
-                         + sum(len(d['names']) for d in use if 'anydb' in d),
+        self.assertFalse(refused & step11_used(kept))
+        u = step11_check(kept, 'postgres_use')
+        self.assertEqual(u['converts'] + u['one_byte']
+                         + len(step11_named(u['left_out'])) + u['elsewhere']
+                         + len(step11_named(u['back']))
+                         + sum(len(step11_named(d['groups'])) for k in (
+                             'use_error_new', 'use_error_both', 'use_error_any_db')
+                               for d in step11_warnings(kept, k))
+                         + len(use_unknown(kept)),
                          len(USE_NAMES) - len(refused))
-        self.assertIsNotNone(report['refused']['ja_JP.eucjp']['also'])
+        # The name PostgreSQL also knows it by, which the report prints
+        # under it.
+        self.assertEqual(said['postgres']['ja_JP.eucjp'],
+                         {'codeset': 'EUC-JP', 'alias': 'none',
+                          'spelling': 'ja_JP.EUC-JP', 'reach': 'imported'})
 
     def test_an_error_beside_a_refusal(self):
         """Review round 2, finding 2: a side glibc refused does not hide
@@ -12368,22 +12753,28 @@ class PostgresUseCompared(Checks):
         and in the line of errors measured on one side."""
         old, new = self.pair(measured_use(8, ja_JP=refused_use('ja_JP', 8)),
                              measured_use(9), old_edits=[selected_not('ja_JP')])
-        report, summary, rows = self.outputs(old, new)
-        self.assertEqual(report['refused']['ja_JP']['sides'],
-                         {'old machine': 'LC_COLLATE and LC_CTYPE'})
+        kept = {}
+        report, summary, rows = self.outputs(old, new, kept)
+        self.assertEqual(step11_warning(kept, 'glibc_refused')['locales'], [
+            {'name': 'ja_JP', 'side': 'old',
+             'categories': ['LC_COLLATE', 'LC_CTYPE']}])
         use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertNotIn('ja_JP', use[0]['changed'])
-        self.assertEqual(use[2], {'one side': 'new', 'refused': True,
-                                  'names': {'ja_JP': 'EUC-JP'}})
+        self.assertEqual(use_lines(use)[2], 'one side')
+        self.assertNotIn('ja_JP', step11_named(
+            step11_warning(kept, 'use_error_new')['groups']))
+        self.assertEqual(use_said(kept, 'use_error_one_side'),
+                         [('new', 'refused', [], {'ja_JP': 'EUC-JP'})])
         self.assertEqual([(r['before'], r['now'], r['measured']) for r in rows[('ja_JP',)]
                           if r['finding'] == 'upper/lower/ILIKE error'],
                          [('not measured', 'error', 'on the new machine')])
         old, new = self.pair(measured_use(9), measured_use(8, ja_JP=refused_use('ja_JP', 8)),
                              new_edits=[selected_not('ja_JP')])
-        report, summary, rows = self.outputs(old, new)
+        kept = {}
+        report, summary, rows = self.outputs(old, new, kept)
         use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertEqual(use[2], {'one side': 'old', 'refused': True,
-                                  'names': {'ja_JP': 'EUC-JP'}})
+        self.assertEqual(use_lines(use)[2], 'one side')
+        self.assertEqual(use_said(kept, 'use_error_one_side'),
+                         [('old', 'refused', [], {'ja_JP': 'EUC-JP'})])
         self.assertEqual([(r['before'], r['now'], r['measured']) for r in rows[('ja_JP',)]
                           if r['finding'] == 'upper/lower/ILIKE error'],
                          [('error', 'not measured', 'on the old machine')])
@@ -12396,13 +12787,13 @@ class PostgresUseCompared(Checks):
         def euckr(d):
             d['locales']['ja_JP']['codeset'] = 'EUC-KR'
         fails = use_of('fails', 'EUC-KR', (0x3000, 'a1a1'))
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
-            measured_use(8), measured_use(9, ja_JP=fails), new_edits=[euckr]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+            measured_use(8), measured_use(9, ja_JP=fails), new_edits=[euckr]), kept)
         # The databases of EUC-JP made on the old machine open on the new
         # one under EUC-KR, whose converter glibc lacks there.
-        self.assertIn({'moved': 'new', 'from': 'EUC-JP', 'to': 'EUC-KR',
-                       'names': {'ja_JP': 'EUC-JP'}}, use)
+        self.assertIn(('new', None, [], {'ja_JP': 'EUC-JP'}, 'EUC-JP', 'EUC-KR'),
+                      use_said(kept, 'use_error_moved'))
         # Review of PR 3, finding 3: the row's bytes are the old machine's
         # own conversion, so the old machine says what it does with them.
         self.assertEqual([(r['before'], r['now'], r['measured']) for r in rows[('ja_JP',)]
@@ -12410,12 +12801,13 @@ class PostgresUseCompared(Checks):
                          [('converts', 'error', 'on both machines')])
         # Both sides failing: one line, under the old encoding, and a row
         # of each machine's character.
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
-            measured_use(9), measured_use(9, ja_JP=fails), new_edits=[euckr]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertIn({'moved': 'both', 'from': 'EUC-JP', 'to': 'EUC-KR',
-                       'names': {'ja_JP': 'EUC-JP'}}, use)
-        self.assertNotIn('ja_JP', use[0].get('both', {}))
+            measured_use(9), measured_use(9, ja_JP=fails), new_edits=[euckr]), kept)
+        self.assertIn(('both', None, [], {'ja_JP': 'EUC-JP'}, 'EUC-JP', 'EUC-KR'),
+                      use_said(kept, 'use_error_moved'))
+        self.assertNotIn('ja_JP', {n for d in step11_warnings(kept, 'use_error_both')
+                                   for n in step11_named(d['groups'])})
         self.assertEqual([(r['before'], r['now'], r['measured']) for r in rows[('ja_JP',)]
                           if r['finding'] == 'upper/lower/ILIKE error'],
                          # Neither machine's glibc converts its locale's
@@ -12429,14 +12821,13 @@ class PostgresUseCompared(Checks):
         measured is named, under the encoding it was measured in."""
         def utf8(d):
             d['locales']['ja_JP']['codeset'] = 'UTF-8'
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
             measured_use(9), measured_use(9, ja_JP=use_of('converts', 'UTF-8', (0x80, 'c280'))),
-            new_edits=[utf8]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertIn({'one side': 'old',
-                       'why': 'its encoding changed from EUC-JP on the old machine '
-                              'to UTF-8 on the new one',
-                       'names': {'ja_JP': 'EUC-JP'}}, use)
+            new_edits=[utf8]), kept)
+        self.assertIn(('old', 'unknown', ['its encoding changed from EUC-JP on the '
+                                          'old machine to UTF-8 on the new one'],
+                       {'ja_JP': 'EUC-JP'}), use_said(kept, 'use_error_one_side'))
         self.assertEqual([(r['before'], r['now'], r['measured']) for r in rows[('ja_JP',)]
                           if r['finding'] == 'upper/lower/ILIKE error'],
                          [('error', 'not measured', 'on the old machine')])
@@ -12447,36 +12838,36 @@ class PostgresUseCompared(Checks):
         one, not left out: databases made on the old machine may exist,
         and the new machine's glibc converts no text that is not ASCII."""
         never = use_of('not checked', None, m.NO_CTYPE, collate='unknown', ctype='unknown')
-        found = self.use(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8, zh_TW=never), measured_use(9),
             old_edits=[lambda d: d['locales'].update(
                 zh_TW={'error': 'cannot be selected: embedded null'})]))
-        self.assertIn({'anydb': 'new', 'why': m.NO_CTYPE + ' (on the old machine)',
-                       'names': {'zh_TW': 'BIG5'}}, found)
-        self.assertNotIn('zh_TW', found[-1]['left out'])
+        self.assertIn(('new', None, m.NO_CTYPE + ' (on the old machine)',
+                       {'zh_TW': 'BIG5'}), use_said(kept, 'use_error_any_db'))
+        self.assertNotIn('zh_TW', step11_named(
+            step11_check(kept, 'postgres_use')['left_out']))
 
     def test_a_refusal_beside_a_client_only_error(self):
         """Review round 3: refused on one side, BIG5 failing on the other,
         is named as refused and nowhere as an error: no database was made
         with it on the refusing machine, and one made on the other can
         only be SQL_ASCII, which never converts."""
-        report, summary, rows = self.outputs(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8, zh_TW=refused_use('zh_TW', 8)), measured_use(9),
             old_edits=[selected_not('zh_TW')]))
-        self.assertIn('zh_TW', report['refused'])
-        use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertFalse({'zh_TW'} & {n for d in use for v in d.values()
-                                      if isinstance(v, dict) for n in v})
+        self.assertIn('zh_TW', step11_verdicts(kept, 'refused'))
+        self.assertNotIn('zh_TW', step11_used(kept))
 
     def test_refused_on_both_sides_is_not_among_the_other_encodings(self):
         both = refused_use('th_TH.tis620', 8)
-        lines = [d['other encoding'] for kind, d in self.checks(*self.pair(
+        found, kept = self.run_kept(*self.pair(
             measured_use(8, **{'th_TH.tis620': both}),
             measured_use(9, **{'th_TH.tis620': refused_use('th_TH.tis620', 9)}),
             old_edits=[selected_not('th_TH.tis620')],
             new_edits=[selected_not('th_TH.tis620')]))
-            if kind == 'bytes' and 'other encoding' in d]
-        self.assertEqual(lines, [{'hy_AM.armscii8': 'ARMSCII-8'}])
+        self.assertEqual([step11_named(d['groups'])
+                          for d in step11_warnings(kept, 'other_encoding')],
+                         [{'hy_AM.armscii8': 'ARMSCII-8'}])
 
     def test_an_encoding_that_changed(self):
         """Review round 2, finding 3: one character of one encoding against
@@ -12485,14 +12876,19 @@ class PostgresUseCompared(Checks):
         new = measured_use(9, ja_JP=use_of('converts', 'UTF-8', (0x80, 'c280')))
         def utf8(d):
             d['locales']['ja_JP']['codeset'] = 'UTF-8'
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(measured_use(8), new,
-                                                        new_edits=[utf8]))
+                                                        new_edits=[utf8]), kept)
         use = [d for kind, d in report['checks'] if kind == 'use']
-        self.assertEqual(use[2]['unknown']['ja_JP'],
+        self.assertEqual(use_lines(use)[2], 'unknown')
+        self.assertEqual(use_unknown(kept)['ja_JP'],
                          'Its encoding changed from EUC-JP on the old machine to '
                          'UTF-8 on the new one')
-        self.assertNotIn('ja_JP', {n for d in use for k in ('changed', 'back', 'both')
-                                   for n in d.get(k, {})})
+        self.assertNotIn('ja_JP', set(step11_named(
+            step11_check(kept, 'postgres_use')['back'])) | {
+                n for k in ('use_error_new', 'use_error_both')
+                for d in step11_warnings(kept, k)
+                for n in step11_named(d['groups'])})
         self.assertEqual([r['finding'] for r in rows[('ja_JP',)]
                           if r['finding'].startswith('upper/')],
                          ['upper/lower/ILIKE not checked'])
@@ -12505,27 +12901,32 @@ class PostgresUseCompared(Checks):
         old, new = self.pair(measured_use(8),
                              measured_use(9, de_DE=use_of('one byte', 'KOI8-T')),
                              new_edits=[koi8t])
-        lines = [d['other encoding'] for kind, d in self.checks(old, new)
-                 if kind == 'bytes' and 'other encoding' in d]
-        self.assertEqual(lines, [{'de_DE': 'KOI8-T', 'hy_AM.armscii8': 'ARMSCII-8',
-                                  'th_TH.tis620': 'TIS-620'}])
+        found, kept = self.run_kept(old, new)
+        self.assertEqual([step11_named(d['groups'])
+                          for d in step11_warnings(kept, 'other_encoding')],
+                         [{'de_DE': 'KOI8-T', 'hy_AM.armscii8': 'ARMSCII-8',
+                           'th_TH.tis620': 'TIS-620'}])
 
     def test_refused_on_each_side_and_by_category(self):
         old_use = measured_use(8, **{'de_DE': refused_use('de_DE', 8, ctype='accepted')})
         new_use = measured_use(9, **{
             'de_DE': refused_use('de_DE', 9),
             'th_TH.tis620': refused_use('th_TH.tis620', 9, collate='accepted')})
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
             old_use, new_use, old_edits=[selected_not('de_DE')],
-            new_edits=[selected_not('de_DE', 'th_TH.tis620')]))
-        self.assertEqual({n: e['sides'] for n, e in report['refused'].items()}, {
-            'de_DE': {'old machine': 'LC_COLLATE', 'new machine': 'LC_COLLATE and LC_CTYPE'},
-            'th_TH.tis620': {'new machine': 'LC_CTYPE'}})
-        self.assertEqual(summary['refused'], {'de_DE': 'both machines',
-                                              'th_TH.tis620': 'the new machine'})
+            new_edits=[selected_not('de_DE', 'th_TH.tis620')]), kept)
+        # Each machine that refuses, and what (the summary's list by place
+        # is held to this `!!` by _harness.step11_names_held).
+        self.assertEqual(step11_warning(kept, 'glibc_refused')['locales'], [
+            {'name': 'de_DE', 'side': 'old', 'categories': ['LC_COLLATE']},
+            {'name': 'de_DE', 'side': 'new',
+             'categories': ['LC_COLLATE', 'LC_CTYPE']},
+            {'name': 'th_TH.tis620', 'side': 'new', 'categories': ['LC_CTYPE']}])
+        self.assertEqual(step11_verdicts(kept, 'refused'), {'de_DE', 'th_TH.tis620'})
         # Refused on one side only, so the other side's encoding is read.
-        self.assertEqual([d['other encoding'] for kind, d in report['checks']
-                          if kind == 'bytes' and 'other encoding' in d],
+        self.assertEqual([step11_named(d['groups'])
+                          for d in step11_warnings(kept, 'other_encoding')],
                          [{'hy_AM.armscii8': 'ARMSCII-8', 'th_TH.tis620': 'TIS-620'}])
         self.assertEqual([r['why'] for r in rows[('de_DE',)]
                           if r['finding'] == 'refused by glibc'],
@@ -12534,13 +12935,12 @@ class PostgresUseCompared(Checks):
     def test_a_name_glibc_was_never_asked_about_is_not_refused(self):
         new_use = measured_use(9, de_DE=refused_use('de_DE', 9, collate='unknown',
                                                     ctype='unknown'))
-        report, summary, rows = self.outputs(*self.pair(
+        found, kept = self.use(*self.pair(
             measured_use(8), new_use, new_edits=[selected_not('de_DE')]))
-        self.assertEqual(report['refused'], {})
-        self.assertIn('de_DE', report['unmeasured'])
-        unknown = [d['unknown'] for kind, d in report['checks']
-                   if kind == 'use' and 'unknown' in d]
-        self.assertEqual(unknown[0]['de_DE'], m.NO_CTYPE + ' (on the new machine)')
+        self.assertFalse(step11_warns(kept, 'glibc_refused'))
+        self.assertEqual(step11_verdicts(kept, 'refused'), set())
+        self.assertIn('de_DE', step11_verdicts(kept, 'unmeasured'))
+        self.assertEqual(use_unknown(kept)['de_DE'], m.NO_CTYPE + ' (on the new machine)')
 
     def test_refused_beside_a_file_of_an_earlier_format(self):
         """The side that measured it still names its refusals; what PostgreSQL
@@ -12549,30 +12949,29 @@ class PostgresUseCompared(Checks):
         old = self.made(RHEL8, 'old', with_parts(form='locale_order/2'))
         new = self.made(RHEL9, 'new', with_parts(use=new_use),
                         selected_not('ja_JP.eucjp'))
-        report, summary, rows = self.outputs(old, new)
-        self.assertEqual(set(report['refused']), {'ja_JP.eucjp'})
-        self.assertEqual([d for kind, d in report['checks'] if kind == 'use'], [
-            {'earlier': ['OLD']},
-            {'anydb': 'new', 'why': 'its encoding is one PostgreSQL does not know, so a database of any encoding can use it', 'names': OTHER_9},
-            {'one side': 'new', 'why': 'the OLD file was written by an earlier '
-                                       'version of locale_order.py',
-             'names': {'ja_JP': 'EUC-JP', 'ko_KR': 'EUC-KR',
-                       'ko_KR.euckr': 'EUC-KR', 'zh_CN': 'GB2312'}}])
-
-    def bytes_lines(self, *pair):
-        return [d for kind, d in self.checks(*pair) if kind == 'bytes']
+        found, kept = self.use(old, new)
+        self.assertEqual(step11_verdicts(kept, 'refused'), {'ja_JP.eucjp'})
+        self.assertEqual(use_lines(found), ['earlier', 'anydb', 'one side'])
+        self.earlier_beside(kept, 'old', {n: e for n, e in self.EUC_9.items()
+                                          if n != 'ja_JP.eucjp'})
 
     def test_only_the_line_on_another_encoding_is_left(self):
         """What PostgreSQL stores in EUC-JP, EUC-KR and TIS-620 is in the
         strings measured now (every sequence such a database accepts, and
         every byte of TIS-620), so no line or row is left about it; the
         line on databases of another encoding stays."""
-        pair = self.pair(measured_use(8), measured_use(9))
-        found = self.bytes_lines(*pair)
-        found[0].pop('lacking'), found[0].pop('whole')
-        self.assertEqual(found, [
-            {'other encoding': {'hy_AM.armscii8': 'ARMSCII-8',
-                                'th_TH.tis620': 'TIS-620'}}])
+        found, kept = self.run_kept(*self.pair(measured_use(8), measured_use(9)))
+        self.assertEqual([kind for kind, d in found if kind == 'bytes'], ['bytes'])
+        other = step11_warning(kept, 'other_encoding')
+        # Told, and nothing else said there but the bytes each converter
+        # lacks and what converts whole.
+        self.assertEqual({k: v for k, v in other.items()
+                          if k not in ('errors', 'whole')},
+                         {'groups': [{'encoding': 'ARMSCII-8',
+                                      'names': ['hy_AM.armscii8']},
+                                     {'encoding': 'TIS-620',
+                                      'names': ['th_TH.tis620']}],
+                          'same': [], 'told': True, 'unknown': [], 'other': []})
         # A2 E8 (U+327E in an EUC_KR database), the EUC_JP sequences of
         # NEC row 13 and the WIN874 no-break space are among the strings.
         for codeset, wanted in (('EUC-KR', [b'\xa2\xe8']),
@@ -12710,12 +13109,16 @@ class CtypeCompared(Checks):
                           retabled(new or {}), *new_edits))
 
     def ctype(self, *files):
-        return [d for kind, d in self.checks(*files) if kind == 'ctype']
+        """(the lines on the character rules the run's report names, in
+        order; the run's step 11 data, `!!` and verdicts)."""
+        found, kept = self.run_kept(*files)
+        return [d for kind, d in found if kind == 'ctype'], kept
 
-    def outputs(self, old, new):
+    def outputs(self, old, new, kept=None):
         """(report, summary, file) of the run, each read whole; checks()
-        first, which holds the three to naming the same checks."""
-        self.checks(old, new)
+        first, which holds the three to naming the same checks and fills
+        KEPT, where given, with its step 11 data."""
+        self.checks(old, new, kept=kept)
         tag = self.id().rsplit('.', 1)[-1]
         summary = os.path.join(self.tmp, f'{tag}.sum')
         chars = os.path.join(self.tmp, f'{tag}.tsv')
@@ -12743,36 +13146,39 @@ class CtypeCompared(Checks):
             BUILTIN]
 
     def test_the_same_rules(self):
-        self.assertEqual(self.ctype(*self.pair(self.every(BASE), self.every(BASE))),
-                         self.SAME)
+        found, kept = self.ctype(*self.pair(self.every(BASE), self.every(BASE)))
+        self.assertEqual(ctype_from(kept), self.SAME)
+        self.assertEqual(wheres(found), [])
 
     def test_a_classified_character_changes_class(self):
-        found = self.ctype(*self.pair(self.every(BASE),
-                                      self.every(as_letters(0x1063))))
-        self.assertEqual(found, [
+        found, kept = self.ctype(*self.pair(self.every(BASE),
+                                            self.every(as_letters(0x1063))))
+        self.assertEqual(ctype_from(kept), [
             {'all': 4, 'change': 'character', 'count': 1,
              'classified': {0x1063: 'punctuation -> letter'}, 'other': 0},
-            {'where': 'character'},
             {'same': 'byte', 'count': 4, 'other': False, 'utf8': False},
             self.BUILTIN])
+        self.assertEqual(wheres(found), [(1, 'character')])
 
     def test_an_unclassified_character_is_counted_not_named(self):
         """U+AB69, which glibc 2.28 does not classify: regular expressions,
         initcap() and full-text search read it otherwise on 2.34 all the
         same (measured on PostgreSQL), so it counts."""
-        found = self.ctype(*self.pair(self.every(BASE),
-                                      self.every(unclassified(0xAB69))))
-        self.assertEqual(found[0], {'all': 4, 'change': 'character', 'count': 1,
-                                    'classified': {}, 'other': 1})
+        found, kept = self.ctype(*self.pair(self.every(BASE),
+                                            self.every(unclassified(0xAB69))))
+        self.assertEqual(ctype_from(kept)[0], {
+            'all': 4, 'change': 'character', 'count': 1, 'classified': {},
+            'other': 1})
 
     def test_two_of_each_in_the_three_outputs(self):
         new = rules(add={'alpha': [0x1063, 0x1064, 0xAB69, 0xAB6A],
                          'alnum': [0x1063, 0x1064, 0xAB69, 0xAB6A],
                          'print': [0xAB69, 0xAB6A], 'graph': [0xAB69, 0xAB6A]},
                     drop={'punct': [0x1063, 0x1064]})
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(self.every(BASE),
-                                                        self.every(new)))
-        found = [d for kind, d in report['checks'] if kind == 'ctype']
+                                                        self.every(new)), kept)
+        found = ctype_from(kept)
         self.assertEqual(found[0]['classified'], {0x1063: 'punctuation -> letter',
                                                   0x1064: 'punctuation -> letter'})
         self.assertEqual(found[0]['other'], 2)
@@ -12806,28 +13212,32 @@ class CtypeCompared(Checks):
         """U+0282 gains a capital in glibc 2.34 (U+A7C5), and U+A7C5, which
         2.28 did not classify, the small letter."""
         new = rules(upper={0x282: 0xA7C5}, lower={0xA7C5: 0x282})
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(self.every(BASE),
-                                                        self.every(new)))
-        found = [d for kind, d in report['checks'] if kind == 'ctype']
+                                                        self.every(new)), kept)
+        found = ctype_from(kept)
         self.assertEqual(found[0]['classified'], {0x282: 'gains the capital U+A7C5'})
         self.assertEqual(found[0]['other'], 1)
         self.assertEqual([r['how'] for r in rows[('LC_CTYPE_group_1',)]],
                          ['upper: itself -> U+A7C5', 'lower: itself -> U+0282'])
-        found = self.ctype(*self.pair(self.every(BASE),
-                                      self.every(rules(upper={0x61: 0x61}))))
+        found, kept = self.ctype(*self.pair(self.every(BASE),
+                                            self.every(rules(upper={0x61: 0x61}))))
         # A capital this terminal can print is shown as itself.
-        self.assertEqual(found[0]['classified'], {0x61: 'loses the capital A (U+0041)'})
+        self.assertEqual(ctype_from(kept)[0]['classified'],
+                         {0x61: 'loses the capital A (U+0041)'})
         # Mapped and in no class on the old machine: classified all the same.
-        found = self.ctype(*self.pair(self.every(rules(upper={0x345: 0x399})),
-                                      self.every(BASE)))
+        found, kept = self.ctype(*self.pair(self.every(rules(upper={0x345: 0x399})),
+                                            self.every(BASE)))
+        found = ctype_from(kept)
         self.assertEqual((found[0]['classified'], found[0]['other']),
                          ({0x345: 'loses the capital U+0399'}, 0))
 
     def test_each_class_on_its_own(self):
         for k in m.CTYPE_CLASSES:
             with self.subTest(cls=k):
-                found = self.ctype(*self.pair(
+                found, kept = self.ctype(*self.pair(
                     self.every(BASE), self.every(rules(add={k: [0xAB69]}))))
+                found = ctype_from(kept)
                 self.assertEqual((found[0]['count'], found[0]['other']), (1, 1))
 
     def test_what_each_change_reads(self):
@@ -12910,7 +13320,8 @@ class CtypeCompared(Checks):
                'en_US.utf8': (as_letters(0x1063), SMALL_BYTES),
                'ja_JP.utf8': (as_letters(0x1064), SMALL_BYTES),
                'sv_SE.utf8': (as_letters(0x1064), SMALL_BYTES)}
-        found = self.ctype(*self.pair(self.every(BASE), new))
+        found, kept = self.ctype(*self.pair(self.every(BASE), new))
+        found = ctype_from(kept)
         self.assertEqual([(d['names'], list(d['classified'])) for d in found[:2]],
                          [(['de_DE.utf8', 'en_US.utf8'], [0x1063]),
                           (['ja_JP.utf8', 'sv_SE.utf8'], [0x1064])])
@@ -12928,32 +13339,35 @@ class CtypeCompared(Checks):
                'en_US.utf8': (as_letters(0x1063), SMALL_BYTES),
                'ja_JP.utf8': (turkish_new, SMALL_BYTES),
                'sv_SE.utf8': (turkish_new, SMALL_BYTES)}
-        found = self.ctype(*self.pair(old, new))
-        self.assertEqual([d.get('all') for d in found if 'change' in d], [4])
+        found, kept = self.ctype(*self.pair(old, new))
+        self.assertEqual([d.get('all') for d in ctype_from(kept) if 'change' in d],
+                         [4])
 
     def test_one_locale_changes(self):
-        found = self.ctype(*self.pair(
+        found, kept = self.ctype(*self.pair(
             self.every(BASE), dict(self.every(BASE), **{
                 'sv_SE.utf8': (as_letters(0x1063), SMALL_BYTES)})))
-        self.assertEqual([found[0]['names'], found[1:]], [['sv_SE.utf8'], [
-            {'where': 'character'},
+        said = ctype_from(kept)
+        self.assertEqual([said[0]['names'], said[1:]], [['sv_SE.utf8'], [
             {'same': 'character', 'count': 3, 'other': True, 'utf8': True},
             {'same': 'byte', 'count': 4, 'other': False, 'utf8': False},
             self.BUILTIN]])
+        self.assertEqual(wheres(found), [(1, 'character')])
 
     def test_bytes(self):
         """A database of one byte per character reads the byte tables; a
         change there is named apart from the wide table's."""
         changed = byte_rules({('toupper', 0xB5): 0xCC, ('alpha', 0xB5): 1})
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
-            self.every(BASE), self.every(BASE, changed)))
+            self.every(BASE), self.every(BASE, changed)), kept)
         found = [d for kind, d in report['checks'] if kind == 'ctype']
-        self.assertEqual(found, [
+        self.assertEqual(ctype_from(kept), [
             {'all': 4, 'change': 'byte', 'count': 1,
              'bytes': {0xB5: 'no class -> letter, gains the capital 0xCC'}},
-            {'where': 'byte'},
             {'same': 'character', 'count': 4, 'other': False, 'utf8': True},
             self.BUILTIN])
+        self.assertEqual(wheres(found), [(1, 'byte')])
         self.assertEqual([(r['chars'], r['how']) for r in rows[('LC_CTYPE_group_1',)]],
                          [('byte B5', 'upper: itself -> CC; classes: none -> alpha')])
 
@@ -12964,10 +13378,10 @@ class CtypeCompared(Checks):
         data held to the text)."""
         changed = byte_rules({('toupper', 0xB5): 0xCC, ('alpha', 0xB5): 1,
                               ('tolower', 0xB6): 0xB7})
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
-            self.every(BASE), self.every(BASE, changed)))
-        found = [d for kind, d in report['checks'] if kind == 'ctype']
-        self.assertEqual(found[0], {
+            self.every(BASE), self.every(BASE, changed)), kept)
+        self.assertEqual(ctype_from(kept)[0], {
             'all': 4, 'change': 'byte', 'count': 2,
             'bytes': {0xB5: 'no class -> letter, gains the capital 0xCC',
                       0xB6: 'gains the small letter 0xB7'}})
@@ -12978,9 +13392,9 @@ class CtypeCompared(Checks):
         for row in m.CTYPE_BYTE_ROWS:
             with self.subTest(row=row):
                 changed = byte_rules({(row, 0xB5): 0xB6 if row.startswith('to') else 1})
-                found = self.ctype(*self.pair(self.every(BASE),
-                                              self.every(BASE, changed)))
-                self.assertEqual(list(found[0]['bytes']), [0xB5])
+                found, kept = self.ctype(*self.pair(self.every(BASE),
+                                                    self.every(BASE, changed)))
+                self.assertEqual(list(ctype_from(kept)[0]['bytes']), [0xB5])
 
     def test_files_of_earlier_formats(self):
         old3 = self.made(RHEL9, 'old3', with_parts(form='locale_order/3'))
@@ -12990,7 +13404,9 @@ class CtypeCompared(Checks):
                                    ('new', (old, new3), ['NEW']),
                                    ('both', (old3, new3), ['OLD', 'NEW'])):
             with self.subTest(case=case):
-                self.assertEqual(self.ctype(*files), [{'earlier': sides}])
+                found, kept = self.ctype(*files)
+                self.assertEqual(ctype_from(kept), [{'earlier': sides}])
+                self.assertEqual(wheres(found), [])
 
     def test_a_locale_not_checked_on_one_side(self):
         """Not checked on either side is its own state: never the same,
@@ -13001,30 +13417,32 @@ class CtypeCompared(Checks):
                 edits = [entry_set('de_DE.utf8', why), retabled(
                     self.every(BASE) if side == 'old'
                     else self.every(as_letters(0x1063)))]
-                found = self.ctype(*self.pair(
+                found, kept = self.ctype(*self.pair(
                     self.every(BASE), self.every(as_letters(0x1063)),
                     **{f'{side}_edits': edits}))
+                found = ctype_from(kept)
                 self.assertEqual(found[0]['all'], 3)
                 self.assertIn({'unknown': {'de_DE.utf8': {f'{side} machine': why[1]}}},
                               found)
 
     def test_not_checked_on_both_sides(self):
         why = ['not checked', 'x']
-        found = self.ctype(*self.pair(
+        found, kept = self.ctype(*self.pair(
             self.every(BASE), self.every(BASE),
             old_edits=[entry_set('de_DE.utf8', why), retabled(self.every(BASE))],
             new_edits=[entry_set('de_DE.utf8', why), retabled(self.every(BASE))]))
-        self.assertEqual(found, [
+        self.assertEqual(ctype_from(kept), [
             {'same': 'character', 'count': 3, 'other': False, 'utf8': True},
             {'same': 'byte', 'count': 3, 'other': False, 'utf8': False},
             self.BUILTIN,
             {'unknown': {'de_DE.utf8': {'both machines': 'x'}}}])
-        found = self.ctype(*self.pair(
+        self.assertEqual(wheres(found), [])
+        found, kept = self.ctype(*self.pair(
             self.every(BASE), self.every(BASE),
             old_edits=[entry_set('de_DE.utf8', why), retabled(self.every(BASE))],
             new_edits=[entry_set('de_DE.utf8', ['not checked', 'y']),
                        retabled(self.every(BASE))]))
-        self.assertEqual(found[-1], {'unknown': {'de_DE.utf8': {
+        self.assertEqual(ctype_from(kept)[-1], {'unknown': {'de_DE.utf8': {
             'old machine': 'x', 'new machine': 'y'}}})
 
     def test_two_locales_not_checked(self):
@@ -13038,7 +13456,7 @@ class CtypeCompared(Checks):
                        retabled(self.every(BASE))],
             new_edits=[entry_set('sv_SE.utf8', ['not checked', 'y']),
                        retabled(self.every(BASE))])
-        self.assertEqual(self.ctype(old, new)[-1], {'unknown': {
+        self.assertEqual(ctype_from(self.ctype(old, new)[1])[-1], {'unknown': {
             'de_DE.utf8': {'old machine': 'x'},
             'sv_SE.utf8': {'new machine': 'y'}}})
 
@@ -13052,7 +13470,7 @@ class CtypeCompared(Checks):
                     dict(self.every(as_letters(0x1063)), **{
                         'de_DE.utf8': (unclassified(0xAB69), SMALL_BYTES)}),
                     **{f'{side}_edits': [edit]})
-                found = self.ctype(old, new)
+                found = ctype_from(self.ctype(old, new)[1])
                 self.assertEqual(found[0]['all'], 3)
                 self.assertIn({'unknown': {'de_DE.utf8': {
                     f'{side} machine': 'measuring it failed: x'}}}, found)
@@ -13063,11 +13481,13 @@ class CtypeCompared(Checks):
         old, new = self.pair(self.every(BASE), self.every(BASE), old_use=use,
                              old_edits=[selected_not('de_DE.utf8'),
                                         retabled(self.every(BASE))])
-        self.assertEqual(self.ctype(old, new), [
+        found, kept = self.ctype(old, new)
+        self.assertEqual(ctype_from(kept), [
             {'same': 'character', 'count': 3, 'other': False, 'utf8': True},
             {'same': 'byte', 'count': 3, 'other': False, 'utf8': False},
             self.BUILTIN,
             {'unknown': {'de_DE.utf8': {'old machine': 'unsupported locale setting'}}}])
+        self.assertEqual(wheres(found), [])
 
     def test_a_refused_locale_is_named_as_refused(self):
         """Refused on one side: named as refused, not compared, not counted
@@ -13076,25 +13496,29 @@ class CtypeCompared(Checks):
                                     collate='refused', ctype='refused')}
         for side in ('old', 'new'):
             with self.subTest(side=side):
-                report, summary, rows = self.outputs(*self.pair(
+                found, kept = self.ctype(*self.pair(
                     self.every(BASE), self.every(as_letters(0x1063)),
                     **{f'{side}_use': use,
                        f'{side}_edits': [selected_not('de_DE.utf8'), retabled(
                            self.every(BASE) if side == 'old'
                            else self.every(as_letters(0x1063)))]}))
-                self.assertIn('de_DE.utf8', report['refused'])
-                found = [d for kind, d in report['checks'] if kind == 'ctype']
-                self.assertEqual(found[0]['all'], 3)
-                self.assertNotIn('unknown', [k for d in found for k in d])
+                self.assertIn('de_DE.utf8', step11_verdicts(kept, 'refused'))
+                self.assertEqual(ctype_from(kept)[0]['all'], 3)
+                self.assertFalse(step11_warns(kept, 'ctype_not_checked'))
+                self.assertEqual(step11_check(kept, 'ctype')['lines']['de_DE.utf8'],
+                                 'refused')
 
     def test_c_and_posix_are_not_compared(self):
         """PostgreSQL handles them itself, or asks glibc's built-in locale:
-        four compared of FEW's six, and the two left out named in each
-        output, read from the lines themselves (13.66)."""
+        four compared of FEW's six, and the two left out named in the
+        run's data and in the characters file (13.66)."""
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(self.every(BASE),
-                                                        self.every(BASE)))
-        for where, checks in (('report', report['checks']),
-                              ('summary', summary['checks']),
+                                                        self.every(BASE)), kept)
+        # What the report and the summary say is the data's (Checks.checks
+        # holds the three to naming the same); the characters file is read
+        # as it is.
+        for where, checks in (('data', [('ctype', d) for d in ctype_from(kept)]),
                               ('characters file', rows.checks)):
             with self.subTest(where=where):
                 found = [d for kind, d in checks if kind == 'ctype']
@@ -13116,28 +13540,31 @@ class CtypeCompared(Checks):
             with self.subTest(side=side):
                 edits = [dropped, retabled(self.every(BASE) if side == 'old'
                                            else self.every(as_letters(0x1063)))]
-                found = self.ctype(*self.pair(self.every(BASE),
-                                              self.every(as_letters(0x1063)),
-                                              **{f'{side}_edits': edits}))
-                self.assertEqual(found[0]['all'], 3)
+                found, kept = self.ctype(*self.pair(self.every(BASE),
+                                                    self.every(as_letters(0x1063)),
+                                                    **{f'{side}_edits': edits}))
+                self.assertEqual(ctype_from(kept)[0]['all'], 3)
 
     def test_the_order_of_the_lines(self):
         new = {'de_DE.utf8': (as_letters(0x1063), SMALL_BYTES),
                'en_US.utf8': (BASE, byte_rules({('alpha', 0xB5): 1})),
                'ja_JP.utf8': (BASE, SMALL_BYTES), 'sv_SE.utf8': (BASE, SMALL_BYTES)}
-        found = self.ctype(*self.pair(
+        found, kept = self.ctype(*self.pair(
             self.every(BASE), new,
             new_edits=[entry_set('sv_SE.utf8', ['not checked', 'x']), retabled(new)]))
-        self.assertEqual(found, [
+        self.assertEqual(ctype_from(kept), [
             {'names': ['de_DE.utf8'], 'change': 'character', 'count': 1,
              'classified': {0x1063: 'punctuation -> letter'}, 'other': 0},
             {'names': ['en_US.utf8'], 'change': 'byte', 'count': 1,
              'bytes': {0xB5: 'no class -> letter'}},
-            {'where': 'character and byte'},
             {'same': 'character', 'count': 2, 'other': True, 'utf8': True},
             {'same': 'byte', 'count': 2, 'other': True, 'utf8': False},
             self.BUILTIN,
             {'unknown': {'sv_SE.utf8': {'new machine': 'x'}}}])
+        # The order of the report's lines, the one that points at the
+        # characters file among them.
+        self.assertEqual(wheres(found), [(2, 'character and byte')])
+        self.assertEqual([d for d in found if 'where' not in d], ctype_from(kept))
 
     def test_where_the_characters_are(self):
         """The path of the characters file whole on a line, never cut; and
@@ -13220,15 +13647,19 @@ class CtypeComparedInEuc(Checks):
         return old, new
 
     def euc(self, *pair):
-        return [d for kind, d in self.checks(*pair)
-                if kind == 'ctype' and any(k.startswith('euc') for k in d)]
+        """The lines on EUC databases the run wrote, from its data
+        (ctype_from)."""
+        return [d for d in ctype_from(self.run_kept(*pair)[1])
+                if any(k.startswith('euc') for k in d)]
 
     def rows(self, *pair):
-        """The checks of the run, and its characters file read."""
-        found = self.checks(*pair)
+        """The checks of the run, its characters file read, and the lines
+        on EUC databases it wrote, from its data (ctype_from)."""
+        found, kept = self.run_kept(*pair)
         with open(os.path.join(self.tmp, f'{self.id().rsplit(".", 1)[-1]}.tsv'),
                   encoding='utf-8') as f:
-            return found, parse_characters(f.read())
+            return found, parse_characters(f.read()), [
+                d for d in ctype_from(kept) if any(k.startswith('euc') for k in d)]
 
     def entry(self, cs, name, drop=(), other=(), opens=True):
         return ConverterCompared.entry(self, cs, name, drop, other, opens)
@@ -13256,9 +13687,7 @@ class CtypeComparedInEuc(Checks):
         outputs and as a row under its group in the file; the other locales
         the same."""
         new = self.entry('EUC-KR', 'ko_KR', other=(b'\xa1\xa2', b'\xb0\xa1'))
-        found, rows = self.rows(*self.pair(new_use=8, new_converter=new))
-        euc = [d for kind, d in found if kind == 'ctype' and any(
-            k.startswith('euc') for k in d)]
+        found, rows, euc = self.rows(*self.pair(new_use=8, new_converter=new))
         self.assertEqual(euc, [
             {'euc converted': {'A1 A2': (0x3001, 0x3002), 'B0 A1': (0xAC00, 0xAC01)},
              'names': {'ko_KR': 'EUC-KR', 'ko_KR.euckr': 'EUC-KR'}},
@@ -13279,9 +13708,8 @@ class CtypeComparedInEuc(Checks):
         from one to the other is caught by the data held to the text)."""
         new = {**self.entry('EUC-KR', 'ko_KR', other=(b'\xa1\xa2',)),
                **self.entry('GB2312', 'zh_CN', other=(b'\xa1\xa2',))}
-        found, rows = self.rows(*self.pair(new_use=8, new_converter=new))
-        euc = [d for kind, d in found if kind == 'ctype'
-               and 'euc converted' in d]
+        found, rows, euc = self.rows(*self.pair(new_use=8, new_converter=new))
+        euc = [d for d in euc if 'euc converted' in d]
         self.assertEqual(euc, [
             {'euc converted': {'A1 A2': (0x3001, 0x3002)},
              'names': {n: c for n, c in EUC_OF.items()
@@ -13304,9 +13732,7 @@ class CtypeComparedInEuc(Checks):
         and U+1063, which no EUC sequence converts to, changes none."""
         euc_three = {n: c for n, c in EUC_OF.items() if c != 'EUC-TW'}
         new = {n: (small_with('punct', [0x3001, 0x1063]), SMALL_BYTES) for n in EUC_OF}
-        found, rows = self.rows(*self.pair(new_use=8, new_tables=new))
-        euc = [d for kind, d in found if kind == 'ctype' and any(
-            k.startswith('euc') for k in d)]
+        found, rows, euc = self.rows(*self.pair(new_use=8, new_tables=new))
         self.assertEqual(euc, [
             {'euc change': {}, 'other': 1, 'names': euc_three},
             {'euc same': {'zh_TW.euctw': 'EUC-TW'}, 'other': True}])
@@ -13345,9 +13771,9 @@ class CtypeComparedInEuc(Checks):
         conv = self.entry('EUC-KR', 'ko_KR', other=(b'\xa1\xa2',))
         new = {n: (small_with('punct', [0x3000, 0x3001]), SMALL_BYTES)
                for n in EUC_OF}
-        found, rows = self.rows(*self.pair(new_use=8, new_converter=conv,
-                                           new_tables=new,
-                                           new_edits=[otherwise]))
+        found, rows, euc = self.rows(*self.pair(new_use=8, new_converter=conv,
+                                                new_tables=new,
+                                                new_edits=[otherwise]))
         jp, kr = ('ja_JP', 'ja_JP.eucjp', 'zh_CN'), ('ko_KR', 'ko_KR.euckr')
         said = {(n, w): [(r['finding'], r['chars'], r['how'])
                          for r in rows[(label,)]]
@@ -13443,8 +13869,7 @@ class CtypeComparedInEuc(Checks):
         TIS-620), and counts the rest apart; the bytes are compared in all."""
         names = [n for n in EUC_NAMES if n not in ('C', 'POSIX', 'th_TH.tis620')]
         changed = {n: (as_letters(0x1063), SMALL_BYTES) for n in names}
-        found = [d for kind, d in self.checks(*self.pair(new_tables=changed))
-                 if kind == 'ctype']
+        found = ctype_from(self.run_kept(*self.pair(new_tables=changed))[1])
         self.assertEqual(found[0]['names'], ['de_DE.utf8', 'hy_AM.armscii8'])
         self.assertIn({'same': 'character', 'count': 1, 'other': True,
                        'utf8': True}, found)
@@ -13462,9 +13887,8 @@ class CtypeComparedInEuc(Checks):
             d['postgres_use']['de_DE'] = use_of('not checked', None, m.NO_CODESET)
         names = [n for n in EUC_NAMES if n not in ('C', 'POSIX', 'th_TH.tis620')]
         changed = {n: (as_letters(0x1063), SMALL_BYTES) for n in names}
-        found = [d for kind, d in self.checks(*self.pair(
-            old_edits=[unread], new_edits=[unread], new_tables=changed))
-            if kind == 'ctype']
+        found = ctype_from(self.run_kept(*self.pair(
+            old_edits=[unread], new_edits=[unread], new_tables=changed))[1])
         self.assertEqual(found[0]['names'], ['de_DE', 'de_DE.utf8', 'hy_AM.armscii8'])
 
     def test_utf8_on_one_machine(self):
@@ -13479,9 +13903,8 @@ class CtypeComparedInEuc(Checks):
         changed = {n: (as_letters(0x1063), SMALL_BYTES) for n in names}
         for side in ('old', 'new'):
             with self.subTest(side=side):
-                found = [d for kind, d in self.checks(*self.pair(
-                    new_tables=changed, **{f'{side}_edits': [utf8]}))
-                    if kind == 'ctype']
+                found = ctype_from(self.run_kept(*self.pair(
+                    new_tables=changed, **{f'{side}_edits': [utf8]}))[1])
                 self.assertEqual(found[0]['all'], 4)
 
     def test_us_ascii(self):
@@ -13492,9 +13915,8 @@ class CtypeComparedInEuc(Checks):
             d['postgres_use']['de_DE'] = use_of('one byte', 'US-ASCII')
         names = [n for n in EUC_NAMES if n not in ('C', 'POSIX')]
         changed = {n: (as_letters(0x1063), SMALL_BYTES) for n in names}
-        found = [d for kind, d in self.checks(*self.pair(
-            old_edits=[ascii_], new_edits=[ascii_], new_tables=changed))
-            if kind == 'ctype']
+        found = ctype_from(self.run_kept(*self.pair(
+            old_edits=[ascii_], new_edits=[ascii_], new_tables=changed))[1])
         self.assertEqual(found[0]['all'], 4)
 
     def test_the_euc_clause_only_for_euc_locales_left_out(self):
@@ -13510,8 +13932,7 @@ class CtypeComparedInEuc(Checks):
                     d['collate']['locales'].pop(name, None)
             d['locales_listed'] = len(d['locales'])
             refirst(d)
-        found = [d for kind, d in self.checks(*self.pair(old_edits=[no_euc]))
-                 if kind == 'ctype']
+        found = ctype_from(self.run_kept(*self.pair(old_edits=[no_euc]))[1])
         self.assertIn({'elsewhere': 3, 'with euc': False}, found)
         self.assertFalse([d for d in found if any(k.startswith('euc') for k in d)])
 
@@ -13578,19 +13999,20 @@ class ConverterCompared(PostgresUseCompared):
     del name
 
     def other(self, *pair):
-        return [d for kind, d in self.checks(*pair)
-                if kind == 'bytes' and 'other encoding' in d]
+        """The line on a database of another encoding the run wrote, from
+        its data (other_from), one a `!!`."""
+        return [other_from(d) for d in
+                step11_warnings(self.run_kept(*pair)[1], 'other_encoding')]
 
     def test_euc_tw_is_measured(self):
-        found = self.use(*self.pair())
+        found = self.used(*self.pair())
         self.assertEqual(found[0]['changed']['zh_TW.euctw'], 'EUC-TW')
         self.assertFalse(any(m.NO_CONVERTER in w for d in found
                              for w in d.get('unknown', {}).values()))
-        found = self.use(*self.pair(measured_use(8, **EUC_TW_USE),
-                                    measured_use(8, **EUC_TW_USE)))
-        self.assertNotIn('zh_TW.euctw', {n for d in found for v in d.values()
-                                         if isinstance(v, dict) for n in v})
-        self.assertEqual(found[-1]['converts'], 7)
+        found, kept = self.use(*self.pair(measured_use(8, **EUC_TW_USE),
+                                          measured_use(8, **EUC_TW_USE)))
+        self.assertNotIn('zh_TW.euctw', step11_used(kept))
+        self.assertEqual(step11_check(kept, 'postgres_use')['converts'], 7)
 
     def test_a_converter_not_measured_on_one_side(self):
         """Every locale of its encoding NOT checked, with why and which
@@ -13601,9 +14023,9 @@ class ConverterCompared(PostgresUseCompared):
                 'it failed: x')
         for side in ('old', 'new'):
             with self.subTest(side=side):
-                found = self.use(*self.pair(measured_use(8, **EUC_TW_USE),
-                                            measured_use(8, **EUC_TW_USE),
-                                            **{f'{side}_converter': entry}))
+                found = self.used(*self.pair(measured_use(8, **EUC_TW_USE),
+                                             measured_use(8, **EUC_TW_USE),
+                                             **{f'{side}_converter': entry}))
                 self.assertIn({'unknown': {'zh_TW.euctw': f'{said} (on the {side} machine)'}},
                               found)
 
@@ -13620,9 +14042,9 @@ class ConverterCompared(PostgresUseCompared):
                  "iconv_open said glibc's converter of EUC-KR does not open, and "
                  'glibc converted text past ASCII')):
             with self.subTest(case=case):
-                found = self.use(*self.pair(measured_use(8, **EUC_TW_USE),
-                                            measured_use(8, **EUC_TW_USE),
-                                            new_converter={cs: entry}))
+                found = self.used(*self.pair(measured_use(8, **EUC_TW_USE),
+                                             measured_use(8, **EUC_TW_USE),
+                                             new_converter={cs: entry}))
                 self.assertIn({'unknown': {'ko_KR': f'{said} (on the new machine)',
                                            'ko_KR.euckr': f'{said} (on the new machine)'}},
                               found)
@@ -13633,14 +14055,14 @@ class ConverterCompared(PostgresUseCompared):
         old = self.made(RHEL8, 'old', with_parts(use=measured_use(9, **EUC_TW_USE),
                                                  form='locale_order/4'))
         new = self.made(RHEL9, 'new', with_parts(use=measured_use(8, **EUC_TW_USE)))
-        found = self.use(old, new)
+        found = self.used(old, new)
         self.assertEqual(found[0], {'back': {
             'ja_JP': 'EUC-JP', 'ja_JP.eucjp': 'EUC-JP', 'ko_KR': 'EUC-KR',
             'ko_KR.euckr': 'EUC-KR', 'zh_CN': 'GB2312'}})
         old = self.made(RHEL8, 'old', with_parts(use=measured_use(8, **EUC_TW_USE),
                                                  form='locale_order/4'))
         new = self.made(RHEL9, 'new', with_parts(use=measured_use(9, **EUC_TW_USE)))
-        found = self.use(old, new)
+        found = self.used(old, new)
         # The old file's test of one character could not build an EUC-TW
         # character; the new machine's error is named beside that.
         self.assertIn({'one side': 'new', 'why': m.NO_CONVERTER,
@@ -13869,8 +14291,8 @@ class ConverterCompared(PostgresUseCompared):
                                          'TIS-620': 'on the old machine'})
 
     def euc(self, **k):
-        return [d for d in self.use(*self.pair(measured_use(8, **EUC_TW_USE),
-                                               measured_use(8, **EUC_TW_USE), **k))]
+        return [d for d in self.used(*self.pair(measured_use(8, **EUC_TW_USE),
+                                                measured_use(8, **EUC_TW_USE), **k))]
 
     def test_part_of_the_text_in_a_database_of_the_locales_encoding(self):
         """A converter that converts and refuses some sequence a database
@@ -13937,7 +14359,7 @@ class ConverterCompared(PostgresUseCompared):
                          side: self.made(RHEL8 if side == 'old' else RHEL9, side,
                                          with_parts(use=measured_use(8, **EUC_TW_USE),
                                                     converter=jp))}
-                found = self.use(files['old'], files['new'])
+                found = self.used(files['old'], files['new'])
                 self.assertIn({'partly': {n: {'EUC-JP': {side: 2}, 'not known': [other]}
                                           for n in names}}, found)
 
@@ -14053,8 +14475,9 @@ class ConverterCompared(PostgresUseCompared):
                 ('old', (four(RHEL8, 'o4'), five(RHEL9, 'n5')), 'the old machine'),
                 ('new', (five(RHEL8, 'o5'), four(RHEL9, 'n4')), 'the new machine')):
             with self.subTest(case=case):
-                report, summary, rows = self.outputs(*files)
-                use = [d for kind, d in report['checks'] if kind == 'use']
+                kept = {}
+                report, summary, rows = self.outputs(*files, kept=kept)
+                use = [d for kind, d in checks_from(kept) if kind == 'use']
                 self.assertIn({'untold': {where: names}}, use)
                 # de_DE.utf8 alone, of UTF-8, which such a file did not
                 # measure back, nor past one character: counted in the line
@@ -14069,27 +14492,29 @@ class ConverterCompared(PostgresUseCompared):
                                  [f'whether part of the text gives an error: not '
                                   f'known on {where}'])
         # Measured on both machines, nothing of the kind.
-        use = self.use(*self.pair(measured_use(8, **EUC_TW_USE),
-                                  measured_use(8, **EUC_TW_USE)))
+        use = self.used(*self.pair(measured_use(8, **EUC_TW_USE),
+                                   measured_use(8, **EUC_TW_USE)))
         self.assertFalse([d for d in use if 'untold' in d])
         # A file whose test of one character failed is known: its glibc
         # converts nothing past ASCII (RHEL9 without glibc-gconv-extra),
         # never "not known" beside the line that says so (final check).
         old = self.made(RHEL8, 'o9', with_parts(use=measured_use(9, **EUC_TW_USE),
                                                 form='locale_order/4'))
-        report, summary, rows = self.outputs(old, four(RHEL9, 'n4'))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+        kept = {}
+        report, summary, rows = self.outputs(old, four(RHEL9, 'n4'), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertEqual(use[0], {'back': names})
         self.assertIn({'untold': {'the new machine': names}}, use)
-        report, summary, rows = self.outputs(old, five(RHEL9, 'n5'))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+        kept = {}
+        report, summary, rows = self.outputs(old, five(RHEL9, 'n5'), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertFalse([d for d in use if 'untold' in d])
         # Nor in the line on part of the text, beside what the new machine
         # measured.
         new = self.made(RHEL9, 'n5r', with_parts(
             use=measured_use(8, **EUC_TW_USE),
             converter=self.entry('EUC-JP', 'ja_JP', (b'\xad\xa1', b'\xad\xe2'))))
-        use = self.use(old, new)
+        use = self.used(old, new)
         self.assertIn({'partly': {n: {'EUC-JP': {'new': 2}}
                                   for n in ('ja_JP', 'ja_JP.eucjp')}}, use)
 
@@ -15586,7 +16011,7 @@ class TextModelEdges(ConverterCompared):
         converter was not checked is NOT checked in a database of any
         encoding, never "in the line on a database of another encoding"
         alone."""
-        found = self.use(*self.pair(form='locale_order/4'))
+        found = self.used(*self.pair(form='locale_order/4'))
         self.assertIn({'unknown': {'hy_AM.armscii8': m.NO_CONVERTER,
                                    'zh_TW.euctw': m.NO_CONVERTER}}, found)
         # th_TH.tis620 converts its character: that one is elsewhere.
@@ -15632,13 +16057,14 @@ class TextModelEdges(ConverterCompared):
         machine's row is of A1 40, which no database of EUC-JP holds, so
         what the old machine's converter of EUC-JP does with it is not
         measured, never "converts"."""
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
             measured_use(8, **EUC_TW_USE),
             measured_use(9, ja_JP=use_of('fails', 'BIG5', (0x3000, 'a140')), **EUC_TW_USE),
-            new_edits=[lambda d: d['locales']['ja_JP'].update(codeset='BIG5')]))
+            new_edits=[lambda d: d['locales']['ja_JP'].update(codeset='BIG5')]), kept=kept)
         self.assertIn({'from': 'EUC-JP', 'moved': 'new', 'names': {'ja_JP': 'EUC-JP'},
                        'to': 'BIG5'},
-                      [d for kind, d in report['checks'] if kind == 'use'])
+                      [d for kind, d in checks_from(kept) if kind == 'use'])
         self.assertEqual([(r['bytes'], r['before'], r['now'], r['measured'])
                           for r in rows[('ja_JP',)]
                           if r['finding'] == 'upper/lower/ILIKE error'],
@@ -15652,7 +16078,7 @@ class TextModelEdges(ConverterCompared):
             d['postgres_use']['ja_JP'] = use_of('one byte', 'ISO-8859-1')
             d['locales']['ja_JP']['codeset'] = 'ISO-8859-1'
             refirst(d)
-        found = [d for kind, d in self.checks(*self.pair(old_edits=[iso]))
+        found = [d for kind, d in checks_from(self.run_kept(*self.pair(old_edits=[iso]))[1])
                  if kind == 'ctype']
         self.assertIn({'euc unknown': {'ja_JP': {
             'both machines': 'its encoding changed from ISO-8859-1 on the old '
@@ -15680,7 +16106,7 @@ class TextModelEdges(ConverterCompared):
         def ascii_(d):
             d['locales']['de_DE']['codeset'] = 'US-ASCII'
             d['postgres_use']['de_DE'] = use_of('one byte', 'US-ASCII')
-        found = self.use(*self.pair(old_edits=[ascii_], new_edits=[ascii_]))
+        found = self.used(*self.pair(old_edits=[ascii_], new_edits=[ascii_]))
         self.assertIn({'unknown': {'de_DE': m.ASCII_ANY[:1].upper() + m.ASCII_ANY[1:]}},
                       found)
         self.assertEqual(found[-1]['one byte'], 2)
@@ -15959,9 +16385,10 @@ class BackPrinted(ConverterCompared):
         itself, and a, whose upper() is A, are named, neither through
         lower(), each a row; the two locales leave the count of those that
         convert."""
+        kept = {}
         report, summary, rows = self.outputs(*self.both8(
-            old_edits=[self.back('EUC-JP', **{'U+0041': None})]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+            old_edits=[self.back('EUC-JP', **{'U+0041': None})]), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         said = {'EUC-JP': {'old': 2}, 'lower': 0}
         self.assertIn({'back error': {'ja_JP': said, 'ja_JP.eucjp': said}}, use)
         # A refused on one machine and turned back on the other is that
@@ -15980,11 +16407,12 @@ class BackPrinted(ConverterCompared):
         """Both machines refuse a back: a itself and A, whose lower() is
         a, on both, both through lower()."""
         refuse = self.back('EUC-JP', **{'U+0061': None})
+        kept = {}
         report, summary, rows = self.outputs(*self.both8(old_edits=[refuse],
-                                                         new_edits=[refuse]))
+                                                         new_edits=[refuse]), kept=kept)
         said = {'EUC-JP': {'both': 2}, 'lower': 2}
         self.assertIn(('use', {'back error': {'ja_JP': said, 'ja_JP.eucjp': said}}),
-                      report['checks'])
+                      checks_from(kept))
         self.assertEqual({(r[2], r[3]) for g in self.back_rows(rows).values() for r in g},
                          {('not turned back', 'not turned back')})
 
@@ -15992,13 +16420,14 @@ class BackPrinted(ConverterCompared):
         """The old machine refuses A (so A and a, through upper() alone),
         the new one B (through both): two sets, each counted on its
         machine, and through lower() each on its own."""
+        kept = {}
         report, summary, rows = self.outputs(*self.both8(
             old_edits=[self.back('EUC-JP', **{'U+0041': None})],
-            new_edits=[self.back('EUC-JP', **{'U+0042': None})]))
+            new_edits=[self.back('EUC-JP', **{'U+0042': None})]), kept=kept)
         said = {'EUC-JP': {'old': 2, 'new': 1, 'mixed': True},
                 'lower': {'old': 0, 'new': 1}}
         self.assertIn(('use', {'back error': {'ja_JP': said, 'ja_JP.eucjp': said}}),
-                      report['checks'])
+                      checks_from(kept))
         (got,) = self.back_rows(rows).values()
         self.assertEqual([(c, b, a) for c, _, b, a, _ in got], [
             (0x41, 'not turned back', 'turned back'),
@@ -16010,10 +16439,11 @@ class BackPrinted(ConverterCompared):
         what the old one does not turn back is named all the same, and the
         new machine does not read the character."""
         c = self.first_read('EUC-JP')
+        kept = {}
         report, summary, rows = self.outputs(*self.pair(
             measured_use(8, **EUC_TW_USE), measured_use(9, **EUC_TW_USE),
-            old_edits=[self.back('EUC-JP', **{f'U+{c:04X}': None})]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+            old_edits=[self.back('EUC-JP', **{f'U+{c:04X}': None})]), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertIn('ja_JP', use[0]['changed'])
         said = {'EUC-JP': {'old': 1}, 'lower': 1}
         self.assertIn({'back error': {'ja_JP': said, 'ja_JP.eucjp': said}}, use)
@@ -16024,9 +16454,10 @@ class BackPrinted(ConverterCompared):
     def test_turned_back_otherwise(self):
         """The new machine turns A back into other bytes: a CHANGE, a row
         with both machines' bytes, never counted as converting."""
+        kept = {}
         report, summary, rows = self.outputs(*self.both8(
-            new_edits=[self.back('EUC-JP', **{'U+0041': b'\xa3\xc1'})]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+            new_edits=[self.back('EUC-JP', **{'U+0041': b'\xa3\xc1'})]), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertIn({'back change': {'ja_JP': ('EUC-JP', 1),
                                        'ja_JP.eucjp': ('EUC-JP', 1)}}, use)
         self.assertEqual(use[-1]['converts'], 5)
@@ -16038,9 +16469,10 @@ class BackPrinted(ConverterCompared):
         """The new machine turns A back into no bytes at all: a CHANGE,
         its row saying 'no bytes', held to step 11's data like any other
         (no comparison of the suite printed one before, 24.2b-2)."""
+        kept = {}
         report, summary, rows = self.outputs(*self.both8(
-            new_edits=[self.back('EUC-JP', **{'U+0041': b''})]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+            new_edits=[self.back('EUC-JP', **{'U+0041': b''})]), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertIn({'back change': {'ja_JP': ('EUC-JP', 1),
                                        'ja_JP.eucjp': ('EUC-JP', 1)}}, use)
         self.assertEqual([(r['chars'], r['how']) for r in rows[('ja_JP',)]
@@ -16052,11 +16484,12 @@ class BackPrinted(ConverterCompared):
         entries, each held to its own words (_harness.data_in_text), so
         two that swap their count, encoding or names do not pass. No
         comparison of the suite printed two before (24.1c-3)."""
+        kept = {}
         report, summary, rows = self.outputs(*self.both8(new_edits=[
             self.back('EUC-JP', **{'U+0041': b'\xa3\xc1'}),
             self.back('EUC-KR', **{'U+0041': b'\xa3\xc1',
-                                   'U+0042': b'\xa3\xc2'})]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+                                   'U+0042': b'\xa3\xc2'})]), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertIn({'back change': {
             'ja_JP': ('EUC-JP', 1), 'ja_JP.eucjp': ('EUC-JP', 1),
             'ko_KR': ('EUC-KR', 2), 'ko_KR.euckr': ('EUC-KR', 2)}}, use)
@@ -16076,8 +16509,9 @@ class BackPrinted(ConverterCompared):
                 ('both', (five(RHEL8, 'o5'), five(RHEL9, 'n5')), ['OLD', 'NEW'],
                  'both machines')):
             with self.subTest(case=case):
-                report, summary, rows = self.outputs(*files)
-                use = [d for kind, d in report['checks'] if kind == 'use']
+                kept = {}
+                report, summary, rows = self.outputs(*files, kept=kept)
+                use = [d for kind, d in checks_from(kept) if kind == 'use']
                 self.assertIn({'back earlier': sides, 'counts': counts, 'utf8': 1}, use)
                 self.assertEqual(use[-1]['converts'], 0)
                 self.assertEqual([r['why'] for r in rows[('de_DE.utf8',)]
@@ -16098,8 +16532,9 @@ class BackPrinted(ConverterCompared):
         preview, F1)."""
         five = lambda base, tag, n: self.made(base, tag, with_parts(
             use=measured_use(n, **EUC_TW_USE), form='locale_order/5'))
-        report, summary, rows = self.outputs(five(RHEL8, 'o5', 9), five(RHEL9, 'n5', 8))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+        kept = {}
+        report, summary, rows = self.outputs(five(RHEL8, 'o5', 9), five(RHEL9, 'n5', 8), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertIn('ja_JP', use[0]['back'])
         early, = [d for d in use if 'back earlier' in d]
         self.assertEqual({k: early['counts'][k] for k in ('EUC-JP', 'EUC-KR', 'GB2312')},
@@ -16122,8 +16557,8 @@ class BackPrinted(ConverterCompared):
         for case, new_use in (('beside an error', measured_use(9, **EUC_TW_USE)),
                               ('alone', measured_use(8, **EUC_TW_USE))):
             with self.subTest(case=case):
-                use = self.use(*self.pair(measured_use(8, **EUC_TW_USE), new_use,
-                                          old_edits=[entry]))
+                use = self.used(*self.pair(measured_use(8, **EUC_TW_USE), new_use,
+                                           old_edits=[entry]))
                 self.assertIn({'unknown': {'ja_JP': why, 'ja_JP.eucjp': why}}, use)
                 if case == 'alone':
                     self.assertEqual(use[-1]['converts'], 5)
@@ -16139,11 +16574,12 @@ class BackPrinted(ConverterCompared):
             d['postgres_use']['ja_JP']['codeset'] = 'EUC-KR'
             d['locales']['ja_JP']['codeset'] = 'EUC-KR'
             refirst(d)
+        kept = {}
         report, summary, rows = self.outputs(
             self.made(RHEL8, 'o6', with_parts(use=measured_use(8, **EUC_TW_USE))),
             self.made(RHEL9, 'n5', with_parts(use=measured_use(8, **EUC_TW_USE),
-                                              form='locale_order/5'), kr))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+                                              form='locale_order/5'), kr), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         early, = [d for d in use if 'back earlier' in d]
         self.assertEqual(early['back earlier'], ['NEW'])
         self.assertEqual(early['counts']['EUC-KR'], 3)
@@ -16174,7 +16610,7 @@ class BackPrinted(ConverterCompared):
                                                 form='locale_order/4'))
         for case, old in olds.items():
             with self.subTest(case=case):
-                untold, = [d['untold'] for d in self.use(old, new) if 'untold' in d]
+                untold, = [d['untold'] for d in self.used(old, new) if 'untold' in d]
                 self.assertEqual(untold['the new machine']['ja_JP.eucjp'], 'EUC-JP')
                 self.assertEqual(untold['the new machine']['ja_JP'], 'EUC-JP')
 
@@ -16193,10 +16629,9 @@ class BackPrinted(ConverterCompared):
                         selected_not('ja_JP.eucjp'))
         new = self.made(RHEL9, 'n4', with_parts(use=measured_use(8, **EUC_TW_USE),
                                                 form='locale_order/4'))
-        untold, = [d['untold'] for d in self.use(old, new) if 'untold' in d]
+        untold, = [d['untold'] for d in self.used(old, new) if 'untold' in d]
         self.assertEqual(untold['both machines']['ja_JP'], 'EUC-JP')
         self.assertEqual(untold['the new machine']['ja_JP.eucjp'], 'EUC-JP')
-        self.assertIn('NOT known in', self.report_text(old, new))
 
     def test_utf8_refuses_a_character(self):
         """The new machine's converter of UTF-8 refuses U+00E9: de_DE.utf8 gives
@@ -16204,8 +16639,9 @@ class BackPrinted(ConverterCompared):
         machine and is an error on the new one."""
         def refuse(d):
             d['utf8_forward'][3] = forward_table({0xE9: 0})
-        report, summary, rows = self.outputs(*self.both8(new_edits=[refuse]))
-        use = [d for kind, d in report['checks'] if kind == 'use']
+        kept = {}
+        report, summary, rows = self.outputs(*self.both8(new_edits=[refuse]), kept=kept)
+        use = [d for kind, d in checks_from(kept) if kind == 'use']
         self.assertIn({'partly': {'de_DE.utf8': {'UTF-8': {'new': 1}}}}, use)
         self.assertEqual(use[-1]['converts'], 6)
         (label, (names, cs)), = rows.use_groups.items()
@@ -16219,11 +16655,11 @@ class BackPrinted(ConverterCompared):
         UTF8 database, a row with both characters; read so on both, none."""
         def otherwise(d):
             d['utf8_forward'][3] = forward_table({0xE9: 0xEA})
-        found = [d for kind, d in self.checks(*self.both8(new_edits=[otherwise]))
+        found = [d for kind, d in checks_from(self.run_kept(*self.both8(new_edits=[otherwise]))[1])
                  if kind == 'ctype' and 'utf8 converted' in d]
         self.assertEqual(found, [{'utf8 converted': {'C3 A9': (0xE9, 0xEA)}, 'count': 1}])
-        found = [d for kind, d in self.checks(*self.both8(
-            old_edits=[otherwise], new_edits=[otherwise]))
+        found = [d for kind, d in checks_from(self.run_kept(*self.both8(
+            old_edits=[otherwise], new_edits=[otherwise]))[1])
                  if kind == 'ctype' and 'utf8 converted' in d]
         self.assertEqual(found, [])
 
@@ -16238,9 +16674,9 @@ class BackPrinted(ConverterCompared):
             use=measured_use(8, **EUC_TW_USE)), *e)
         for side in ('old', 'new'):
             with self.subTest(side=side):
-                checks = self.checks(
+                checks = checks_from(self.run_kept(
                     six(RHEL8, f'o-{side}', *([refuse] if side == 'old' else [])),
-                    six(RHEL9, f'n-{side}', *([refuse] if side == 'new' else [])))
+                    six(RHEL9, f'n-{side}', *([refuse] if side == 'new' else [])))[1])
                 self.assertEqual([d for kind, d in checks
                                   if kind == 'ctype' and 'utf8 converted' in d], [])
                 self.assertIn(('use', {'partly': {'de_DE.utf8': {'UTF-8': {side: 1}}}}),
@@ -16266,7 +16702,7 @@ class BackPrinted(ConverterCompared):
                                 entry)
                 new = self.made(RHEL9, 'n4', with_parts(use=measured_use(8, **EUC_TW_USE),
                                                         form='locale_order/4'))
-                untold, = [d['untold'] for d in self.use(old, new) if 'untold' in d]
+                untold, = [d['untold'] for d in self.used(old, new) if 'untold' in d]
                 self.assertEqual(untold['the new machine']['ja_JP'], 'EUC-JP')
 
     def test_a_row_measured_on_one_machine(self):
@@ -16290,7 +16726,7 @@ class BackPrinted(ConverterCompared):
         database of another encoding does not (review round 1, A4)."""
         def unread(d):
             d['ctype']['locales']['hy_AM.armscii8'] = ['not checked', m.CTYPE_UNREAD]
-        use = self.use(*self.both8(new_edits=[unread]))
+        use = self.used(*self.both8(new_edits=[unread]))
         unknown, = [d['unknown'] for d in use if 'unknown' in d]
         self.assertIn("whether their result converts back to the database's bytes is "
                       'not known', unknown['hy_AM.armscii8'])
@@ -16329,7 +16765,7 @@ class BackPrinted(ConverterCompared):
         old = self.made(RHEL8, 'o6', with_parts(use=measured_use(8, **EUC_TW_USE)))
         new = self.made(RHEL9, 'n4', with_parts(use=measured_use(8, **EUC_TW_USE),
                                                 form='locale_order/4'), kr)
-        untold, = [d['untold'] for d in self.use(old, new) if 'untold' in d]
+        untold, = [d['untold'] for d in self.used(old, new) if 'untold' in d]
         self.assertEqual(untold['the new machine']['ja_JP'], 'EUC-KR')
 
 
@@ -16343,7 +16779,7 @@ class BackPrinted(ConverterCompared):
         old = self.made(RHEL8, 'o4', with_parts(use=measured_use(8, **EUC_TW_USE),
                                                 form='locale_order/4'))
         new = self.made(RHEL9, 'n6', with_parts(use=new_use), selected_not('ja_JP.eucjp'))
-        untold, = [d['untold'] for d in self.use(old, new) if 'untold' in d]
+        untold, = [d['untold'] for d in self.used(old, new) if 'untold' in d]
         self.assertIn('ja_JP', untold['the old machine'])
         self.assertNotIn('ja_JP.eucjp', {n for g in untold.values() for n in g})
 
@@ -16360,8 +16796,9 @@ class BackPrinted(ConverterCompared):
                                                 form='locale_order/5'))
         new = self.made(RHEL9, 'n6', with_parts(use=new_use),
                         selected_not('ja_JP.eucjp', 'de_DE.utf8'))
-        report, summary, rows = self.outputs(old, new)
-        early, = [d for kind, d in report['checks'] if kind == 'use' and 'back earlier' in d]
+        kept = {}
+        report, summary, rows = self.outputs(old, new, kept=kept)
+        early, = [d for kind, d in checks_from(kept) if kind == 'use' and 'back earlier' in d]
         self.assertEqual(early, {'back earlier': ['OLD'], 'counts': {
             'ARMSCII-8': 1, 'EUC-JP': 1, 'EUC-KR': 2, 'EUC-TW': 1, 'GB2312': 1,
             'TIS-620': 1}})
@@ -16381,7 +16818,7 @@ class BackPrinted(ConverterCompared):
         2, A1; final check, X1)."""
         for side in ('old', 'new'):
             with self.subTest(side=side):
-                use = self.use(*self.both8(**{f'{side}_edits': [self.utf8_unmeasured]}))
+                use = self.used(*self.both8(**{f'{side}_edits': [self.utf8_unmeasured]}))
                 unknown, = [d['unknown'] for d in use if 'unknown' in d]
                 self.assertEqual(unknown['de_DE.utf8'],
                                  "glibc's converter of UTF-8 could not be measured: "
@@ -16390,8 +16827,9 @@ class BackPrinted(ConverterCompared):
     def one_side(self, old, new):
         """(the line on what one machine's UTF-8 converter reads otherwise,
         its rows as (bytes, how, measured))."""
-        report, summary, rows = self.outputs(old, new)
-        found = [d for kind, d in report['checks'] if kind == 'ctype' and 'utf8 read' in d]
+        kept = {}
+        report, summary, rows = self.outputs(old, new, kept)
+        found = [d for d in ctype_from(kept) if 'utf8 read' in d]
         labels = [lb for lb, v in rows.ctype_groups.items() if v[1] == 'byte sequence']
         return found, [(r['chars'], r['how'], r['measured'])
                        for lb in labels for r in rows[(lb,)]]
@@ -16442,9 +16880,10 @@ class BackPrinted(ConverterCompared):
                                                 'C3 A9': (0xE9, 0xEA)},
                                   'side': 'new', 'count': 1,
                                   'why': 'the OLD file did not measure this'}])
+        kept = {}
         report, summary, rows = self.outputs(six(RHEL8, 'o6'),
-                                             six(RHEL9, 'n6', otherwise))
-        changed = [d for kind, d in report['checks']
+                                             six(RHEL9, 'n6', otherwise), kept=kept)
+        changed = [d for kind, d in checks_from(kept)
                    if kind == 'ctype' and 'utf8 converted' in d]
         self.assertEqual(changed, [{'utf8 converted': {
             'C3 A8': (0xE8, 0xEB), 'C3 A9': (0xE9, 0xEA)}, 'count': 1}])
@@ -16464,7 +16903,7 @@ class BackPrinted(ConverterCompared):
         self.assertEqual(self.one_side(old, new), ([], []))
         self.assertIn({'partly': {'de_DE.utf8': {'UTF-8': {'new': 1},
                                                  'not known': ['old']}}},
-                      self.use(old, new))
+                      self.used(old, new))
 
     def test_utf8_read_otherwise_beside_a_file_without_rules(self):
         """The old file is of the third format, which measured no character
@@ -16496,7 +16935,7 @@ class BackPrinted(ConverterCompared):
         old = self.made(RHEL8, 'o2', with_parts(form='locale_order/2'))
         new = self.made(RHEL9, 'n5', with_parts(use=measured_use(8, **EUC_TW_USE),
                                                 form='locale_order/5'))
-        use = self.use(old, new)
+        use = self.used(old, new)
         self.assertTrue([d for d in use if 'earlier' in d])
         early, = [d for d in use if 'back earlier' in d]
         self.assertEqual(early['back earlier'], ['NEW'])
