@@ -47,7 +47,8 @@ from _harness import (COMPARED_BANNER, GLIBC_CLONE, SCRIPTS_DIR, TESTS_DIR,
                       needs_floor_pair,
                       assert_no_deleted_block, nothing_compared_lines,
                       summary_warnings, assert_collation_version,
-                      assert_no_route_looks, pg_version_of,
+                      assert_no_route_looks, pg_version_of, run_report,
+                      printed_plants, refuses,
                       EXPECTED_SHA, check_report, wide_lines)
 
 import build_sources as bs
@@ -3810,6 +3811,18 @@ class _AuditOnBuilds:
                 self.assertNotIn(word, outside, label)
             self.assertEqual(deleted_steps_named(out), [], label)
 
+    def test_printed_held_refuses_each_value_planted(self):
+        """24.5b: on each run of RUNS that reached the summary, values
+        printed_held holds, planted one at a time in a copy of the run or
+        of its report (printed_plants), are refused in their own words."""
+        ran = [label for label, (rc, _) in self.out.items() if rc == 0]
+        self.assertTrue(ran)
+        for label in ran:
+            with self.subTest(label):
+                d = os.path.join(self.tmp, 'out', label)
+                out, r = self.run_of(label), run_report(d)
+                refuses(self, out, r, d, printed_plants(out, r, d))
+
     def test_what_postgresql_warns_about_is_said_once(self):
         """16.166 and 13.9 on every run of the class that reached the
         summary: builds of two versions and of one (RHEL 9.x 275 -> 283,
@@ -3820,9 +3833,10 @@ class _AuditOnBuilds:
         for label in ran:
             out = self.run_of(label)
             old, new = self.RUNS[label][:2]
-            assert_collation_version(self, out, pg_version_of(old),
+            r = run_report(os.path.join(self.tmp, 'out', label))
+            assert_collation_version(self, out, r, pg_version_of(old),
                                      pg_version_of(new), label)
-            assert_no_route_looks(self, out, label)
+            assert_no_route_looks(self, out, r, label)
 
 
 @needs_clone
