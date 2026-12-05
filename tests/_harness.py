@@ -4655,14 +4655,20 @@ def closed_phrases(kind, data):
 # leaves out its first name, or cuts its last value short, is not found
 # inside the line that names it.
 LINE = '\0'
+# Opens a phrase that is the whole list of its block, every line after the
+# block's first paragraph, each at two blanks (partly_measured and
+# tables_disagree print their list so): matched only as those lines joined,
+# so that a name with something before or after it is not found inside
+# the name printed.
+WHOLE = '\1'
 
 
 def _entry_lines(kind, data, on):
     """closed_phrases' entries: each one's printed line, rebuilt from its
     own values (the printers of step 11's lists; locale_order.py); LINE
-    before those printed as a line of their own. The lists of
-    partly_measured and tables_disagree are one line each, wrapped at two
-    blanks, and their counts hold their length."""
+    before those printed as a line of their own, WHOLE before the lists
+    of partly_measured and tables_disagree, each one line wrapped at two
+    blanks, whose counts hold their length."""
     def listed(d):
         return ', '.join(d['names']) + (f", and {d['more']} more"
                                         if d['more'] else '')
@@ -4672,10 +4678,10 @@ def _entry_lines(kind, data, on):
                 else ex[0])
         return (', such as ' if count > 3 else ': ') + said
     if kind == 'partly_measured':
-        return [', '.join(f"{x['name']} ({x['count']})"
-                          for x in data['locales'])]
+        return [WHOLE + ', '.join(f"{x['name']} ({x['count']})"
+                                  for x in data['locales'])]
     if kind == 'tables_disagree':
-        return [listed(data)]
+        return [WHOLE + listed(data)]
     if kind == 'tables_not_compared':
         return [LINE + f"{g['why']}: {len(g['names']) + g['more']}: "
                 f"{listed(g)}" for g in data['groups']]
@@ -5176,7 +5182,8 @@ def data_in_text(kind, data, text):
     printed in, every count above 0 is a number of it, what
     closed_phrases rebuilds from the data is in it (an entry line whole,
     from where its line opens to where the next one opens, the line of
-    the names PostgreSQL also knows it by opens, or the block ends), and
+    the names PostgreSQL also knows it by opens, or the block ends; a
+    list printed whole under its paragraph, as those lines), and
     its two sides are two names, in the order the block
     names them (FIRST_SIDE): so a value taken from another variable, or
     the two sides swapped, does not pass because its
@@ -5223,6 +5230,9 @@ def data_in_text(kind, data, text):
         p = re.sub(r'\s', '', phrase)
         if phrase.startswith(LINE):
             found = re.search(re.escape(p) + ends, lines) is not None
+        elif phrase.startswith(WHOLE):
+            found = p[1:] == re.sub(r'\s', '', ''.join(
+                x for x in text.split('\n')[1:] if re.match(r'  (?! )', x)))
         else:
             found = p in bare
         if found != held:
