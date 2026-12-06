@@ -9966,6 +9966,31 @@ class EarlyWarningsHeld(unittest.TestCase):
                     AssertionError, 'writes no `!!`'):
                 _harness.early_warns(r, step, kind)
 
+    def test_early_one_takes_one_and_refuses_the_rest(self):
+        """early_one gives the one `!!` of a kind; none (the step did not
+        run, or gave none), two, or a kind the step does not write, each
+        raises in its own words."""
+        r = _early_report('step1', 'code_not_compared', {'step11': False},
+                          '!! x')
+        self.assertEqual(_harness.early_one(r, 'step1', 'code_not_compared'),
+                         {'kind': 'code_not_compared',
+                          'data': {'step11': False}, 'text': '!! x'})
+        two = _early_report('step1', 'code_not_compared', {'step11': False},
+                            '!! x')
+        two['warnings']['step1']['items'].append(
+            {'kind': 'code_not_compared', 'data': {'step11': True},
+             'text': '!! y'})
+        for case, (rep, step, kind), words in (
+                ('none', (r, 'step1', 'same_commit'), 'gave 0'),
+                ('not run', (r, 'step0', 'machine_falls_back_to_tags'),
+                 'gave 0'),
+                ('two', (two, 'step1', 'code_not_compared'), 'gave 2'),
+                ('unknown', (r, 'step1', 'added_not_at_old'),
+                 'writes no `!!`')):
+            with self.subTest(case), self.assertRaisesRegex(AssertionError,
+                                                            words):
+                _harness.early_one(rep, step, kind)
+
     def held(self, r, plants):
         _harness.early_held(r, 'report.json')
         for name, old, new, words in plants:
