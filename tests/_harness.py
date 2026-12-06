@@ -7158,6 +7158,39 @@ def run_report(out_dir):
     return r
 
 
+def reports_alike(a, a_dir, b, b_dir):
+    """The reports A and B of two runs, written in A_DIR and B_DIR, as two
+    deep copies to compare whole: each folder replaced by OUT in every
+    string, and compared.latest taken out of both only where one run asked
+    for a latest-elN (state 'reported') and the other did not ('not
+    asked'), the one key the two can differ in for that reason; any other
+    pair of different latest states fails, and equal ones are compared as
+    they are."""
+    import copy
+
+    def bare(r, d):
+        folders = sorted({d, os.path.realpath(d)}, key=len, reverse=True)
+
+        def walk(x):
+            if isinstance(x, dict):
+                return {walk(k): walk(v) for k, v in x.items()}
+            if isinstance(x, list):
+                return [walk(v) for v in x]
+            if isinstance(x, str):
+                for f in folders:
+                    x = x.replace(f, 'OUT')
+            return x
+        return walk(copy.deepcopy(r))
+    a, b = bare(a, a_dir), bare(b, b_dir)
+    states = {a['compared']['latest']['state'],
+              b['compared']['latest']['state']}
+    if states == {'reported', 'not asked'}:
+        del a['compared']['latest'], b['compared']['latest']
+    elif len(states) != 1:
+        raise AssertionError(f'compared.latest {states!r}')
+    return a, b
+
+
 # The functions of glibc_locale_data.py whose `!!` each step prints:
 # audit.sh's step 0 runs its `machines`, step 1 its `sides` (compared_sides
 # and what it calls, the order check included), and step 2,

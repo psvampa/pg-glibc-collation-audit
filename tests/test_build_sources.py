@@ -48,7 +48,8 @@ from _harness import (COMPARED_BANNER, GLIBC_CLONE, SCRIPTS_DIR, TESTS_DIR,
                       assert_no_deleted_block, nothing_compared_lines,
                       summary_warnings, assert_collation_version,
                       assert_no_route_looks, pg_version_of, run_report,
-                      printed_plants, refuses,
+                      printed_plants, refuses, early_one, early_warns,
+                      reports_alike,
                       EXPECTED_SHA, check_report, wide_lines)
 
 import build_sources as bs
@@ -3781,16 +3782,26 @@ class _AuditOnBuilds:
             # Each run is one kind, by what 'What was compared' names:
             # builds rebuilt from their SRPM, machines read from their own
             # files (each with its one place), or tags (neither).
-            compared = compared_text(out)
-            kinds = [k for k, title in (('build', 'Build provenance'),
-                                        ('machine', 'Machine provenance'))
-                     if title in compared]
+            r = run_report(os.path.join(self.tmp, 'out', label))
+            c = r['compared']
+            kinds = [k for k, held in (
+                ('build', c['builds']['state'] != 'none'),
+                ('machine', bool(c['machines']))) if held]
             self.assertLessEqual(len(kinds), 1, label)
             kind = kinds[0] if kinds else 'tag'
-            for k, said in (('build', '!! Not checked for these builds:'),
-                            ('machine', '!! Not checked for these machines:')):
+            compared = compared_text(out)
+            for k, title, w, said in (
+                    ('build', 'Build provenance', 'build_not_checked',
+                     '!! Not checked for these builds:'),
+                    ('machine', 'Machine provenance', 'machine_not_checked',
+                     '!! Not checked for these machines:')):
+                self.assertEqual(early_warns(r, 'step1', w), k == kind,
+                                 (label, k))
+                self.assertEqual(title in compared, k == kind, (label, k))
                 self.assertEqual(flat(warnings).count(said),
                                  1 if k == kind else 0, (label, k))
+            self.assertTrue(early_warns(r, 'step1', 'code_not_compared'),
+                            label)
             self.assertEqual(flat(warnings).count(
                 '!! Not compared on any route: the code that compiles and '
                 "compares the rules (localedef's and strcoll's, each build's "
@@ -3903,14 +3914,28 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
         """latest-el8 latest-el9 is resolved before anything reads the
         sides: after the lines that say which build each stands for, the
         run is the run of B40 B275, line for line, but for its folder."""
+        out = os.path.join(self.tmp, 'out')
+        r = run_report(os.path.join(out, 'latest'))
+        lat = r['compared']['latest']
+        self.assertEqual((lat['state'], lat['asked']),
+                         ('reported', ['latest-el8', 'latest-el9']))
+        self.assertEqual(
+            [(e['name'], e['build'], e['folder'], e['when'])
+             for e in lat['resolved']],
+            [(name, build, self.mirror + tree,
+              {'state': 'dated', 'utc': '2025-11-01 12:26 UTC'})
+             for name, build, tree in (('latest-el8', B40, 'pub/rocky/8'),
+                                       ('latest-el9', B275, 'pub/rocky/9'))])
         lines = self.run_of('latest').split('\n')
         cut = lines.index('')
-        self.assertEqual(flat('\n'.join(lines[:cut])), flat(
-            'latest-el8 is %s: the newest glibc build in %spub/rocky/8, by '
-            'its metadata of 2025-11-01 12:26 UTC. latest-el9 is %s: the '
-            'newest glibc build in %spub/rocky/9, by its metadata of '
-            '2025-11-01 12:26 UTC.' % (B40, self.mirror, B275, self.mirror)))
-        out = os.path.join(self.tmp, 'out')
+        self.assertEqual(flat('\n'.join(lines[:cut])), flat(' '.join(
+            '%s is %s: the newest glibc build in %s, by its metadata of %s.'
+            % (e['name'], e['build'], e['folder'], e['when']['utc'])
+            for e in lat['resolved'])))
+        a, b = reports_alike(r, os.path.join(out, 'latest'),
+                             run_report(os.path.join(out, '89')),
+                             os.path.join(out, '89'))
+        self.assertEqual(a, b)
         self.assertEqual(
             [ln.replace(os.path.join(out, 'latest'), 'OUT')
              for ln in lines[cut:]],
@@ -3918,6 +3943,9 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
              for ln in self.run_of('89').split('\n')])
 
     def test_rhel8_to_rhel9_reindexes_c_utf8(self):
+        listed = run_report(os.path.join(self.tmp, 'out', '89'))[
+            'step2']['listed']
+        self.assertEqual(listed['compared'][0], 'C')
         body = summary_block(self.run_of('89'), REINDEX)
         self.assertEqual(body[0], 'C.UTF-8')
         self.assertNotIn('C', body)
@@ -3928,12 +3956,20 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
                       "glibc.", ' '.join(body))
 
     def test_rhel8_to_rhel9_removes_en_us_ampm_with_no_tag_caveat(self):
+        r = run_report(os.path.join(self.tmp, 'out', '89'))
+        rem = r['step2']['removed']
+        self.assertEqual((rem['source'], rem['distro_files'], rem['between'],
+                          rem['rows'], r['pair']['new']),
+                         ('build packages', 'checked', 'builds',
+                          [{'name': 'en_US@ampm', 'how': 'deleted',
+                            'to': '-'}], B275))
         body = summary_block(self.run_of('89'), REMOVED)
         self.assertEqual(body[:4], [
             "Each build's locale files are the ones its glibc-locale-source",
             "package installs, checked one by one ('What was compared').",
-            'Between the builds, gone at %s:' % B275,
-            'en_US@ampm (deleted)'])
+            'Between the %s, gone at %s:' % (rem['between'],
+                                            r['pair']['new']),
+            '%s (%s)' % (rem['rows'][0]['name'], rem['rows'][0]['how'])])
         self.assertNotIn('NOT CHECKED', ' '.join(body))
         self.assertNotIn('--old-node', ' '.join(body))
 
@@ -3942,7 +3978,12 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
         step 2 says PostgreSQL will not warn of it, once, and the summary
         repeats it; nothing says it was not compared."""
         out = self.run_of('89')
+        r = run_report(os.path.join(self.tmp, 'out', '89'))
+        i = early_one(r, 'step2', 'c_utf8_differs')
+        self.assertFalse(early_warns(r, 'step2', 'c_utf8_no_source'))
+        self.assertEqual(r['step11']['state'], 'not run')
         summary = flat(out.split('AUDIT SUMMARY', 1)[1])
+        self.assertEqual(flat(i['text']), C_DIFFERS + step2.C_NO_VERSION)
         self.assertEqual(summary.count(C_DIFFERS + step2.C_NO_VERSION), 1,
                          summary)
         self.assertNotIn('were not compared', summary)
@@ -3954,10 +3995,13 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
 
     def test_rhel9_to_rhel10_says_nothing_of_upstreams_c_utf8(self):
         out = self.run_of('910')
+        r = run_report(os.path.join(self.tmp, 'out', '910'))
+        self.assertFalse(early_warns(r, 'step1', 'sides_read_as_tags'))
         self.assertNotIn('Not checked for glibc-', out)
         self.assertNotRegex(out, r'(?m)^\s*C\.UTF-8 -> ')
         self.assertNotIn('ship their own', flat(out))
-        self.assertNotIn('C.UTF-8', summary_block(out, REINDEX))
+        listed = r['step2']['listed']
+        self.assertNotIn('C', listed['compared'] + listed['not_compared'])
 
     def test_no_commit_id_is_printed_for_a_build(self):
         for label in self.RUNS:
@@ -4000,18 +4044,27 @@ class AuditShOnBuildsOfOneVersion(_AuditOnBuilds, unittest.TestCase):
 
     def test_one_source_tree_compares_nothing_and_says_builds(self):
         out = self.run_of('tree')
+        r = run_report(os.path.join(self.tmp, 'out', 'tree'))
+        for step in ('step1', 'step2'):
+            self.assertEqual(early_one(r, step, 'same_tree')['data'],
+                             {'old': B275, 'new': ONE_TREE}, step)
+        self.assertEqual((r['run']['nothing_compared'], r['run']['word'],
+                          r['step2']['listed']['state'], r['run']['order']),
+                         ('tree', 'builds', 'not compared', 'forward'))
+        self.assertFalse(early_warns(r, 'step1', 'direction_undetermined'))
+        d, word = early_one(r, 'step1', 'same_tree')['data'], r['run']['word']
         self.assertIn('%s and %s are two commits of one source tree'
-                      % (B275, ONE_TREE), flat(out))
+                      % (d['old'], d['new']), flat(out))
         # The summary says it with the order check's `!!` alone, once,
         # which names the builds and what this tool does not read of one
         # (10.1 deleted the block that said it again in other words).
         self.assertEqual(summary_warnings(out).count(flat(
             "!! %s and %s are two commits of one source tree. Step 2 "
             "compares nothing: it would compare that tree against itself. "
-            % (B275, ONE_TREE) + g._NOTHING_COMPARED_BUILDS.format(
-                noun='builds', one='build'))), 1, out)
+            % (d['old'], d['new']) + g._NOTHING_COMPARED_BUILDS.format(
+                noun=word, one={'builds': 'build'}[word]))), 1, out)
         self.assertEqual(summary_block(out, REINDEX),
-                         nothing_compared_lines('builds'))
+                         nothing_compared_lines(word))
         # Step 2 names the two builds as builds, not as "refs" (16.174).
         step2 = out.split('== STEP 2', 1)[1].partition('== AUDIT SUMMARY')[0]
         self.assertEqual(Step2Report(step2).nothing,
@@ -4024,8 +4077,12 @@ class AuditShOnBuildsOfOneVersion(_AuditOnBuilds, unittest.TestCase):
         """A `!!` a build's check gave, printed under 'What was compared'
         naming the build, is repeated among the summary's warnings."""
         out = self.run_of('clean')
-        said = '!! %s: charmaps NOT checked against glibc-locale-source: ' \
-               'no zstd reader' % B48
+        r = run_report(os.path.join(self.tmp, 'out', 'clean'))
+        d = early_one(r, 'step1', 'build_charmaps_unchecked')['data']
+        self.assertEqual(d, {'build': B48, 'package': 'glibc-locale-source',
+                             'why': 'no zstd reader'})
+        said = '!! %s: charmaps NOT checked against %s: %s' % (
+            d['build'], d['package'], d['why'])
         self.assertEqual(flat(compared_text(out)).count(said), 1)
         warnings = self.summary('clean').split(
             '-- Warnings the clean results above do NOT cover', 1)
@@ -4037,10 +4094,16 @@ class AuditShOnBuildsOfOneVersion(_AuditOnBuilds, unittest.TestCase):
         the summary says one build was given twice, and its ellipsis block
         names no other side (false-negative-reviewer, round 1)."""
         out = self.run_of('twice')
+        r = run_report(os.path.join(self.tmp, 'out', 'twice'))
+        d = early_one(r, 'step1', 'same_commit')['data']
+        self.assertEqual(d, {'old': B275, 'new': B275})
+        self.assertEqual((r['run']['nothing_compared'],
+                          r['step2']['listed']['state'], r['run']['word']),
+                         ('commit', 'not compared', 'builds'))
         self.assertEqual(summary_warnings(out).count(
-            '%s and %s are the same commit' % (B275, B275)), 1, out)
+            '%s and %s are the same commit' % (d['old'], d['new'])), 1, out)
         self.assertEqual(summary_block(out, REINDEX),
-                         nothing_compared_lines('builds'))
+                         nothing_compared_lines(r['run']['word']))
         assert_no_deleted_block(self, out)
 
     def test_a_change_to_localedefs_code_is_not_compared(self):
@@ -4050,6 +4113,14 @@ class AuditShOnBuildsOfOneVersion(_AuditOnBuilds, unittest.TestCase):
         by no step; step 2, which reads only the rules, lists nothing.
         'What was compared' names no patch to strcoll's code (16.129)."""
         out = self.run_of('localedef')
+        r = run_report(os.path.join(self.tmp, 'out', 'localedef'))
+        self.assertEqual([e['build'] for e in
+                          r['compared']['builds']['entries']],
+                         [B275, LD_CHANGED])
+        self.assertTrue(early_warns(r, 'step1', 'code_not_compared'))
+        self.assertEqual(r['step2']['listed'],
+                         {'state': 'reported', 'compared': [],
+                          'not_compared': []})
         compared = flat(compared_text(out))
         self.assertIn('change localedata/ or locale/, applied in the order '
                       'rpm recorded', compared)
@@ -4087,28 +4158,46 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
 
     def test_an_old_tag_says_what_it_cannot_show(self):
         out = self.run_of('tag_build')
-        self.assertTrue(out.startswith('latest-el9 is %s:' % B275), out[:300])
+        r = run_report(os.path.join(self.tmp, 'out', 'tag_build'))
+        lat = r['compared']['latest']
+        self.assertEqual([(e['name'], e['build']) for e in lat['resolved']],
+                         [('latest-el9', B275)])
+        self.assertTrue(out.startswith('%s is %s:' % (
+            lat['resolved'][0]['name'], lat['resolved'][0]['build'])),
+            out[:300])
         self.assertNotIn('latest-el9',
                          without_the_tags_notice(out.split('\n\n', 1)[1]))
+        rem, run, pair = r['step2']['removed'], r['run'], r['pair']
+        self.assertEqual((rem['source'], rem['between'], rem['rows'],
+                          run['old_class'], pair['old'], pair['new']),
+                         ('old side is a tag', 'sides', [], 'tag', TAG, B275))
         self.assertEqual(' '.join(summary_block(out, REMOVED)),
-                         '%s is an upstream tag, so what your old distro adds '
+                         '%s is an upstream %s, so what your old distro adds '
                          'to it is NOT CHECKED: a file only that distro ships, '
                          'and %s does not, is not listed. Name the old side '
-                         'as a build to check it. Between the sides: none -- '
+                         'as a build to check it. Between the %s: none -- '
                          'no locale file at %s is gone at %s'
-                         % (TAG, B275, TAG, B275))
+                         % (pair['old'], run['old_class'], pair['new'],
+                            rem['between'], pair['old'], pair['new']))
         # The old side is the tag, which holds no file C (16.123).
+        c = early_one(r, 'step2', 'c_utf8_no_source')['data']
+        self.assertEqual((c, r['step11']['state']),
+                         ({'sides': [TAG]}, 'not run'))
         self.assertEqual(flat(out.split('AUDIT SUMMARY', 1)[1]).count(
-            C_NOT_COMPARED.format(TAG) + step2.C_NO_VERSION), 1)
+            C_NOT_COMPARED.format(c['sides'][0]) + step2.C_NO_VERSION), 1)
         # The order check's `!!` is all the summary says of the direction,
         # once, true at the end of the run, naming the kind of the sides.
+        d = early_one(r, 'step1', 'direction_undetermined')['data']
+        self.assertEqual((d['old'], d['new'], run['order']),
+                         (TAG, B275, 'undetermined'))
+        self.assertIn('nothing here places a build against a tag of its own '
+                      'release', d['detail'])
         warnings = summary_warnings(out)
         self.assertEqual(warnings.count(
             '!! The DIRECTION of this pair could not be established'), 1, out)
         self.assertIn('Nothing in this run has checked it', warnings)
         self.assertIn('Confirm which side is the older one.', warnings)
-        self.assertIn('nothing here places a build against a tag of its own '
-                      'release', warnings)
+        self.assertIn(flat(d['detail']), warnings)
         assert_no_deleted_block(self, out)
 
     def test_a_commit_and_a_build_name_the_commit(self):
@@ -4116,20 +4205,34 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         and in the order check's `!!`, on either side."""
         sha = EXPECTED_SHA[TAG]
         out = self.run_of('sha_build')
+        r = run_report(os.path.join(self.tmp, 'out', 'sha_build'))
+        rem, run, pair = r['step2']['removed'], r['run'], r['pair']
+        self.assertEqual((rem['source'], rem['between'], rem['rows'],
+                          run['old_class'], pair['old'], pair['new']),
+                         ('old side is a tag', 'sides', [], 'commit', sha,
+                          B275))
         self.assertEqual(' '.join(summary_block(out, REMOVED)),
-                         '%s is an upstream commit, so what your old distro '
+                         '%s is an upstream %s, so what your old distro '
                          'adds to it is NOT CHECKED: a file only that distro '
                          'ships, and %s does not, is not listed. Name the old '
-                         'side as a build to check it. Between the sides: '
+                         'side as a build to check it. Between the %s: '
                          'none -- no locale file at %s is gone at %s'
-                         % (sha, B275, sha, B275))
+                         % (pair['old'], run['old_class'], pair['new'],
+                            rem['between'], pair['old'], pair['new']))
+        d = early_one(r, 'step1', 'direction_undetermined')['data']
         self.assertIn('nothing here places a build against a commit of its '
-                      'own release', summary_warnings(out))
+                      'own release', d['detail'])
+        self.assertIn(flat(d['detail']), summary_warnings(out))
         # A 40-character id wraps the sentence over four lines, not three.
-        said = ('%s is an upstream commit, so what your new distro adds to '
+        r = run_report(os.path.join(self.tmp, 'out', 'build_sha'))
+        rem, run, pair = r['step2']['removed'], r['run'], r['pair']
+        self.assertEqual((rem['source'], run['new_class'], pair['new']),
+                         ('new side is a tag', 'commit', sha))
+        said = ('%s is an upstream %s, so what your new distro adds to '
                 'it or drops is NOT CHECKED: a file listed below may still '
                 'ship there, and one it drops is not listed. Name the new '
-                'side as a build to check it.' % sha)
+                'side as a build to check it.' % (pair['new'],
+                                                  run['new_class']))
         body = ' '.join(summary_block(self.run_of('build_sha'), REMOVED))
         self.assertEqual(body[:len(said)], said)
 
@@ -4141,15 +4244,23 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         that a distro's build can ship its own. Nothing says its order is
         settled (7.7)."""
         out = self.run_of('tag_typed')
-        notice = ("!! Not checked for %s: it is an upstream tag, which holds "
+        i = early_one(run_report(os.path.join(self.tmp, 'out', 'tag_typed')),
+                      'step1', 'sides_read_as_tags')
+        d = i['data']
+        self.assertEqual(d, {'refs': [TAG], 'classes': ['tag'],
+                             'ask': 'build'})
+        # The notice's fixed words, whole.
+        notice = ("!! Not checked for %s: it is an upstream %s, which holds "
                   "none of a distro's own locale files or patches. Step 2 "
-                  "reads only what that tag holds. If that machine runs "
+                  "reads only what that %s holds. If that machine runs "
                   "RHEL 8, 9 or 10, name that side as its build instead, as "
                   "rpm -q glibc prints it on the machine without the "
                   "architecture (glibc-2.34-283.el9_8), or as latest-el8, "
-                  "latest-el9 or latest-el10." % TAG)
+                  "latest-el9 or latest-el10."
+                  % (d['refs'][0], d['classes'][0], d['classes'][0]))
+        self.assertEqual(flat(i['text']), notice)
         self.assertEqual(flat(out).count(notice), 2, out[-3000:])
-        self.assertNotIn('Not checked for %s and' % TAG, out)
+        self.assertNotIn('Not checked for %s and' % d['refs'][0], out)
         step2, end, _ = out.split('== STEP 2', 1)[1].partition(
             '== AUDIT SUMMARY')
         self.assertTrue(end, 'no summary ends step 2')
@@ -4184,8 +4295,13 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         self.assertNotIn('On the new system, a database', step2)
 
     def test_a_tag_and_a_build_typed_is_the_tag_and_latest_run(self):
-        """Every block of the summary of TAG B275 is tag_build's, four of
-        which the test above reads."""
+        """The summary of TAG B275 is tag_build's, and so is its report,
+        but for the output folder and compared.latest (only tag_build asked
+        for latest-el9)."""
+        a, b = (os.path.join(self.tmp, 'out', x)
+                for x in ('tag_typed', 'tag_build'))
+        a, b = reports_alike(run_report(a), a, run_report(b), b)
+        self.assertEqual(a, b)
         typed = self.summary('tag_typed')
         self.assertNotIn('latest-el9', without_the_tags_notice(typed))
         self.assertEqual(typed, self.summary('tag_build').replace(
@@ -4194,19 +4310,28 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
 
     def test_a_new_tag_says_what_it_cannot_show(self):
         out = self.run_of('build_tag')
+        r = run_report(os.path.join(self.tmp, 'out', 'build_tag'))
+        rem, run, pair = r['step2']['removed'], r['run'], r['pair']
+        self.assertEqual((rem['source'], run['new_class'], pair['new']),
+                         ('new side is a tag', 'tag', TAG))
+        self.assertIn({'name': 'C', 'how': 'deleted', 'to': '-'},
+                      rem['rows'])
         body = summary_block(out, REMOVED)
         self.assertEqual(' '.join(body[:3]),
-                         '%s is an upstream tag, so what your new distro adds '
+                         '%s is an upstream %s, so what your new distro adds '
                          'to it or drops is NOT CHECKED: a file listed below '
                          'may still ship there, and one it drops is not '
                          'listed. Name the new side as a build to check it.'
-                         % TAG)
+                         % (pair['new'], run['new_class']))
         self.assertIn('C.UTF-8 (deleted)', body)
         self.assertNotIn('C (deleted)', body)
         # The new side is the tag, which holds no file C (16.123): the
         # `!!` reads each side, not the old one alone.
+        c = early_one(r, 'step2', 'c_utf8_no_source')['data']
+        self.assertEqual((c, r['step11']['state']),
+                         ({'sides': [TAG]}, 'not run'))
         self.assertEqual(flat(out.split('AUDIT SUMMARY', 1)[1]).count(
-            C_NOT_COMPARED.format(TAG) + step2.C_NO_VERSION), 1)
+            C_NOT_COMPARED.format(c['sides'][0]) + step2.C_NO_VERSION), 1)
 
     def test_a_build_that_cannot_be_read_stops_the_run(self):
         rc, out = self.out['absent']
@@ -4618,22 +4743,32 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         nothing is rebuilt from an SRPM. C.UTF-8 joins step 2's list, as
         between the builds."""
         out = self.run_of('read')
+        r = run_report(os.path.join(self.tmp, 'out', 'read'))
+        note, c = r['compared']['note'], r['compared']
+        self.assertEqual(note, {'state': 'printed', 'builds': [B40, B275],
+                                'given': ['glibc-2.28', 'glibc-2.34']})
         self.assertEqual(flat(before_compared(out)), flat(
-            MACHINES + " %s and %s, in place of glibc-2.28 and glibc-2.34, "
+            MACHINES + " %s and %s, in place of %s and %s, "
             "from each machine's own locale sources. "
             '================================================================'
-            % (B40, B275)))
+            % (*note['builds'], *note['given'])))
+        self.assertEqual([(m['build'], m['word']) for m in c['machines']],
+                         [(B40, W8), (B275, W9)])
+        self.assertEqual(c['builds']['state'], 'none')
+        self.assertFalse(early_warns(r, 'step1', 'build_not_checked'))
         compared = compared_text(out)
         self.assertIn('Machine provenance', compared)
         self.assertNotIn('Build provenance', compared)
         self.assertNotIn('SRPM', compared)
-        for build, word in ((B40, W8), (B275, W9)):
-            with self.subTest(build=build):
-                self.assertIn('rpm -q glibc   %s' % word, compared)
+        for m in c['machines']:
+            with self.subTest(build=m['build']):
+                self.assertIn('rpm -q glibc   %s' % m['word'], compared)
         self.assertIn('The sort rules localedef builds for each locale at %s '
                       'and at %s,' % (B40, B275), flat(out))
-        self.assertIn('AUDIT SUMMARY  %s -> %s' % (B40, B275), out)
-        self.assertIn('C.UTF-8', summary_block(out, REINDEX))
+        self.assertEqual((r['pair']['old'], r['pair']['new']), (B40, B275))
+        self.assertIn('AUDIT SUMMARY  %s -> %s' % (r['pair']['old'],
+                                                   r['pair']['new']), out)
+        self.assertIn('C', r['step2']['listed']['compared'])
         # 16.169: what C.UTF-8 is, and that PostgreSQL compares exactly C
         # and POSIX without glibc, under the list that names it, on this
         # route too.
@@ -4642,9 +4777,12 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
                       'collation or a database whose locale is exactly C or '
                       'POSIX is compared by PostgreSQL itself, without glibc.',
                       ' '.join(summary_block(out, REINDEX)))
+        self.assertEqual((r['run']['route'], r['run']['machines']['state'],
+                          r['step11']['state']),
+                         ('builds', 'given', 'reported'))
         self.assertIn("This list is from each machine's own locale sources.",
                       flat(self.summary('read')))
-        self.assertNotIn('This list is from the builds.',
+        self.assertNotIn('This list is from the %s.' % r['run']['route'],
                          flat(self.summary('read')))
         # Which locales each machine builds with UTF-8 comes from its
         # measurement, not from the tags' SUPPORTED, which lists no
@@ -4688,6 +4826,12 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         rc, out = self.unread
         self.assertEqual(rc, 0, out[-3000:])
         read = self.run_of('read')
+        a, b = (os.path.join(self.tmp, 'out', x) for x in ('unread', 'read'))
+        a, b = reports_alike(run_report(a), a, run_report(b), b)
+        self.assertEqual(a, b)
+        self.assertFalse(early_warns(a, 'step0',
+                                     'machine_falls_back_to_tags'))
+        self.assertEqual(a['compared']['note']['state'], 'printed')
 
         def body(text, label):
             text = text.replace(os.path.join(self.tmp, 'out', label), 'OUT')
@@ -4715,6 +4859,14 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         commits, under a sentence that says what a machine's files are:
         checked against no package, never "checked one by one" (that is a
         build's)."""
+        r = run_report(os.path.join(self.tmp, 'out', 'read'))
+        rem = r['step2']['removed']
+        self.assertEqual((rem['state'], rem['source'], rem['distro_files'],
+                          r['step11']['state']),
+                         ('reported', 'machine sources',
+                          'checked against no package', 'reported'))
+        self.assertIn({'name': 'en_US@ampm', 'how': 'deleted', 'to': '-'},
+                      rem['rows'])
         summary = self.summary('read')
         body = flat(' '.join(summary_block(summary, REMOVED)))
         self.assertTrue(body.startswith(
@@ -4735,15 +4887,21 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         machine and lists them, with what copies them."""
         summary = self.summary('read')
         self.assertNotIn('tag diff is NOT reading', flat(summary))
-        reindex = summary_block(summary, REINDEX)
-        for name in ('de_DE', 'sv_SE', 'C.UTF-8'):
+        listed = run_report(os.path.join(self.tmp, 'out', 'read'))[
+            'step2']['listed']['compared']
+        for name in ('de_DE', 'sv_SE', 'C'):
             with self.subTest(name=name):
-                self.assertIn(name, reindex)
+                self.assertIn(name, listed)
 
     def test_the_C_UTF_8_warning_names_step_11_and_the_probe(self):
         """C.UTF-8's rules differ between the machines' own sources, and
         step 11 measured both machines: the `!!` says so beside the probe,
         once in the summary (16.210)."""
+        r = run_report(os.path.join(self.tmp, 'out', 'read'))
+        i = early_one(r, 'step2', 'c_utf8_differs')
+        self.assertEqual(r['step11']['state'], 'reported')
+        self.assertEqual(flat(i['text']),
+                         C_DIFFERS + step2.C_NO_VERSION_STEP11)
         summary = flat(self.summary('read'))
         self.assertEqual(summary.count(C_DIFFERS + step2.C_NO_VERSION_STEP11),
                          1, summary)
@@ -4757,15 +4915,33 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         the file's reason; Removed points to it, and the tags' C.UTF-8 `!!`
         follows."""
         out = self.run_of('old_bare')
+        r = run_report(os.path.join(self.tmp, 'out', 'old_bare'))
+        d = early_one(r, 'step0', 'machine_falls_back_to_tags')['data']
+        self.assertEqual([(u['side'], u['build']) for u in d['unread']],
+                         [('old', B40)])
+        self.assertTrue(d['unread'][0]['why'].startswith(
+            'it holds no locale sources, because'))
+        self.assertEqual(d['tags'], ['glibc-2.28', 'glibc-2.34'])
+        self.assertEqual((r['pair']['old'], r['pair']['new'],
+                          r['compared']['machines'],
+                          r['compared']['note']['state']),
+                         ('glibc-2.28', 'glibc-2.34', [], 'fallback'))
+        rem = r['step2']['removed']
+        self.assertEqual((rem['state'], rem['source'], r['step11']['state']),
+                         ('reported', "tags, because of a machine's file",
+                          'reported'))
+        c = early_one(r, 'step2', 'c_utf8_no_source')['data']
+        self.assertEqual(c, {'sides': ['glibc-2.28', 'glibc-2.34']})
+        u = d['unread'][0]
         before = flat(before_compared(out))
         self.assertTrue(before.startswith(
-            "!! The old machine's file names %s, which this run cannot read: "
-            "it holds no locale sources, because" % B40), before)
-        self.assertIn('So step 2 reads the tags glibc-2.28 and '
-                      "glibc-2.34, which hold neither build's patches.",
-                      before)
-        self.assertNotIn(B275 + ', which', before)
-        self.assertIn('AUDIT SUMMARY  glibc-2.28 -> glibc-2.34', out)
+            "!! The %s machine's file names %s, which this run cannot read: "
+            "%s." % (u['side'], u['build'], u['why'])), before)
+        self.assertIn('So step 2 reads the tags %s and '
+                      "%s, which hold neither build's patches." % (
+                          *d['tags'],), before)
+        self.assertIn('AUDIT SUMMARY  %s -> %s' % (r['pair']['old'],
+                                                   r['pair']['new']), out)
         self.assertNotIn('Machine provenance', out)
         summary = self.summary('old_bare')
         self.assertIn("A machine's file made both sides read their tags; "
@@ -4773,24 +4949,34 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
                       flat(' '.join(summary_block(summary, REMOVED))))
         # Step 11 measured both machines (16.210).
         self.assertEqual(flat(summary).count(
-            C_NOT_COMPARED.format('glibc-2.28 and glibc-2.34').replace(
+            C_NOT_COMPARED.format(' and '.join(c['sides'])).replace(
                 'holds', 'hold') + step2.C_NO_VERSION_STEP11), 1)
         self.assertNotIn(step2.C_NO_VERSION, flat(summary))
         warned = flat(summary.split('-- Warnings the clean results above do '
                                     'NOT cover', 1)[1])
-        self.assertIn("!! The old machine's file names %s, which this run "
-                      "cannot read: it holds no locale sources" % B40, warned)
+        self.assertIn("!! The %s machine's file names %s, which this run "
+                      "cannot read: %s." % (u['side'],
+                                             u['build'], u['why']), warned)
         self.assertNotIn('NOT REPORTED', summary)
 
     def test_two_machines_without_their_sources(self):
         out = self.run_of('bare')
+        r = run_report(os.path.join(self.tmp, 'out', 'bare'))
+        d = early_one(r, 'step0', 'machine_falls_back_to_tags')['data']
+        self.assertEqual([(u['side'], u['build']) for u in d['unread']],
+                         [('old', B40), ('new', B275)])
+        self.assertEqual(r['step2']['removed']['source'],
+                         "tags, because of a machine's file")
         before = flat(before_compared(out))
-        for side, build in (('old', B40), ('new', B275)):
-            with self.subTest(side=side):
+        for u in d['unread']:
+            with self.subTest(side=u['side']):
+                self.assertTrue(u['why'].startswith(
+                    'it holds no locale sources'))
                 # The first is the sentence's start, capitalised.
                 self.assertIn(("the %s machine's file names %s, which this "
-                               "run cannot read: it holds no locale sources"
-                               % (side, build)).lower(), before.lower())
+                               "run cannot read: %s"
+                               % (u['side'], u['build'], u['why'])).lower(),
+                              before.lower())
         summary = self.summary('bare')
         self.assertIn("A machine's file made both sides read their tags; "
                       "why is the first warning below.",
