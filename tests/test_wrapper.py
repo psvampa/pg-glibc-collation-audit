@@ -35,30 +35,20 @@ from _harness import (COMPARED_BANNER, DEFAULT_OUT_DIR, STEP2_LISTED,
                       nothing_compared_lines, summary_warnings,
                       run_wrapper, upstream_c, summary_block,
                       check_report, run_report, printed_plants,
-                      refuses)
+                      refuses, early_one, early_warns)
 
 
 import filter_lc_collate_changes as step2
 import glibc_locale_data as g
 import locale_order as lom
 
-# The `!!` under 'What was compared' for two sides read as tags
-# (glibc_locale_data.tag_sides_text)
-# over 2.28..2.34, as a run with neither machine's file asks for the builds;
-# the summary repeats it whole among its warnings.
-TAGS_FACT = ("!! Not checked for glibc-2.28 and glibc-2.34: they are upstream "
-               "tags, which hold none of a distro's own locale files or "
-               "patches. Step 2 reads only what the tags hold.")
-TAGS_NOTICE = (TAGS_FACT + " If the machines run RHEL 8, 9 or 10, name each "
-               "side as its build instead, as rpm -q glibc prints it on the "
-               "machine without the architecture (glibc-2.34-283.el9_8), or as "
-               "latest-el8, latest-el9 or latest-el10.")
 from _harness import (GLIBC_CLONE, Step2Report, materialise_tag,
                       step11_kept, swap_alpha_beta, tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
                                parse_summary, parse_rules_beside,
-                               step11_groups, step11_verdicts, step11_warned,
+                               step11_check, step11_groups, step11_verdicts,
+                               step11_warned, step11_warnings, step11_warns,
                                trimmed)
 
 
@@ -140,8 +130,6 @@ WARNINGS = '-- Warnings the clean results above do NOT cover'
 # Removed's line when a machine's file made both sides read their tags.
 MACHINE_FILE_MADE_TAGS = ("A machine's file made both sides read their tags; "
                           "why is the first warning below.")
-NOT_CHECKED = ('The tags cannot show what your distro adds or drops: '
-               'NOT CHECKED.')
 # What a run that stops before it writes in its output folder says of the
 # files there (16.211), with that folder.
 LEFT_NOTHING = ('This run left nothing in {}; none of the files there is '
@@ -152,14 +140,6 @@ def nothing_gone(word, old, new):
     """Removed's "none", as its two lines (under 78 columns with builds)."""
     return [f'Between the {word}: none -- no locale file at {old}',
             f'is gone at {new}']
-
-
-# The whole section over 2.28..2.34 given the tags alone.
-NOTHING_GONE_OVER_OLD_MID = [
-    NOT_CHECKED,
-    "Pass --old-node and --new-node, each machine's file, to check it.",
-    *nothing_gone('tags', OLD, MID),
-]
 
 
 # audit.sh's usage text, whole, with the script's own path as "audit.sh".
@@ -200,10 +180,6 @@ USAGE = [
 ]
 
 REINDEX = SUMMARY_STEP2
-REINDEX_POINTER = [
-    "This list is from the tags. What each machine's own glibc says",
-    "is under '-- Measured order', below.",
-]
 MEASURED = "-- Measured order: each machine's own glibc"
 MEASURED_NOT_RUN = '-- Measured order: NOT RUN'
 MEASURED_NOT_RUN_BODY = [
@@ -357,6 +333,8 @@ class _CodeNotComparedAndNoDeletedStep:
 
     def test_the_code_no_step_compares_is_said_once_in_the_summary(self):
         self.assertEqual(self.rc, 0, self.out[-2000:])
+        self.assertTrue(early_warns(run_report(self.out_dir), 'step1',
+                                    'code_not_compared'))
         summary = self.out.split('AUDIT SUMMARY', 1)[1]
         warnings = summary.partition(
             '-- Warnings the clean results above do NOT cover')
@@ -553,11 +531,18 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         """An upstream tag cannot show that the old system lacked them
         (16.123): step 2's `!!` names ckb_IQ and mnw_MM, and the summary
         repeats it once, whole."""
+        r = run_report(self.out_dir)
+        d = early_one(r, 'step2', 'added_not_at_old')['data']
+        self.assertEqual(d, {'at': OLD, 'named': 'tag',
+                             'locales': ['ckb_IQ', 'mnw_MM']})
+        self.assertEqual([(x['name'], x['spellings'], x['renamed_from'])
+                          for x in r['step2']['rules']['added']['rows']],
+                         [('ckb_IQ', ['ckb_IQ'], '-'),
+                          ('mnw_MM', ['mnw_MM'], '-')])
         warnings = summary_warnings(self.out)
-        head = flat(ADDED_AT_OLD_TAG.format(OLD, 2))
+        head = flat(ADDED_AT_OLD_TAG.format(d['at'], len(d['locales'])))
         self.assertEqual(warnings.count(head), 1, self.out)
         block = warnings.split(head, 1)[1].split(' !! ', 1)[0]
-        self.assertIn('ckb_IQ -> ckb_IQ mnw_MM -> mnw_MM', block)
         self.assertIn('Confirm with `locale -a` on the OLD machine', block)
 
     def test_the_character_set_check_is_written_as_compared(self):
@@ -594,11 +579,18 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         And it must be the whole block: the first `!!` line alone stops at
         "...nor glibc-2.34, but", cutting off exactly where the reason starts.
         """
+        i = early_one(run_report(self.out_dir), 'step1', 'sides_read_as_tags')
+        self.assertEqual(i['data'], {'refs': [OLD, MID],
+                                     'classes': ['tag', 'tag'],
+                                     'ask': 'build'})
         summary = self.out[self.out.index('AUDIT SUMMARY'):]
         self.assertIn('Warnings the clean results above do NOT cover', summary)
-        self.assertIn(TAGS_NOTICE, flat(summary))
+        self.assertIn(flat(i['text']), flat(summary))
 
     def test_what_was_compared_names_no_machines_file_without_one(self):
+        r = run_report(self.out_dir)
+        self.assertEqual(r['run']['machines']['state'], 'not given')
+        self.assertEqual(r['compared']['machines'], [])
         compared = compared_text(self.out)
         self.assertTrue(compared.startswith('Tag provenance'), compared)
         self.assertNotIn("Machines' files", self.out)
@@ -611,20 +603,33 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         simply omits it reads exactly like one that cleared it, which is
         false negative #1 in a new costume. Step 2's `!!` says so, once, and
         the warnings block repeats it."""
+        r = run_report(self.out_dir)
+        i = early_one(r, 'step2', 'c_utf8_no_source')
+        self.assertEqual(i['data'], {'sides': [OLD, MID]})
+        # The form without step 11, which this run's shell set and audit.sh
+        # unset.
+        self.assertEqual(r['step11']['state'], 'not run')
         summary = flat(self.out.split('AUDIT SUMMARY')[1])
-        self.assertEqual(summary.count(
-            f"!! {OLD} and {MID} hold no localedata/locales/C, the file "
-            f"C.UTF-8 is built from, and a distro's build can ship its own, "
-            f"so C.UTF-8's sort rules were not compared. "
-            f"{step2.C_NO_VERSION}"), 1, summary)
+        self.assertEqual(summary.count(flat(i['text'])), 1, summary)
 
     def test_reindex_points_nowhere_else_without_the_measurements(self):
-        self.assertNotIn(REINDEX_POINTER[0],
-                         summary_block(self.out, REINDEX))
+        self.assertEqual(run_report(self.out_dir)['run']['machines']['state'],
+                         'not given')
+        self.assertFalse([x for x in summary_block(self.out, REINDEX)
+                          if x.startswith('This list is from')])
 
     def test_the_summary_says_the_measured_order_was_NOT_RUN(self):
         """Absent is not empty: without the two machines' measurements the
         summary says what went unasked, not nothing."""
+        self.assertEqual(run_report(self.out_dir)['step11'], {
+            'state': 'not run', 'why': "no machines' files",
+            'not_done': ['how each machine sorts every locale',
+                         'the decimals of money',
+                         'which C library PostgreSQL runs on either machine',
+                         'that each machine accepts every locale and '
+                         'converts its text',
+                         "what each machine's character rules (LC_CTYPE) "
+                         "answer"]})
         self.assertEqual(summary_block(self.out, MEASURED_NOT_RUN),
                          MEASURED_NOT_RUN_BODY)
 
@@ -634,7 +639,18 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         upgrade removes en_US@ampm, a file only RHEL8 ships. A "none" as the
         section's first line is that false negative, so the line saying what
         the tags cannot check comes first."""
-        self.assertEqual(removed_lines(self.out), NOTHING_GONE_OVER_OLD_MID)
+        r = run_report(self.out_dir)
+        rem = r['step2']['removed']
+        self.assertEqual((rem['source'], rem['between'], rem['rows']),
+                         ('tags', 'tags', []))
+        self.assertEqual((r['pair']['old'], r['pair']['new']), (OLD, MID))
+        self.assertEqual(removed_lines(self.out), [
+            f"The {rem['between']} cannot show what your distro adds or "
+            f"drops: NOT CHECKED.",
+            "Pass --old-node and --new-node, each machine's file, to check "
+            "it.",
+            *nothing_gone(rem['between'], r['pair']['old'],
+                          r['pair']['new'])])
 
     def test_the_removed_section_is_on_the_first_screen(self):
         """Directly under the summary's step 2 list, above the long lists and
@@ -690,7 +706,8 @@ class WrapperTakesTheKeyedListToReindex(_PrintedHeldRefuses,
         with their aliases: sv_FI copies sv_SE and sorts by its own
         charmap, which the check compared for sv_FI's own builds. The
         summary's sentence that the list holds the aliases holds here."""
-        names = summary_block(self.out, REINDEX)
+        listed = run_report(self.out_dir)['step2']['listed']
+        names = listed['compared'] + listed['not_compared']
         self.assertIn('sv_SE', names)
         self.assertIn('swedish', names)
         self.assertNotIn('sv_FI', names)
@@ -794,9 +811,8 @@ class WrapperSaysWhatTheCharmapCheckSettled(_PrintedHeldRefuses,
         at = [i for i in range(len(body) - 1)
               if flat(body[i] + ' ' + body[i + 1]) == sub]
         self.assertEqual(len(at), 1, body)
-        above, below = body[:at[0]], body[at[0] + 2:]
-        apart = below[:below.index(next(x for x in below
-                                        if x.startswith('(')))]
+        listed = run_report(self.out_dir)['step2']['listed']
+        above, apart = listed['compared'], listed['not_compared']
         # greek is el_GR's alias, korean and korean.euc ko_KR's.
         self.assertEqual(apart, ['el_GR', 'greek', 'ko_KR', 'korean',
                                  'korean.euc'])
@@ -844,8 +860,11 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
         (doc-sweep, 2026-09-30, of step 3's notice then)."""
         report = Step2Report(step_text(self.out, 2))
         self.assertEqual(report.nothing, 'the two tags are one commit.')
+        r = run_report(self.out_dir)
+        self.assertEqual((r['step2']['listed']['state'], r['run']['word']),
+                         ('not compared', 'tags'))
         self.assertEqual(summary_block(self.out, REINDEX),
-                         nothing_compared_lines('tags'))
+                         nothing_compared_lines(r['run']['word']))
 
     def test_the_character_set_check_is_written_as_one_commit(self):
         self.assertEqual(charmaps_state(self.out_dir),
@@ -854,8 +873,10 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
     def test_tag_provenance_names_the_tag_once(self):
         """The tag given twice is one tag: one line under 'Tag provenance',
         whatever gpg answers on this machine (16.173)."""
+        tags = run_report(self.out_dir)['compared']['tags']
+        self.assertEqual([e['ref'] for e in tags], [NEW])
         lines = re.findall(r'(?m)^  (?:OK|INVALID|UNCHECKED|UNSIGNED) +'
-                           + re.escape(NEW) + ' = ',
+                           + re.escape(tags[0]['ref']) + ' = ',
                            compared_text(self.out))
         self.assertEqual(len(lines), 1, self.out)
 
@@ -878,6 +899,10 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
         across exactly such a bump
         (glibc-2.28-93.el8), so "nothing changed" here must not read as a
         clean result."""
+        r = run_report(self.out_dir)
+        for step in ('step1', 'step2'):
+            self.assertEqual(early_one(r, step, 'same_commit')['data'],
+                             {'old': NEW, 'new': NEW}, step)
         # Through flat(): the notice is one `warn()` block, wrapped at 78
         # columns, so the phrase is split across lines in the raw text.
         self.assertIn('are the same commit', flat(self.out))
@@ -895,19 +920,31 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
         and the measured order can show a change on this pair too. The
         summary says it with the order check's own `!!`, in its warnings,
         compared whole, so an "only" cannot come back in other words."""
+        r = run_report(self.out_dir)
+        d = early_one(r, 'step1', 'same_commit')['data']
+        self.assertEqual((d, r['run']['route'], r['run']['word'],
+                          r['step11']['state']),
+                         ({'old': NEW, 'new': NEW}, 'tags', 'tags',
+                          'not run'))
         self.assertEqual(summary_warnings(self.out).count(flat(
-            f"!! {NEW} and {NEW} are the same commit. Step 2 compares "
-            f"nothing: it would compare upstream source against itself. "
-            f"{g._NOTHING_COMPARED_REST.format(on='the tags')}")), 1,
-            self.out)
+            f"!! {d['old']} and {d['new']} are the same commit. Step 2 "
+            f"compares nothing: it would compare upstream source against "
+            f"itself. "
+            f"{g._NOTHING_COMPARED_REST.format(on='the ' + r['run']['word'])}"
+            )), 1, self.out)
 
     def test_the_removed_none_sits_above_the_one_commit_notice(self):
         """The tags' "none" is printed on one commit compared with itself
         too, and it is the notice below it, not the section, that says
         nothing was compared: the order check's `!!`, in the warnings. This
         pins the arrangement: the notice must come after the section."""
+        r = run_report(self.out_dir)
+        rem = r['step2']['removed']
+        self.assertEqual((rem['between'], rem['rows'], r['pair']['old'],
+                          r['pair']['new']), ('tags', [], NEW, NEW))
         lines = removed_lines(self.out)
-        self.assertEqual(lines[-2:], nothing_gone('tags', NEW, NEW))
+        self.assertEqual(lines[-2:], nothing_gone(
+            rem['between'], r['pair']['old'], r['pair']['new']))
         summary = self.out.split('AUDIT SUMMARY')[1]
         self.assertGreater(summary.index(WARNINGS), summary.index(REMOVED))
         self.assertIn('are the same commit', summary_warnings(self.out))
@@ -920,6 +957,9 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
         clean run printed that error. Restore the old function and this fails.
         """
         self.assertNotIn('integer expression expected', self.out)
+        self.assertEqual(
+            run_report(self.out_dir)['step2']['listed']['state'],
+            'not compared')
         self.assertIn('none -- nothing was compared', self.out)
 
 
@@ -947,6 +987,9 @@ class WrapperSameCommitSpeltTwoWays(_PrintedHeldRefuses, unittest.TestCase):
 
     def test_it_says_nothing_was_compared(self):
         self.assertEqual(self.rc, 0, self.out)
+        r = run_report(self.out_dir)
+        self.assertEqual(early_one(r, 'step1', 'same_commit')['data'],
+                         {'old': NEW, 'new': EXPECTED_SHA[NEW]})
         self.assertIn('are the same commit', flat(self.out))
         summary = flat(self.out.split('AUDIT SUMMARY')[1])
         self.assertEqual(summary_warnings(self.out).count(
@@ -955,31 +998,43 @@ class WrapperSameCommitSpeltTwoWays(_PrintedHeldRefuses, unittest.TestCase):
         # (deleted in step 9.3) printed its clean sentence over this pair
         # (false-negative-reviewer, 2026-09-30). The summary says so instead.
         # A tag and a commit are two sides, not two tags (16.183).
-        self.assertIn('none -- nothing was compared: the two sides are one '
-                      'commit or one source tree', summary)
+        self.assertEqual((r['step2']['listed']['state'], r['run']['word']),
+                         ('not compared', 'sides'))
+        self.assertIn(f"none -- nothing was compared: the two "
+                      f"{r['run']['word']} are one commit or one source tree",
+                      summary)
 
     def test_the_summary_calls_the_pair_two_sides(self):
         """16.183: a tag and its sha are a tag and a commit, so the summary
         names them as sides, and the order check's `!!` speaks of upstream
         commits; once each among the warnings."""
+        r = run_report(self.out_dir)
+        rem, run = r['step2']['removed'], r['run']
+        self.assertEqual((rem['source'], rem['between'], rem['rows'],
+                          r['pair']['old'], r['pair']['new']),
+                         ('tags', 'sides', [], NEW, EXPECTED_SHA[NEW]))
+        self.assertEqual((run['route'], run['word'], run['old_class'],
+                          run['new_class']), ('tags', 'sides', 'tag',
+                                              'commit'))
         self.assertEqual(removed_lines(self.out), [
-            'The sides cannot show what your distro adds or drops: '
-            'NOT CHECKED.',
+            f"The {rem['between']} cannot show what your distro adds or "
+            f"drops: NOT CHECKED.",
             "Pass --old-node and --new-node, each machine's file, to check "
             "it.",
-            *nothing_gone('sides', NEW, EXPECTED_SHA[NEW])])
+            *nothing_gone(rem['between'], r['pair']['old'],
+                          r['pair']['new'])])
         self.assertEqual(summary_warnings(self.out).count(
-            'A run on upstream commits says nothing about an intra-major '
-            'upgrade'), 1, self.out)
+            'says nothing about an intra-major upgrade'), 1, self.out)
 
     def test_the_sha_is_called_a_commit(self):
         """The sha is a commit, not an upstream tag; the tag stays one
         (16.155). Said once under 'What was compared' and once among the
         summary's warnings."""
-        said = (f'Not checked for {NEW} and {EXPECTED_SHA[NEW]}: {NEW} is '
-                f'an upstream tag and {EXPECTED_SHA[NEW]} an upstream '
-                f'commit, which hold none of a distro\'s own locale files '
-                f'or patches. Step 2 reads only what they hold.')
+        i = early_one(run_report(self.out_dir), 'step1', 'sides_read_as_tags')
+        self.assertEqual(i['data'], {'refs': [NEW, EXPECTED_SHA[NEW]],
+                                     'classes': ['tag', 'commit'],
+                                     'ask': 'build'})
+        said = flat(i['text'])
         self.assertEqual(flat(compared_text(self.out)).count(said), 1,
                          self.out)
         self.assertEqual(summary_warnings(self.out).count(said), 1, self.out)
@@ -1094,8 +1149,12 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         # result. What the pair is, and that its direction is not known,
         # the steps' `!!` say, which this shim cannot make them print
         # (test_git_helpers and AuditShOnATagAndABuild hold them).
+        r = run_report(self.out_dir)
+        self.assertEqual((r['run']['nothing_compared'],
+                          r['step2']['listed']['state'], r['run']['word']),
+                         ('tree', 'not compared', 'tags'))
         self.assertEqual(summary_block(out, REINDEX),
-                         nothing_compared_lines('tags'))
+                         nothing_compared_lines(r['run']['word']))
         assert_no_deleted_block(self, out)
 
 
@@ -1355,14 +1414,20 @@ class WrapperTagsRemoveALocale(_PrintedHeldRefuses, unittest.TestCase):
 
     def test_the_rename_away_is_named_with_where_it_went(self):
         self.assertEqual(self.rc, 0, self.out)
+        r = run_report(self.out_dir)
+        rem = r['step2']['removed']
+        self.assertEqual((rem['source'], rem['between'], r['pair']['new']),
+                         ('tags', 'tags', NEW))
+        self.assertEqual(rem['rows'], [{'name': 'aa_ER@saaho',
+                                        'how': 'renamed', 'to': 'ssy_ER'}])
         lines = removed_lines(self.out)
-        self.assertEqual(lines[0], NOT_CHECKED)
-        at = lines.index(f'Between the tags, gone at {NEW}:')
-        self.assertEqual(lines[at + 1], 'aa_ER@saaho (renamed to ssy_ER)')
+        self.assertEqual(lines[0], f"The {rem['between']} cannot show what "
+                         f"your distro adds or drops: NOT CHECKED.")
+        at = lines.index(f"Between the {rem['between']}, gone at "
+                         f"{r['pair']['new']}:")
         m = re.fullmatch(r'\((\d+) name\(s\); full list: (\S+)\)',
-                         lines[at + 2])
+                         lines[at + 1 + len(rem['rows'])])
         self.assertIsNotNone(m, lines)
-        self.assertEqual(int(m.group(1)), 1)
         self.assertEqual(m.group(2), os.path.join(
             self.out_dir, f'step2_removed_locales.{pair_slug(MID, NEW)}.txt'))
         self.assertNotIn('none', ' '.join(lines))
@@ -1543,14 +1608,20 @@ class _CommitSides(_PrintedHeldRefuses):
 
     def test_removed_names_the_sides(self):
         self.assertEqual(self.rc, 0, self.out)
+        r = run_report(self.out_dir)
+        rem = r['step2']['removed']
+        self.assertEqual((rem['source'], rem['between'], r['pair']['new'],
+                          rem['rows']),
+                         ('tags', 'sides', self.SIDES[1],
+                          [{'name': 'aa_ER@saaho', 'how': 'renamed',
+                            'to': 'ssy_ER'}]))
         lines = removed_lines(self.out)
-        self.assertEqual(lines[:4], [
-            'The sides cannot show what your distro adds or drops: '
-            'NOT CHECKED.',
+        self.assertEqual(lines[:3], [
+            f"The {rem['between']} cannot show what your distro adds or "
+            f"drops: NOT CHECKED.",
             "Pass --old-node and --new-node, each machine's file, to check "
             "it.",
-            f'Between the sides, gone at {self.SIDES[1]}:',
-            'aa_ER@saaho (renamed to ssy_ER)'])
+            f"Between the {rem['between']}, gone at {r['pair']['new']}:"])
 
     def test_step_2_names_the_sides(self):
         step2 = flat(self.out.split('== STEP 2', 1)[1].split(
@@ -1568,19 +1639,25 @@ class WrapperCommitOnTheOldSide(_CommitSides, unittest.TestCase):
         warnings (the gate is _is_tag of the old side, false-negative-
         reviewer F3)."""
         sha = EXPECTED_SHA[MID]
+        r = run_report(self.out_dir)
+        d = early_one(r, 'step2', 'added_not_at_old')['data']
+        self.assertEqual((d['at'], d['named'], len(d['locales'])),
+                         (sha, 'commit', 11))
+        rows = {x['name']: (x['spellings'], x['renamed_from'])
+                for x in r['step2']['rules']['added']['rows']}
+        self.assertEqual(rows['ab_GE'], ({'state': 'not in SUPPORTED'}, '-'))
+        self.assertEqual(rows['ssy_ER'], (['ssy_ER'], 'aa_ER@saaho'))
+        self.assertEqual(rows['zgh_MA'], (['zgh_MA'], '-'))
         warnings = summary_warnings(self.out)
         self.assertEqual(warnings.count(
-            f'!! Not compared, no file at {sha} (11). A file added at the new '
-            'side cannot change what PostgreSQL already stored ONLY IF the '
-            'locale did not exist on the old system, and an upstream commit '
-            'cannot establish that -- distros backport.'), 1, self.out)
-        for line in ('ab_GE -> (not in SUPPORTED)',
-                     'ssy_ER -> ssy_ER; renamed from aa_ER@saaho',
-                     'zgh_MA -> zgh_MA'):
-            self.assertIn(line, warnings)
+            f"!! Not compared, no file at {d['at']} ({len(d['locales'])}). A "
+            f"file added at the new side cannot change what PostgreSQL "
+            f"already stored ONLY IF the locale did not exist on the old "
+            f"system, and an upstream {d['named']} cannot establish that -- "
+            f"distros backport."), 1, self.out)
         # C.UTF-8's `!!` names the old commit too (print_c_utf8's gate).
-        self.assertIn(f'!! {sha} holds no localedata/locales/C, the file '
-                      'C.UTF-8 is built from', warnings)
+        self.assertEqual(early_one(r, 'step2', 'c_utf8_no_source')['data'],
+                         {'sides': [sha]})
 
     def test_the_new_tag_stays_a_tag(self):
         """Control: the new side is a tag, and step 2 says so of it."""
@@ -1598,10 +1675,15 @@ class WrapperCommitOnTheNewSide(_CommitSides, unittest.TestCase):
 
     def test_the_old_tag_stays_a_tag(self):
         """Control: the old side is a tag, and the `!!` says so of it."""
-        self.assertIn(f'!! Not compared, no file at {MID} (11). A file added '
-                      'at the new side cannot change what PostgreSQL already '
-                      'stored ONLY IF the locale did not exist on the old '
-                      'system, and an upstream tag cannot establish that',
+        d = early_one(run_report(self.out_dir), 'step2',
+                      'added_not_at_old')['data']
+        self.assertEqual((d['at'], d['named'], len(d['locales'])),
+                         (MID, 'tag', 11))
+        self.assertIn(f"!! Not compared, no file at {d['at']} "
+                      f"({len(d['locales'])}). A file added at the new side "
+                      f"cannot change what PostgreSQL already stored ONLY IF "
+                      f"the locale did not exist on the old system, and an "
+                      f"upstream {d['named']} cannot establish that",
                       summary_warnings(self.out))
 
 
@@ -1643,8 +1725,8 @@ class WrapperStaleStepLog(unittest.TestCase):
         rc, out = run_wrapper(NEW, NEW, out_dir=out_dir)
         self.assertEqual(rc, 0, out)
         self.assertNotIn('a warning from a run that read a node', out)
-        self.assertNotIn('machine_not_checked',
-                         [k for k, _ in warnings_data(out_dir, 'step1')])
+        self.assertFalse(early_warns(run_report(out_dir), 'step1',
+                                     'machine_not_checked'))
 
 
 # --- --old-node and --new-node -------------------------------------------------
@@ -1711,14 +1793,6 @@ def build_of(measurement):
 
 
 COULD_NOT_COMPARE_NODES = 'error: step 11 could not compare the measurements in'
-
-
-def unread_side_text(side):
-    """What the first warning says of a side whose file holds no sources,
-    whitespace collapsed, up to its reason (glibc_locale_data.machine_sides
-    names the side and the build, then why)."""
-    return (f"which this run cannot read: it holds no locale sources, "
-            f"because {NO_SOURCES_REASON.rstrip('.')}")
 
 
 def first_warning(summary):
@@ -1802,6 +1876,8 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
                                    ('code_not_compared', {'step11': True})])
 
     def test_every_section_ran(self):
+        self.assertEqual(run_report(self.out_dir)['step11']['state'],
+                         'reported')
         self.assertEqual(banners(self.out), {'MEASURED ORDER': 1})
         self.assertEqual(re.findall(r'^== STEP (\d+)', self.out, re.M),
                          ['2', '11'])
@@ -1811,10 +1887,13 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
     def test_the_machines_files_are_named_as_given(self):
         """What was compared names each machine's file as the reader gave
         it, before what the run read from it."""
+        m = run_report(self.out_dir)['run']['machines']
+        self.assertEqual(m, {'state': 'given', 'old': self.old_file,
+                             'new': self.new_file})
         said = compared_text(self.out).split('\n')
         self.assertEqual(said[:3], ["Machines' files, as given:",
-                                    f"  old  {self.old_file}",
-                                    f"  new  {self.new_file}"])
+                                    f"  old  {m['old']}",
+                                    f"  new  {m['new']}"])
 
     def test_step_11_carries_its_number(self):
         """The number the docs use. Steps 3 to 10 were deleted in branch 9
@@ -1827,6 +1906,9 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
         k = step11_kept(self.out_dir, self.pair)
         self.assertEqual(step11_verdicts(k, 'changed'), CHANGED_8_TO_9)
         self.assertEqual(set(step11_groups(k)), CHANGED_8_TO_9)
+        r = run_report(self.out_dir)
+        self.assertEqual(r['step11']['state'], 'reported')
+        self.assertFalse(early_warns(r, 'step2', 'charmaps_not_run'))
         self.assertNotIn('NOT RUN', self.out.split('AUDIT SUMMARY')[1])
 
     def test_a_run_that_prints_step_11_does_not_point_to_its_log(self):
@@ -2139,48 +2221,48 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
                          .split(unread_line)[0])
         self.assertNotIn('zz_LINK', step2.split(STEP2_LISTED)[0]
                          .split(unread_line)[0])
-        skipped = ("2 entries of the machine's files were not read, so a "
-                   "locale that is, or copies, one of them is not "
-                   "compared: de_IT (symlink), zz_LINK (symlink).")
-        self.assertIn(skipped, flat(compared_text(out)))
-        # As data: each machine's entries and why, old first; `data` is
-        # the new machine's, the one `skipped` names.
-        [old, data] = [d for k, d in warnings_data(self.runs['link'][0],
-                                                   'step1')
-                       if k == 'machine_entries_skipped']
-        self.assertEqual(old['entries'], [
+        # As data: each machine's entries and why, old first; `new` is
+        # the new machine's.
+        r = run_report(self.runs['link'][0])
+        [old, new] = [i for i in r['warnings']['step1']['items']
+                      if i['kind'] == 'machine_entries_skipped']
+        self.assertEqual(old['data']['entries'], [
             {'entry': 'de_IT', 'why': 'symlink'},
             {'entry': 'it_CH', 'why': 'symlink'}])
-        self.assertEqual(data['entries'], [
+        self.assertEqual(new['data']['entries'], [
             {'entry': 'de_IT', 'why': 'symlink'},
             {'entry': 'zz_LINK', 'why': 'symlink'}])
-        self.assertIn(f"{data['machine']}: {skipped}",
-                      flat(compared_text(out)))
+        for i in (old, new):
+            self.assertIn(flat(i['text']), flat(compared_text(out)))
         # A `!!`, so the summary repeats it among its warnings.
         warnings = out.split('AUDIT SUMMARY', 1)[1].split(
             '-- Warnings the clean results above do NOT cover', 1)
         self.assertEqual(len(warnings), 2, out[-2000:])
-        self.assertIn(skipped, flat(warnings[1]))
+        self.assertIn(flat(new['text']), flat(warnings[1]))
 
     def test_two_builds_of_one_release_with_the_same_sources(self):
         out = self.out('same_sources')
-        before = flat(before_compared(out))
+        r = run_report(self.runs['same_sources'][0])
+        self.assertEqual(r['run']['order'], 'forward')
+        self.assertFalse(early_warns(r, 'step1', 'direction_undetermined'))
         self.assertNotIn('DIRECTION', flat(out))
         self.assertIn('Rules: not compared, the two machines\' files hold '
                       'the same locale sources and charmaps.',
                       flat(self.step(out, 2)))
-        self.assertIn("glibc-2.34-283.el9_8: the two machines' files hold the "
-                      "same locale sources and charmaps, so no locale's sort "
-                      "rules can differ between them",
-                      flat(compared_text(out)))
+        i = early_one(r, 'step1', 'same_tree_machines')
+        self.assertEqual((i['data']['new'], i['data']['charmaps']),
+                         ('glibc-2.34-283.el9_8', True))
+        same = ("the two machines' files hold the same locale sources"
+                + (' and charmaps' if i['data']['charmaps'] else '')
+                + ", so no locale's sort rules can differ between them")
+        self.assertIn(f"{i['data']['new']}: {same}", flat(compared_text(out)))
         # The summary says it with the order check's `!!` alone, once, and
         # its line under step 2's list points there (10.1).
-        self.assertEqual(summary_warnings(out).count(
-            "the two machines' files hold the same locale sources and "
-            "charmaps, so no locale's sort rules can differ between them"),
-            1, out)
+        self.assertEqual(summary_warnings(out).count(same), 1, out)
+        self.assertEqual((r['step2']['listed']['state'], r['run']['word']),
+                         ('not compared', 'builds'))
         self.assertEqual(summary_block(out, REINDEX)[:2],
-                         nothing_compared_lines('builds'))
+                         nothing_compared_lines(r['run']['word']))
         assert_no_deleted_block(self, out)
         # One tree holds its charmaps once: no line of step 2's beside step
         # 11's verdict says they were not compared.
@@ -2188,12 +2270,8 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
             "Rules (step 2) are not set beside each locale: step 2 compared "
             "nothing, the two machines' files hold the same locale sources "
             "and charmaps."]))
-        self.assertNotIn('cannot read', before)
-        # As data: one tree, both files with their charmaps read.
-        self.assertEqual(
-            [(k, d['charmaps']) for k, d in
-             warnings_data(self.runs['same_sources'][0], 'step1')
-             if k == 'same_tree_machines'], [('same_tree_machines', True)])
+        self.assertEqual(r['warnings']['step0']['items'], [])
+        self.assertNotIn('cannot read', flat(before_compared(out)))
 
     def test_the_same_sources_without_charmaps_never_claim_the_charmaps(self):
         """Neither file holds charmaps, so no charmap was read: one source
@@ -2203,9 +2281,15 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         in the line beside step 11's verdict -- never "the same charmaps"
         (false-negative-reviewer and doc-sweep, round 2 of 9.4a)."""
         out = self.out('same_no_charmaps')
+        r = run_report(self.runs['same_no_charmaps'][0])
+        self.assertEqual(r['run']['order'], 'forward')
+        self.assertFalse(early_warns(r, 'step1', 'direction_undetermined'))
         self.assertNotIn('DIRECTION', flat(out))
         compared, step2 = (flat(compared_text(out)),
                            flat(self.step(out, 2)))
+        # Nor the data: one tree, no charmap read.
+        i = early_one(r, 'step1', 'same_tree_machines')
+        self.assertFalse(i['data']['charmaps'])
         self.assertIn("the two machines' files hold the same locale sources, "
                       "so no locale's sort rules can differ between them, "
                       "and step 2 has nothing to compare; their "
@@ -2221,12 +2305,13 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
             r"The file of the machine that runs \S+ holds none, because "
             r"the file was written by an --extract that did not pack",
             step2)), 2, step2)
-        summary = out.split('AUDIT SUMMARY', 1)[1]
-        reindex = section_body(summary, REINDEX)
+        self.assertEqual((r['step2']['listed']['state'], r['run']['word']),
+                         ('not compared', 'builds'))
         self.assertEqual(summary_block(out, REINDEX)[:2],
-                         nothing_compared_lines('builds'))
+                         nothing_compared_lines(r['run']['word']))
         warnings = summary_warnings(out)
-        self.assertIn('their character sets were not compared', warnings)
+        self.assertEqual(warnings.count(flat(i['text'])), 1)
+        reindex = section_body(out.split('AUDIT SUMMARY', 1)[1], REINDEX)
         # Beside step 11's verdict too (2.1): step 2's state for its
         # charmaps is "not read", and the line gives each file's reason.
         got, alone = rules_beside(out)
@@ -2243,17 +2328,19 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
             with self.subTest(text=text[:40]):
                 self.assertNotIn('the same locale sources and charmaps',
                                  text)
-        # Nor the data: one tree, no charmap read.
-        self.assertEqual(
-            [(k, d['charmaps']) for k, d in
-             warnings_data(self.runs['same_no_charmaps'][0], 'step1')
-             if k == 'same_tree_machines'], [('same_tree_machines', False)])
 
     def test_two_machines_of_one_build(self):
         out = self.out('one_build')
+        out_dir = self.runs['one_build'][0]
+        r = run_report(out_dir)
+        self.assertEqual((r['step2']['listed']['state'], r['run']['word']),
+                         ('not compared', 'builds'))
+        self.assertTrue(early_warns(r, 'step1', 'same_commit'))
+        self.assertTrue(step11_warns(step11_kept(out_dir, r['pair']['slug']),
+                                     'same_build'))
         summary = out.split('AUDIT SUMMARY', 1)[1]
         self.assertEqual(summary_block(out, REINDEX)[:2],
-                         nothing_compared_lines('builds'))
+                         nothing_compared_lines(r['run']['word']))
         self.assertEqual(summary_warnings(out).count('are the same commit'),
                          1, out)
         assert_no_deleted_block(self, out)
@@ -2280,8 +2367,8 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
 
     def test_the_names_step_2_could_not_compare_come_apart(self):
         """13.31: the links step 2 did not read are listed apart,
-        under the line that says why, and the rest above it; the count is
-        the whole list's."""
+        under the line that says why, and the rest above it (the count,
+        the whole list's, check_report holds)."""
         out = self.out('link')
         body = summary_block(out, REINDEX)
         sub = ("Listed because step 2 could not compare them (the reason "
@@ -2290,16 +2377,12 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         at = [i for i in range(len(body) - 1)
               if flat(body[i] + ' ' + body[i + 1]) == sub]
         self.assertEqual(len(at), 1, body)
-        above, below = body[:at[0]], body[at[0] + 2:]
-        apart = below[:below.index(next(x for x in below
-                                        if x.startswith('(')))]
+        listed = run_report(self.runs['link'][0])['step2']['listed']
+        above, apart = listed['compared'], listed['not_compared']
         self.assertEqual(apart, ['de_IT', 'it_CH', 'zz_LINK'])
         self.assertTrue(above, body)
         self.assertFalse({'de_IT', 'it_CH', 'zz_LINK'} & set(above),
                          body)
-        self.assertRegex(next(x for x in below if x.startswith('(')),
-                         r'^\(%d name\(s\); full list: ' %
-                         (len(above) + len(apart)))
 
     def test_a_file_without_charmaps(self):
         out = self.out('link')
@@ -2308,6 +2391,10 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         self.assertRegex(step2, r'NOT RUN: the comparison of .*\. The file '
                                 r'of the machine that runs \S+ holds no '
                                 r'charmaps this reads, because ')
+        [new] = [m for m in run_report(self.runs['link'][0])['compared'][
+            'machines'] if m['charmaps']['state'] == 'none']
+        self.assertRegex(new['charmaps']['why'], r'^the file was written by '
+                         r'an --extract that did not pack')
         self.assertIn('charmaps none, because', flat(compared_text(out)))
         # Beside step 11's verdict too, once, with step 2's reason.
         got, alone = rules_beside(out)
@@ -2350,20 +2437,31 @@ class NodeFileWithoutSources(_PrintedHeldRefuses):
         self.assertEqual(self.rc, 0, self.out[-2000:])
 
     def test_only_the_measured_order_ran(self):
+        self.assertEqual(run_report(self.out_dir)['step11']['state'],
+                         'reported')
         self.assertEqual(banners(self.out), {'MEASURED ORDER': 1})
         self.assertEqual(re.findall(r'^== STEP (\d+)', self.out, re.M),
                          ['2', '11'])
         self.assertNotIn('== STEP', before_compared(self.out))
 
     def test_removed_points_to_the_warning_that_says_which_file_and_why(self):
+        r = run_report(self.out_dir)
+        rem = r['step2']['removed']
+        self.assertEqual((rem['source'], rem['between'], rem['rows'],
+                          r['pair']['old'], r['pair']['new']),
+                         ("tags, because of a machine's file", 'tags', [],
+                          OLD, MID))
         self.assertEqual(
             section_body(self.summary, REMOVED),
-            f"{NOT_CHECKED} {MACHINE_FILE_MADE_TAGS} Between the tags: none "
-            f"-- no locale file at {OLD} is gone at {MID}")
-        first = first_warning(self.summary)
-        other = 'new' if self.BARE == 'old' else 'old'
-        self.assertIn(unread_side_text(self.BARE), first)
-        self.assertNotIn(f"the {other} machine's file names", first)
+            f"The {rem['between']} cannot show what your distro adds or "
+            f"drops: NOT CHECKED. {MACHINE_FILE_MADE_TAGS} Between the "
+            f"{rem['between']}: none -- no locale file at {r['pair']['old']} "
+            f"is gone at {r['pair']['new']}")
+        i = early_one(r, 'step0', 'machine_falls_back_to_tags')
+        self.assertEqual([(u['side'], u['why']) for u in i['data']['unread']],
+                         [(self.BARE, 'it holds no locale sources, because '
+                           + NO_SOURCES_REASON.rstrip('.'))])
+        self.assertEqual(first_warning(self.summary), flat(i['text']))
 
 
     def test_no_block_asks_for_the_options_the_files_replace(self):
@@ -2431,16 +2529,16 @@ class NodeFileCharmaps(_PrintedHeldRefuses):
         when the file holds them ('greek': the tag's, whose sequences the
         list holds, so nothing is said), and otherwise says, in its report
         and in the summary, which side was not checked and why."""
+        r = run_report(self.out_dir)
+        k = step11_kept(self.out_dir, r['pair']['slug'])
+        why = {}
+        for d in step11_warnings(k, 'charmaps_machine_not_checked'):
+            why.setdefault(d['side'], []).append(d['why'])
         text = flat(self.out)
         for side, path in (('old', self.old), ('new', self.new)):
             with self.subTest(side=side, kind=self.KINDS[side]):
-                head = (f'!! NOT checked whether the character sets of the '
-                        f'{side} machine give a character to byte sequences '
-                        f'that are not among the strings measured, because ')
-                said = [x.split(' Where one does,')[0][len(head):]
-                        for x in re.findall(re.escape(head) + r'.+? Where one '
-                                            r'does,', text)]
                 kind = self.KINDS[side]
+                said = why.get(side, [])
                 if kind == 'greek':
                     self.assertEqual(said, [])
                 elif kind == 'before':
@@ -2452,12 +2550,23 @@ class NodeFileCharmaps(_PrintedHeldRefuses):
                                             f'(/usr/share/i18n/charmaps); '
                                             f'extract it again with this '
                                             f'checkout\'s '
-                                            f'scripts/locale_order.py.'] * 2)
+                                            f'scripts/locale_order.py'])
                 else:
-                    self.assertEqual(len(said), 2)
+                    self.assertEqual(len(said), 1)
                     self.assertTrue(said[0].startswith(
                         'its charmaps cannot be read: '), said)
                     self.assertIn('LINKED.gz is not a file', said[0])
+                # Its reason, in step 11's report and in the summary's copy.
+                head = (f'!! NOT checked whether the character sets of the '
+                        f'{side} machine give a character to byte sequences '
+                        f'that are not among the strings measured, because ')
+                printed = [x.split(' Where one does,')[0][len(head):]
+                           for x in re.findall(re.escape(head) + r'.+? Where '
+                                               r'one does,', text)]
+                self.assertEqual(printed, [flat(w) + '.' for w in said] * 2)
+        self.assertFalse(step11_warns(k, 'charmaps_not_checked',
+                                      'measured_in_part'))
+        self.assertNotEqual(step11_check(k, 'charmaps')['state'], 'checked')
         self.assertNotIn('either machine', text)
         self.assertNotIn('!! Measured in part', text)
         # One side is not checked whole, so nothing says both were.
@@ -2500,6 +2609,8 @@ class WrapperNodeFilesWithoutSources(_PrintedHeldRefuses, unittest.TestCase):
 
     def test_only_the_measured_order_ran(self):
         self.assertEqual(self.rc, 0, self.out[-2000:])
+        self.assertEqual(run_report(self.out_dir)['step11']['state'],
+                         'reported')
         self.assertEqual(banners(self.out), {'MEASURED ORDER': 1})
 
     def test_no_rules_beside_each_locale_from_the_tags(self):
@@ -2512,8 +2623,11 @@ class WrapperNodeFilesWithoutSources(_PrintedHeldRefuses, unittest.TestCase):
         tags says what a tag does not hold and asks for nothing, never to
         name each side as its build, which with these files is refused
         (TAG_ASK none; false-negative-reviewer, 11.1)."""
-        summary = flat(self.summary)
-        self.assertIn(TAGS_FACT, summary)
+        i = early_one(run_report(self.out_dir), 'step1', 'sides_read_as_tags')
+        self.assertEqual(i['data'], {'refs': [OLD, MID],
+                                     'classes': ['tag', 'tag'],
+                                     'ask': 'none'})
+        self.assertIn(flat(i['text']), flat(self.summary))
         self.assertNotIn('name each side as its build', flat(self.out))
 
     def test_step_2s_list_says_where_the_measured_answer_is(self):
@@ -2521,21 +2635,29 @@ class WrapperNodeFilesWithoutSources(_PrintedHeldRefuses, unittest.TestCase):
         what each machine's glibc says is further down. Without a pointer
         the list reads as the whole answer. It names the tags, which both
         sides read here, never the machines' own sources."""
+        r = run_report(self.out_dir)
+        listed = r['step2']['listed']
+        self.assertEqual((r['run']['machines']['state'], r['run']['route']),
+                         ('given', 'tags'))
+        self.assertEqual((len(listed['compared']), 'C' in listed['compared'],
+                          listed['not_compared']), (5, False, []))
         body = summary_block(self.out, REINDEX)
-        self.assertEqual(body[-2:], REINDEX_POINTER)
-        self.assertEqual(len(body), 5 + 1 + 5 + 2)
+        self.assertEqual(body[-2:], [
+            f"This list is from the {r['run']['route']}. What each machine's "
+            f"own glibc says", "is under '-- Measured order', below."])
+        self.assertEqual(len(body), len(listed['compared']) + 1 + 5 + 2)
         self.assertNotIn("each machine's own locale sources", ' '.join(body))
 
     def test_the_C_UTF_8_warning_names_step_11_and_the_probe(self):
         """The tags hold no file C, so step 2 did not compare C.UTF-8; step
         11 measured each machine, and the `!!` says so beside the probe,
         once in the summary (16.210)."""
+        r = run_report(self.out_dir)
+        i = early_one(r, 'step2', 'c_utf8_no_source')
+        self.assertEqual((i['data'], r['step11']['state']),
+                         ({'sides': [OLD, MID]}, 'reported'))
         summary = flat(self.summary)
-        self.assertEqual(summary.count(
-            f"!! {OLD} and {MID} hold no localedata/locales/C, the file "
-            f"C.UTF-8 is built from, and a distro's build can ship its own, "
-            f"so C.UTF-8's sort rules were not compared. "
-            f"{step2.C_NO_VERSION_STEP11}"), 1, summary)
+        self.assertEqual(summary.count(flat(i['text'])), 1, summary)
         self.assertNotIn(step2.C_NO_VERSION, summary)
 
 
@@ -2543,13 +2665,24 @@ class WrapperNodeFilesWithoutSources(_PrintedHeldRefuses, unittest.TestCase):
         """Both sides read their tags because of the files: Removed says
         so and points to the warning that names each file and its reason,
         the first one, which is repeated from the run's opening lines."""
+        r = run_report(self.out_dir)
+        rem = r['step2']['removed']
+        self.assertEqual((rem['source'], rem['between'], rem['rows'],
+                          r['pair']['old'], r['pair']['new']),
+                         ("tags, because of a machine's file", 'tags', [],
+                          OLD, MID))
         self.assertEqual(
             section_body(self.summary, REMOVED),
-            f"{NOT_CHECKED} {MACHINE_FILE_MADE_TAGS} Between the tags: none "
-            f"-- no locale file at {OLD} is gone at {MID}")
-        first = first_warning(self.summary)
-        for side in ('old', 'new'):
-            self.assertIn(unread_side_text(side), first)
+            f"The {rem['between']} cannot show what your distro adds or "
+            f"drops: NOT CHECKED. {MACHINE_FILE_MADE_TAGS} Between the "
+            f"{rem['between']}: none -- no locale file at {r['pair']['old']} "
+            f"is gone at {r['pair']['new']}")
+        i = early_one(r, 'step0', 'machine_falls_back_to_tags')
+        self.assertEqual([(u['side'], u['why']) for u in i['data']['unread']],
+                         [(side, 'it holds no locale sources, because '
+                           + NO_SOURCES_REASON.rstrip('.'))
+                          for side in ('old', 'new')])
+        self.assertEqual(first_warning(self.summary), flat(i['text']))
         self.assertNotIn('Pass --', flat(self.summary))
 
 
@@ -2578,15 +2711,27 @@ class WrapperOneTagFromTheFiles(_PrintedHeldRefuses, unittest.TestCase):
         builds (the first one, step0's), and that the two tags are one
         commit, with what can still show a change."""
         self.assertEqual(self.rc, 0, self.out[-2000:])
+        r = run_report(self.out_dir)
+        self.assertEqual((r['step2']['listed']['state'], r['run']['route'],
+                          r['run']['word'], r['step11']['state']),
+                         ('not compared', 'tags', 'tags', 'reported'))
         summary = self.out.split('AUDIT SUMMARY', 1)[1]
         self.assertEqual(summary_block(self.out, REINDEX)[:2],
-                         nothing_compared_lines('tags'))
-        self.assertIn(unread_side_text('old'), first_warning(summary))
+                         nothing_compared_lines(r['run']['word']))
+        i = early_one(r, 'step0', 'machine_falls_back_to_tags')
+        self.assertEqual([(u['side'], u['why']) for u in i['data']['unread']],
+                         [(side, 'it holds no locale sources, because '
+                           + NO_SOURCES_REASON.rstrip('.'))
+                          for side in ('old', 'new')])
+        self.assertEqual(first_warning(summary), flat(i['text']))
+        d = early_one(r, 'step1', 'same_commit')['data']
+        self.assertEqual(d, {'old': MID, 'new': MID})
+        rest = g._NOTHING_COMPARED_REST_STEP11.format(
+            On='The ' + r['run']['word'])
         self.assertEqual(summary_warnings(self.out).count(flat(
-            f"!! {MID} and {MID} are the same commit. Step 2 compares "
-            f"nothing: it would compare upstream source against itself. "
-            f"{g._NOTHING_COMPARED_REST_STEP11.format(On='The tags')}")), 1,
-            self.out)
+            f"!! {d['old']} and {d['new']} are the same commit. Step 2 "
+            f"compares nothing: it would compare upstream source against "
+            f"itself. {rest}")), 1, self.out)
         # Step 11 ran: the files were given, and nothing asks for them.
         self.assertNotIn('With each machine\'s file (--old-node',
                          flat(self.out))

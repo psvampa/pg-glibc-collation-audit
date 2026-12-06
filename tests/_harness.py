@@ -7251,6 +7251,18 @@ def early_warns(r, step, *kinds):
     return any(k in kinds for k, _ in early_warned(r, step))
 
 
+def early_one(r, step, kind):
+    """The one `!!` of KIND that STEP gave in the report R, as its item
+    (its kind, data and text); none, more than one, or a kind STEP cannot
+    write (early_warns) raises."""
+    early_warns(r, step, kind)
+    got = [i for i in r['warnings'][step].get('items', ())
+           if i['kind'] == kind]
+    if len(got) != 1:
+        raise AssertionError(f'{step} gave {len(got)} `!!` {kind!r}')
+    return got[0]
+
+
 def bang_blocks(log):
     """The `!!` blocks of a step's log as audit.sh's warnings block reads
     them: a line opening with `!!` and the lines after it that open with
