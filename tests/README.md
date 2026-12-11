@@ -14,7 +14,7 @@ this tool shipped, or a way of losing one, and its docstring says which.
 |---|---|---|
 | `test_provenance.py` | mostly | the tags resolve to the pinned commits; if one no longer does, every number in `test_known_answers.py` is suspect |
 | `test_known_answers.py` | yes | step 2 end to end on the pinned pairs |
-| `test_wrapper.py` | yes | `audit.sh` end to end, mostly its failure modes: node files, missing sources, refused files; and the outputs of commands 1 and 1 extended in `examples/`, compared whole with what it prints |
+| `test_wrapper.py` | mostly | `audit.sh` end to end, mostly its failure modes: node files, missing sources, refused files; and the outputs of commands 1 and 1 extended in `examples/`, compared whole with what it prints |
 | `test_git_helpers.py` | mostly | code that cannot tell "nothing here" from "could not look"; some of its classes build a small repository of their own |
 | `test_glibc_reader.py` | mostly | `scripts/glibc_reader.py`, a reader of glibc's locale files that follows `localedef`, against what `localedef` did on the three RHEL builds (`reader_oracle/`); `scripts/reader_cache.py`, which keeps its answers; and `scripts/glibc_tree.py`, through which step 2 reads them |
 | `test_build_sources.py` | mostly | `scripts/build_sources.py`, which rebuilds a RHEL glibc build's `localedata/` and `locale/` from its source RPM in the order rpm recorded in its header, against what `rpmbuild -bp` did with three builds (`build_sources/`), what those machines hold, and what the builds' binary packages record; and how it fetches a build's three files by name, on a mirror the tests make; and `audit.sh` end to end on builds and on machines' files |
@@ -29,9 +29,29 @@ Without a clone at `scripts/glibc`, every layer marked "yes" skips with a
 reason; `test_pure_functions.py`, `test_parallel_runner.py`,
 `test_locale_order.py`, `test_confirm_sql.py`, `test_report_data.py`,
 `test_published_claims.py` and the classes of
-`test_git_helpers.py`, `test_glibc_reader.py`, `test_build_sources.py` and
-`test_provenance.py` that do not need it still run. A skip is never a pass,
+`test_git_helpers.py`, `test_glibc_reader.py`, `test_build_sources.py`,
+`test_wrapper.py` and `test_provenance.py` that do not need it still run. A skip is never a pass,
 and CI, which clones glibc fresh, fails on any skip.
+
+## Expected consoles
+
+Every `audit.sh` run of the suite that reaches its summary prints, byte for
+byte, the console kept for its test in `consoles/<test id>.<n>.txt` (`n`
+counts, from 0, the test's runs that reach their summary). Before comparing, `_harness.console_bare`
+makes fixed what differs between runs: the random characters of the suite's
+temporary folder and of each folder a test makes. Every such folder sits under
+one link, `/tmp/pgcons<8 characters>`, so a path has the same length, and a
+line breaks at the same place, on every machine. Every run has git's gpg
+turned off (`_harness.NO_GPG`), or a gpg that finds no key
+(`_harness.no_key_gpg`), so the tags' signatures print the same everywhere.
+A test that runs `audit.sh` must, when it ends, have compared as many
+consoles as are kept for it, and every kept file must name a test that
+exists. When a change to what `audit.sh` prints is meant, write the files
+again and read their diff before committing it:
+
+```sh
+PG_GLIBC_WRITE_CONSOLES=1 python3 tests/run_parallel.py test_wrapper test_build_sources
+```
 
 ## What this suite does NOT cover
 

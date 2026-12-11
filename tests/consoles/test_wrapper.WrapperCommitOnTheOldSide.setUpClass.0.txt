@@ -1,0 +1,173 @@
+
+================================================================
+== WHAT WAS COMPARED
+================================================================
+Tag provenance (this audit reads a third-party mirror; a tag is a mutable
+pointer):
+  UNSIGNED ae37d06c7d127817ba43850f0f898b793d42aea7 = ae37d06c7d12
+    lightweight tag or commit -- no signature to check
+  UNCHECKED glibc-2.39 = ef321e23c20e  gpg is not installed; the signature was
+    NOT checked
+!! Signatures NOT checked for ae37d06c7d127817ba43850f0f898b793d42aea7,
+   glibc-2.39 (why is on each one's line under 'Tag provenance', in 'What was
+   compared'). The commit ids printed there are what was read; compare them
+   against a source you trust (sourceware.org/git/glibc.git) if it matters.
+glibc 2.34 on the old side, 2.39 on the new: the version a PostgreSQL that
+runs it records for a libc collation, where it records one. PostgreSQL warns
+about a collation, and PostgreSQL 15 or later about a database's default
+collation, where the version it recorded is not 2.39 (2.34 if it was recorded
+on the old side), whether that locale's order changed or not. Where it
+recorded 2.39, it does not warn, whatever changed: initdb and a restore on the
+new side record 2.39 for every collation, and pg_upgrade there for those of
+pg_catalog, for every collation from PostgreSQL 12 or older, and for a
+database's default from 14 or older.
+!! Not checked for ae37d06c7d127817ba43850f0f898b793d42aea7 and glibc-2.39:
+   ae37d06c7d127817ba43850f0f898b793d42aea7 is an upstream commit and
+   glibc-2.39 an upstream tag, which hold none of a distro's own locale files
+   or patches. Step 2 reads only what they hold. If the machines run RHEL 8, 9
+   or 10, name each side as its build instead, as rpm -q glibc prints it on
+   the machine without the architecture (glibc-2.34-283.el9_8), or as
+   latest-el8, latest-el9 or latest-el10.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+
+================================================================
+== STEP 2  Which locales' sort rules changed
+================================================================
+The sort rules localedef builds for each locale at
+ae37d06c7d127817ba43850f0f898b793d42aea7 and at glibc-2.39, every `copy`
+followed, compared statement by statement:
+  410 name(s), locale files and locale.alias aliases: 395 the same, 2 differ,
+  13 not compared.
+  Not compared here: the code that compiles and compares the rules
+  (localedef's and strcoll's), as said under 'What was compared'; the
+  character sets are compared below.
+
+Rules differ (2):
+  th_TH, thai
+      29811 character(s) named by the lines that changed or are read
+      otherwise; listed in
+      /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-commit-00000000/step2_rules_characters.ae37d06c7d127817ba43850f0f898b793d42aea7..glibc-2.39.tsv
+      a changed line decides how other lines are read or where other rules
+      sort, so every rule can change
+
+!! Not compared, no file at ae37d06c7d127817ba43850f0f898b793d42aea7 (11). A
+   file added at the new side cannot change what PostgreSQL already stored
+   ONLY IF the locale did not exist on the old system, and an upstream commit
+   cannot establish that -- distros backport. Confirm with `locale -a` on the
+   OLD machine, under the names on each line, before treating these as out of
+   scope:
+     ab_GE -> (not in SUPPORTED)
+     crh_RU -> crh_RU
+     gbm_IN -> gbm_IN
+     kv_RU -> kv_RU
+     rif_MA -> rif_MA
+     ssy_ER -> ssy_ER; renamed from aa_ER@saaho
+     su_ID -> su_ID
+     syr -> syr
+     tok -> tok
+     translit_emojis -> (not in SUPPORTED)
+     zgh_MA -> zgh_MA
+
+Not compared, no file at glibc-2.39 (1), listed under Removed in the summary:
+  aa_ER@saaho (renamed to ssy_ER)
+   Unless its distro ships the file anyway, which an upstream tag cannot show,
+   on the new system a database whose locale is one of these does not connect,
+   and a collation of one gives an error when it is used.
+
+!! ae37d06c7d127817ba43850f0f898b793d42aea7 holds no localedata/locales/C, the
+   file C.UTF-8 is built from, and a distro's build can ship its own, so
+   C.UTF-8's sort rules were not compared. PostgreSQL records no collation
+   version for a libc collation or database whose locale is C, C.<anything> or
+   POSIX, so no version mismatch warns about C.UTF-8; sql/c_utf8_probe.sql,
+   run on both machines, compares its order inside PostgreSQL.
+
+Character sets (localedata/charmaps/): 2 of the 30 that the 487 locale builds
+in SUPPORTED at both sides use differ between
+ae37d06c7d127817ba43850f0f898b793d42aea7 and glibc-2.39.
+GB18030: 24 characters added, 6 given other bytes. UTF-8: 5954 characters
+added.
+No build's LC_COLLATE names one of those characters.
+Transliteration (LC_CTYPE): 24 collating elements of 3 locale builds depend on
+a transliteration; none is built differently at glibc-2.39.
+
+Listed in the summary (2): th_TH, thai
+
+================================================================
+== AUDIT SUMMARY  ae37d06c7d127817ba43850f0f898b793d42aea7 -> glibc-2.39
+================================================================
+
+-- Listed by step 2
+     th_TH
+     thai
+   (2 name(s); full list: /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-commit-00000000/step2_changed_collate.ae37d06c7d127817ba43850f0f898b793d42aea7..glibc-2.39.txt)
+   These are locales, not spellings. A collation or a database uses one
+   when its locale, without the part from the dot up to any @, is in this
+   list (sv_SE.UTF-8, sv_SE.utf8 and sv_SE.iso885915 are all sv_SE). The
+   list also holds the aliases glibc's locale.alias gives these locales.
+   sql/collation_confirmation_template.sql reads collations the same way.
+
+-- Removed: locale files the old side has and the new side does not
+     The sides cannot show what your distro adds or drops: NOT CHECKED.
+     Pass --old-node and --new-node, each machine's file, to check it.
+     Between the sides, gone at glibc-2.39:
+       aa_ER@saaho (renamed to ssy_ER)
+   (1 name(s); full list: /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-commit-00000000/step2_removed_locales.ae37d06c7d127817ba43850f0f898b793d42aea7..glibc-2.39.txt)
+
+-- Measured order: NOT RUN
+     Pass --old-node and --new-node, each machine's file written by
+     scripts/locale_order.py --extract. Without them nothing above
+     asked either machine's glibc how it sorts, and a locale whose files
+     did not change can still sort differently. Nor did anything compare
+     the decimals of money, check which C library PostgreSQL runs on
+     either machine, check that each machine accepts every locale and
+     converts its text, or compare what each machine's character rules
+     (LC_CTYPE) answer.
+
+-- Warnings the clean results above do NOT cover
+!! Signatures NOT checked for ae37d06c7d127817ba43850f0f898b793d42aea7,
+   glibc-2.39 (why is on each one's line under 'Tag provenance', in 'What was
+   compared'). The commit ids printed there are what was read; compare them
+   against a source you trust (sourceware.org/git/glibc.git) if it matters.
+!! Not checked for ae37d06c7d127817ba43850f0f898b793d42aea7 and glibc-2.39:
+   ae37d06c7d127817ba43850f0f898b793d42aea7 is an upstream commit and
+   glibc-2.39 an upstream tag, which hold none of a distro's own locale files
+   or patches. Step 2 reads only what they hold. If the machines run RHEL 8, 9
+   or 10, name each side as its build instead, as rpm -q glibc prints it on
+   the machine without the architecture (glibc-2.34-283.el9_8), or as
+   latest-el8, latest-el9 or latest-el10.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+!! Not compared, no file at ae37d06c7d127817ba43850f0f898b793d42aea7 (11). A
+   file added at the new side cannot change what PostgreSQL already stored
+   ONLY IF the locale did not exist on the old system, and an upstream commit
+   cannot establish that -- distros backport. Confirm with `locale -a` on the
+   OLD machine, under the names on each line, before treating these as out of
+   scope:
+     ab_GE -> (not in SUPPORTED)
+     crh_RU -> crh_RU
+     gbm_IN -> gbm_IN
+     kv_RU -> kv_RU
+     rif_MA -> rif_MA
+     ssy_ER -> ssy_ER; renamed from aa_ER@saaho
+     su_ID -> su_ID
+     syr -> syr
+     tok -> tok
+     translit_emojis -> (not in SUPPORTED)
+     zgh_MA -> zgh_MA
+!! ae37d06c7d127817ba43850f0f898b793d42aea7 holds no localedata/locales/C, the
+   file C.UTF-8 is built from, and a distro's build can ship its own, so
+   C.UTF-8's sort rules were not compared. PostgreSQL records no collation
+   version for a libc collation or database whose locale is C, C.<anything> or
+   POSIX, so no version mismatch warns about C.UTF-8; sql/c_utf8_probe.sql,
+   run on both machines, compares its order inside PostgreSQL.
+(see docs/limitations.md)
+

@@ -39,7 +39,8 @@ import unittest
 from unittest import mock
 
 import _harness
-from _harness import (COMPARED_BANNER, GLIBC_CLONE, SCRIPTS_DIR, TESTS_DIR,
+from _harness import (COMPARED_BANNER, GLIBC_CLONE, NO_GPG, SCRIPTS_DIR,
+                      TESTS_DIR, console_held,
                       STEP2_C, SUMMARY_STEP2,
                       Step2Report, after_compared, step2_characters_file, before_compared,
                       compared_text, deleted_steps_named, flat,
@@ -3720,7 +3721,7 @@ class _AuditOnBuilds:
             _fill_build_cache(cls.cache, cls.mirror, build, *spec)
         env = dict(os.environ, PG_GLIBC_BUILD_SOURCES_CACHE=cls.cache,
                    PG_GLIBC_BUILD_MIRROR=cls.mirror,
-                   PG_GLIBC_READER_CACHE=suite_reader_cache())
+                   PG_GLIBC_READER_CACHE=suite_reader_cache(), **NO_GPG)
         env.pop('PG_GLIBC_AUDIT_SIDES', None)
         cls.out = {}
         for label, pair in cls.RUNS.items():
@@ -3733,6 +3734,7 @@ class _AuditOnBuilds:
                               (p.stdout + p.stderr).decode('utf-8',
                                                            'replace'))
             check_report(*cls.out[label], out)
+            console_held(cls.out[label][1], out)
 
     @classmethod
     def tearDownClass(cls):
@@ -4725,7 +4727,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         env = dict(os.environ, PG_GLIBC_AUDIT_OUT=out,
                    PG_GLIBC_BUILD_SOURCES_CACHE=os.path.join(cls.tmp, 'none'),
                    PG_GLIBC_BUILD_MIRROR='file:///nowhere/',
-                   PG_GLIBC_READER_CACHE=suite_reader_cache())
+                   PG_GLIBC_READER_CACHE=suite_reader_cache(), **NO_GPG)
         env.pop('PG_GLIBC_AUDIT_SIDES', None)
         p = subprocess.run(['bash', os.path.join(cls.tmp, 'audit', 'audit.sh'),
                             *cls.RUNS['read']], cwd=cls.tmp,
@@ -4735,6 +4737,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         cls.unread = (p.returncode,
                       (p.stdout + p.stderr).decode('utf-8', 'replace'))
         check_report(*cls.unread, out)
+        console_held(cls.unread[1], out)
 
     def test_the_run_reads_each_machines_own_sources(self):
         """Each machine's file holds the build's locale sources and

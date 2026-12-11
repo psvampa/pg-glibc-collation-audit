@@ -1,0 +1,110 @@
+
+================================================================
+== WHAT WAS COMPARED
+================================================================
+!! glibc-2.39 and glibc-2.39 are the same commit. Step 2 compares nothing: it
+   would compare upstream source against itself. A run on the tags says
+   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
+   own builds are where such a change lives. With each machine's file
+   (--old-node and --new-node), step 11 measures how each machine sorts, and
+   step 2 compares the two machines' own locale sources, when the files hold
+   them; sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order
+   moved in glibc-2.28-93.el8 with the upstream tag unchanged. See
+   docs/results.md.
+Tag provenance (this audit reads a third-party mirror; a tag is a mutable
+pointer):
+  UNCHECKED glibc-2.39 = ef321e23c20e  gpg is not installed; the signature was
+    NOT checked
+!! Signatures NOT checked for glibc-2.39 (why is on each one's line under 'Tag
+   provenance', in 'What was compared'). The commit ids printed there are what
+   was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+!! PostgreSQL warns about no libc collation between these two sides: both are
+   glibc 2.39, the version a PostgreSQL that runs it records for a collation
+   and compares. Whatever this run finds changed between them, PostgreSQL does
+   not report.
+!! Not checked for glibc-2.39 and glibc-2.39: they are upstream tags, which
+   hold none of a distro's own locale files or patches. Step 2 reads only what
+   the tags hold. If the machines run RHEL 8, 9 or 10, name each side as its
+   build instead, as rpm -q glibc prints it on the machine without the
+   architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
+   latest-el10.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+
+================================================================
+== STEP 2  Which locales' sort rules changed
+================================================================
+!! glibc-2.39 and glibc-2.39 are the same commit. Step 2 compares nothing: it
+   would compare upstream source against itself. A run on the tags says
+   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
+   own builds are where such a change lives. With each machine's file
+   (--old-node and --new-node), step 11 measures how each machine sorts, and
+   step 2 compares the two machines' own locale sources, when the files hold
+   them; sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order
+   moved in glibc-2.28-93.el8 with the upstream tag unchanged. See
+   docs/results.md.
+Rules: not compared, the two tags are one commit.
+Character sets and transliterations: not compared, the two tags are one
+   commit.
+
+================================================================
+== AUDIT SUMMARY  glibc-2.39 -> glibc-2.39
+================================================================
+
+-- Listed by step 2
+     none -- of what step 2 compared, nothing differs; step 2, above,
+     names what it did not compare
+
+-- Removed: locale files the old side has and the new side does not
+     The tags cannot show what your distro adds or drops: NOT CHECKED.
+     Pass --old-node and --new-node, each machine's file, to check it.
+     Between the tags: none -- no locale file at glibc-2.39
+     is gone at glibc-2.39
+
+-- Measured order: NOT RUN
+     Pass --old-node and --new-node, each machine's file written by
+     scripts/locale_order.py --extract. Without them nothing above
+     asked either machine's glibc how it sorts, and a locale whose files
+     did not change can still sort differently. Nor did anything compare
+     the decimals of money, check which C library PostgreSQL runs on
+     either machine, check that each machine accepts every locale and
+     converts its text, or compare what each machine's character rules
+     (LC_CTYPE) answer.
+
+-- Warnings the clean results above do NOT cover
+!! glibc-2.39 and glibc-2.39 are the same commit. Step 2 compares nothing: it
+   would compare upstream source against itself. A run on the tags says
+   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
+   own builds are where such a change lives. With each machine's file
+   (--old-node and --new-node), step 11 measures how each machine sorts, and
+   step 2 compares the two machines' own locale sources, when the files hold
+   them; sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order
+   moved in glibc-2.28-93.el8 with the upstream tag unchanged. See
+   docs/results.md.
+!! Signatures NOT checked for glibc-2.39 (why is on each one's line under 'Tag
+   provenance', in 'What was compared'). The commit ids printed there are what
+   was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+!! PostgreSQL warns about no libc collation between these two sides: both are
+   glibc 2.39, the version a PostgreSQL that runs it records for a collation
+   and compares. Whatever this run finds changed between them, PostgreSQL does
+   not report.
+!! Not checked for glibc-2.39 and glibc-2.39: they are upstream tags, which
+   hold none of a distro's own locale files or patches. Step 2 reads only what
+   the tags hold. If the machines run RHEL 8, 9 or 10, name each side as its
+   build instead, as rpm -q glibc prints it on the machine without the
+   architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
+   latest-el10.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+(see docs/limitations.md)
+

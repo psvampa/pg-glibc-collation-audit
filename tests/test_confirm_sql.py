@@ -147,8 +147,8 @@ def read(sql_path, old, new):
     joined(); no line of either is wider than 78 columns, but one holding
     a word of 40 characters or more (16.355)."""
     # Run from _TMP, where the files are, with short paths: a path of 40
-    # characters or more (the Mac's temporary directory) would exempt its
-    # line from the width check.
+    # characters or more (the suite's temporary folders are) would exempt
+    # its line from the width check.
     args = [os.path.relpath(x, _TMP) if x.startswith(_TMP + os.sep) else x
             for x in (sql_path, old, new)]
     p = subprocess.run([sys.executable, SCRIPT, 'read', *args], cwd=_TMP,
@@ -1073,7 +1073,7 @@ class ReadsRealOutputs(unittest.TestCase):
 class ReadsALongPath(unittest.TestCase):
     """A path is printed whole, so it can be copied (16.355): one longer
     than a line (a server's output kept deep in a home directory; the
-    suite's own temporary paths are shorter than a line on Linux), and one
+    suite's own temporary paths are shorter than a line), and one
     with spaces (an iCloud Drive folder, or the file psql was given). One
     that begins a line stays after the label or the !! that names it.
     Asserted on the output as printed; joined() only gives the count each
