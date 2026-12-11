@@ -11,6 +11,7 @@ import gzip
 import io
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -30,6 +31,46 @@ GLIBC_CLONE = os.path.join(SCRIPTS_DIR, 'glibc')
 # run_parallel watches this folder and a guard watching a folder nothing
 # writes to any more would pass for ever.
 DEFAULT_OUT_DIR = '/tmp/pg-glibc-collation-audit'
+
+# Every folder a test makes, and every TMPDIR a subprocess sees, is under one
+# folder whose path is the same length on every machine: a link
+# /tmp/pgcons<8 characters> to a folder of the process's own TMPDIR. audit.sh
+# breaks a `!!` block at 78 columns, and a path inside one (a machine's file,
+# the output folder) broke its lines at another place under a TMPDIR of
+# another length, so its expected console (console_held) could not be the
+# same on the Mac, on GitHub and in a scratch copy. The link has no hyphen,
+# where a line may break, and the files stay in the caller's TMPDIR.
+_TMP_REAL = tempfile.mkdtemp(prefix='pg-glibc-tmp-')
+SUITE_TMP = None
+for _ in range(100):
+    _name = '/tmp/pgcons' + ''.join(random.choices(
+        'abcdefghijklmnopqrstuvwxyz0123456789', k=8))
+    try:
+        os.symlink(_TMP_REAL, _name)
+    except FileExistsError:
+        continue
+    SUITE_TMP = _name
+    break
+if SUITE_TMP is None:
+    raise RuntimeError('no free /tmp/pgcons link name')
+atexit.register(shutil.rmtree, _TMP_REAL, True)
+atexit.register(lambda: os.path.islink(SUITE_TMP) and os.unlink(SUITE_TMP))
+tempfile.tempdir = SUITE_TMP
+os.environ['TMPDIR'] = SUITE_TMP
+
+# The random part of each folder this process makes with mkdtemp, which
+# console_bare numbers in a console.
+_MADE = set()
+_mkdtemp = tempfile.mkdtemp
+
+
+def _mkdtemp_kept(*args, **kwargs):
+    d = _mkdtemp(*args, **kwargs)
+    _MADE.add(os.path.basename(d)[-8:])
+    return d
+
+
+tempfile.mkdtemp = _mkdtemp_kept
 
 # Every process that imports this module sends the steps' output to a folder
 # of its own, before any script module is imported (glibc_locale_data reads
@@ -699,7 +740,7 @@ def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
     Deliberately NOT memoised: every wrapper test asserts on the files the run
     leaves in out_dir, and a cached call would skip writing them.
     """
-    env = dict(os.environ)
+    env = dict(os.environ, **NO_GPG)
     if out_dir:
         env['PG_GLIBC_AUDIT_OUT'] = out_dir
     if env_extra:
@@ -711,7 +752,138 @@ def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
     out = (p.stdout + p.stderr).decode('utf-8', 'replace')
     if check:
         check_report(p.returncode, out, env['PG_GLIBC_AUDIT_OUT'])
+    console_held(out, env['PG_GLIBC_AUDIT_OUT'])
     return p.returncode, out
+
+
+# git's gpg.program set to a program that does not exist: git says "cannot
+# run gpg-...", which verify_tag reads as no-gpg, the state the examples were
+# written in. Without it the tag provenance lines depend on the machine: one
+# without gpg prints no-gpg, GitHub's runner has gpg without the glibc
+# maintainers' keys (no-key), and one with the keys prints no `!!` about the
+# signatures (its lines say OK). Every audit.sh run of the suite has it, so
+# that its console can be held to an expected one (console_held).
+NO_GPG = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'gpg.program',
+          'GIT_CONFIG_VALUE_0': 'gpg-absent-for-the-tests'}
+
+# Each audit.sh run of the suite that reaches its summary prints, byte for
+# byte, the console kept in tests/consoles/<test id>.<n>.txt, n counting the
+# test's runs from 0 (console_held). PG_GLIBC_WRITE_CONSOLES=1 writes those
+# files instead.
+CONSOLES_DIR = os.path.join(TESTS_DIR, 'consoles')
+WRITE_CONSOLES = 'PG_GLIBC_WRITE_CONSOLES'
+_CONSOLE_RUNS = {}
+
+
+def _console_test():
+    """The test whose code is running: its id and what a cleanup is added
+    to (the test, or its class in setUpClass): the first frame up the
+    stack whose `self` is a TestCase or whose `cls` is a TestCase class;
+    none raises."""
+    import inspect
+    for fr in inspect.stack(0):
+        loc = fr.frame.f_locals
+        s, c = loc.get('self'), loc.get('cls')
+        if isinstance(s, unittest.TestCase):
+            return s.id(), s
+        if isinstance(c, type) and issubclass(c, unittest.TestCase):
+            return f'{c.__module__}.{c.__qualname__}.setUpClass', c
+    raise AssertionError('an audit.sh run outside any test')
+
+
+def _broken(s):
+    """A pattern for S as printed: a line may break between any two of its
+    characters (a newline and the next line's blanks), as locale_order's
+    wrap breaks a long word anywhere."""
+    return r'(?:\n *)?'.join(re.escape(c) for c in s)
+
+
+def _put(m, new):
+    """NEW in place of the match M of _broken(old), each line break where
+    M had it: NEW has old's length, so the lines break as they did."""
+    got, i = [], 0
+    for piece in re.split(r'(\n *)', m[0]):
+        if piece.startswith('\n'):
+            got.append(piece)
+        else:
+            got.append(new[i:i + len(piece)])
+            i += len(piece)
+    return ''.join(got)
+
+
+def console_bare(out, out_dir):
+    """OUT with what differs from one run to the next made fixed, keeping
+    every line where it breaks: the eight random characters of SUITE_TMP
+    by XXXXXXXX, then those of each folder this process made with mkdtemp
+    (_MADE) by its number in the order they are first printed (00000000,
+    00000001...), so that two folders stay apart; and the checkout by
+    <ROOT>. The output folder must be under SUITE_TMP, so that its path
+    has one length on every machine; a console that still names the real
+    folder behind SUITE_TMP fails."""
+    if not os.path.realpath(out_dir).startswith(os.path.realpath(SUITE_TMP)
+                                                 + os.sep):
+        raise AssertionError(f'{out_dir} is not under {SUITE_TMP}')
+    for real in {_TMP_REAL, os.path.realpath(_TMP_REAL)}:
+        if real in out:
+            raise AssertionError(f'the console names {real}, the folder '
+                                 f'behind {SUITE_TMP}')
+    out = re.sub(_broken(SUITE_TMP),
+                 lambda m: _put(m, SUITE_TMP[:-8] + 'X' * 8), out)
+    found = []
+    for s in _MADE:
+        m = re.search(r'(?<=[-_])(?:\n *)?' + _broken(s) + r'(?![a-z0-9_])',
+                      out)
+        if m:
+            found.append((m.start(), s))
+    for i, (_, s) in enumerate(sorted(found)):
+        out = re.sub(r'(?<=[-_])(?:\n *)?' + _broken(s) + r'(?![a-z0-9_])',
+                     lambda m, i=i: _put(m, f'{i:08d}'), out)
+    return out.replace(REPO_ROOT, '<ROOT>')
+
+
+def console_held(out, out_dir):
+    """A run that reached its summary printed the console kept for its
+    test and its place among the test's runs (CONSOLES_DIR), once its
+    folders are replaced (console_bare). A missing file fails; when the
+    test ends, a kept file past its last run fails too. Under
+    PG_GLIBC_WRITE_CONSOLES=1 the file is written instead."""
+    if not re.search(r'^== AUDIT SUMMARY  ', out, re.M):
+        return
+    tid, owner = _console_test()
+    n = _CONSOLE_RUNS.get(tid, 0)
+    _CONSOLE_RUNS[tid] = n + 1
+    writing = os.environ.get(WRITE_CONSOLES) == '1'
+    if n == 0:
+        def no_more():
+            extra = os.path.join(CONSOLES_DIR,
+                                 f'{tid}.{_CONSOLE_RUNS[tid]}.txt')
+            if os.path.exists(extra) and not writing:
+                raise AssertionError(f'{tid} ran audit.sh to its summary '
+                                     f'{_CONSOLE_RUNS[tid]} time(s), and '
+                                     f'{extra} is kept too')
+        if isinstance(owner, type):
+            owner.addClassCleanup(no_more)
+        else:
+            owner.addCleanup(no_more)
+    path = os.path.join(CONSOLES_DIR, f'{tid}.{n}.txt')
+    got = console_bare(out, out_dir)
+    if writing:
+        os.makedirs(CONSOLES_DIR, exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(got)
+        return
+    if not os.path.exists(path):
+        raise AssertionError(f'no expected console {path}; write it with '
+                             f'{WRITE_CONSOLES}=1 once the run is right')
+    with open(path, encoding='utf-8') as f:
+        want = f.read()
+    if got != want:
+        import difflib
+        raise AssertionError(
+            f'audit.sh printed another console than {path}:\n' + ''.join(
+                list(difflib.unified_diff(want.splitlines(True),
+                                          got.splitlines(True), path,
+                                          'audit.sh', n=1))[:80]))
 
 
 # The summary's headings that check_report reads, as audit.sh prints them.

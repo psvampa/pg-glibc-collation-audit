@@ -1,0 +1,177 @@
+latest-el9 is glibc-2.34-275.el9_8: the newest glibc build in
+file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/pub/rocky/9, by its
+metadata of 2025-11-01 12:26 UTC.
+
+================================================================
+== WHAT WAS COMPARED
+================================================================
+!! The DIRECTION of this pair could not be established: the new side
+   glibc-2.34-275.el9_8 against the old side glibc-2.34: one release on both
+   sides, or one that cannot be read, and nothing here places a build against
+   a tag of its own release. Nothing in this run has checked it: if the two
+   arguments are the wrong way round, every step still runs, and step 2
+   reports a deleted locale as a harmless addition. Confirm which side is the
+   older one.
+Tag provenance (this audit reads a third-party mirror; a tag is a mutable
+pointer):
+  UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
+    NOT checked
+!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
+   provenance', in 'What was compared'). The commit ids printed there are what
+   was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+Build provenance (each build is rebuilt here: its upstream tag above, with
+localedata/ and locale/ from its source RPM, as one commit of the clone):
+  glibc-2.34-275.el9_8 = c3b48cc2595c, one parent: glibc-2.34
+    SRPM                 file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/srpm
+                         sha256 6a721c6c0127d5d3bbc49cdc4af0304c67224a81f94963bd6c816eaeea135381
+    glibc-locale-source  file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/glibc-locale-source
+                         sha256 767909e6d34078861a88651d2687fc6ea2f4080c1491ca74e8cd49ee07882943
+    glibc-common         file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/glibc-common
+                         sha256 a2c4fd7864bd99d0c0965c2d912759e27573f62988ca6e836261890c79505ae7
+    checked: the SRPM's tarball is glibc-2.34 in localedata/ and locale/
+    checked: locale sources: 1008, each the sha256
+             glibc-locale-source-2.34-275.el9_8 records
+    patches: 1 of the SRPM's 2 change localedata/ or locale/, applied in the
+             order rpm recorded
+!! Not checked for these builds: the compiler that built the binary packages,
+   and the build's patches to code, such as those to the strcmp that strcoll
+   calls; the SRPM's and the binary packages' GPG signatures (rpm's own
+   digests in each file are checked), and the mirror metadata's (the sha256 it
+   records for each file is checked); the host that built the binary packages
+   is taken to read the spec as the host that built the SRPM did (its
+   architecture, its rpm and redhat-rpm-config macros); the Lua rpm runs while
+   it reads the spec beyond the blocks of the spec, which are pinned: a Lua
+   Source such as patch-git.lua, which changes in every build, is searched
+   only for a fixed list of ways of changing macros, the environment or rpm's
+   table of patches (rpm.define, posix.setenv and the like), and the build is
+   refused when it holds one; a way that search does not list goes unseen;
+   localedata/SUPPORTED and locale/ are in no binary package: they are the
+   SRPM's tarball, checked above against the upstream tag, and its patches.
+!! PostgreSQL warns about no libc collation between these two sides: both are
+   glibc 2.34, the version a PostgreSQL that runs it records for a collation
+   and compares. Whatever this run finds changed between them, PostgreSQL does
+   not report.
+!! Not checked for glibc-2.34: it is an upstream tag, which holds none of a
+   distro's own locale files or patches. Step 2 reads only what that tag
+   holds. If that machine runs RHEL 8, 9 or 10, name that side as its build
+   instead, as rpm -q glibc prints it on the machine without the architecture
+   (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+
+================================================================
+== STEP 2  Which locales' sort rules changed
+================================================================
+!! The DIRECTION of this pair could not be established: the new side
+   glibc-2.34-275.el9_8 against the old side glibc-2.34: one release on both
+   sides, or one that cannot be read, and nothing here places a build against
+   a tag of its own release. Nothing in this run has checked it: if the two
+   arguments are the wrong way round, every step still runs, and step 2
+   reports a deleted locale as a harmless addition. Confirm which side is the
+   older one.
+The sort rules localedef builds for each locale at glibc-2.34 and at
+glibc-2.34-275.el9_8, every `copy` followed, compared statement by statement:
+  399 name(s), locale files and locale.alias aliases: 398 the same, 0 differ,
+  1 not compared.
+  Not compared here: the code that compiles and compares the rules
+  (localedef's and strcoll's), as said under 'What was compared'; the
+  character sets are compared below.
+
+Rules differ: none.
+
+!! glibc-2.34 holds no localedata/locales/C, the file C.UTF-8 is built from,
+   and a distro's build can ship its own, so C.UTF-8's sort rules were not
+   compared. PostgreSQL records no collation version for a libc collation or
+   database whose locale is C, C.<anything> or POSIX, so no version mismatch
+   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
+   its order inside PostgreSQL.
+
+Character sets (localedata/charmaps/): 1 of the 30 that the 488 locale builds
+in SUPPORTED at both sides use differs between glibc-2.34 and
+glibc-2.34-275.el9_8.
+GB18030: 24 characters added, 6 given other bytes.
+No build's LC_COLLATE names one of those characters.
+Transliteration (LC_CTYPE): 3 locale builds may build a collating element out
+of a transliteration, and nothing they read changed between the sides.
+
+Listed in the summary (0): none
+
+================================================================
+== AUDIT SUMMARY  glibc-2.34 -> glibc-2.34-275.el9_8
+================================================================
+
+-- Listed by step 2
+     none -- of what step 2 compared, nothing differs; step 2, above,
+     names what it did not compare
+
+-- Removed: locale files the old side has and the new side does not
+     glibc-2.34 is an upstream tag, so what your old distro adds to it is
+     NOT CHECKED: a file only that distro ships, and glibc-2.34-275.el9_8
+     does not, is not listed. Name the old side as a build to check it.
+     Between the sides: none -- no locale file at glibc-2.34
+     is gone at glibc-2.34-275.el9_8
+
+-- Measured order: NOT RUN
+     Pass --old-node and --new-node, each machine's file written by
+     scripts/locale_order.py --extract. Without them nothing above
+     asked either machine's glibc how it sorts, and a locale whose files
+     did not change can still sort differently. Nor did anything compare
+     the decimals of money, check which C library PostgreSQL runs on
+     either machine, check that each machine accepts every locale and
+     converts its text, or compare what each machine's character rules
+     (LC_CTYPE) answer.
+
+-- Warnings the clean results above do NOT cover
+!! The DIRECTION of this pair could not be established: the new side
+   glibc-2.34-275.el9_8 against the old side glibc-2.34: one release on both
+   sides, or one that cannot be read, and nothing here places a build against
+   a tag of its own release. Nothing in this run has checked it: if the two
+   arguments are the wrong way round, every step still runs, and step 2
+   reports a deleted locale as a harmless addition. Confirm which side is the
+   older one.
+!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
+   provenance', in 'What was compared'). The commit ids printed there are what
+   was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+!! Not checked for these builds: the compiler that built the binary packages,
+   and the build's patches to code, such as those to the strcmp that strcoll
+   calls; the SRPM's and the binary packages' GPG signatures (rpm's own
+   digests in each file are checked), and the mirror metadata's (the sha256 it
+   records for each file is checked); the host that built the binary packages
+   is taken to read the spec as the host that built the SRPM did (its
+   architecture, its rpm and redhat-rpm-config macros); the Lua rpm runs while
+   it reads the spec beyond the blocks of the spec, which are pinned: a Lua
+   Source such as patch-git.lua, which changes in every build, is searched
+   only for a fixed list of ways of changing macros, the environment or rpm's
+   table of patches (rpm.define, posix.setenv and the like), and the build is
+   refused when it holds one; a way that search does not list goes unseen;
+   localedata/SUPPORTED and locale/ are in no binary package: they are the
+   SRPM's tarball, checked above against the upstream tag, and its patches.
+!! PostgreSQL warns about no libc collation between these two sides: both are
+   glibc 2.34, the version a PostgreSQL that runs it records for a collation
+   and compares. Whatever this run finds changed between them, PostgreSQL does
+   not report.
+!! Not checked for glibc-2.34: it is an upstream tag, which holds none of a
+   distro's own locale files or patches. Step 2 reads only what that tag
+   holds. If that machine runs RHEL 8, 9 or 10, name that side as its build
+   instead, as rpm -q glibc prints it on the machine without the architecture
+   (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+!! glibc-2.34 holds no localedata/locales/C, the file C.UTF-8 is built from,
+   and a distro's build can ship its own, so C.UTF-8's sort rules were not
+   compared. PostgreSQL records no collation version for a libc collation or
+   database whose locale is C, C.<anything> or POSIX, so no version mismatch
+   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
+   its order inside PostgreSQL.
+(see docs/limitations.md)
+

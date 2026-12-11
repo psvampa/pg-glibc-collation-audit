@@ -42,7 +42,8 @@ import filter_lc_collate_changes as step2
 import glibc_locale_data as g
 import locale_order as lom
 
-from _harness import (GLIBC_CLONE, Step2Report, materialise_tag,
+from _harness import (GLIBC_CLONE, NO_GPG, Step2Report, console_held,
+                      materialise_tag,
                       step11_kept, swap_alpha_beta, tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
@@ -367,14 +368,6 @@ class _CodeNotComparedAndNoDeletedStep:
                 self.assertEqual(deleted_steps_named(fh.read()), [], name)
 
 
-# git's gpg.program set to a program that does not exist: git says "cannot
-# run gpg-...", which verify_tag reads as no-gpg, the state the examples were
-# written in. Without it the tag provenance lines depend on the machine: one
-# without gpg prints no-gpg, GitHub's runner has gpg without the glibc
-# maintainers' keys (no-key), and one with the keys prints no `!!` about the
-# signatures (its lines say OK).
-NO_GPG = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'gpg.program',
-          'GIT_CONFIG_VALUE_0': 'gpg-absent-for-the-tests'}
 
 
 def assert_prints_the_example(test, out, out_dir, name):
@@ -3277,6 +3270,7 @@ class WrapperRunFromInsideAnotherClone(unittest.TestCase):
         cls.rc = p.returncode
         cls.out = (p.stdout + p.stderr).decode('utf-8', 'replace')
         check_report(cls.rc, cls.out, cls.out_dir)
+        console_held(cls.out, cls.out_dir)
         cls.refs_after = git('for-each-ref')
         cls.fetched = os.path.exists(os.path.join(cls.other, '.git',
                                                   'FETCH_HEAD'))

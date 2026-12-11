@@ -1,0 +1,219 @@
+!! The old machine's file names glibc-2.34-275.el9_8, which this run cannot
+   read: it holds no locale sources, because
+   /nonexistent-pg-glibc-audit/locales does not exist; it comes with the
+   package glibc-locale-source; and the new machine's file names
+   glibc-2.34-275.el9_8, which this run cannot read: it holds no locale
+   sources, because /nonexistent-pg-glibc-audit/locales does not exist; it
+   comes with the package glibc-locale-source. So step 2 reads the tags
+   glibc-2.34 and glibc-2.34, which hold neither build's patches.
+
+================================================================
+== WHAT WAS COMPARED
+================================================================
+Machines' files, as given:
+  old  /tmp/pgconsXXXXXXXX/pg-glibc-node-file-00000000/one-old.tar
+  new  /tmp/pgconsXXXXXXXX/pg-glibc-node-file-00000001/one-new.tar
+!! glibc-2.34 and glibc-2.34 are the same commit. Step 2 compares nothing: it
+   would compare upstream source against itself. The tags say nothing about an
+   intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are
+   where such a change lives. Step 11 measures how each machine's glibc sorts
+   every locale its locale -a lists, and sql/c_utf8_probe.sql checks C.UTF-8
+   on each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the
+   upstream tag unchanged. See docs/results.md.
+Tag provenance (this audit reads a third-party mirror; a tag is a mutable
+pointer):
+  UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
+    NOT checked
+!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
+   provenance', in 'What was compared'). The commit ids printed there are what
+   was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+!! PostgreSQL warns about no libc collation between these two sides: both are
+   glibc 2.34, the version a PostgreSQL that runs it records for a collation
+   and compares. Whatever this run finds changed between them, PostgreSQL does
+   not report.
+!! Not checked for glibc-2.34 and glibc-2.34: they are upstream tags, which
+   hold none of a distro's own locale files or patches. Step 2 reads only what
+   the tags hold.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+
+================================================================
+== STEP 2  Which locales' sort rules changed
+================================================================
+!! glibc-2.34 and glibc-2.34 are the same commit. Step 2 compares nothing: it
+   would compare upstream source against itself. The tags say nothing about an
+   intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are
+   where such a change lives. Step 11 measures how each machine's glibc sorts
+   every locale its locale -a lists, and sql/c_utf8_probe.sql checks C.UTF-8
+   on each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the
+   upstream tag unchanged. See docs/results.md.
+Rules: not compared, the two tags are one commit.
+Character sets and transliterations: not compared, the two tags are one
+   commit.
+
+================================================================
+== STEP 11  MEASURED ORDER  how each machine's own glibc sorts every locale
+================================================================
+Old machine: glibc-2.34-275.el9_8.x86_64, 7 locale(s)
+New machine: glibc-2.34-275.el9_8.x86_64, 20 locale(s)
+!! Both machines run the same glibc build. This compares two machines, not an
+   upgrade.
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 0 locale(s):
+
+No SQL file written to confirm a change in PostgreSQL: no change has a test
+that a database can store and use.
+
+Unchanged: 7 locale(s).
+Only on the new machine: 13 locale(s).
+  ko_KR.utf8
+  or_IN
+  or_IN.utf8
+  sv_FI
+  sv_FI.iso88591
+  sv_FI.iso885915@euro
+  sv_FI.utf8
+  sv_FI@euro
+  sv_SE
+  sv_SE.iso88591
+  sv_SE.iso885915
+  sv_SE.utf8
+  swedish
+
+Of the 7 locale(s) on the old machine: 0 changed, 7 unchanged, 0 not measured,
+   0 not on the new machine.
+Decimals of money: the same in the 7 locale(s) measured on both machines.
+Character sets: not checked, and not needed: the 5 locale(s) found unchanged
+   were found so by their sort tables, which decide for every string. C and
+   POSIX are not counted: they are built into glibc, from no charmap.
+PostgreSQL on the OLD machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+PostgreSQL on the NEW machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+This looks at the C library PostgreSQL runs, not at its locale data: a
+   PostgreSQL that was not restarted can already use locales installed after
+   it started.
+upper(), lower() and ILIKE: text that is not ASCII converts on both machines
+   in 2 locale(s); in the 5 of an encoding of one byte PostgreSQL never
+   converts it in a database of that encoding.
+Character rules (LC_CTYPE) of each character: the same in the 2 locale(s)
+   compared on both machines that a UTF8 database can use.
+Character rules (LC_CTYPE) of each character: not compared in 3 locale(s) of
+   an encoding no UTF8 database can use; a database that can use them reads
+   their rules byte by byte.
+Character rules (LC_CTYPE) of each byte: the same in the 5 locale(s) compared
+   on both machines.
+Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+   handles itself or asks of glibc's built-in locale, not of a locale file.
+!! Not measured: whether the two machines compare strings with the same glibc
+   code. Every locale found unchanged either has the same sort table on both,
+   which is what glibc's comparison code reads, or compares bytes on both.
+
+     Rules (step 2) are not set beside each locale: step 2 compared nothing,
+       the two tags are one commit.
+
+================================================================
+== AUDIT SUMMARY  glibc-2.34 -> glibc-2.34
+================================================================
+
+-- Listed by step 2
+     none -- nothing was compared: the two tags are one commit or one
+     source tree (the warnings below say which, and what that leaves)
+     This list is from the tags. What each machine's own glibc says
+     is under '-- Measured order', below.
+
+-- Removed: locale files the old side has and the new side does not
+     The tags cannot show what your distro adds or drops: NOT CHECKED.
+     A machine's file made both sides read their tags; why is the
+     first warning below.
+     Between the tags: none -- no locale file at glibc-2.34
+     is gone at glibc-2.34
+
+-- Measured order: each machine's own glibc
+   (glibc-2.34-275.el9_8.x86_64 -> glibc-2.34-275.el9_8.x86_64)
+     !! Both machines run the same glibc build. This compares two machines,
+        not an upgrade.
+     Control: C and POSIX measured as byte order on both machines, which is
+        how glibc sorts them in every version.
+     no locale measured on both machines sorts differently
+     Only on the new machine: 13 locale(s), which nothing made on the old
+       machine uses: ko_KR.utf8, or_IN, or_IN.utf8, sv_FI, sv_FI.iso88591,
+       sv_FI.iso885915@euro, sv_FI.utf8, sv_FI@euro, sv_SE, sv_SE.iso88591,
+       sv_SE.iso885915, sv_SE.utf8, swedish
+     Of the 7 locale(s) on the old machine: 0 changed, 7 unchanged, 0 not
+       measured, 0 not on the new machine.
+     Decimals of money: the same in the 7 locale(s) measured on both machines.
+     Character sets: not checked, and not needed: the 5 locale(s) found
+        unchanged were found so by their sort tables, which decide for every
+        string. C and POSIX are not counted: they are built into glibc, from
+        no charmap.
+     PostgreSQL on the OLD machine: 10 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     PostgreSQL on the NEW machine: 10 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     This looks at the C library PostgreSQL runs, not at its locale data: a
+        PostgreSQL that was not restarted can already use locales installed
+        after it started.
+     upper(), lower() and ILIKE: text that is not ASCII converts on both
+        machines in 2 locale(s); in the 5 of an encoding of one byte
+        PostgreSQL never converts it in a database of that encoding.
+     Character rules (LC_CTYPE) of each character: the same in the 2 locale(s)
+        compared on both machines that a UTF8 database can use.
+     Character rules (LC_CTYPE) of each character: not compared in 3 locale(s)
+        of an encoding no UTF8 database can use; a database that can use them
+        reads their rules byte by byte.
+     Character rules (LC_CTYPE) of each byte: the same in the 5 locale(s)
+        compared on both machines.
+     Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+        handles itself or asks of glibc's built-in locale, not of a locale
+        file.
+     !! Not measured: whether the two machines compare strings with the same
+        glibc code. Every locale found unchanged either has the same sort
+        table on both, which is what glibc's comparison code reads, or
+        compares bytes on both.
+     Full report: step 11 above.
+     Rules (step 2) are not set beside each locale: step 2 compared nothing,
+       the two tags are one commit.
+
+-- Warnings the clean results above do NOT cover
+!! The old machine's file names glibc-2.34-275.el9_8, which this run cannot
+   read: it holds no locale sources, because
+   /nonexistent-pg-glibc-audit/locales does not exist; it comes with the
+   package glibc-locale-source; and the new machine's file names
+   glibc-2.34-275.el9_8, which this run cannot read: it holds no locale
+   sources, because /nonexistent-pg-glibc-audit/locales does not exist; it
+   comes with the package glibc-locale-source. So step 2 reads the tags
+   glibc-2.34 and glibc-2.34, which hold neither build's patches.
+!! glibc-2.34 and glibc-2.34 are the same commit. Step 2 compares nothing: it
+   would compare upstream source against itself. The tags say nothing about an
+   intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are
+   where such a change lives. Step 11 measures how each machine's glibc sorts
+   every locale its locale -a lists, and sql/c_utf8_probe.sql checks C.UTF-8
+   on each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the
+   upstream tag unchanged. See docs/results.md.
+!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
+   provenance', in 'What was compared'). The commit ids printed there are what
+   was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+!! PostgreSQL warns about no libc collation between these two sides: both are
+   glibc 2.34, the version a PostgreSQL that runs it records for a collation
+   and compares. Whatever this run finds changed between them, PostgreSQL does
+   not report.
+!! Not checked for glibc-2.34 and glibc-2.34: they are upstream tags, which
+   hold none of a distro's own locale files or patches. Step 2 reads only what
+   the tags hold.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+(see docs/limitations.md)
+

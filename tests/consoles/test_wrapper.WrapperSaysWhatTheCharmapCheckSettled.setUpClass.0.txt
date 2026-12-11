@@ -1,0 +1,633 @@
+Each machine's file names the build it runs: step 2 reads
+glibc-2.28-251.el8_10.40 and glibc-2.34-275.el9_8, in place of glibc-2.28 and
+glibc-2.34, from each machine's own locale sources.
+
+================================================================
+== WHAT WAS COMPARED
+================================================================
+Machines' files, as given:
+  old  /tmp/pgconsXXXXXXXX/pg-glibc-node-file-00000000/old.tar
+  new  /tmp/pgconsXXXXXXXX/pg-glibc-node-file-00000001/new.tar
+Tag provenance (this audit reads a third-party mirror; a tag is a mutable
+pointer):
+  UNCHECKED glibc-2.28 = 3c03baca37fd  gpg is not installed; the signature was
+    NOT checked
+  UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
+    NOT checked
+!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
+   line under 'Tag provenance', in 'What was compared'). The commit ids
+   printed there are what was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+Machine provenance (each machine's own locale sources and charmaps, from its
+file, on its upstream tag above, as one commit of the clone; nothing
+downloaded):
+  glibc-2.28-251.el8_10.40 = eca25ac56d60, one parent: glibc-2.28
+    rpm -q glibc   glibc-2.28-251.el8_10.40.x86_64
+    measurement    sha256 74d7c644579df1d300139f4c2c7e61e06e091835f191656965c07baf73e93c77
+    locale sources 353 file(s)
+    charmaps       233 file(s)
+  glibc-2.34-275.el9_8 = 465239b5c666, one parent: glibc-2.34
+    rpm -q glibc   glibc-2.34-275.el9_8.x86_64
+    measurement    sha256 67091c5e57db8dd2f294c8e959c9b0e5853e39edbb30c3abbab3f0ea4b8777fc
+    locale sources 355 file(s)
+    charmaps       233 file(s)
+!! Not checked for these machines: their locale sources and charmaps are read
+   as each machine's file holds them, with no check against the
+   glibc-locale-source package they came from; localedata/SUPPORTED and
+   intl/locale.alias are the upstream tag's, as a machine's file holds neither
+   (step 2 takes which locales each machine builds with each charmap from its
+   measurement instead); localedef's keyword tables are the tag's with what
+   Red Hat's patches are known to add for that RHEL major, and how localedef
+   reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the tag's
+   ancestry.
+glibc 2.28 on the old side, 2.34 on the new: the version a PostgreSQL that
+runs it records for a libc collation, where it records one. PostgreSQL warns
+about a collation, and PostgreSQL 15 or later about a database's default
+collation, where the version it recorded is not 2.34 (2.28 if it was recorded
+on the old side), whether that locale's order changed or not. Where it
+recorded 2.34, it does not warn, whatever changed: initdb and a restore on the
+new side record 2.34 for every collation, and pg_upgrade there for those of
+pg_catalog, for every collation from PostgreSQL 12 or older, and for a
+database's default from 14 or older.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+
+================================================================
+== STEP 2  Which locales' sort rules changed
+================================================================
+The sort rules localedef builds for each locale at glibc-2.28-251.el8_10.40
+and at glibc-2.34-275.el9_8, every `copy` followed, compared statement by
+statement:
+  398 name(s), locale files and locale.alias aliases: 391 the same, 5 differ,
+  2 not compared.
+  Not compared here: the code that compiles and compares the rules
+  (localedef's and strcoll's), as said under 'What was compared'; the
+  character sets are compared below.
+
+Rules differ (5):
+  or_IN
+      29811 character(s) named by the lines that changed or are read
+      otherwise; listed in
+      /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/step2_rules_characters.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.tsv
+      a changed line decides how other lines are read or where other rules
+      sort, so every rule can change
+  sv_FI, sv_FI@euro, sv_SE, swedish
+      characters in the changed rules (2): W (U+0057)  w (U+0077)
+
+Not compared, no file at glibc-2.28-251.el8_10.40 (2):
+  ckb_IQ -> (not measured on that machine)
+  mnw_MM -> (not measured on that machine)
+   glibc-2.28-251.el8_10.40's own locale sources do not have these files, so
+   that build ships none of these locales.
+
+Character sets (localedata/charmaps/): 1 of the 4 that the 12 locale builds
+measured on both machines use differs between
+glibc-2.28-251.el8_10.40 and
+glibc-2.34-275.el9_8.
+UTF-8: 6485 characters added.
+
+!! 1 locale build(s) could not be compared for what their character set does
+   to the characters their LC_COLLATE names, so they are listed in the
+   summary:
+     ko_KR.utf8 (UTF-8): injected: not settled
+Transliteration (LC_CTYPE): 2 collating elements of 2 locale builds depend on
+a transliteration; 2 are built differently at
+glibc-2.34-275.el9_8.
+Locale builds whose collating elements are built differently (1), listed in
+the summary:
+  el_CY (ISO-8859-7): 1 element, defined in el_CY
+      transliterated characters (1): A (U+0041)
+1 more locale build with collating elements built differently, or not
+compared, is listed already.
+
+!! 1 locale build(s) could not be compared for the collating elements they
+   build out of transliterations, so they are listed in the summary:
+     el_GR (ISO-8859-7): injected: not compared
+
+!! 1 locale build measured on both machines is not compared: its source file
+   is not on both.
+     C.utf8
+
+Listed in the summary (11): el_CY, el_GR, greek, ko_KR, korean, korean.euc,
+  or_IN, sv_FI, sv_FI@euro, sv_SE, swedish
+
+================================================================
+== STEP 11  MEASURED ORDER  how each machine's own glibc sorts every locale
+================================================================
+Old machine: glibc-2.28-251.el8_10.40.x86_64, 22 locale(s)
+New machine: glibc-2.34-275.el9_8.x86_64, 20 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 14 locale(s):
+
+  C.utf8 (UTF-8)
+    also, in PostgreSQL: database locale C.UTF-8
+    its compiled sort table changed: on one machine it has no levels, so glibc
+      compares bytes there.
+    135,360 characters and 8,531 other string(s) moved, too many to list here
+    1,112,062 character(s) and 10,111 other string(s) sort differently against
+      at least one other
+    847,318 pairs told apart differently, too many to list here
+      among them 845,636 character(s) and 1,580 other string(s) that did not
+        move, too many to list here
+
+  ko_KR.utf8 (UTF-8)
+    also, in PostgreSQL: collation "ko_KR" where the database encoding is
+      UTF-8; database locale ko_KR.UTF-8
+    its compiled sort table changed: it marks 1 sequence(s) as changed and
+      4,888 more compare differently against one marked as changed; among
+      them: 힣 (U+D7A3), U+4E00..U+4E01, 七 (U+4E03), U+4E07..U+4E0B,
+      不 (U+4E0D), 丑 (U+4E11), U+4E14..U+4E16, U+4E18..U+4E19, 丞 (U+4E1E),
+      中 (U+4E2D), 串 (U+4E32), U+4E38..U+4E39, 主 (U+4E3B), U+4E42..U+4E43,
+      久 (U+4E45), 之 (U+4E4B), U+4E4D..U+4E4F, 乖 (U+4E56), U+4E58..U+4E59,
+      U+4E5D..U+4E5F, and 3,238 more.
+    1 character(s) moved:
+      힣 (U+D7A3 HANGUL SYLLABLE HIH)
+    4,889 character(s) sort differently against at least one other
+
+  or_IN, or_IN.utf8 (UTF-8)
+    also, in PostgreSQL: database locale or_IN.UTF-8
+    its compiled sort table changed: it marks 335 sequence(s) as changed,
+      51,372 appear only in the new machine's table and 2 only in the old
+      machine's; among them: U+0001..U+007F, U+0B01..U+0B03, U+0B05..U+0B0C,
+      U+0B0F..U+0B10, U+0B13..U+0B15, U+0B15 U+0B4D U+0B37, U+0B16..U+0B28,
+      U+0B2A..U+0B30, U+0B32..U+0B33, U+0B36..U+0B39, U+0B3C..U+0B43,
+      U+0B47..U+0B48, U+0B4B..U+0B4D, U+0B56..U+0B57, U+0B5C..U+0B5D,
+      U+0B5F..U+0B61, U+0B66..U+0B70, bytes 80..FF, U+0B21 U+0B3C,
+      U+0B22 U+0B3C, and 1,544 more.
+    50,554 characters moved, too many to list here
+    all 1,112,063 character(s) and 10,111 other string(s) sort differently
+      against at least one other
+    54,703 pairs told apart differently, too many to list here
+      among them 718 character(s) and 1 other string(s) that did not move, too
+        many to list here
+    of the pairs told apart differently, 1 chain(s) of neighbours told apart
+      differently for which no test text was found, each named by its first
+      pair: U+0B63 and U+0B47
+
+  sv_FI, sv_FI.iso88591, sv_SE, sv_SE.iso88591, swedish (ISO-8859-1)
+    also, in PostgreSQL: database locales sv_FI.ISO-8859-1, sv_SE.ISO-8859-1
+    its compiled sort table changed: it marks 2 sequence(s) as changed and 2
+      more compare differently against one marked as changed; among them:
+      W (U+0057), w (U+0077), V (U+0056), v (U+0076).
+    no character moved
+    2 pair(s) told apart differently:
+      V (U+0056) and w (U+0077): before at level 2, one the beginning of the
+        other, now at level 1
+      ü (U+00FC) and ÿ (U+00FF): the same on both machines (at level 4, one
+        the beginning of the other), but text beside them sorts them
+        differently
+
+  sv_FI.iso885915@euro, sv_FI@euro, sv_SE.iso885915 (ISO-8859-15)
+    also, in PostgreSQL: collation "sv_SE" where the database encoding is
+      ISO-8859-15; database locales sv_FI.ISO-8859-15@euro, sv_SE.ISO-8859-15
+    its compiled sort table changed: it marks 2 sequence(s) as changed and 2
+      more compare differently against one marked as changed; among them:
+      W (U+0057), w (U+0077), V (U+0056), v (U+0076).
+    no character moved
+    3 pair(s) told apart differently:
+      V (U+0056) and w (U+0077): before at level 2, one the beginning of the
+        other, now at level 1
+      ü (U+00FC) and ÿ (U+00FF): the same on both machines (at level 4, one
+        the beginning of the other), but text beside them sorts them
+        differently
+      Ü (U+00DC) and Ÿ (U+0178): the same on both machines (at level 4, one
+        the beginning of the other), but text beside them sorts them
+        differently
+
+  sv_FI.utf8, sv_SE.utf8 (UTF-8)
+    also, in PostgreSQL: collations "sv_FI", "sv_SE" where the database
+      encoding is UTF-8; database locales sv_FI.UTF-8, sv_SE.UTF-8
+    its compiled sort table changed: it marks 2 sequence(s) as changed and 123
+      more compare differently against one marked as changed; among them:
+      W (U+0057), w (U+0077), V (U+0056), v (U+0076), U+0174..U+0175,
+      Ʋ (U+01B2), Ʌ (U+0245), U+028B..U+028C, ʷ (U+02B7), U+036E, ᴠ (U+1D20),
+      ᵂ (U+1D42), ᵛ (U+1D5B), ᵥ (U+1D65), ᶌ (U+1D8C), U+1DB9..U+1DBA, U+1DF1,
+      U+1E7C..U+1E89, ẘ (U+1E98), U+1EFC..U+1EFD, and 44 more.
+    2 character(s) moved:
+      W (U+0057 LATIN CAPITAL LETTER W)
+      w (U+0077 LATIN SMALL LETTER W)
+    44 character(s) sort differently against at least one other
+    11 pair(s) told apart differently:
+      bytes FF and U+0378: the same on both machines (at level 4, one the
+        beginning of the other), but text beside them sorts them differently
+      ߿ (U+07FF) and U+082E: the same on both machines (at level 4, one the
+        beginning of the other), but text beside them sorts them differently
+      U+FFFF and U+1000C: the same on both machines (at level 4, one the
+        beginning of the other), but text beside them sorts them differently
+      U+10FFFF and U+0002: the same on both machines (at level 4), but text
+        beside them sorts them differently
+      ð (U+00F0) and U+1DD9: the same on both machines (at level 4, one the
+        beginning of the other), but text beside them sorts them differently
+      Ṿ (U+1E7E) and w (U+0077): before at level 2, now at level 1
+      ü (U+00FC) and ÿ (U+00FF): the same on both machines (at level 4, one
+        the beginning of the other), but text beside them sorts them
+        differently
+      Ü (U+00DC) and Ÿ (U+0178): the same on both machines (at level 4, one
+        the beginning of the other), but text beside them sorts them
+        differently
+      Ẕ (U+1E94) and ƍ (U+018D): the same on both machines (at level 1, one
+        the beginning of the other), but text beside them sorts them
+        differently
+      w (U+0077) and ｗ (U+FF57): before at level 1, now at level 3
+      W (U+0057) and Ｗ (U+FF37): before at level 1, now at level 3
+      among them 18 character(s) and 1 other string(s) that did not move:
+        U+0002, U+00DC, U+00F0, U+00FC, U+00FF, U+0178, U+018D, U+0378,
+        U+07FF, U+082E, U+1DD9, U+1E7E, U+1E94, U+FF37, U+FF57, U+FFFF,
+        U+1000C, U+10FFFF, bytes FF
+    12 more pair(s) not decided: step 11 could not show from the two sort
+      tables that text beside them sorts them alike on both machines, and no
+      test text found sorts them differently; the characters file gives each
+      pair's reason
+
+Every character, other string and pair found, by locale:
+  /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/measured_order_characters.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.tsv
+In the sort orders, a string that this comparison cannot name as a character
+of the locale's encoding is named by its bytes in hexadecimal: bytes 80 is the
+single byte 80, and bytes F0 AB A0 C0 the single string of those four bytes. A
+range, such as bytes 80..FF or bytes F0 AB A0 C0..F0 AB A0 DF, is every string
+of that length from the first to the last. A name of several code points, such
+as U+0063 U+0068 (ch), is one string of those characters, in that order.
+
+To confirm these changes in PostgreSQL, run each SQL file unchanged on both
+servers, in a database of its encoding (psql -X -d DATABASE -f FILE > old.out
+2>&1, and new.out on the new server), and read the two outputs with:
+  python3 scripts/confirm_sql.py read FILE old.out new.out
+  LATIN1 database, 10 test(s):
+    /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/measured_order_confirm.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.LATIN1.sql
+  LATIN9 database, 12 test(s):
+    /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/measured_order_confirm.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.LATIN9.sql
+  UTF8 database, 48,762 test(s):
+    /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/measured_order_confirm.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.UTF8.sql
+Not checked in PostgreSQL by these files: en_US.utf8@ampm, en_US@ampm: it is
+  not on the new machine.
+    also, in PostgreSQL: database locale en_US.UTF-8@ampm
+
+Unchanged: 6 locale(s).
+!! Not on the new machine, so NOT known to be unchanged: 2 locale(s). Either
+   the upgrade removes them or their language pack is not installed there; a
+   database or collation that uses one cannot use it on the new machine. If a
+   language pack is missing, install it and measure the new machine again.
+  en_US.utf8@ampm
+    also, in PostgreSQL: database locale en_US.UTF-8@ampm
+  en_US@ampm
+Only on the new machine: 0 locale(s).
+
+Of the 22 locale(s) on the old machine: 14 changed, 6 unchanged, 0 not
+   measured, 2 not on the new machine.
+Decimals of money: the same in the 20 locale(s) measured on both machines.
+Character sets: every byte sequence that each machine's charmaps give a
+   character is among the strings measured, in the 14 locale(s) checked. The 4
+   locale(s) unchanged by their sort tables need no such check: the table
+   decides for every string. C and POSIX are not counted: they are built into
+   glibc, from no charmap.
+PostgreSQL on the OLD machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+PostgreSQL on the NEW machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+This looks at the C library PostgreSQL runs, not at its locale data: a
+   PostgreSQL that was not restarted can already use locales installed after
+   it started.
+upper(), lower() and ILIKE: text that is not ASCII converts on both machines
+   in 7 locale(s); in the 13 of an encoding of one byte PostgreSQL never
+   converts it in a database of that encoding.
+!! Character rules (LC_CTYPE) CHANGE for 6525 character(s) in the 7 locale(s)
+   compared on both machines that a UTF8 database can use: each gets another
+   upper case, lower case or class. upper(), lower(), initcap(), ILIKE,
+   regular expressions and full-text search read these rules in a UTF8
+   database, so they can give other results there for text that holds one. 40
+   of them the old machine already classified:
+     ʂ (U+0282 LATIN SMALL LETTER S WITH HOOK): gains the capital Ʂ (U+A7C5);
+     U+1063 MYANMAR TONE MARK SGAW KAREN HATHI: punctuation -> letter;
+     U+1064 MYANMAR TONE MARK SGAW KAREN KE PHO: punctuation -> letter;
+     U+1069 MYANMAR SIGN WESTERN PWO KAREN TONE-1: punctuation -> letter;
+     U+106A MYANMAR SIGN WESTERN PWO KAREN TONE-2: punctuation -> letter;
+     U+106B MYANMAR SIGN WESTERN PWO KAREN TONE-3: punctuation -> letter;
+     U+106C MYANMAR SIGN WESTERN PWO KAREN TONE-4: punctuation -> letter;
+     U+106D MYANMAR SIGN WESTERN PWO KAREN TONE-5: punctuation -> letter;
+     U+1087 MYANMAR SIGN SHAN TONE-2: punctuation -> letter;
+     U+1088 MYANMAR SIGN SHAN TONE-3: punctuation -> letter;
+     U+1089 MYANMAR SIGN SHAN TONE-5: punctuation -> letter;
+     U+108A MYANMAR SIGN SHAN TONE-6: punctuation -> letter;
+     U+108B MYANMAR SIGN SHAN COUNCIL TONE-2: punctuation -> letter;
+     U+108C MYANMAR SIGN SHAN COUNCIL TONE-3: punctuation -> letter;
+     U+108D MYANMAR SIGN SHAN COUNCIL EMPHATIC TONE: punctuation -> letter;
+     U+108F MYANMAR SIGN RUMAI PALAUNG TONE-5: punctuation -> letter;
+     U+109A MYANMAR SIGN KHAMTI TONE-1: punctuation -> letter;
+     U+109B MYANMAR SIGN KHAMTI TONE-3: punctuation -> letter;
+     U+135F ETHIOPIC COMBINING GEMINATION MARK: letter -> punctuation;
+     U+1C36 LEPCHA SIGN RAN: punctuation -> letter;
+     ᶎ (U+1D8E LATIN SMALL LETTER Z WITH PALATAL HOOK): gains the capital Ᶎ
+       (U+A7C6);
+     ꞔ (U+A794 LATIN SMALL LETTER C WITH PALATAL HOOK): gains the capital Ꞔ
+       (U+A7C4);
+     U+A802 SYLOTI NAGRI SIGN DVISVARA: punctuation -> letter;
+     U+A80B SYLOTI NAGRI SIGN ANUSVARA: punctuation -> letter;
+     U+A8FF DEVANAGARI VOWEL SIGN AY: punctuation -> letter;
+     U+A9E5 MYANMAR SIGN SHAN SAW: punctuation -> letter;
+     U+AA7B MYANMAR SIGN PAO KAREN TONE: punctuation -> letter;
+     U+AA7C MYANMAR SIGN TAI LAING TONE-2: punctuation -> letter;
+     U+AA7D MYANMAR SIGN TAI LAING TONE-5: punctuation -> letter;
+     U+16B30 PAHAWH HMONG MARK CIM TUB: letter -> punctuation;
+     U+16B31 PAHAWH HMONG MARK CIM SO: letter -> punctuation;
+     U+16B32 PAHAWH HMONG MARK CIM KES: letter -> punctuation;
+     U+16B33 PAHAWH HMONG MARK CIM KHAV: letter -> punctuation;
+     U+16B34 PAHAWH HMONG MARK CIM SUAM: letter -> punctuation;
+     U+16B35 PAHAWH HMONG MARK CIM HOM: letter -> punctuation;
+     U+16B36 PAHAWH HMONG MARK CIM TAUM: letter -> punctuation;
+     U+16F8F MIAO TONE RIGHT: punctuation -> letter;
+     U+16F90 MIAO TONE TOP RIGHT: punctuation -> letter;
+     U+16F91 MIAO TONE ABOVE: punctuation -> letter;
+     U+16F92 MIAO TONE BELOW: punctuation -> letter.
+   The other 6485 it did not classify; a UTF8 database can hold them too, and
+   they change those results as well.
+Every such character is in
+   /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/measured_order_characters.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.tsv.
+Character rules (LC_CTYPE) of each character: not compared in 11 locale(s) of
+   an encoding no UTF8 database can use; a database that can use them reads
+   their rules byte by byte.
+Character rules (LC_CTYPE) of each byte: the same in the 18 locale(s) compared
+   on both machines.
+Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+   handles itself or asks of glibc's built-in locale, not of a locale file.
+!! Not measured: whether the two machines compare strings with the same glibc
+   code. Every locale found unchanged either has the same sort table on both,
+   which is what glibc's comparison code reads, or compares bytes on both.
+
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       C.utf8: the order changes; rules (step 2): not compared, no locale file
+         of that name
+       en_US.utf8@ampm, en_US@ampm: not on the new machine; rules (step 2):
+         not compared, no locale file of that name; this does not show the
+         order
+       ko_KR.utf8: the order changes; its rules (step 2) do not; its character
+         set (step 2): not compared
+       or_IN, or_IN.utf8, sv_FI, sv_FI.iso88591, sv_FI.iso885915@euro,
+         sv_FI.utf8, sv_FI@euro: the order changes, and so do its rules (step
+         2)
+       sv_SE, sv_SE.iso88591, sv_SE.iso885915, sv_SE.utf8, swedish: the order
+         changes, and so do its rules (step 2); a collating element it builds
+         out of a transliteration is built differently (step 2)
+
+================================================================
+== AUDIT SUMMARY  glibc-2.28-251.el8_10.40 -> glibc-2.34-275.el9_8
+================================================================
+
+-- Listed by step 2
+     el_CY
+     or_IN
+     sv_FI
+     sv_FI@euro
+     sv_SE
+     swedish
+   Listed because step 2 could not compare them (the reason for each
+   one, or for the locale it is an alias of, is in the warnings below):
+     el_GR
+     greek
+     ko_KR
+     korean
+     korean.euc
+   (11 name(s); full list: /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/step2_changed_collate.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.txt)
+   These are locales, not spellings. A collation or a database uses one
+   when its locale, without the part from the dot up to any @, is in this
+   list (sv_SE.UTF-8, sv_SE.utf8 and sv_SE.iso885915 are all sv_SE). The
+   list also holds the aliases glibc's locale.alias gives these locales.
+   sql/collation_confirmation_template.sql reads collations the same way.
+     This list is from each machine's own locale sources. What each
+     machine's own glibc says is under '-- Measured order', below.
+
+-- Removed: locale files the old side has and the new side does not
+     Each machine's locale files are its own locale sources as its file
+     holds them, checked against no package ('Not checked for these
+     machines', below).
+     Between the builds: none -- no locale file at glibc-2.28-251.el8_10.40
+     is gone at glibc-2.34-275.el9_8
+
+-- Measured order: each machine's own glibc
+   (glibc-2.28-251.el8_10.40.x86_64 -> glibc-2.34-275.el9_8.x86_64)
+     Control: C and POSIX measured as byte order on both machines, which is
+        how glibc sorts them in every version.
+     14 locale(s) sort differently:
+       C.utf8 (UTF-8)
+         its compiled sort table changed: on one machine it has no levels, so
+           glibc compares bytes there; 135,360 characters and 8,531 other
+           string(s) moved; 1,122,173 sort differently against another;
+           847,318 pairs told apart differently; among them 845,636
+           character(s) and 1,580 other string(s) that did not move
+         also, in PostgreSQL: database locale C.UTF-8
+       ko_KR.utf8 (UTF-8)
+         its compiled sort table changed: it marks 1 sequence(s) as changed
+           and 4,888 more compare differently against one marked as changed;
+           among them: 힣 (U+D7A3), U+4E00..U+4E01, 七 (U+4E03),
+           U+4E07..U+4E0B, 不 (U+4E0D), 丑 (U+4E11), U+4E14..U+4E16,
+           U+4E18..U+4E19, 丞 (U+4E1E), 中 (U+4E2D), 串 (U+4E32),
+           U+4E38..U+4E39, 主 (U+4E3B), U+4E42..U+4E43, 久 (U+4E45),
+           之 (U+4E4B), U+4E4D..U+4E4F, 乖 (U+4E56), U+4E58..U+4E59,
+           U+4E5D..U+4E5F, and 3,238 more; 1 character(s) moved: 힣 (U+D7A3);
+           4,889 sort differently against another
+         also, in PostgreSQL: collation "ko_KR" where the database encoding is
+           UTF-8; database locale ko_KR.UTF-8
+       or_IN, or_IN.utf8 (UTF-8)
+         its compiled sort table changed: it marks 335 sequence(s) as changed,
+           51,372 appear only in the new machine's table and 2 only in the old
+           machine's; among them: U+0001..U+007F, U+0B01..U+0B03,
+           U+0B05..U+0B0C, U+0B0F..U+0B10, U+0B13..U+0B15,
+           U+0B15 U+0B4D U+0B37, U+0B16..U+0B28, U+0B2A..U+0B30,
+           U+0B32..U+0B33, U+0B36..U+0B39, U+0B3C..U+0B43, U+0B47..U+0B48,
+           U+0B4B..U+0B4D, U+0B56..U+0B57, U+0B5C..U+0B5D, U+0B5F..U+0B61,
+           U+0B66..U+0B70, bytes 80..FF, U+0B21 U+0B3C, U+0B22 U+0B3C, and
+           1,544 more; 50,554 characters moved; 1,122,174 sort differently
+           against another; 54,703 pairs told apart differently; among them
+           718 character(s) and 1 other string(s) that did not move; of the
+           pairs told apart differently, 1 chain(s) of neighbours told apart
+           differently for which no test text was found, each named by its
+           first pair: U+0B63 and U+0B47
+         also, in PostgreSQL: database locale or_IN.UTF-8
+       sv_FI, sv_FI.iso88591, sv_SE, sv_SE.iso88591, swedish (ISO-8859-1)
+         its compiled sort table changed: it marks 2 sequence(s) as changed
+           and 2 more compare differently against one marked as changed; among
+           them: W (U+0057), w (U+0077), V (U+0056), v (U+0076); no character
+           moved; 2 pair(s) told apart differently: V (U+0056) and w (U+0077),
+           ü (U+00FC) and ÿ (U+00FF)
+         also, in PostgreSQL: database locales sv_FI.ISO-8859-1,
+           sv_SE.ISO-8859-1
+       sv_FI.iso885915@euro, sv_FI@euro, sv_SE.iso885915 (ISO-8859-15)
+         its compiled sort table changed: it marks 2 sequence(s) as changed
+           and 2 more compare differently against one marked as changed; among
+           them: W (U+0057), w (U+0077), V (U+0056), v (U+0076); no character
+           moved; 3 pair(s) told apart differently: V (U+0056) and w (U+0077),
+           ü (U+00FC) and ÿ (U+00FF), Ü (U+00DC) and Ÿ (U+0178)
+         also, in PostgreSQL: collation "sv_SE" where the database encoding is
+           ISO-8859-15; database locales sv_FI.ISO-8859-15@euro,
+           sv_SE.ISO-8859-15
+       sv_FI.utf8, sv_SE.utf8 (UTF-8)
+         its compiled sort table changed: it marks 2 sequence(s) as changed
+           and 123 more compare differently against one marked as changed;
+           among them: W (U+0057), w (U+0077), V (U+0056), v (U+0076),
+           U+0174..U+0175, Ʋ (U+01B2), Ʌ (U+0245), U+028B..U+028C, ʷ (U+02B7),
+           U+036E, ᴠ (U+1D20), ᵂ (U+1D42), ᵛ (U+1D5B), ᵥ (U+1D65), ᶌ (U+1D8C),
+           U+1DB9..U+1DBA, U+1DF1, U+1E7C..U+1E89, ẘ (U+1E98), U+1EFC..U+1EFD,
+           and 44 more; 2 character(s) moved: W (U+0057), w (U+0077); 44 sort
+           differently against another; 11 pair(s) told apart differently:
+           bytes FF and U+0378, ߿ (U+07FF) and U+082E, U+FFFF and U+1000C,
+           U+10FFFF and U+0002, ð (U+00F0) and U+1DD9, Ṿ (U+1E7E) and
+           w (U+0077), ü (U+00FC) and ÿ (U+00FF), Ü (U+00DC) and Ÿ (U+0178),
+           Ẕ (U+1E94) and ƍ (U+018D), w (U+0077) and ｗ (U+FF57), W (U+0057)
+           and Ｗ (U+FF37); among them 18 character(s) and 1 other string(s)
+           that did not move: U+0002, U+00DC, U+00F0, U+00FC, U+00FF, U+0178,
+           U+018D, U+0378, U+07FF, U+082E, U+1DD9, U+1E7E, U+1E94, U+FF37,
+           U+FF57, U+FFFF, U+1000C, U+10FFFF, bytes FF; 12 more pair(s) the
+           sort tables cannot decide
+         also, in PostgreSQL: collations "sv_FI", "sv_SE" where the database
+           encoding is UTF-8; database locales sv_FI.UTF-8, sv_SE.UTF-8
+       every character, other string and pair:
+         /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/measured_order_characters.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.tsv
+       In the sort orders, a string that this comparison cannot name as a
+       character of the locale's encoding is named by its bytes in
+       hexadecimal: bytes 80 is the single byte 80, and bytes F0 AB A0 C0 the
+       single string of those four bytes. A range, such as bytes 80..FF or
+       bytes F0 AB A0 C0..F0 AB A0 DF, is every string of that length from the
+       first to the last. A name of several code points, such as U+0063 U+0068
+       (ch), is one string of those characters, in that order.
+     NOT known to be unchanged: 2 locale(s)
+       not on the new machine, so a database or collation that uses one cannot
+         use it there: en_US.utf8@ampm, en_US@ampm
+         also, in PostgreSQL: database locale en_US.UTF-8@ampm
+     Of the 22 locale(s) on the old machine: 14 changed, 6 unchanged, 0 not
+       measured, 2 not on the new machine.
+     Decimals of money: the same in the 20 locale(s) measured on both
+        machines.
+     Character sets: every byte sequence that each machine's charmaps give a
+        character is among the strings measured, in the 14 locale(s) checked.
+        The 4 locale(s) unchanged by their sort tables need no such check: the
+        table decides for every string. C and POSIX are not counted: they are
+        built into glibc, from no charmap.
+     PostgreSQL on the OLD machine: 10 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     PostgreSQL on the NEW machine: 10 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     This looks at the C library PostgreSQL runs, not at its locale data: a
+        PostgreSQL that was not restarted can already use locales installed
+        after it started.
+     upper(), lower() and ILIKE: text that is not ASCII converts on both
+        machines in 7 locale(s); in the 13 of an encoding of one byte
+        PostgreSQL never converts it in a database of that encoding.
+     !! Character rules (LC_CTYPE) CHANGE for 6525 character(s) in the 7
+        locale(s) compared on both machines that a UTF8 database can use: each
+        gets another upper case, lower case or class. upper(), lower(),
+        initcap(), ILIKE, regular expressions and full-text search read these
+        rules in a UTF8 database, so they can give other results there for
+        text that holds one. 40 of them the old machine already classified:
+          ʂ (U+0282 LATIN SMALL LETTER S WITH HOOK): gains the capital Ʂ
+            (U+A7C5);
+          U+1063 MYANMAR TONE MARK SGAW KAREN HATHI: punctuation -> letter;
+          U+1064 MYANMAR TONE MARK SGAW KAREN KE PHO: punctuation -> letter;
+          U+1069 MYANMAR SIGN WESTERN PWO KAREN TONE-1: punctuation -> letter;
+          U+106A MYANMAR SIGN WESTERN PWO KAREN TONE-2: punctuation -> letter;
+          U+106B MYANMAR SIGN WESTERN PWO KAREN TONE-3: punctuation -> letter;
+          U+106C MYANMAR SIGN WESTERN PWO KAREN TONE-4: punctuation -> letter;
+          U+106D MYANMAR SIGN WESTERN PWO KAREN TONE-5: punctuation -> letter;
+          U+1087 MYANMAR SIGN SHAN TONE-2: punctuation -> letter;
+          U+1088 MYANMAR SIGN SHAN TONE-3: punctuation -> letter;
+          U+1089 MYANMAR SIGN SHAN TONE-5: punctuation -> letter;
+          U+108A MYANMAR SIGN SHAN TONE-6: punctuation -> letter;
+          U+108B MYANMAR SIGN SHAN COUNCIL TONE-2: punctuation -> letter;
+          U+108C MYANMAR SIGN SHAN COUNCIL TONE-3: punctuation -> letter;
+          U+108D MYANMAR SIGN SHAN COUNCIL EMPHATIC TONE: punctuation ->
+            letter;
+          U+108F MYANMAR SIGN RUMAI PALAUNG TONE-5: punctuation -> letter;
+          U+109A MYANMAR SIGN KHAMTI TONE-1: punctuation -> letter;
+          U+109B MYANMAR SIGN KHAMTI TONE-3: punctuation -> letter;
+          U+135F ETHIOPIC COMBINING GEMINATION MARK: letter -> punctuation;
+          U+1C36 LEPCHA SIGN RAN: punctuation -> letter;
+          ᶎ (U+1D8E LATIN SMALL LETTER Z WITH PALATAL HOOK): gains the capital
+            Ᶎ (U+A7C6);
+          ꞔ (U+A794 LATIN SMALL LETTER C WITH PALATAL HOOK): gains the capital
+            Ꞔ (U+A7C4);
+          U+A802 SYLOTI NAGRI SIGN DVISVARA: punctuation -> letter;
+          U+A80B SYLOTI NAGRI SIGN ANUSVARA: punctuation -> letter;
+          U+A8FF DEVANAGARI VOWEL SIGN AY: punctuation -> letter;
+          U+A9E5 MYANMAR SIGN SHAN SAW: punctuation -> letter;
+          U+AA7B MYANMAR SIGN PAO KAREN TONE: punctuation -> letter;
+          U+AA7C MYANMAR SIGN TAI LAING TONE-2: punctuation -> letter;
+          U+AA7D MYANMAR SIGN TAI LAING TONE-5: punctuation -> letter;
+          U+16B30 PAHAWH HMONG MARK CIM TUB: letter -> punctuation;
+          U+16B31 PAHAWH HMONG MARK CIM SO: letter -> punctuation;
+          U+16B32 PAHAWH HMONG MARK CIM KES: letter -> punctuation;
+          U+16B33 PAHAWH HMONG MARK CIM KHAV: letter -> punctuation;
+          U+16B34 PAHAWH HMONG MARK CIM SUAM: letter -> punctuation;
+          U+16B35 PAHAWH HMONG MARK CIM HOM: letter -> punctuation;
+          U+16B36 PAHAWH HMONG MARK CIM TAUM: letter -> punctuation;
+          U+16F8F MIAO TONE RIGHT: punctuation -> letter;
+          U+16F90 MIAO TONE TOP RIGHT: punctuation -> letter;
+          U+16F91 MIAO TONE ABOVE: punctuation -> letter;
+          U+16F92 MIAO TONE BELOW: punctuation -> letter.
+        The other 6485 it did not classify; a UTF8 database can hold them too,
+        and they change those results as well.
+     Every such character is in
+        /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-settled-00000002/measured_order_characters.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.tsv.
+     Character rules (LC_CTYPE) of each character: not compared in 11
+        locale(s) of an encoding no UTF8 database can use; a database that can
+        use them reads their rules byte by byte.
+     Character rules (LC_CTYPE) of each byte: the same in the 18 locale(s)
+        compared on both machines.
+     Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+        handles itself or asks of glibc's built-in locale, not of a locale
+        file.
+     !! Not measured: whether the two machines compare strings with the same
+        glibc code. Every locale found unchanged either has the same sort
+        table on both, which is what glibc's comparison code reads, or
+        compares bytes on both.
+     Full report: step 11 above.
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       C.utf8: the order changes; rules (step 2): not compared, no locale file
+         of that name
+       en_US.utf8@ampm, en_US@ampm: not on the new machine; rules (step 2):
+         not compared, no locale file of that name; this does not show the
+         order
+       ko_KR.utf8: the order changes; its rules (step 2) do not; its character
+         set (step 2): not compared
+       or_IN, or_IN.utf8, sv_FI, sv_FI.iso88591, sv_FI.iso885915@euro,
+         sv_FI.utf8, sv_FI@euro: the order changes, and so do its rules (step
+         2)
+       sv_SE, sv_SE.iso88591, sv_SE.iso885915, sv_SE.utf8, swedish: the order
+         changes, and so do its rules (step 2); a collating element it builds
+         out of a transliteration is built differently (step 2)
+
+-- Warnings the clean results above do NOT cover
+!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
+   line under 'Tag provenance', in 'What was compared'). The commit ids
+   printed there are what was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+!! Not checked for these machines: their locale sources and charmaps are read
+   as each machine's file holds them, with no check against the
+   glibc-locale-source package they came from; localedata/SUPPORTED and
+   intl/locale.alias are the upstream tag's, as a machine's file holds neither
+   (step 2 takes which locales each machine builds with each charmap from its
+   measurement instead); localedef's keyword tables are the tag's with what
+   Red Hat's patches are known to add for that RHEL major, and how localedef
+   reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the tag's
+   ancestry.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+!! 1 locale build(s) could not be compared for what their character set does
+   to the characters their LC_COLLATE names, so they are listed in the
+   summary:
+     ko_KR.utf8 (UTF-8): injected: not settled
+!! 1 locale build(s) could not be compared for the collating elements they
+   build out of transliterations, so they are listed in the summary:
+     el_GR (ISO-8859-7): injected: not compared
+!! 1 locale build measured on both machines is not compared: its source file
+   is not on both.
+     C.utf8
+(see docs/limitations.md)
+

@@ -1,0 +1,180 @@
+
+================================================================
+== WHAT WAS COMPARED
+================================================================
+Tag provenance (this audit reads a third-party mirror; a tag is a mutable
+pointer):
+  UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
+    NOT checked
+  UNCHECKED glibc-2.39 = ef321e23c20e  gpg is not installed; the signature was
+    NOT checked
+!! Signatures NOT checked for glibc-2.34, glibc-2.39 (why is on each one's
+   line under 'Tag provenance', in 'What was compared'). The commit ids
+   printed there are what was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+Build provenance (each build is rebuilt here: its upstream tag above, with
+localedata/ and locale/ from its source RPM, as one commit of the clone):
+  glibc-2.34-275.el9_8 = c3b48cc2595c, one parent: glibc-2.34
+    SRPM                 file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/srpm
+                         sha256 6a721c6c0127d5d3bbc49cdc4af0304c67224a81f94963bd6c816eaeea135381
+    glibc-locale-source  file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/glibc-locale-source
+                         sha256 767909e6d34078861a88651d2687fc6ea2f4080c1491ca74e8cd49ee07882943
+    glibc-common         file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/glibc-common
+                         sha256 a2c4fd7864bd99d0c0965c2d912759e27573f62988ca6e836261890c79505ae7
+    checked: the SRPM's tarball is glibc-2.34 in localedata/ and locale/
+    checked: locale sources: 1008, each the sha256
+             glibc-locale-source-2.34-275.el9_8 records
+    patches: 1 of the SRPM's 2 change localedata/ or locale/, applied in the
+             order rpm recorded
+  glibc-2.39-128.el10_2 = 6af13af3f7ae, one parent: glibc-2.39
+    SRPM                 file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/srpm
+                         sha256 ee44509db4244f1b094626aac5203564810a53de8ffaf43833ce50427cc139de
+    glibc-locale-source  file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/glibc-locale-source
+                         sha256 e71804fd701dce6408b62a18f3d8d47ca33c669dfa28f19b8e990a8efda94d4d
+    glibc-common         file:///tmp/pgconsXXXXXXXX/audit_builds_00000000/mirror/glibc-common
+                         sha256 f78888e863f54fc84dd3ed7d867e44f7972c1442cff4145fe47f74cc76d2f462
+    checked: the SRPM's tarball is glibc-2.39 in localedata/ and locale/
+    checked: locale sources: 1024, each the sha256
+             glibc-locale-source-2.39-128.el10_2 records
+    patches: 1 of the SRPM's 2 change localedata/ or locale/, applied in the
+             order rpm recorded
+!! Not checked for these builds: the compiler that built the binary packages,
+   and the build's patches to code, such as those to the strcmp that strcoll
+   calls; the SRPM's and the binary packages' GPG signatures (rpm's own
+   digests in each file are checked), and the mirror metadata's (the sha256 it
+   records for each file is checked); the host that built the binary packages
+   is taken to read the spec as the host that built the SRPM did (its
+   architecture, its rpm and redhat-rpm-config macros); the Lua rpm runs while
+   it reads the spec beyond the blocks of the spec, which are pinned: a Lua
+   Source such as patch-git.lua, which changes in every build, is searched
+   only for a fixed list of ways of changing macros, the environment or rpm's
+   table of patches (rpm.define, posix.setenv and the like), and the build is
+   refused when it holds one; a way that search does not list goes unseen;
+   localedata/SUPPORTED and locale/ are in no binary package: they are the
+   SRPM's tarball, checked above against the upstream tag, and its patches.
+glibc 2.34 on the old side, 2.39 on the new: the version a PostgreSQL that
+runs it records for a libc collation, where it records one. PostgreSQL warns
+about a collation, and PostgreSQL 15 or later about a database's default
+collation, where the version it recorded is not 2.39 (2.34 if it was recorded
+on the old side), whether that locale's order changed or not. Where it
+recorded 2.39, it does not warn, whatever changed: initdb and a restore on the
+new side record 2.39 for every collation, and pg_upgrade there for those of
+pg_catalog, for every collation from PostgreSQL 12 or older, and for a
+database's default from 14 or older.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+
+================================================================
+== STEP 2  Which locales' sort rules changed
+================================================================
+The sort rules localedef builds for each locale at glibc-2.34-275.el9_8 and at
+glibc-2.39-128.el10_2, every `copy` followed, compared statement by statement:
+  410 name(s), locale files and locale.alias aliases: 396 the same, 2 differ,
+  12 not compared.
+  Not compared here: the code that compiles and compares the rules
+  (localedef's and strcoll's), as said under 'What was compared'; the
+  character sets are compared below.
+
+Rules differ (2):
+  th_TH, thai
+      29811 character(s) named by the lines that changed or are read
+      otherwise; listed in
+      /tmp/pgconsXXXXXXXX/audit_builds_00000000/out/910/step2_rules_characters.glibc-2.34-275.el9_8..glibc-2.39-128.el10_2.tsv
+      a changed line decides how other lines are read or where other rules
+      sort, so every rule can change
+
+Not compared, no file at glibc-2.34-275.el9_8 (11):
+  ab_GE -> (not in SUPPORTED)
+  crh_RU -> crh_RU
+  gbm_IN -> gbm_IN
+  kv_RU -> kv_RU
+  rif_MA -> rif_MA
+  ssy_ER -> ssy_ER; renamed from aa_ER@saaho
+  su_ID -> su_ID
+  syr -> syr
+  tok -> tok
+  translit_emojis -> (not in SUPPORTED)
+  zgh_MA -> zgh_MA
+   glibc-2.34-275.el9_8's own locale sources do not have these files, so that
+   build ships none of these locales.
+
+Not compared, no file at glibc-2.39-128.el10_2 (1), listed under Removed in
+   the summary:
+  aa_ER@saaho (renamed to ssy_ER)
+   On the new system, a database whose locale is one of these does not
+   connect, and a collation of one gives an error when it is used.
+
+Character sets (localedata/charmaps/): 1 of the 30 that the 492 locale builds
+in SUPPORTED at both builds use differs between
+glibc-2.34-275.el9_8 and
+glibc-2.39-128.el10_2.
+UTF-8: 5954 characters added.
+No build's LC_COLLATE names one of those characters.
+Transliteration (LC_CTYPE): 24 collating elements of 3 locale builds depend on
+a transliteration; none is built differently at
+glibc-2.39-128.el10_2.
+
+Listed in the summary (2): th_TH, thai
+
+================================================================
+== AUDIT SUMMARY  glibc-2.34-275.el9_8 -> glibc-2.39-128.el10_2
+================================================================
+
+-- Listed by step 2
+     th_TH
+     thai
+   (2 name(s); full list: /tmp/pgconsXXXXXXXX/audit_builds_00000000/out/910/step2_changed_collate.glibc-2.34-275.el9_8..glibc-2.39-128.el10_2.txt)
+   These are locales, not spellings. A collation or a database uses one
+   when its locale, without the part from the dot up to any @, is in this
+   list (sv_SE.UTF-8, sv_SE.utf8 and sv_SE.iso885915 are all sv_SE). The
+   list also holds the aliases glibc's locale.alias gives these locales.
+   sql/collation_confirmation_template.sql reads collations the same way.
+
+-- Removed: locale files the old side has and the new side does not
+     Each build's locale files are the ones its glibc-locale-source
+     package installs, checked one by one ('What was compared').
+     Between the builds, gone at glibc-2.39-128.el10_2:
+       aa_ER@saaho (renamed to ssy_ER)
+   (1 name(s); full list: /tmp/pgconsXXXXXXXX/audit_builds_00000000/out/910/step2_removed_locales.glibc-2.34-275.el9_8..glibc-2.39-128.el10_2.txt)
+
+-- Measured order: NOT RUN
+     Pass --old-node and --new-node, each machine's file written by
+     scripts/locale_order.py --extract. Without them nothing above
+     asked either machine's glibc how it sorts, and a locale whose files
+     did not change can still sort differently. Nor did anything compare
+     the decimals of money, check which C library PostgreSQL runs on
+     either machine, check that each machine accepts every locale and
+     converts its text, or compare what each machine's character rules
+     (LC_CTYPE) answer.
+
+-- Warnings the clean results above do NOT cover
+!! Signatures NOT checked for glibc-2.34, glibc-2.39 (why is on each one's
+   line under 'Tag provenance', in 'What was compared'). The commit ids
+   printed there are what was read; compare them against a source you trust
+   (sourceware.org/git/glibc.git) if it matters.
+!! Not checked for these builds: the compiler that built the binary packages,
+   and the build's patches to code, such as those to the strcmp that strcoll
+   calls; the SRPM's and the binary packages' GPG signatures (rpm's own
+   digests in each file are checked), and the mirror metadata's (the sha256 it
+   records for each file is checked); the host that built the binary packages
+   is taken to read the spec as the host that built the SRPM did (its
+   architecture, its rpm and redhat-rpm-config macros); the Lua rpm runs while
+   it reads the spec beyond the blocks of the spec, which are pinned: a Lua
+   Source such as patch-git.lua, which changes in every build, is searched
+   only for a fixed list of ways of changing macros, the environment or rpm's
+   table of patches (rpm.define, posix.setenv and the like), and the build is
+   refused when it holds one; a way that search does not list goes unseen;
+   localedata/SUPPORTED and locale/ are in no binary package: they are the
+   SRPM's tarball, checked above against the upstream tag, and its patches.
+!! Not compared on any route: the code that compiles and compares the rules
+   (localedef's and strcoll's, each build's patches to it included). Only step
+   11 sees what it does, when it measures both machines;
+   docs/confirming-on-a-real-system.md says how to confirm the order on them.
+   No route looks either for a function of a user or of an extension that
+   calls glibc's locale functions itself.
+(see docs/limitations.md)
+
