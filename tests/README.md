@@ -33,6 +33,23 @@ reason; `test_pure_functions.py`, `test_parallel_runner.py`,
 `test_provenance.py` that do not need it still run. A skip is never a pass,
 and CI, which clones glibc fresh, fails on any skip.
 
+## Expected consoles
+
+Every `audit.sh` run of the suite that reaches its summary prints, byte for
+byte, the console kept for its test in `consoles/<test id>.<n>.txt` (`n`
+counts the test's runs from 0). Before comparing, `_harness.console_bare`
+makes fixed what differs between runs: the random characters of the suite's
+temporary folder and of each folder a test makes. Every such folder sits under
+one link, `/tmp/pgcons<8 characters>`, so a path has the same length, and a
+line breaks at the same place, on every machine. Every run has git's gpg
+turned off (`_harness.NO_GPG`), so the tags' signatures print the same
+everywhere. When a change to what `audit.sh` prints is meant, write the files
+again and read their diff before committing it:
+
+```sh
+PG_GLIBC_WRITE_CONSOLES=1 python3 tests/run_parallel.py test_wrapper test_build_sources
+```
+
 ## What this suite does NOT cover
 
 "The tests pass" does not mean "the audit is correct".
@@ -65,6 +82,7 @@ and CI, which clones glibc fresh, fails on any skip.
 
 ## Adding a test
 
-Pin behaviour, not wording: read counts and names out of the output. Assert on
+Pin behaviour, not wording: read counts and names out of the output (the
+expected consoles, above, are the one place that pins the wording). Assert on
 wrapped output through `flat()` from `_harness.py`. Before trusting a new test,
 break what it guards and confirm that it fails.
