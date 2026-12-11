@@ -3761,6 +3761,19 @@ class _AuditOnBuilds:
     def summary(self, label):
         return self.run_of(label).split('AUDIT SUMMARY', 1)[1]
 
+    def facts(self, label):
+        """What the run LABEL stored of itself (scripts/run_store.py): the
+        sides, each as typed, each side's class and the order, from the
+        one run.<pair>.sqlite of its folder."""
+        import run_store
+        self.run_of(label)
+        d = os.path.join(self.tmp, 'out', label)
+        [db] = [n for n in os.listdir(d)
+                if n.startswith('run.') and n.endswith('.sqlite')]
+        f = run_store.read(os.path.join(d, db))
+        return (f.old, f.new, f.old_asked, f.new_asked, f.old_class,
+                f.new_class, f.order)
+
     def test_what_a_build_run_does_not_read_is_said_in_one_place(self):
         """The one place is the `!! Not checked for these builds` under
         'What was compared', repeated once under the summary's warnings; no
@@ -3921,6 +3934,9 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
         lat = r['compared']['latest']
         self.assertEqual((lat['state'], lat['asked']),
                          ('reported', ['latest-el8', 'latest-el9']))
+        self.assertEqual(self.facts('latest'),
+                         (B40, B275, 'latest-el8', 'latest-el9', 'build',
+                          'build', 'forward'))
         self.assertEqual(
             [(e['name'], e['build'], e['folder'], e['when'])
              for e in lat['resolved']],
@@ -4164,6 +4180,9 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         lat = r['compared']['latest']
         self.assertEqual([(e['name'], e['build']) for e in lat['resolved']],
                          [('latest-el9', B275)])
+        self.assertEqual(self.facts('tag_build'),
+                         (TAG, B275, TAG, 'latest-el9', 'tag', 'build',
+                          'undetermined'))
         self.assertTrue(out.startswith('%s is %s:' % (
             lat['resolved'][0]['name'], lat['resolved'][0]['build'])),
             out[:300])
@@ -4316,6 +4335,8 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         rem, run, pair = r['step2']['removed'], r['run'], r['pair']
         self.assertEqual((rem['source'], run['new_class'], pair['new']),
                          ('new side is a tag', 'tag', TAG))
+        self.assertEqual(self.facts('build_tag'),
+                         (B40, TAG, None, None, 'build', 'tag', 'forward'))
         self.assertIn({'name': 'C', 'how': 'deleted', 'to': '-'},
                       rem['rows'])
         body = summary_block(out, REMOVED)

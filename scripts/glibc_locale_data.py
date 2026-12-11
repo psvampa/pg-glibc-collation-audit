@@ -833,7 +833,16 @@ def pair_noun(old, new):
     decides what each step reads and which block the summary prints; a
     sentence names the sides by pair_word, which tells a commit from a
     tag."""
-    kinds = (_is_tag(old), _is_tag(new))
+    return class_route('tag' if _is_tag(old) else 'build',
+                       'tag' if _is_tag(new) else 'build')
+
+
+def class_route(old_class, new_class):
+    """pair_noun's rule over each side's class (side_class): a tag or a
+    commit is a ref of the clone, so 'tags' when both are one, 'builds'
+    when both are builds, else 'sides'. report_data draws the route from
+    the classes the run stored (run_store) by it."""
+    kinds = (old_class != 'build', new_class != 'build')
     return 'tags' if all(kinds) else 'sides' if any(kinds) else 'builds'
 
 
@@ -2764,7 +2773,13 @@ def side_class(repo, s):
 def pair_word(repo, old, new):
     """The word a sentence about both sides uses: 'tags' only when both
     are annotated tags, 'builds' when both are builds, else 'sides'."""
-    classes = {side_class(repo, old), side_class(repo, new)}
+    return class_word(side_class(repo, old), side_class(repo, new))
+
+
+def class_word(old_class, new_class):
+    """pair_word's rule over each side's class: report_data draws the
+    pair's word from the classes the run stored (run_store) by it."""
+    classes = {old_class, new_class}
     return ('tags' if classes == {'tag'} else
             'builds' if classes == {'build'} else 'sides')
 
