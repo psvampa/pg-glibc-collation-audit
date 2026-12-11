@@ -42,8 +42,8 @@ import filter_lc_collate_changes as step2
 import glibc_locale_data as g
 import locale_order as lom
 
-from _harness import (GLIBC_CLONE, NO_GPG, Step2Report, console_held,
-                      materialise_tag,
+from _harness import (CONSOLES_DIR, GLIBC_CLONE, NO_GPG, Step2Report,
+                      console_held, materialise_tag, no_key_gpg,
                       step11_kept, swap_alpha_beta, tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
@@ -428,7 +428,7 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         # say step 11 measured anything (test_C_UTF_8_is_flagged...).
         cls.rc, cls.out = run_wrapper(
             OLD, MID, out_dir=cls.out_dir,
-            env_extra={g.STEP11_ENV: '1', **NO_GPG})
+            env_extra={g.STEP11_ENV: '1'})
 
     def test_no_step_11_to_keep(self):
         """Step 11 did not run: _harness.step11_kept fails, never an empty
@@ -827,7 +827,8 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
     @classmethod
     def setUpClass(cls):
         cls.out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-empty-')
-        cls.rc, cls.out = run_wrapper(NEW, NEW, out_dir=cls.out_dir)
+        cls.rc, cls.out = run_wrapper(NEW, NEW, out_dir=cls.out_dir,
+                                      env_extra=no_key_gpg())
 
     SIDES = (NEW, NEW)
 
@@ -864,10 +865,15 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
                          {'state': 'one commit', 'why': None})
 
     def test_tag_provenance_names_the_tag_once(self):
-        """The tag given twice is one tag: one line under 'Tag provenance',
-        whatever gpg answers on this machine (16.173)."""
+        """The tag given twice is one tag: one line under 'Tag provenance'
+        (16.173). The run's gpg finds no key for it (no_key_gpg), the
+        answer of GitHub's runner, which every other run of the suite turns
+        off: so the no-key route goes through audit.sh on every machine."""
         tags = run_report(self.out_dir)['compared']['tags']
         self.assertEqual([e['ref'] for e in tags], [NEW])
+        self.assertEqual(tags[0]['status'], 'no-key')
+        self.assertIn('signed with key DC2B16215ED5412A, which is not in your '
+                      'keyring', tags[0]['detail'])
         lines = re.findall(r'(?m)^  (?:OK|INVALID|UNCHECKED|UNSIGNED) +'
                            + re.escape(tags[0]['ref']) + ' = ',
                            compared_text(self.out))
@@ -1392,8 +1398,7 @@ class WrapperTagsRemoveALocale(_PrintedHeldRefuses, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-tagsgone-')
-        cls.rc, cls.out = run_wrapper(MID, NEW, out_dir=cls.out_dir,
-                                      env_extra=NO_GPG)
+        cls.rc, cls.out = run_wrapper(MID, NEW, out_dir=cls.out_dir)
 
     @classmethod
     def tearDownClass(cls):
@@ -1443,7 +1448,7 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         cls.rc, cls.out = run_wrapper(
             old, new, '--old-node', f'tests/locale_order/{old_file}',
             '--new-node', f'tests/locale_order/{new_file}',
-            out_dir=cls.out_dir, env_extra=NO_GPG)
+            out_dir=cls.out_dir)
 
     @classmethod
     def tearDownClass(cls):
@@ -3287,6 +3292,34 @@ class WrapperRunFromInsideAnotherClone(unittest.TestCase):
     def test_writes_nothing_in_the_clone_it_stands_in(self):
         self.assertEqual(self.refs_after, self.refs_before)
         self.assertFalse(self.fetched)
+
+
+class ExpectedConsolesNameTestsThatExist(unittest.TestCase):
+    """Each console kept in tests/consoles names a test that exists, and a
+    test's files are numbered from 0 with none missing: a test renamed or
+    deleted would leave its consoles kept and read by no run, which the
+    cleanup of console_held, added only by a test that runs, cannot see."""
+
+    def test_each_kept_console_names_a_test(self):
+        import importlib
+        names = sorted(os.listdir(CONSOLES_DIR))
+        self.assertTrue(names)
+        runs = {}
+        for name in names:
+            m = re.fullmatch(r'(test_\w+)\.(\w+)\.(\w+)\.(\d+)\.txt', name)
+            self.assertIsNotNone(m, name)
+            cls = getattr(importlib.import_module(m[1]), m[2], None)
+            self.assertTrue(isinstance(cls, type)
+                            and issubclass(cls, unittest.TestCase), name)
+            if m[3] == 'setUpClass':
+                self.assertIsNot(cls.setUpClass.__func__,
+                                 unittest.TestCase.setUpClass.__func__, name)
+            else:
+                self.assertTrue(m[3].startswith('test')
+                                and callable(getattr(cls, m[3], None)), name)
+            runs.setdefault(name.rsplit('.', 2)[0], []).append(int(m[4]))
+        for tid, ns in runs.items():
+            self.assertEqual(sorted(ns), list(range(len(ns))), tid)
 
 
 if __name__ == '__main__':

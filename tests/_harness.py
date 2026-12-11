@@ -1,12 +1,13 @@
 """Shared setup for the test suite: import paths, the glibc clone, subprocesses.
 
-Nothing here asserts anything. It exists so that a test that needs the real
+It exists so that a test that needs the real
 glibc clone SKIPS with a reason instead of failing, and so that running the
 suite never writes into the shared /tmp output directory the scripts default to.
 """
 import atexit
 import collections
 import functools
+import glob
 import gzip
 import io
 import json
@@ -761,10 +762,29 @@ def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
 # written in. Without it the tag provenance lines depend on the machine: one
 # without gpg prints no-gpg, GitHub's runner has gpg without the glibc
 # maintainers' keys (no-key), and one with the keys prints no `!!` about the
-# signatures (its lines say OK). Every audit.sh run of the suite has it, so
-# that its console can be held to an expected one (console_held).
+# signatures (its lines say OK). Every audit.sh run of the suite that
+# reaches its summary has it or no_key_gpg(), so that its console can be held
+# to an expected one (console_held).
 NO_GPG = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'gpg.program',
           'GIT_CONFIG_VALUE_0': 'gpg-absent-for-the-tests'}
+
+
+def no_key_gpg():
+    """git's gpg.program set to a gpg that answers every signature as a
+    gpg without the glibc maintainers' keys does (GitHub's runner): ERRSIG
+    and NO_PUBKEY for glibc-2.39's signing subkey, exit 2. The route
+    verify_tag reads as no-key, the same on every machine."""
+    d = tempfile.mkdtemp(prefix='pg-glibc-no-key-gpg-')
+    path = os.path.join(d, 'gpg')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('#!/bin/sh\n'
+                'cat >/dev/null\n'
+                'echo "[GNUPG:] NEWSIG"\n'
+                'echo "[GNUPG:] ERRSIG DC2B16215ED5412A 1 8 00 1706745600 9 -"\n'
+                'echo "[GNUPG:] NO_PUBKEY DC2B16215ED5412A"\n'
+                'exit 2\n')
+    os.chmod(path, 0o755)
+    return dict(NO_GPG, GIT_CONFIG_VALUE_0=path)
 
 # Each audit.sh run of the suite that reaches its summary prints, byte for
 # byte, the console kept in tests/consoles/<test id>.<n>.txt, n counting the
@@ -843,28 +863,33 @@ def console_bare(out, out_dir):
 
 def console_held(out, out_dir):
     """A run that reached its summary printed the console kept for its
-    test and its place among the test's runs (CONSOLES_DIR), once its
-    folders are replaced (console_bare). A missing file fails; when the
-    test ends, a kept file past its last run fails too. Under
-    PG_GLIBC_WRITE_CONSOLES=1 the file is written instead."""
+    test and its place among the test's runs that reached it
+    (CONSOLES_DIR), once its folders are replaced (console_bare); a
+    missing file fails. Whether the run reached its summary is not taken
+    on the run's word alone: at the test's first audit.sh run, whatever it
+    printed, a cleanup is added that fails when the test ends unless it
+    compared as many consoles as are kept for it, so a run that no longer
+    prints its summary banner leaves a kept file unread, and fails.
+    Under PG_GLIBC_WRITE_CONSOLES=1 the file is written instead."""
+    tid, owner = _console_test()
+    writing = os.environ.get(WRITE_CONSOLES) == '1'
+    if tid not in _CONSOLE_RUNS:
+        _CONSOLE_RUNS[tid] = 0
+
+        def all_read():
+            kept = glob.glob(os.path.join(CONSOLES_DIR,
+                                          glob.escape(tid) + '.*.txt'))
+            if len(kept) != _CONSOLE_RUNS[tid] and not writing:
+                raise AssertionError(f'{tid}: {len(kept)} kept console(s), '
+                                     f'{_CONSOLE_RUNS[tid]} compared')
+        if isinstance(owner, type):
+            owner.addClassCleanup(all_read)
+        else:
+            owner.addCleanup(all_read)
     if not re.search(r'^== AUDIT SUMMARY  ', out, re.M):
         return
-    tid, owner = _console_test()
-    n = _CONSOLE_RUNS.get(tid, 0)
+    n = _CONSOLE_RUNS[tid]
     _CONSOLE_RUNS[tid] = n + 1
-    writing = os.environ.get(WRITE_CONSOLES) == '1'
-    if n == 0:
-        def no_more():
-            extra = os.path.join(CONSOLES_DIR,
-                                 f'{tid}.{_CONSOLE_RUNS[tid]}.txt')
-            if os.path.exists(extra) and not writing:
-                raise AssertionError(f'{tid} ran audit.sh to its summary '
-                                     f'{_CONSOLE_RUNS[tid]} time(s), and '
-                                     f'{extra} is kept too')
-        if isinstance(owner, type):
-            owner.addClassCleanup(no_more)
-        else:
-            owner.addCleanup(no_more)
     path = os.path.join(CONSOLES_DIR, f'{tid}.{n}.txt')
     got = console_bare(out, out_dir)
     if writing:
