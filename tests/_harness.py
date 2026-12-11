@@ -787,8 +787,9 @@ def no_key_gpg():
     return dict(NO_GPG, GIT_CONFIG_VALUE_0=path)
 
 # Each audit.sh run of the suite that reaches its summary prints, byte for
-# byte, the console kept in tests/consoles/<test id>.<n>.txt, n counting the
-# test's runs from 0 (console_held). PG_GLIBC_WRITE_CONSOLES=1 writes those
+# byte, the console kept in tests/consoles/<test id>.<n>.txt, n counting,
+# from 0, the test's runs that reach their summary (console_held).
+# PG_GLIBC_WRITE_CONSOLES=1 writes those
 # files instead.
 CONSOLES_DIR = os.path.join(TESTS_DIR, 'consoles')
 WRITE_CONSOLES = 'PG_GLIBC_WRITE_CONSOLES'

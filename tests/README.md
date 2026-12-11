@@ -37,15 +37,16 @@ and CI, which clones glibc fresh, fails on any skip.
 
 Every `audit.sh` run of the suite that reaches its summary prints, byte for
 byte, the console kept for its test in `consoles/<test id>.<n>.txt` (`n`
-counts the test's runs from 0). Before comparing, `_harness.console_bare`
+counts, from 0, the test's runs that reach their summary). Before comparing, `_harness.console_bare`
 makes fixed what differs between runs: the random characters of the suite's
 temporary folder and of each folder a test makes. Every such folder sits under
 one link, `/tmp/pgcons<8 characters>`, so a path has the same length, and a
 line breaks at the same place, on every machine. Every run has git's gpg
 turned off (`_harness.NO_GPG`), or a gpg that finds no key
 (`_harness.no_key_gpg`), so the tags' signatures print the same everywhere.
-When a test ends, it must have compared as many consoles as are kept for it,
-and every kept file must name a test that exists. When a change to what `audit.sh` prints is meant, write the files
+A test that runs `audit.sh` must, when it ends, have compared as many
+consoles as are kept for it, and every kept file must name a test that
+exists. When a change to what `audit.sh` prints is meant, write the files
 again and read their diff before committing it:
 
 ```sh

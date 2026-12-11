@@ -867,8 +867,8 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
     def test_tag_provenance_names_the_tag_once(self):
         """The tag given twice is one tag: one line under 'Tag provenance'
         (16.173). The run's gpg finds no key for it (no_key_gpg), the
-        answer of GitHub's runner, which every other run of the suite turns
-        off: so the no-key route goes through audit.sh on every machine."""
+        answer of GitHub's runner, which every other run of the suite that
+        reaches its summary turns off: so the no-key route goes through audit.sh on every machine."""
         tags = run_report(self.out_dir)['compared']['tags']
         self.assertEqual([e['ref'] for e in tags], [NEW])
         self.assertEqual(tags[0]['status'], 'no-key')
@@ -3302,7 +3302,10 @@ class ExpectedConsolesNameTestsThatExist(unittest.TestCase):
 
     def test_each_kept_console_names_a_test(self):
         import importlib
-        names = sorted(os.listdir(CONSOLES_DIR))
+        # The files console_held counts; another (Finder's .DS_Store) is
+        # none of the suite's.
+        names = sorted(n for n in os.listdir(CONSOLES_DIR)
+                       if n.endswith('.txt'))
         self.assertTrue(names)
         runs = {}
         for name in names:
