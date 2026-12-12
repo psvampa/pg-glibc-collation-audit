@@ -659,7 +659,8 @@ def pair_of(old, new):
 
 def run_db(a):
     """The run's facts A gives (args()), written through run_store as
-    audit.sh writes them into A's folder; the path of the database. What
+    audit.sh and the sides write them into A's folder; the path of the
+    database. What
     the database does not store (the route, the pair's word, the side that
     is a tag, whether step 11 ran, the pair's name) report_data draws from
     what it does, and it must be what A asked for: a test that asks for
@@ -10080,10 +10081,11 @@ class EarlyWarningsHeld(unittest.TestCase):
 
 
 class TheRunsFacts(unittest.TestCase):
-    """scripts/run_store.py: what only audit.sh knows of the run, which
-    report_data reads (run_args); each build's commit, which the sides
-    record and the steps read back, and the folder of each machine's
-    file drawn from the run (glibc_locale_data). Each value outside its
+    """scripts/run_store.py: what only audit.sh knows of the run and the
+    order check's words, which the sides write and report_data reads
+    (run_args); each build's commit, which the sides record and the
+    steps read back, and the folder of each machine's file drawn from
+    the run (glibc_locale_data). Each value outside its
     set, one machine's file or one typed side without the other, an
     empty value, a second write of the order words: refused by the
     writer, and by the table's own checks for a row written past it. A
@@ -10372,6 +10374,35 @@ class TheRunsFacts(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
         self.assertIn("cannot record the builds' commits", err.getvalue())
         self.assertIn('the run was never created', err.getvalue())
+
+    def test_the_sides_die_when_they_cannot_record_the_order_words(self):
+        """glibc_locale_data.write_order_words: a run's database it cannot
+        write the order check's words into (never created, or its words
+        written already) stops the sides, naming why; never a run whose
+        words audit.sh finds unwritten later, nor one written twice."""
+        import glibc_locale_data as g
+        sides = (SimpleNamespace(kind='build', build=B8, ref='a' * 40),
+                 SimpleNamespace(kind='build', build=B9, ref='b' * 40))
+        for what, made, said in (('never created', False,
+                                  'the run was never created'),
+                                 ('written already', True,
+                                  'still to be written')):
+            with self.subTest(what):
+                if made:
+                    self.made()
+                err = io.StringIO()
+                with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}), \
+                        contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit) as cm:
+                    g.write_order_words(None, sides, 'same', 'commit')
+                self.assertEqual(cm.exception.code, 2)
+                self.assertIn("cannot record the order check's words",
+                              err.getvalue())
+                self.assertIn(said, err.getvalue())
+                if made:
+                    self.assertEqual(rs.read(self.db).order, 'forward')
+                else:
+                    self.assertEqual(os.listdir(self.d), [])
 
     def test_a_step_dies_when_the_builds_cannot_be_read(self):
         """glibc_locale_data._recorded_commit: a run's database whose table

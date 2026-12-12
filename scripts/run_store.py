@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The run's facts, run.<pair>.sqlite in the output folder: what audit.sh
-alone knows of the run, written by audit.sh as it learns it, and the
-commit made for each build, written by the sides
-(glibc_locale_data.compared_sides); read by the sides, the steps after
-them and report_data.py, which draws everything else from them. This file
-holds the schema and the only code that writes or reads it.
+alone knows of the run, written by audit.sh when it creates the run, and
+the commit made for each build and the order check's words, written by
+the sides (glibc_locale_data.compared_sides); read by the sides, audit.sh
+(the order check's words), the steps after them and report_data.py,
+which draws everything else from them. This file holds the schema and the
+only code that writes or reads it.
 
 Two tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
@@ -16,10 +17,10 @@ Two tables. `run`, one row:
   old_asked,         each side as typed, only when one was latest-elN;
   new_asked          both or neither
   ord, nothing_compared, old_class, new_class
-                     the order check's first four words (audit.sh reads and
-                     checks them first); NULL until the second write, so
-                     that a run cut before them is told apart from one that
-                     got there
+                     the order check's first four words, written by the
+                     sides last (glibc_locale_data.write_order_words); NULL
+                     until then, so that a run cut before them is told apart
+                     from one that got there
 
 `build`, a row for each build the run reads (a side named as `rpm -q
 glibc` names it, without the architecture), written once the sides are
@@ -41,8 +42,6 @@ during the run, read_run): never a default.
 usage: run_store.py create --db=PATH --old=OLD --new=NEW --out-dir=DIR
                            [--old-node=FILE --new-node=FILE]
                            [--old-asked=SIDE --new-asked=SIDE]
-       run_store.py order --db=PATH --order=ORDER --nothing=NOTHING
-                          --old-class=CLASS --new-class=CLASS
 """
 import argparse
 import collections
@@ -117,7 +116,7 @@ class StoreError(Exception):
 
 def _connect(path, mode):
     """The database at PATH, opened read-only ('ro'), read-write ('rw'),
-    or created ('rwc'): never created by a reader or by the second write,
+    or created ('rwc'): never created by a reader or by a later write,
     which would read an empty file as a run that wrote nothing. The
     address names no host ('file://' and the path): a path that starts
     with two slashes is then a path, never a host SQLite refuses."""
@@ -269,8 +268,8 @@ def read(path):
 
 def read_run(path):
     """The run PATH holds while it runs: as read(), but the order words
-    may still be all NULL (the sides and the order check run before they
-    are written)."""
+    may still be all NULL (the sides read the run before they write
+    them)."""
     return _read(path, during=True)
 
 
@@ -331,12 +330,6 @@ def main(argv=None):
     cr.add_argument('--new-node')
     cr.add_argument('--old-asked')
     cr.add_argument('--new-asked')
-    od = sub.add_parser('order')
-    od.add_argument('--db', required=True)
-    od.add_argument('--order', required=True)
-    od.add_argument('--nothing', required=True)
-    od.add_argument('--old-class', required=True)
-    od.add_argument('--new-class', required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == 'create':
@@ -350,10 +343,8 @@ def main(argv=None):
                    None if nodes[0] is None else
                    tuple(os.fsencode(n) for n in nodes),
                    None if asked[0] is None else asked)
-        elif a.cmd == 'order':
-            write_order(a.db, a.order, a.nothing, a.old_class, a.new_class)
         else:
-            ap.error('create or order')
+            ap.error('create')
     except StoreError as e:
         print(f'error: run_store: {e}', file=sys.stderr)
         return 2

@@ -33,13 +33,14 @@ beside the `!!` of its warnings file.
 load() is the strict reader: a key missing or added, or a state outside
 its list, is an error, never a default.
 
-What only audit.sh knows of the run (the sides, each one's class, the
-order check's words, the machines' files, the output folder, the sides as
-typed for latest-elN) is read from run.<pair>.sqlite through run_store,
-and the rest is drawn from it (run_args): the route and the pair's word
-by pair_noun's and pair_word's rules over the classes, the side that is a
-tag on the sides route, whether step 11 ran (audit.sh runs it exactly
-when the machines' files are given), the pair's name.
+The run's facts (the sides, the machines' files, the output folder and
+the sides as typed for latest-elN, which audit.sh writes; the order
+check's words and each side's class, which the sides write) are read
+from run.<pair>.sqlite through run_store, and the rest is drawn from
+them (run_args): the route and the pair's word by pair_noun's and
+pair_word's rules over the classes, the side that is a tag on the sides
+route, whether step 11 ran (audit.sh runs it exactly when the machines'
+files are given), the pair's name.
 
 usage: report_data.py --db OUT_DIR/run.<pair>.sqlite
 """
