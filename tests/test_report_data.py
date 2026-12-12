@@ -6739,9 +6739,6 @@ class WhatWasComparedRead(_Folder):
             m['measurement_sha256'] = hashlib.sha256(data).hexdigest()
         if sha_old:
             run['compared']['machines'][0]['measurement_sha256'] = sha_old
-        write(self.d, f'build_sides.{PAIR}.txt', ''.join(
-            f"{m['build']}\t{m['commit']}{'0' * 28}\n"
-            for m in run['compared']['machines']))
         record = {k: run['compared'][k] for k in
                   ('tags', 'machines', 'builds', 'collation_version')}
         write(self.d, f'step1_compared.{PAIR}.json',
@@ -6764,28 +6761,12 @@ class WhatWasComparedRead(_Folder):
         with self.assertRaisesRegex(rd.ReportError, 'measurement'):
             self.section()
 
-    def test_a_commit_that_is_not_the_one_recorded(self):
-        """Each machine's commit is the one the sides recorded for its
-        build (build_sides.<pair>.txt); a build they recorded none for,
-        or a file of another shape, refused."""
-        for text in (f'{B8}\t{"9" * 40}\n{B9}\t{"b" * 40}\n',
-                     f'{B9}\t{"b" * 40}\n',
-                     f'{B8} {"a" * 40}\n{B9}\t{"b" * 40}\n'):
-            with self.subTest(text=text):
-                self.files()
-                write(self.d, f'build_sides.{PAIR}.txt', text)
-                with self.assertRaisesRegex(rd.ReportError, 'commit|a line'):
-                    self.section()
-
     def builds(self, latest=True):
         """A run of two builds rebuilt from their packages, as its files
         give it, latest-elN on its new side."""
         step2_files(self.d)
         run = builds_run(latest=(R8, 'latest-el9') if latest else None)
         run['compared']['note']['why'] = 'no --old-node and --new-node'
-        es = run['compared']['builds']['entries']
-        write(self.d, f'build_sides.{PAIR}.txt', ''.join(
-            f"{e['build']}\t{e['commit']}{'0' * 28}\n" for e in es))
         record = {k: run['compared'][k] for k in
                   ('tags', 'machines', 'builds', 'collation_version')}
         write(self.d, f'step1_compared.{PAIR}.json',
@@ -6810,14 +6791,6 @@ class WhatWasComparedRead(_Folder):
                          'not reported')
         run = self.builds(latest=False)
         self.assertEqual(self.builds_section(None), run['compared'])
-        for text, message in (
-                (f'{R8}\t{"9" * 40}\n{R9}\t{"b" * 40}\n', 'a build'),
-                (f'{R9}\t{"b" * 40}\n', 'a build')):
-            with self.subTest(text=text):
-                self.builds()
-                write(self.d, f'build_sides.{PAIR}.txt', text)
-                with self.assertRaisesRegex(rd.ReportError, message):
-                    self.builds_section()
         good = json.dumps({'step': 'latest', 'resolved': []})
         for text, message in (
                 ('{"step": 0, "resolved": []}\n', 'not what latest writes'),
@@ -10108,15 +10081,18 @@ class EarlyWarningsHeld(unittest.TestCase):
 
 class TheRunsFacts(unittest.TestCase):
     """scripts/run_store.py: what only audit.sh knows of the run, which
-    report_data reads (run_args). Each value outside its set, one machine's
-    file or one typed side without the other, an empty value, a second
-    write of the order words: refused by the writer, and by the table's
-    own checks for a row written past it. A file missing, not a database,
-    without the table or with other columns, with no row or two, a NULL
-    where a value is required, a value outside its set, the order words
-    not written yet: refused by the reader, never read as a run. And
-    report_data writes no report from a database it refuses, nor from one
-    that is not the file of the folder and pair it names."""
+    report_data reads (run_args); each build's commit, which the sides
+    record and the steps read back, and the folder of each machine's
+    file drawn from the run (glibc_locale_data). Each value outside its
+    set, one machine's file or one typed side without the other, an
+    empty value, a second write of the order words: refused by the
+    writer, and by the table's own checks for a row written past it. A
+    file missing, not a database, without its table or with other
+    columns, with no row or two, a NULL where a value is required, a
+    value outside its set, the order words not written yet: refused by
+    the reader, never read as a run. And report_data writes no report
+    from a database it refuses, nor from one that is not the file of the
+    folder and pair it names."""
 
     SIDES = ('glibc-2.28', 'glibc-2.34')
 
@@ -10250,6 +10226,213 @@ class TheRunsFacts(unittest.TestCase):
         with self.assertRaisesRegex(rs.StoreError, 'still to be written'):
             rs.write_order(self.db, 'same', 'commit', 'tag', 'tag')
         self.assertEqual(rs.read(self.db).order, 'forward')
+
+    def test_the_builds_written_and_read_back(self):
+        """Each build's commit, once a build: one given twice is one row;
+        read back as written, during the run (the order words not written
+        yet) as after it."""
+        self.made(order=False)
+        c40, c64 = 'a' * 40, 'b' * 64
+        rs.write_builds(self.db, [(B8, c40), (B9, c64), (B8, c40)])
+        self.assertEqual(rs.builds(self.db), {B8: c40, B9: c64})
+        self.assertEqual(rs.read_run(self.db).order, None)
+        rs.write_order(self.db, 'forward', 'none', 'build', 'build')
+        self.assertEqual(rs.builds(self.db), {B8: c40, B9: c64})
+        self.assertEqual(rs.read_run(self.db), rs.read(self.db))
+
+    def test_the_builds_refused(self):
+        """A build that is not a name, a commit that is not 40 or 64
+        lowercase hex, one build with two commits, a run never created:
+        refused by the writer, which writes no row of them; and a row
+        past the writer refused by the table."""
+        import sqlite3
+        self.made()
+        for what, builds, message in (
+                ('an empty build', [('', 'a' * 40)], 'not a name'),
+                ('a short commit', [(B8, 'a' * 12)], 'not a commit'),
+                ('an upper-case commit', [(B8, 'A' * 40)], 'not a commit'),
+                ('not hex', [(B8, 'g' * 40)], 'not a commit'),
+                ('no commit', [(B8, None)], 'not a commit'),
+                ('one build, two commits', [(B8, 'a' * 40), (B8, 'b' * 40)],
+                 'cannot write the builds')):
+            with self.subTest(what):
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    rs.write_builds(self.db, builds)
+                self.assertEqual(rs.builds(self.db), {})
+        with self.assertRaisesRegex(rs.StoreError, 'never created'):
+            rs.write_builds(os.path.join(self.d, 'none.sqlite'),
+                            [(B8, 'a' * 40)])
+        for what, sql in (
+                ('an empty build', "INSERT INTO build VALUES ('', '%s')"
+                 % ('a' * 40)),
+                ('a short commit', "INSERT INTO build VALUES ('b', 'abc')"),
+                ('not hex', "INSERT INTO build VALUES ('b', '%s')"
+                 % ('g' * 40)),
+                ('a build as bytes', "INSERT INTO build VALUES (x'62', '%s')"
+                 % ('a' * 40)),
+                ('a commit as bytes', "INSERT INTO build VALUES ('b', x'%s')"
+                 % ('61' * 40)),
+                ('no commit', "INSERT INTO build (name) VALUES ('b')")):
+            with self.subTest(what):
+                c = sqlite3.connect(self.db)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql)
+                finally:
+                    c.close()
+
+    def test_the_builds_reader_refuses(self):
+        """No database, no table build or other columns, a commit that is
+        not one: refused, never read as a run with no builds."""
+        import sqlite3
+        with self.assertRaisesRegex(rs.StoreError, 'is not there'):
+            rs.builds(self.db)
+        for what, sql, message in (
+                ('no table', 'DROP TABLE build', 'columns'),
+                ('other columns', 'ALTER TABLE build ADD COLUMN x',
+                 'columns')):
+            with self.subTest(what):
+                for n in os.listdir(self.d):
+                    os.remove(os.path.join(self.d, n))
+                self.made()
+                c = sqlite3.connect(self.db)
+                try:
+                    c.execute(sql)
+                    c.commit()
+                finally:
+                    c.close()
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    rs.builds(self.db)
+        for n in os.listdir(self.d):
+            os.remove(os.path.join(self.d, n))
+        self.made()
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute('DROP TABLE build')
+            c.execute('CREATE TABLE build (name, commit_id)')
+            c.execute("INSERT INTO build VALUES ('b', 'abc')")
+            c.commit()
+        finally:
+            c.close()
+        with self.assertRaisesRegex(rs.StoreError, 'not a commit'):
+            rs.builds(self.db)
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute('DELETE FROM build')
+            c.execute("INSERT INTO build VALUES ('b', '%s')" % ('a' * 40))
+            c.execute("INSERT INTO build VALUES ('b', '%s')" % ('b' * 40))
+            c.commit()
+        finally:
+            c.close()
+        with self.assertRaisesRegex(rs.StoreError, 'the build b twice'):
+            rs.builds(self.db)
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute('DELETE FROM build')
+            c.execute("INSERT INTO build VALUES ('', '%s')" % ('a' * 40))
+            c.commit()
+        finally:
+            c.close()
+        with self.assertRaisesRegex(rs.StoreError, 'not a name'):
+            rs.builds(self.db)
+
+    def test_read_during_the_run(self):
+        """read_run reads a run whose order words are not written yet, and
+        refuses every other fault read() refuses: some words written and
+        not others, a word outside its set."""
+        self.made(order=False)
+        self.assertEqual(rs.read_run(self.db).order, None)
+        for what, row, message in (
+                ('a word NULL', self.good(new_class=None), 'new class None'),
+                ('the order NULL alone', self.good(ord=None), 'order None'),
+                ('an order outside', self.good(ord='backward'),
+                 'is none of'),
+                ('a side NULL', self.good(old=None, ord=None,
+                                          nothing_compared=None,
+                                          old_class=None, new_class=None),
+                 'not a name')):
+            with self.subTest(what):
+                for n in os.listdir(self.d):
+                    os.remove(os.path.join(self.d, n))
+                self.bare([row])
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    rs.read_run(self.db)
+
+    def test_the_sides_die_when_they_cannot_record(self):
+        """glibc_locale_data.write_recorded: a run's database it cannot
+        write the builds into stops the sides, naming why; never a run
+        whose steps find no commit later."""
+        import glibc_locale_data as g
+        sd = SimpleNamespace(build=B8, ref='a' * 40)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}), \
+                contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            g.write_recorded([sd])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("cannot record the builds' commits", err.getvalue())
+        self.assertIn('the run was never created', err.getvalue())
+
+    def test_a_step_dies_when_the_builds_cannot_be_read(self):
+        """glibc_locale_data._recorded_commit: a run's database whose table
+        build cannot be read stops the step, naming the build and why;
+        never read as a run that recorded none."""
+        import sqlite3
+        import glibc_locale_data as g
+        self.made()
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute('DROP TABLE build')
+            c.commit()
+        finally:
+            c.close()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}), \
+                contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            g._recorded_commit(self.d, B8, 'm', 'x')
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn(f"cannot read the build {B8}: the run's database",
+                      err.getvalue())
+        self.assertIn('cannot be read', err.getvalue())
+
+    def test_the_machines_folders_drawn_from_the_run(self):
+        """glibc_locale_data.machine_folders: the folder audit.sh lays each
+        machine's file out in, <out_dir>/node_file.<pair>.<side>, for a
+        side that is `name` and a build; the old side's first when both
+        are; none without the machines' files, when both sides are read
+        as their tags (a file that fell back), or for another build; a
+        database that cannot be read dies."""
+        import glibc_locale_data as g
+        cases = (
+            ((B8, B9), True, B8, ['old']),
+            ((B8, B9), True, B9, ['new']),
+            ((B8, B8), True, B8, ['old', 'new']),
+            ((B8, B9), True, 'glibc-2.39-1.el10', []),
+            ((B8, B9), False, B8, []),
+            (('glibc-2.28', 'glibc-2.34'), True, B8, []))
+        for sides, machines, name, want in cases:
+            with self.subTest(sides=sides, machines=machines, name=name):
+                for n in os.listdir(self.d):
+                    os.remove(os.path.join(self.d, n))
+                rs.create(self.db, *sides, os.fsencode(self.d),
+                          (b'/a', b'/b') if machines else None)
+                pair = g.pair_slug(*sides)
+                with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}):
+                    self.assertEqual(g.machine_folders(name), [
+                        f'{self.d}/node_file.{pair}.{s}' for s in want])
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(g.RUN_DB_ENV, None)
+            self.assertEqual(g.machine_folders(B8), [])
+        os.remove(self.db)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}), \
+                contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            g.machine_folders(B8)
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn(f"cannot read the build {B8}: the run's database",
+                      err.getvalue())
 
     def test_the_tables_checks(self):
         """A row the writer did not check is refused by the table."""

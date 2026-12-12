@@ -3064,49 +3064,53 @@ class ABuildIsASide(unittest.TestCase):
                          tag)
         self.assertEqual((s.kind, s.prov['tag']), ('build', TAG))
 
-    def recorded(self, lines):
-        """PG_GLIBC_AUDIT_SIDES set to a file holding `lines`, as audit.sh
-        sets it for its steps; None leaves the file out."""
-        # A file of its own each time: subtests share self.dir.
-        path = tempfile.mktemp(prefix='build_sides_', dir=self.dir)
-        if lines is not None:
-            with open(path, 'w') as fh:
-                fh.write(''.join(ln + '\n' for ln in lines))
-        return mock.patch.dict(os.environ, {self.g.SIDES_ENV: path})
+    def recorded(self, builds):
+        """PG_GLIBC_AUDIT_RUN_DB set to a run's database holding `builds`
+        ((build, commit) pairs), as audit.sh sets it for its steps; None
+        leaves the database out."""
+        import run_store
+        # A folder of its own each time: subtests share self.dir.
+        d = tempfile.mkdtemp(prefix='run_db_', dir=self.dir)
+        path = os.path.join(d, 'run.sqlite')
+        if builds is not None:
+            run_store.create(path, TAG, B275, os.fsencode(d))
+            run_store.write_builds(path, builds)
+        return mock.patch.dict(os.environ, {self.g.RUN_DB_ENV: path})
 
     def test_a_step_takes_the_commit_the_sides_recorded(self):
         """Under audit.sh a step after the sides reads the build's commit
-        from the file the sides wrote and does not make it again: with build_commit
-        made to fail, the side still reads, at that commit."""
+        from the run's database, where the sides wrote it, and does not
+        make it again: with build_commit made to fail, the side still
+        reads, at that commit."""
         with self.fake_fetch():
             made = self.g.side(self.repo, named=B275, make=True)
-        with self.fake_fetch(), self.recorded([B275 + '\t' + made.ref]), \
+        with self.fake_fetch(), self.recorded([(B275, made.ref)]), \
                 mock.patch.object(bs, 'build_commit',
                                   side_effect=AssertionError('made again')):
             s = self.g.side(self.repo, B275)
         self.assertEqual((s.kind, s.ref), ('build', made.ref))
-        # The sides always make it, the file there or not.
-        with self.fake_fetch(), self.recorded(None), \
+        # The sides always make it, whether the database records it or not.
+        with self.fake_fetch(), self.recorded([]), \
                 mock.patch.object(bs, 'build_commit',
                                   wraps=bs.build_commit) as bc:
             self.g.side(self.repo, B275, make=True)
         self.assertEqual(bc.call_count, 1)
 
     def test_a_recorded_commit_is_checked(self):
-        """What the file names is a commit this tool made for this build,
-        or the step dies naming the file: another build's commit (its
-        message), a tag's (its committer), no line for the build, no
-        file."""
+        """What the run's database names is a commit this tool made for
+        this build, or the step dies: another build's commit (its
+        message), a tag's (its committer), no row for the build, no
+        database."""
         with self.fake_fetch():
             other = self.g.side(self.repo, named=B283, make=True).ref
         tag = _git_out(self.repo, 'rev-parse', TAG + '^{commit}')
         for lines, said in (
-                ([B275 + '\t' + other], 'a commit this tool made for '
-                                         'another build or another SRPM'),
-                ([B275 + '\t' + tag], 'which this tool did not make for '
-                                       'a build'),
-                ([B283 + '\t' + other], 'names it 0 time(s)'),
-                (None, 'and it cannot be read')):
+                ([(B275, other)], 'a commit this tool made for '
+                                   'another build or another SRPM'),
+                ([(B275, tag)], 'which this tool did not make for '
+                                'a build'),
+                ([(B283, other)], 'does not name it'),
+                (None, 'cannot be read')):
             with self.subTest(said=said):
                 err = io.StringIO()
                 with self.fake_fetch(), self.recorded(lines), \
@@ -3119,14 +3123,16 @@ class ABuildIsASide(unittest.TestCase):
                 self.assertIn(said, flat(err.getvalue()))
 
     def test_the_sides_record_each_build_once(self):
-        """One build given as both sides is one line, which the steps after
+        """One build given as both sides is one row, which the steps after
         the sides then find once."""
+        import run_store
         with self.fake_fetch():
             s = self.g.side(self.repo, named=B275, make=True)
         with self.recorded([]):
             self.g.write_recorded([s, s])
-            with open(os.environ[self.g.SIDES_ENV]) as fh:
-                self.assertEqual(fh.read(), '%s\t%s\n' % (B275, s.ref))
+            self.assertEqual(
+                run_store.builds(os.environ[self.g.RUN_DB_ENV]),
+                {B275: s.ref})
 
 
 _HEX40 = re.compile(r'\b[0-9a-f]{40}\b')
@@ -3722,7 +3728,7 @@ class _AuditOnBuilds:
         env = dict(os.environ, PG_GLIBC_BUILD_SOURCES_CACHE=cls.cache,
                    PG_GLIBC_BUILD_MIRROR=cls.mirror,
                    PG_GLIBC_READER_CACHE=suite_reader_cache(), **NO_GPG)
-        env.pop('PG_GLIBC_AUDIT_SIDES', None)
+        env.pop('PG_GLIBC_AUDIT_RUN_DB', None)
         cls.out = {}
         for label, pair in cls.RUNS.items():
             out = os.path.join(cls.tmp, 'out', label)
@@ -4749,7 +4755,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
                    PG_GLIBC_BUILD_SOURCES_CACHE=os.path.join(cls.tmp, 'none'),
                    PG_GLIBC_BUILD_MIRROR='file:///nowhere/',
                    PG_GLIBC_READER_CACHE=suite_reader_cache(), **NO_GPG)
-        env.pop('PG_GLIBC_AUDIT_SIDES', None)
+        env.pop('PG_GLIBC_AUDIT_RUN_DB', None)
         p = subprocess.run(['bash', os.path.join(cls.tmp, 'audit', 'audit.sh'),
                             *cls.RUNS['read']], cwd=cls.tmp,
                            capture_output=True, env=env)
