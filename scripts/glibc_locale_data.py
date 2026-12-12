@@ -27,10 +27,10 @@ order and pair-slug, and provenance and corpus are kept for a hand run:
       glibc-2.34-283.el9_8, fetched and made a commit of the clone
       (build_sources), or, under audit.sh given each machine's file, made
       a commit from that file with nothing fetched (machine_side, through
-      MACHINES_ENV); checks the order and the floor and prints the
+      machine_folders); checks the order and the floor and prints the
       provenance and where PostgreSQL warns about a collation's version
       between the sides; under audit.sh it also records each build's commit for
-      the steps after it (SIDES_ENV); and writes what it printed of the
+      the steps after it (RUN_DB_ENV); and writes what it printed of the
       tags, the machines, the rebuilt builds and the glibc versions to
       step1_compared.<pair>.json in the output folder (COMPARED_RECORD)
   python3 glibc_locale_data.py resolve --to F <old> <new>
@@ -1562,7 +1562,7 @@ def machine_sides(given, words, no_sources=(None, None)):
     does latest-elN (the machine exists, its file names its build).
 
     A side whose build is read is read from the machine's own files
-    (machine_side, through MACHINES_ENV): nothing is downloaded. When a
+    (machine_side, through machine_folders): nothing is downloaded. When a
     side cannot be read that way -- its file holds no locale sources, or
     its build is not a RHEL build this tool reads -- BOTH sides read their
     tags, and a `!!` says which machine, why, and what the tags lack: a tag
@@ -1765,35 +1765,35 @@ def _need_tags(repo, tags):
             sys.exit(2)
 
 
-# Under audit.sh, the file where compared_sides records the commit it made
-# for each build of the run, `<build>\t<commit>` a line; the steps after it
-# take the commit from there instead of making it again (0.46-0.61 s a side
-# and a step, against 0.06-0.08 s, measured 2026-11-03). audit.sh removes the
-# file before the sides are read and exports its path to its steps only: a
-# step run on its own makes the commit.
-SIDES_ENV = 'PG_GLIBC_AUDIT_SIDES'
+# Under audit.sh, the run's database (scripts/run_store.py), created before
+# the sides are read and exported to the steps only: compared_sides records
+# there the commit it made for each build of the run (its table build), and
+# the steps after it take the commit from there instead of making it
+# again; the folder each machine's file is laid out in is drawn from its
+# run (machine_folders). A step run on its own makes the commit.
+RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
 def write_recorded(builds):
-    """Write `<build>\t<commit>` for each build Side to the file SIDES_ENV
-    names, whole or not at all; nothing when the variable is unset. One
-    line a build: one build given as both sides is one line."""
-    path = os.environ.get(SIDES_ENV)
+    """Record each build Side's commit in the run's database (RUN_DB_ENV);
+    nothing when the variable is unset. One build given as both sides is
+    one row."""
+    import run_store as rs
+    path = os.environ.get(RUN_DB_ENV)
     if not path:
         return
-    lines = dict.fromkeys(f"{_asked(s.build)}\t{s.ref}\n" for s in builds)
-    tmp = f"{path}.new-{os.getpid()}"
-    with open(tmp, 'w', encoding='utf-8') as fh:
-        fh.writelines(lines)
-    os.replace(tmp, path)
+    try:
+        rs.write_builds(path, [(_asked(s.build), s.ref) for s in builds])
+    except rs.StoreError as e:
+        die(f"cannot record the builds' commits: {e}", 2)
 
 
 def _recorded(repo, name, built):
-    """The commit compared_sides made in this run for `name`, from the file
-    SIDES_ENV names, checked to be a commit build_commit made (its
+    """The commit compared_sides made in this run for `name`, from the
+    run's database (RUN_DB_ENV), checked to be a commit build_commit made (its
     committer) for this very build (its message names the tag, the build
-    and the SRPM's sha256). Dies when the file is missing, does not name
-    the build, or names a commit that fails either check."""
+    and the SRPM's sha256). Dies when the database cannot be read, does not
+    name the build, or names a commit that fails either check."""
     import build_sources as bs
     return _recorded_commit(
         repo, name, bs.commit_message(built),
@@ -1802,23 +1802,21 @@ def _recorded(repo, name, built):
 
 
 def _recorded_commit(repo, name, message, other):
-    """The commit SIDES_ENV's file records for `name`, checked to be a
-    commit this tool made (its committer) whose message is `message`;
-    `other` says what a commit with another message was made for."""
-    path = os.environ[SIDES_ENV]
+    """The commit the run's database (RUN_DB_ENV) records for `name`,
+    checked to be a commit this tool made (its committer) whose message is
+    `message`; `other` says what a commit with another message was made
+    for."""
+    import run_store as rs
+    path = os.environ.get(RUN_DB_ENV)
     try:
-        with open(path, encoding='utf-8') as fh:
-            lines = fh.read().split('\n')
-    except OSError as e:
-        die(f"cannot read the build {name}: {SIDES_ENV} names {path}, where "
-            f"this run records each build's commit, and it cannot "
-            f"be read ({e.strerror}).", 2)
-    found = [ln.split('\t')[1] for ln in lines
-             if ln.count('\t') == 1 and ln.split('\t')[0] == name]
-    if len(found) != 1:
+        recorded = rs.builds(path)
+    except rs.StoreError as e:
+        die(f"cannot read the build {name}: the run's database, where this "
+            f"run records each build's commit, cannot be read ({e}).", 2)
+    if name not in recorded:
         die(f"cannot read the build {name}: {path}, where this run "
-            f"records each build's commit, names it {len(found)} time(s).", 2)
-    commit = found[0]
+            f"records each build's commit, does not name it.", 2)
+    commit = recorded[name]
     out = run_git(['log', '-1', '--format=%ce%x00%B', commit],
                   repo).stdout.decode('utf-8', 'replace')
     email, _, got = out.partition('\0')
@@ -1832,43 +1830,36 @@ def _recorded_commit(repo, name, message, other):
     return commit
 
 
-# Under audit.sh given each machine's file, the file that names, for the
-# build each machine runs, the folder that machine's file was laid out in
-# (`<build>\t<folder>` a line, the build as rpm -q glibc prints it without
-# the architecture). A step that reads that build reads the machine's own
-# locale sources from there (machine_side) and downloads nothing. audit.sh
-# writes it before the sides are read and exports its path to its steps
-# only.
-MACHINES_ENV = 'PG_GLIBC_AUDIT_MACHINES'
 MACHINE_REFS = 'refs/pg-glibc-audit/machines/'
 
 
 def machine_folders(name):
-    """The folders MACHINES_ENV's file names for the build `name`, in the
-    file's order: none when the variable is unset or the file does not
-    name it. A file that cannot be read, or a line that is not two fields,
-    dies: read as "no machine" it would send the step to download the
-    build in place of the machine's own files."""
-    path = os.environ.get(MACHINES_ENV)
+    """The folders the machines' files of this run (RUN_DB_ENV) are laid
+    out in for the build `name`, the old side's first: audit.sh lays each
+    file out in <out_dir>/node_file.<pair>.<side>, and a side that is the
+    build `name` is read from its own (a side whose file fell back is its
+    tag, and build_side asks only for a build). No folder when the
+    variable is unset, the run was given no machines' files, or no side
+    is `name`. A database that cannot be read dies: read as "no machine"
+    it would send the step to download the build in place of the
+    machine's own files."""
+    import run_store as rs
+    path = os.environ.get(RUN_DB_ENV)
     if not path:
         return []
     try:
-        with open(path, encoding='utf-8') as fh:
-            lines = [ln for ln in fh.read().split('\n') if ln]
-    except OSError as e:
-        die(f"{MACHINES_ENV} names {path}, where audit.sh records each "
-            f"machine's laid-out file, and it cannot be read ({e.strerror}).",
-            2)
-    found = []
-    for ln in lines:
-        fields = ln.split('\t')
-        if len(fields) != 2 or not fields[0] or not fields[1]:
-            die(f"{path}, where audit.sh records each machine's laid-out "
-                f"file, holds a line that is not a build and a folder: "
-                f"{ln!r}", 2)
-        if fields[0] == name:
-            found.append(fields[1])
-    return found
+        r = rs.read_run(path)
+    except rs.StoreError as e:
+        die(f"cannot read the build {name}: the run's database, where this "
+            f"run records each build's commit and each machine's file, "
+            f"cannot be read ({e}).", 2)
+    if r.machine_old is None:
+        return []
+    pair = pair_slug(r.old, r.new)
+    out = os.fsdecode(r.out_dir)
+    return [f'{out}/node_file.{pair}.{side}'
+            for side, n in (('old', r.old), ('new', r.new))
+            if n == name]
 
 
 def machine_message(tag, name, sha):
@@ -2013,7 +2004,7 @@ def _measurement_sha(folder):
 
 def machine_side(repo, name, folders, extra=(), make=False):
     """(Side, None) of the build `name` read from the machines' own files
-    in `folders` (MACHINES_ENV): no download. A build Side like
+    in `folders` (machine_folders): no download. A build Side like
     build_side's -- its build `<name>.src` and its version 'glibc X.Y', so
     it is ordered and printed as a build is -- whose commit is
     machine_commit's and whose prov says which machine's files it holds.
@@ -2022,7 +2013,7 @@ def machine_side(repo, name, folders, extra=(), make=False):
     only when their files hold the same locale sources and charmaps; two
     machines of one build whose files differ die, since which of them a
     step reads would be a guess. Under audit.sh a step after the sides
-    takes the commit compared_sides recorded (SIDES_ENV), checked against
+    takes the commit compared_sides recorded (RUN_DB_ENV), checked against
     its message."""
     parsed = build_name(name)
     tag = 'glibc-' + parsed[0]
@@ -2033,7 +2024,7 @@ def machine_side(repo, name, folders, extra=(), make=False):
             die(f"cannot read the machine that runs {name}: its file, laid "
                 f"out in {f}, holds no locale sources", 2)
     sha = _measurement_sha(folder)
-    if os.environ.get(SIDES_ENV) and not make:
+    if os.environ.get(RUN_DB_ENV) and not make:
         commit = _recorded_commit(
             repo, name, machine_message(tag, name, sha),
             "another machine (its message does not name "
@@ -2078,13 +2069,14 @@ def build_side(repo, name, extra=(), make=False):
     reader (LINE_READER): how localedef reads 0x1A, 0xFF and UTF-8 is
     answered here by the tag's ancestry, which would not speak for it.
 
-    Under audit.sh (SIDES_ENV set) a step after the sides takes the commit
-    compared_sides made from that file (_recorded) instead of making it
-    again. compared_sides passes `make`: it always makes the commit, and
-    then records it
-    (write_recorded), so it never reads a file it has not written.
+    Under audit.sh (RUN_DB_ENV set) a step after the sides takes from the
+    run's database the commit compared_sides made (_recorded) instead of
+    making it again. compared_sides passes `make`: it always makes the
+    commit, and then records it (write_recorded), so it never reads a
+    commit it has not recorded.
 
-    When MACHINES_ENV names `name`, none of the above: the build is read
+    When a machine's file of the run holds `name` (machine_folders), none
+    of the above: the build is read
     from the machines' own files (machine_side), nothing is fetched, and
     the commit leaves locale/ as the tag's, so LINE_READER cannot differ."""
     import build_sources as bs
@@ -2101,7 +2093,7 @@ def build_side(repo, name, extra=(), make=False):
         if not built.provenance.get('tarball'):
             raise bs.Refused("the SRPM's tarball was not compared with %s"
                              % built.tag)
-        if os.environ.get(SIDES_ENV) and not make:
+        if os.environ.get(RUN_DB_ENV) and not make:
             commit = _recorded(repo, name, built)
         else:
             commit = bs.build_commit(repo, built)
@@ -2558,7 +2550,7 @@ def compared_sides(here, old, new):
     with contextlib.redirect_stdout(sys.stderr):
         pair_check(repo, sides[0], sides[1])
     builds = [sd for sd in sides if not _is_tag(sd)]
-    # Under audit.sh, for the steps after this one (SIDES_ENV): after the
+    # Under audit.sh, for the steps after this one (RUN_DB_ENV): after the
     # order check, so a refused pair records nothing.
     write_recorded(builds)
     # What is printed below, as data (COMPARED_RECORD), written once the

@@ -361,19 +361,12 @@ export PYTHONUNBUFFERED=1
 slug() { python3 "$SCRIPTS/glibc_locale_data.py" pair-slug "$1" "$2"; }
 PAIR=$(slug "$OLD" "$NEW")
 
-# Where the sides ('What was compared', below) record the commit made for
-# each build, and the steps after them take it from
-# (glibc_locale_data.SIDES_ENV), instead of each making it
-# again: removed below with every other file this run reads, and exported to
-# this run's steps only.
-SIDES_FILE="$OUT_DIR/build_sides.$PAIR.txt"
-export PG_GLIBC_AUDIT_SIDES="$SIDES_FILE"
-# Where each machine's file is laid out, for the build it runs
-# (glibc_locale_data.MACHINES_ENV): a step that reads that build reads the
-# machine's own locale sources from there. Written below with the layout,
-# only for a side read as its build; removed with every other file this run
-# reads.
-MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
+# Written until 29.4a by the sides and by this script: each build's commit
+# and each machine's folder, which the run's database holds now (RUN_DB,
+# below). Nothing reads them; removed below, so that one an earlier version
+# left there is never taken for this run's.
+OLD_SIDES_FILE="$OUT_DIR/build_sides.$PAIR.txt"
+OLD_MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
 # What the `!!` for a side read as a tag asks for
 # (glibc_locale_data.TAG_ASK_ENV): without the machines' files, a build;
 # with a machine's file, nothing, as a tag is then read only when a file
@@ -414,7 +407,8 @@ OLD_STEP1_LIST="$OUT_DIR/changed_locales.txt"
 # whole), are moved here under a name for the pair, like every other file
 # this run reads: the measurement always, which step 11 compares; the
 # sources and the charmaps when the file holds them, which the
-# sides and step 2 read through MACHINES_FILE (a file without the sources
+# sides and step 2 read from it (glibc_locale_data.machine_folders, which
+# draws its name from the run's database; a file without the sources
 # was decided above, and NODE_NOTE says why).
 #
 # The charmaps also go to step 11, which checks the strings it measured
@@ -426,11 +420,13 @@ ORDER_CM=()
 # (on_exit, above), and a signal ends it at once again.
 UNTOUCHED_OUT=""
 trap - TERM HUP
-# The run's facts that only this script holds (scripts/run_store.py), which
-# report_data.py reads at the end and draws the rest from: created here, at
-# the first write under the pair's name, so that a run refused before it
-# leaves the folder as it was (16.211). Never one an earlier run left, nor
-# its journal. The order check's words are written into it once read, below.
+# The run's database (scripts/run_store.py): what only this script knows of
+# the run, and each build's commit, which the sides write; the sides and
+# the steps read it, and report_data.py at the end, which draws the rest
+# from it. Created here, at the first write under the pair's name, so that
+# a run refused before it leaves the folder as it was (16.211). Never one
+# an earlier run left, nor its journal. The order check's words are written
+# into it once read, below.
 RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
 mkdir -p "$OUT_DIR"
 rm -f "$RUN_DB" "$RUN_DB-journal"
@@ -438,11 +434,10 @@ python3 "$SCRIPTS/run_store.py" create --db="$RUN_DB" --old="$OLD" \
   --new="$NEW" --out-dir="$OUT_DIR" \
   ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
   ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
-# Never one an earlier run left: removed before the layout writes it, and
-# the variable is exported only when this run wrote the file (a value from
-# the reader's environment would send the steps to another run's folders).
-rm -f "$MACHINES_FILE"
-unset PG_GLIBC_AUDIT_MACHINES
+# For the steps (glibc_locale_data.RUN_DB_ENV): the sides record each
+# build's commit there, and the steps after them read it back; the folder
+# each machine's file is laid out in, below, is drawn from the run's row.
+export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
 # steps' `!!` that name step 11 (glibc_locale_data.STEP11_ENV); never the
 # reader's.
@@ -475,10 +470,6 @@ if [ -n "$OLD_NODE" ]; then
       echo "       why they are missing. Not continuing." >&2
       exit 2
     fi
-    if [ "$side" = old ]; then kind=$OLD_KIND; b=$OLD; else kind=$NEW_KIND; b=$NEW; fi
-    if [ "$kind" = build ]; then
-      printf '%s\t%s\n' "$b" "$dir" >> "$MACHINES_FILE"
-    fi
     if [ "$side" = old ]; then
       OLD_ORDER="$dir/locale_order.out"
     else
@@ -486,9 +477,6 @@ if [ -n "$OLD_NODE" ]; then
     fi
   done
   rmdir "$NODE_TMP"
-  if [ -f "$MACHINES_FILE" ]; then
-    export PG_GLIBC_AUDIT_MACHINES="$MACHINES_FILE"
-  fi
 fi
 
 # Every file this script later READS must have been written by this run. A
@@ -507,7 +495,7 @@ fi
 rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
       "$OLD_STEP3_LIST" \
       "$OLD_STEP4_LIST" "$OLD_STEP4_BYTE_ORDER" "$OLD_STEP1_LIST" \
-      "$SIDES_FILE" "$RULES_FILE" \
+      "$OLD_SIDES_FILE" "$OLD_MACHINES_FILE" "$RULES_FILE" \
       "$OUT_DIR/step2_rules_characters.$PAIR.tsv" \
       "$OUT_DIR/step2_rules.$PAIR.json" \
       "$OUT_DIR/step2_character_sets.$PAIR.json" \

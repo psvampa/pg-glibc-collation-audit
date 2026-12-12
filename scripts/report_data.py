@@ -2845,10 +2845,9 @@ def _one_json(path, step):
 def compared_section(a):
     """What 'What was compared' printed, read from its record, with step
     0's note (or 'not run' without the machines' files, 'not reported'
-    without its file); each machine's commit held to the one the sides
-    recorded for its build, and its measurement sha256 to the file this
-    run laid out for the side its build names: the old side's where both
-    sides are one build, whose file the sides read for both."""
+    without its file); each machine's measurement sha256 held to the file
+    this run laid out for the side its build names: the old side's where
+    both sides are one build, whose file the sides read for both."""
     import hashlib
     path = _file(a.out_dir, f'step1_compared.{a.pair}.json')
     if not os.path.isfile(path):
@@ -2882,29 +2881,7 @@ def compared_section(a):
     else:
         out['latest'] = {'state': 'not asked'}
     machines = out['machines'] if isinstance(out['machines'], list) else []
-    b = out['builds']
-    rebuilt = (b.get('entries') if isinstance(b, dict) and
-               isinstance(b.get('entries'), list) else [])
-    recorded = {}
-    if machines or rebuilt:
-        # The commit the sides recorded for each build, the steps after
-        # them read (glibc_locale_data.write_recorded): `<build>\t<commit>`.
-        p1 = _file(a.out_dir, f'build_sides.{a.pair}.txt')
-        for line in _lines(p1):
-            build, sep, commit = line.partition('\t')
-            if not sep or build in recorded:
-                raise ReportError(f'{p1}: a line {line!r}')
-            recorded[build] = commit
-    for e in rebuilt:
-        if not isinstance(e, dict) or \
-                e.get('commit') != recorded.get(e.get('build'), '')[:12]:
-            raise ReportError(f'{path}: a build {e!r}, the sides recorded '
-                              f'{recorded!r}')
     for e in machines:
-        if e.get('commit') != recorded.get(e.get('build'), '')[:12]:
-            raise ReportError(f'{path}: {e.get("build")!r} commit '
-                              f'{e.get("commit")!r}, the sides recorded '
-                              f'{recorded.get(e.get("build"))!r}')
         side = ('old' if e.get('build') == a.old else
                 'new' if e.get('build') == a.new else None)
         if side is None:

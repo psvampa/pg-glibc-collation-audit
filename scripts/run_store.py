@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The run's facts, run.<pair>.sqlite in the output folder: what audit.sh
-alone knows of the run, written by audit.sh as it learns it and read by
-report_data.py, which draws everything else from them. This file holds the
-schema and the only code that writes or reads it.
+alone knows of the run, written by audit.sh as it learns it, and the
+commit made for each build, written by the sides
+(glibc_locale_data.compared_sides); read by the sides, the steps after
+them and report_data.py, which draws everything else from them. This file
+holds the schema and the only code that writes or reads it.
 
-One table, `run`, one row:
+Two tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -19,12 +21,22 @@ One table, `run`, one row:
                      that a run cut before them is told apart from one that
                      got there
 
+`build`, a row for each build the run reads (a side named as `rpm -q
+glibc` names it, without the architecture), written once the sides are
+read (compared_sides), which the steps after them read instead of making
+it again:
+  name               the build
+  commit_id          the commit the sides made for it (40 or 64 hex)
+
 The writer refuses a value outside its set, one machine's file or one
-typed side without the other, an empty value, and a second write of the
-order words. The reader refuses a file that is missing or not a database,
-without the table or with other columns, with no row or more than one, a
-NULL where a value is required, a value outside its set, and the order
-words not written yet: never a default.
+typed side without the other, an empty value, a second write of the order
+words, a commit that is not 40 or 64 lowercase hex, and a build already
+written (one given twice in one write, with one commit, is one row). The
+reader refuses a file that is missing or not a database, without its table
+or with other columns, a `run` with no row or more than one, a NULL where
+a value is required, a value outside its set, a build named twice or whose
+commit is not one, and the order words not written yet (unless asked for
+during the run, read_run): never a default.
 
 usage: run_store.py create --db=PATH --old=OLD --new=NEW --out-dir=DIR
                            [--old-node=FILE --new-node=FILE]
@@ -80,6 +92,17 @@ CREATE TABLE run (
   CHECK ((ord IS NULL) = (nothing_compared IS NULL) AND
          (ord IS NULL) = (old_class IS NULL) AND
          (ord IS NULL) = (new_class IS NULL))
+)
+"""
+
+BUILD_COLUMNS = ('name', 'commit_id')
+
+BUILD_SCHEMA = """
+CREATE TABLE build (
+  name TEXT PRIMARY KEY NOT NULL CHECK (typeof(name) = 'text' AND name <> ''),
+  commit_id TEXT NOT NULL CHECK (typeof(commit_id) = 'text'
+                                 AND length(commit_id) IN (40, 64)
+                                 AND commit_id NOT GLOB '*[^0-9a-f]*')
 )
 """
 
@@ -157,6 +180,7 @@ def create(path, old, new, out_dir, machines=None, asked=None):
         try:
             c.execute('BEGIN')
             c.execute(SCHEMA)
+            c.execute(BUILD_SCHEMA)
             c.execute('INSERT INTO run (id, old, new, machine_old, '
                       'machine_new, out_dir, old_asked, new_asked) '
                       'VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
@@ -190,8 +214,67 @@ def write_order(path, order, nothing, old_class, new_class):
             raise StoreError(f'{path}: cannot write the order words: {e}')
 
 
+def write_builds(path, builds):
+    """Each build the run reads, (name, commit) pairs, into the run PATH
+    holds: once, by the sides; a pair given twice is one row."""
+    rows = list(dict.fromkeys(builds))
+    for name, commit in rows:
+        _text('build', name)
+        if not isinstance(commit, str) or len(commit) not in (40, 64) or \
+                commit.strip('0123456789abcdef'):
+            raise StoreError(f'build {name}: {commit!r} is not a commit')
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            c.executemany('INSERT INTO build (name, commit_id) VALUES (?, ?)',
+                          rows)
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write the builds: {e}')
+
+
+def builds(path):
+    """{build: commit} of the run PATH holds, every row checked; a
+    StoreError otherwise."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(build)'))
+            if sorted(cols) != sorted(BUILD_COLUMNS):
+                raise StoreError(f'{path}: the table build has the columns '
+                                 f'{cols}')
+            rows = c.execute('SELECT name, commit_id FROM build').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    out = {}
+    for name, commit in rows:
+        _text('build', name)
+        if name in out:
+            raise StoreError(f'{path}: the build {name} twice')
+        if not isinstance(commit, str) or len(commit) not in (40, 64) or \
+                commit.strip('0123456789abcdef'):
+            raise StoreError(f'{path}: build {name}: {commit!r} is not a '
+                             f'commit')
+        out[name] = commit
+    return out
+
+
 def read(path):
     """The run PATH holds, every fact checked; a StoreError otherwise."""
+    return _read(path, during=False)
+
+
+def read_run(path):
+    """The run PATH holds while it runs: as read(), but the order words
+    may still be all NULL (the sides and the order check run before they
+    are written)."""
+    return _read(path, during=True)
+
+
+def _read(path, during):
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
     with contextlib.closing(_connect(path, 'ro')) as c:
@@ -211,7 +294,7 @@ def read(path):
     if len(rows) != 1:
         raise StoreError(f'{path} holds {len(rows)} runs, not one')
     r = Run(*rows[0])
-    if r.order is None:
+    if r.order is None and not during:
         raise StoreError(f'{path}: the order words were never written: the '
                          f'run stopped before them')
     _text('old', r.old)
@@ -227,10 +310,12 @@ def read(path):
     if r.old_asked is not None:
         _text('old side asked', r.old_asked)
         _text('new side asked', r.new_asked)
-    _one_of('order', r.order, ORDERS)
-    _one_of('nothing compared', r.nothing_compared, NOTHING)
-    _one_of('old class', r.old_class, CLASSES)
-    _one_of('new class', r.new_class, CLASSES)
+    if not during or any(w is not None for w in (
+            r.order, r.nothing_compared, r.old_class, r.new_class)):
+        _one_of('order', r.order, ORDERS)
+        _one_of('nothing compared', r.nothing_compared, NOTHING)
+        _one_of('old class', r.old_class, CLASSES)
+        _one_of('new class', r.new_class, CLASSES)
     return r
 
 
