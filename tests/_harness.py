@@ -7391,7 +7391,8 @@ def reports_alike(a, a_dir, b, b_dir):
 
 # The functions of glibc_locale_data.py whose `!!` each step prints:
 # audit.sh's step 0 runs its `machines`, step 1 its `sides` (compared_sides
-# and what it calls, the order check included), and step 2,
+# and what it calls, the order check included, whose words it writes into
+# the run's database for audit.sh), and step 2,
 # filter_lc_collate_changes.py, runs the order check again. Every `!!` of
 # filter_lc_collate_changes.py and of node_charmaps.py, which step 2 runs,
 # is step 2's.

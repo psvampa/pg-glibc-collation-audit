@@ -229,8 +229,9 @@ for kind in "$OLD_KIND" "$NEW_KIND"; do
 done
 # The route the pair takes (glibc_locale_data.pair_noun): tags (two refs of
 # the clone, a commit included), builds, or sides (a ref and a build). A
-# sentence names the sides by WORD instead, which the order check gives
-# below. Set again below once each machine's file has said what its side is.
+# sentence names the sides by WORD instead, drawn below from each side's
+# class, which the sides write (order-words). Set again below once each
+# machine's file has said what its side is.
 set_noun() {
   if [ "$OLD_KIND" = tag ] && [ "$NEW_KIND" = tag ]; then
     NOUN=tags
@@ -425,8 +426,8 @@ trap - TERM HUP
 # the steps read it, and report_data.py at the end, which draws the rest
 # from it. Created here, at the first write under the pair's name, so that
 # a run refused before it leaves the folder as it was (16.211). Never one
-# an earlier run left, nor its journal. The order check's words are written
-# into it once read, below.
+# an earlier run left, nor its journal. The sides write the order check's
+# words into it last, read back below.
 RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
 mkdir -p "$OUT_DIR"
 rm -f "$RUN_DB" "$RUN_DB-journal"
@@ -435,7 +436,8 @@ python3 "$SCRIPTS/run_store.py" create --db="$RUN_DB" --old="$OLD" \
   ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
   ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
 # For the steps (glibc_locale_data.RUN_DB_ENV): the sides record each
-# build's commit there, and the steps after them read it back; the folder
+# build's commit there, which the steps after them read back, and last the
+# order check's words, which this script reads back below; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
@@ -639,17 +641,17 @@ compared() {
 banner "WHAT WAS COMPARED"
 run_step 1 compared
 
-# Which pair this actually is, asked of git -- and asked HERE because the
-# sides are what clone the repository, verify both refs and record each
-# build's commit, so nothing before them can ask git anything. The sides ask
-# the same question first, and refuse there, so
-# that no finding is printed for a pair that is about to be rejected; step 2
-# asks it again for itself, and --quiet is what keeps this call from adding
-# one more copy of its `!!` block. Questions in one answer:
+# Which pair this actually is, as the sides asked git -- they are what
+# clone the repository, verify both refs and record each build's commit,
+# so nothing before them can ask git anything -- and wrote last into the
+# run's database (glibc_locale_data.write_order_words): read back here,
+# which this script never asks again; step 2 asks it again for itself.
+# The words:
 #
-#   reversed -- the sides have already exited 2 and this script stopped
-#               with them. Reversed, step 2 would run to the end; the
-#               direction was never compared at all.
+#   reversed -- never: the sides refuse the pair, exit 2, and this script
+#               stops with them, so that no finding is printed for a pair
+#               that is about to be rejected. Reversed, step 2 would run to
+#               the end; the direction was never compared at all.
 #   same     -- one commit, however each side is spelt (the second word is
 #               then `commit`). This used to be
 #               `[ "$OLD" = "$NEW" ]`, a comparison of TEXT, so
@@ -660,13 +662,11 @@ run_step 1 compared
 # The second word says whether the pair compares anything at all: `commit`
 # (one commit), `tree` (two commits of one source tree, in whatever order;
 # the clone holds such pairs, not only fabricated ones) or `none`. Then
-# three more, read below. Words on stdout and nothing else, so a forward
-# pair adds nothing to the output.
-ORDER_WORDS=$(python3 "$SCRIPTS/glibc_locale_data.py" order --quiet \
-  --repo "$SCRIPTS/glibc" "$OLD" "$NEW")
-# Then three more: what each side is (tag, commit or build) and the word a
-# sentence about both uses (tags, builds or sides), apart from NOUN, the
-# route, which keeps a commit on the tags route (TAG_SIDE, Removed).
+# three more, read below: what each side is (tag, commit or build) and the
+# word a sentence about both uses (tags, builds or sides), drawn from the
+# two (class_word), apart from NOUN, the route, which keeps a commit on the
+# tags route (TAG_SIDE, Removed).
+ORDER_WORDS=$(python3 "$SCRIPTS/glibc_locale_data.py" order-words "$RUN_DB")
 read -r ORDER NOTHING OLD_CLASS NEW_CLASS WORD EXTRA <<EOF
 $ORDER_WORDS
 EOF
@@ -721,10 +721,6 @@ case "$OLD_CLASS $NEW_CLASS $WORD/$EXTRA" in
     exit 1
     ;;
 esac
-# Into the run's facts, checked above; the word is not stored: report_data
-# draws it from the two classes by pair_word's rule.
-python3 "$SCRIPTS/run_store.py" order --db="$RUN_DB" --order="$ORDER" \
-  --nothing="$NOTHING" --old-class="$OLD_CLASS" --new-class="$NEW_CLASS"
 
 banner "STEP 2  Which locales' sort rules changed"
 run_step 2 python3 "$SCRIPTS/filter_lc_collate_changes.py" \
@@ -990,9 +986,9 @@ if [ -n "$WARNINGS" ]; then
 fi
 
 # The run's data file, beside the text, from the files the steps wrote and
-# the run's facts this script stored (RUN_DB, above). Prints nothing when it
-# is written; when it cannot be, says why on stderr and the run fails, so
-# that a run never ends with no data file and exit 0.
+# the run's facts this script and the sides stored (RUN_DB, above). Prints
+# nothing when it is written; when it cannot be, says why on stderr and the
+# run fails, so that a run never ends with no data file and exit 0.
 python3 "$SCRIPTS/report_data.py" --db "$RUN_DB"
 # The summary page, from the data file alone; prints nothing when it is
 # written, and the run fails when it cannot be.

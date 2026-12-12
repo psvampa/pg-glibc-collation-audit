@@ -10,16 +10,18 @@ files from the analysis and the locale was reported unaffected. Everything
 here fails loudly instead, and blobs are read in a single
 `git cat-file --batch` stream.
 
-Also runnable directly; audit.sh uses sides, resolve, machines, latest,
-order and pair-slug, and provenance and corpus are kept for a hand run:
+Also runnable directly; audit.sh uses sides, order-words, resolve,
+machines, latest and pair-slug, and provenance and corpus are kept for a
+hand run:
   python3 glibc_locale_data.py provenance <tag> [<tag> ...]
   python3 glibc_locale_data.py corpus <tag> [<tag> ...]
-  python3 glibc_locale_data.py order [--allow-reverse] [--quiet]
-      [--repo <path>] <old> <new>
-      prints the direction (same, forward, reversed, undetermined),
-      whether nothing is compared (commit, tree, none), each side's class
-      (tag, commit, build; side_class) and the pair's word (tags, builds,
-      sides; pair_word)
+  python3 glibc_locale_data.py order-words <run database>
+      for audit.sh, after the sides: the order check's words the sides
+      wrote into the run's database (write_order_words), the direction
+      (same, forward, undetermined), whether nothing is compared (commit,
+      tree, none) and each side's class (tag, commit, build), then the
+      pair's word drawn from the two classes (tags, builds, sides;
+      class_word), on one line
   python3 glibc_locale_data.py pair-slug <old> <new>
   python3 glibc_locale_data.py sides <old> <new>
       what the run compares (compared_sides), printed under audit.sh's
@@ -30,9 +32,11 @@ order and pair-slug, and provenance and corpus are kept for a hand run:
       machine_folders); checks the order and the floor and prints the
       provenance and where PostgreSQL warns about a collation's version
       between the sides; under audit.sh it also records each build's commit for
-      the steps after it (RUN_DB_ENV); and writes what it printed of the
+      the steps after it (RUN_DB_ENV); writes what it printed of the
       tags, the machines, the rebuilt builds and the glibc versions to
-      step1_compared.<pair>.json in the output folder (COMPARED_RECORD)
+      step1_compared.<pair>.json in the output folder (COMPARED_RECORD);
+      and, last, under audit.sh, the order check's words
+      (write_order_words)
   python3 glibc_locale_data.py resolve --to F <old> <new>
       for audit.sh, before anything runs: writes to F `<side>\t<kind>` a
       line each, the side without the architecture `rpm -q` prints
@@ -1770,7 +1774,8 @@ def _need_tags(repo, tags):
 # there the commit it made for each build of the run (its table build), and
 # the steps after it take the commit from there instead of making it
 # again; the folder each machine's file is laid out in is drawn from its
-# run (machine_folders). A step run on its own makes the commit.
+# run (machine_folders). A step run on its own makes the commit. The sides
+# write the order check's words there last (write_order_words).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -1786,6 +1791,24 @@ def write_recorded(builds):
         rs.write_builds(path, [(_asked(s.build), s.ref) for s in builds])
     except rs.StoreError as e:
         die(f"cannot record the builds' commits: {e}", 2)
+
+
+def write_order_words(repo, sides, status, nothing):
+    """The order check's first four words into the run's database
+    (RUN_DB_ENV), once: pair_check's direction and nothing_compared's
+    answer ('none' for none), then each side's class (side_class), asked
+    after the clone and the tags are there; nothing when the variable is
+    unset. audit.sh reads them back (order-words), report_data at the
+    end. Dies when they cannot be written."""
+    import run_store as rs
+    path = os.environ.get(RUN_DB_ENV)
+    if not path:
+        return
+    try:
+        rs.write_order(path, status, nothing or 'none',
+                       side_class(repo, sides[0]), side_class(repo, sides[1]))
+    except rs.StoreError as e:
+        die(f"cannot record the order check's words: {e}", 2)
 
 
 def _recorded(repo, name, built):
@@ -2521,7 +2544,8 @@ def compared_sides(here, old, new):
     what no step compares (CODE_NOT_COMPARED), and hold each side to the
     floor; then write what it printed of the tags, the machines, the
     rebuilt builds and the glibc versions as data (COMPARED_RECORD), from
-    which it printed it.
+    which it printed it; and, last, under audit.sh, the order check's words
+    (write_order_words), so that a run cut before them has none.
     A build name (is_build_name) is never asked of git: build_side
     fetches it and makes its commit again, or makes it from a machine's own
     file under audit.sh (machine_side). latest-elN is refused
@@ -2548,7 +2572,7 @@ def compared_sides(here, old, new):
         refuse_build_commits(repo, resolve_commits(repo, tags))
     sides = [n if n in tags else side(repo, n, make=True) for n in names]
     with contextlib.redirect_stdout(sys.stderr):
-        pair_check(repo, sides[0], sides[1])
+        status, nothing = pair_check(repo, sides[0], sides[1])
     builds = [sd for sd in sides if not _is_tag(sd)]
     # Under audit.sh, for the steps after this one (RUN_DB_ENV): after the
     # order check, so a refused pair records nothing.
@@ -2590,6 +2614,7 @@ def compared_sides(here, old, new):
     # sides did not; through named(), as the screen.
     write_list(COMPARED_RECORD % pair_slug(old, new),
                [named(json.dumps(record, sort_keys=True))])
+    write_order_words(repo, sides, status, nothing)
     return repo, sides[0], sides[1]
 
 
@@ -2769,8 +2794,9 @@ def pair_word(repo, old, new):
 
 
 def class_word(old_class, new_class):
-    """pair_word's rule over each side's class: report_data draws the
-    pair's word from the classes the run stored (run_store) by it."""
+    """pair_word's rule over each side's class: report_data, and
+    order-words for audit.sh, draw the pair's word from the classes the
+    run stored (run_store) by it."""
     classes = {old_class, new_class}
     return ('tags' if classes == {'tag'} else
             'builds' if classes == {'build'} else 'sides')
@@ -3147,54 +3173,22 @@ def _main(argv):
         for tag in argv[1:]:
             list_locale_files(repo, tag)
         return 0
-    if argv and argv[0] == 'order':
-        # The direction of the pair and whether it compares anything, for
-        # audit.sh. The status WORDS are the only thing
-        # on stdout, because audit.sh captures them in a variable; every human
-        # sentence goes to stderr. A forward pair that compares something
-        # therefore adds nothing at all to the run's output, which is what
-        # keeps the audited pairs byte-identical.
-        #
-        # --quiet suppresses the `!!` blocks, not the refusal: the steps are
-        # the callers that print them, into their own logs, where the summary's
-        # warnings block finds them. audit.sh asks only for the words, and one
-        # more copy of a warning the reader has already seen teaches them to
-        # skip the section.
-        # --repo: audit.sh names the clone compared_sides cloned and
-        # fetched (scripts/glibc), so that the directory the user stands in
-        # never picks another one; by hand, find_repo looks for it.
-        args = argv[1:]
-        explicit = None
-        if '--repo' in args:
-            i = args.index('--repo')
-            explicit = args[i + 1] if i + 1 < len(args) else ''
-            del args[i:i + 2]
-        allow = '--allow-reverse' in args
-        quiet = '--quiet' in args
-        names = [a for a in args
-                 if a not in ('--allow-reverse', '--quiet')]
-        if len(names) != 2 or explicit == '':
-            die("usage: glibc_locale_data.py order [--allow-reverse] "
-                "[--quiet] [--repo <path>] <old> <new>")
-        repo = find_repo(explicit)
-        # A build is a Side, read by its commit and ordered by rpm; anything
-        # making it prints goes to stderr, so the words stay alone.
-        with contextlib.redirect_stdout(sys.stderr):
-            sides, commits = step_sides(repo, *names)
-        sink = io.StringIO() if quiet else sys.stderr
-        with contextlib.redirect_stdout(sink):
-            status, nothing = pair_check(repo, sides[0], sides[1],
-                                         allow_reverse=allow, commits=commits)
-        # Two words: the direction, and what nothing_compared answered
-        # (commit, tree or none). audit.sh reads the second for "nothing was
-        # compared" (SAME_TAG), whatever the first says: a pair of one tree
-        # that git cannot order is both.
-        # Then each side's class and the pair's word (side_class,
-        # pair_word), which the summary's sentences use: asked here, after
-        # "What was compared" has cloned the repository and fetched missing
-        # tags, so a tag is never taken for a commit for not being there yet.
-        print(status, nothing or 'none', side_class(repo, sides[0]),
-              side_class(repo, sides[1]), pair_word(repo, *sides))
+    if argv and argv[0] == 'order-words':
+        # audit.sh, after the sides: the order check's words as the sides
+        # wrote them (write_order_words), each checked by run_store.read,
+        # which refuses a run whose words were never written, then the
+        # pair's word drawn from the two classes as report_data draws it
+        # (class_word). Words on stdout and nothing else, because audit.sh
+        # captures them in a variable; a refusal goes to stderr.
+        if len(argv) != 2:
+            die("usage: glibc_locale_data.py order-words <run database>")
+        import run_store as rs
+        try:
+            r = rs.read(argv[1])
+        except rs.StoreError as e:
+            die(f"cannot read the order check's words: {e}")
+        print(r.order, r.nothing_compared, r.old_class, r.new_class,
+              class_word(r.old_class, r.new_class))
         return 0
     print(__doc__.strip(), file=sys.stderr)
     return 2

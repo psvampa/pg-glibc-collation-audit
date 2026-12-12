@@ -1082,27 +1082,50 @@ class WrapperDirectionUndetermined(unittest.TestCase):
     other, and the newest glibc tag behind each one does not order them either
     -- a master snapshot against a backport branch off the same release, say.
     The wrapper cannot be pointed at a fabricated clone, so the order
-    subcommand is stood in for by a `python3` shim, and every other
-    invocation goes to the real interpreter. Silence here would read as
-    "the direction was checked and is fine"."""
+    check's words are stood in for by a `python3` shim, and every other
+    invocation goes to the real interpreter: words a run can hold are
+    written over the ones the sides wrote into the run's database, as the
+    sides would have written them; answers no run's database can hold
+    (a word outside its set, or a pair's word missing, extra or not the
+    one class_word draws) are given for its reader (order-words).
+    Silence here would read as "the direction was checked and is
+    fine"."""
 
     def setUp(self):
         self.out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-undet-')
         self.addCleanup(shutil.rmtree, self.out_dir, ignore_errors=True)
-        self.env = self.shim("'undetermined none tag tag tags'")
+        self.env = self.shim("'undetermined none tag tag tags'", stored=True)
 
-    def shim(self, answer):
-        """PATH with a python3 that answers `answer` to the order check."""
+    def shim(self, answer, stored=False):
+        """PATH with a python3 that stands in for the order check's words:
+        STORED, the four of `answer` written over those the sides wrote
+        into the run's database (its reader then gives them with the
+        pair's word), the run stopped when the sides wrote none; else
+        `answer` given for its reader (order-words)."""
         import sys
         shim_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-undetshim-')
         self.addCleanup(shutil.rmtree, shim_dir, ignore_errors=True)
         shim = os.path.join(shim_dir, 'python3')
+        if stored:
+            words = ' '.join(answer.strip("'").split()[:4])
+            put = ("import os, sqlite3, sys; c = sqlite3.connect("
+                   "os.environ['PG_GLIBC_AUDIT_RUN_DB']); n = c.execute("
+                   "'UPDATE run SET ord = ?, nothing_compared = ?, "
+                   "old_class = ?, new_class = ? WHERE ord IS NOT NULL', "
+                   "sys.argv[1:]).rowcount; c.commit(); "
+                   "sys.exit(0 if n == 1 else 'the sides wrote no order "
+                   "words to stand in for')")
+            case = ('    if [ "$2" = sides ]; then '
+                    f'"{sys.executable}" "$@" || exit $?; '
+                    f'exec "{sys.executable}" -c "{put}" {words}; fi ;;\n')
+        else:
+            case = (f'    if [ "$2" = order-words ]; then echo {answer}; '
+                    'exit 0; fi ;;\n')
         with open(shim, 'w', encoding='utf-8') as fh:
             fh.write('#!/bin/sh\n'
                      'case "$1" in\n'
                      '  *glibc_locale_data.py)\n'
-                     f'    if [ "$2" = order ]; then echo {answer}; exit 0; '
-                     'fi ;;\n'
+                     + case +
                      'esac\n'
                      f'exec "{sys.executable}" "$@"\n')
         os.chmod(shim, 0o755)
@@ -1144,10 +1167,11 @@ class WrapperDirectionUndetermined(unittest.TestCase):
                 self.assertNotIn('AUDIT SUMMARY', out)
 
     def test_the_sides_words_are_checked(self):
-        """16.183: after its two words the order check gives each side's
-        class and the pair's word, which the summary's sentences use. Three
-        words out of place, one too few or one too many stop the run, after
-        the checks of the first two."""
+        """16.183: after its two words the order check's words, as audit.sh
+        reads them back (order-words), give each side's class and the
+        pair's word, which the summary's sentences use. Three words out of
+        place, one too few or one too many stop the run, after the checks
+        of the first two."""
         for answer in ('forward none tags tag tags', 'forward none tag tag',
                        'forward none tag commit tags',
                        'forward none tag tag tags more'):
@@ -1169,7 +1193,8 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         """
         rc, out = run_wrapper(NEW, NEW, out_dir=self.out_dir,
                               env_extra=self.shim(
-                                  "'undetermined tree tag tag tags'"))
+                                  "'undetermined tree tag tag tags'",
+                                  stored=True))
         self.assertEqual(rc, 0, out)
         # audit.sh's own decision: the line never calls the empty list a
         # result. What the pair is, and that its direction is not known,
@@ -1179,7 +1204,7 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         self.assertEqual((r['run']['nothing_compared'],
                           r['step2']['listed']['state'], r['run']['word']),
                          ('tree', 'not compared', 'tags'))
-        # The order check's four words as the run stored them
+        # The order check's four words as the run holds them
         # (scripts/run_store.py), and the order as its report reads it.
         import run_store
         f = run_store.read(os.path.join(

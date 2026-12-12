@@ -529,18 +529,51 @@ class LocaleAliases(unittest.TestCase):
 
 
 
-class OrderTakesTheCloneItIsGiven(unittest.TestCase):
-    """audit.sh hands `order` the clone compared_sides made (16.156). A
-    --repo with no path after it is a usage error: read as no --repo, it
-    would let find_repo pick a clone from the directory the user stands in,
-    the very thing --repo is there to stop."""
+class OrderWordsReadTheRunsDatabase(unittest.TestCase):
+    """audit.sh reads the order check's words back from the run's database
+    (order-words), where the sides wrote them: the four stored and the
+    pair's word drawn by class_word. A database missing, a run whose words
+    were never written, or a call without exactly one database is refused
+    with its reason, never read as a pair in order."""
 
-    def test_repo_without_a_path_is_refused_with_the_usage(self):
-        rc, out = in_subprocess(
-            "g._main(['order', '--quiet', %r, %r, '--repo'])" % (OLD, MID))
-        self.assertEqual(rc, 2, out)
-        self.assertIn('usage: glibc_locale_data.py order [--allow-reverse] '
-                      '[--quiet] [--repo <path>] <old> <new>', flat(out))
+    def setUp(self):
+        import run_store as rs
+        self.rs = rs
+        self.d = tempfile.mkdtemp(prefix='pg-glibc-order-words-')
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+        self.db = os.path.join(self.d, 'run.a..b.sqlite')
+        rs.create(self.db, 'a', 'b', os.fsencode(self.d))
+
+    def test_the_five_words(self):
+        for words, word in ((('forward', 'none', 'tag', 'tag'), 'tags'),
+                            (('same', 'commit', 'commit', 'tag'), 'sides'),
+                            (('undetermined', 'tree', 'build', 'build'),
+                             'builds')):
+            with self.subTest(words):
+                os.remove(self.db)
+                self.rs.create(self.db, 'a', 'b', os.fsencode(self.d))
+                self.rs.write_order(self.db, *words)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(g._main(['order-words', self.db]), 0)
+                self.assertEqual(out.getvalue(),
+                                 ' '.join(words + (word,)) + '\n')
+
+    def test_refused(self):
+        for what, argv, said in (
+                ('never written', ['order-words', self.db],
+                 'the order words were never written'),
+                ('no database', ['order-words', self.db + '.x'],
+                 'is not there'),
+                ('no argument', ['order-words'],
+                 'usage: glibc_locale_data.py order-words <run database>'),
+                ('two', ['order-words', self.db, self.db],
+                 'usage: glibc_locale_data.py order-words <run database>')):
+            with self.subTest(what):
+                rc, out = in_subprocess(f"g._main({argv!r})")
+                self.assertEqual(rc, 2, out)
+                self.assertIn(said, flat(out))
+                self.assertNotIn('forward', out)
 
 
 @needs_clone
@@ -1107,9 +1140,10 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         """The fourth state at the call site. Not an error -- nothing below is
         wrong on its account -- but silence here reads as "the direction was
         checked", and this is the one branch where the tool cannot tell which
-        way round the pair is. The shim in test_wrapper replaces the very
-        subcommand that prints this warning, so only this test reaches it;
-        the summary repeats it among its warnings."""
+        way round the pair is. The shim in test_wrapper stands in for the
+        order check's words alone, over a real check of a pair whose
+        direction is known, so only this test reaches this warning; the
+        summary repeats it among its warnings."""
         add_unrelated_commit(self.repo, '2020-01-01T00:00:00+0000',
                              parent=MID)
         rc, out = self.step2('t1', 'unrelated')
@@ -2965,15 +2999,24 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         git(self.repo, 'commit', '-q', '--allow-empty', '-m', 't1b')
         git(self.repo, 'tag', 't1b')
 
-    def word(self, *args):
-        """What `glibc_locale_data.py order --quiet` prints for audit.sh:
-        the direction, what nothing_compared answered, each side's class
-        and the pair's word (the fixture's tags are lightweight: commits,
-        so sides)."""
+    def word(self, old, new):
+        """What audit.sh reads back (order-words) once the sides have
+        written the order check's words (write_order_words, from
+        pair_check's answer): the direction, what nothing_compared
+        answered, each side's class and the pair's word (the fixture's tags
+        are lightweight: commits, so sides)."""
+        import run_store as rs
+        db = os.path.join(self.tmp, 'run.sqlite')
+        if os.path.exists(db):
+            os.remove(db)
+        rs.create(db, old, new, os.fsencode(self.tmp))
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            status, nothing = g.pair_check(self.repo, old, new)
+            g.write_order_words(self.repo, (old, new), status, nothing)
         out = io.StringIO()
-        with mock.patch.object(g, 'find_repo', return_value=self.repo), \
-                contextlib.redirect_stdout(out):
-            self.assertEqual(g._main(['order', '--quiet', *args]), 0)
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(g._main(['order-words', db]), 0)
         return out.getvalue().strip()
 
     def orphan(self):
@@ -3048,12 +3091,11 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         self.assertEqual(recs[1]['data']['new'], o)
 
     def test_one_tree_reversed_on_request_compares_nothing(self):
-        """--allow-reverse runs a reversed pair; of one tree, it still
-        compares nothing, and says so beside the REVERSED notice
+        """pair_check's allow_reverse (step 2's --allow-reverse) runs a
+        reversed pair; of one tree, it still compares nothing, and says
+        so beside the REVERSED notice
         (false-negative-reviewer, round 1 of 7.1: step 5 printed its clean
         verdict over 9b3aac58 -> 7423da21 of the clone)."""
-        self.assertEqual(self.word('--allow-reverse', 't1b', 't1'),
-                         'reversed tree commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(g.pair_check(self.repo, 't1b', 't1',
