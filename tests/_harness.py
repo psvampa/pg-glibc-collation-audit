@@ -8025,8 +8025,8 @@ def early_facts(kind, r):
         ms = r['compared']['machines']
         return bool(ms) and all(m['charmaps']['state'] != 'none' for m in ms)
     return {
-        # step11.state comes from the --step11 audit.sh passes to
-        # report_data.py when step 11 ran.
+        # step11.state is drawn by report_data.run_args: step 11 runs
+        # exactly when the run stored the machines' files.
         'code_not_compared': lambda: {
             'step11': r['step11']['state'] != 'not run'},
         'same_tree_machines': lambda: {'charmaps': charmaps()},

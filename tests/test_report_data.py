@@ -11,8 +11,10 @@ refuse (a key missing or added, a state outside its list, a null, another
 format, facts that do not hang together). The `!!` of steps 0, 1, 2 and
 11: one of every kind with its title, and the lines of a step's warnings
 file that are refused."""
+import contextlib
 import copy
 import html
+import io
 import html.parser
 import json
 import os
@@ -26,6 +28,7 @@ from unittest import mock
 
 import _harness  # noqa: F401  (puts scripts/ on the path)
 import report_data as rd
+import run_store as rs
 
 PAIR = 'glibc-2.28..glibc-2.34'
 
@@ -644,6 +647,41 @@ def args(d, **over):
     return SimpleNamespace(**a)
 
 
+def pair_of(old, new):
+    """PAIR, which every file this module writes is named with, set to the
+    name audit.sh gives OLD -> NEW (pair_slug) for as long as the block
+    runs: report_data draws the pair's name from the sides the run
+    stored, so a run of two builds is read from files named for them."""
+    import glibc_locale_data as g
+    return mock.patch.object(sys.modules[__name__], 'PAIR',
+                             g.pair_slug(old, new))
+
+
+def run_db(a):
+    """The run's facts A gives (args()), written through run_store as
+    audit.sh writes them into A's folder; the path of the database. What
+    the database does not store (the route, the pair's word, the side that
+    is a tag, whether step 11 ran, the pair's name) report_data draws from
+    what it does, and it must be what A asked for: a test that asks for
+    what no run can be is refused here, never run on something else."""
+    order, nothing, old_class, new_class, _ = a.order_words.split()
+    db = os.path.join(a.out_dir, f'run.{a.pair}.sqlite')
+    for p in (db, db + '-journal'):
+        if os.path.lexists(p):
+            os.remove(p)
+    rs.create(db, a.old, a.new, os.fsencode(a.out_dir),
+              (os.fsencode(a.old_node), os.fsencode(a.new_node))
+              if a.old_node or a.new_node else None,
+              (a.old_asked, a.new_asked)
+              if a.old_asked or a.new_asked else None)
+    rs.write_order(db, order, nothing, old_class, new_class)
+    drawn = vars(rd.run_args(db))
+    if drawn != vars(a):
+        raise AssertionError(f'the run stored draws {drawn!r}, the test '
+                             f'asked for {vars(a)!r}')
+    return db
+
+
 class _Folder(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='report_data_')
@@ -652,18 +690,7 @@ class _Folder(unittest.TestCase):
     def written(self, **over):
         """main() on the folder, then load() of what it wrote."""
         a = args(self.d, **over)
-        argv = ['--out-dir', a.out_dir, '--pair', a.pair, '--old', a.old,
-                '--new', a.new, '--route', a.route,
-                '--order-words', a.order_words]
-        if a.old_node:
-            argv += ['--old-node', a.old_node, '--new-node', a.new_node]
-        if a.tag_side:
-            argv += ['--tag-side', a.tag_side]
-        if a.step11:
-            argv.append('--step11')
-        if a.old_asked:
-            argv += ['--old-asked', a.old_asked, '--new-asked', a.new_asked]
-        self.assertEqual(rd.main(argv), 0)
+        self.assertEqual(rd.main(['--db', run_db(a)]), 0)
         self.assertEqual(sorted(n for n in os.listdir(self.d)
                                 if n.startswith('report.')),
                          [f'report.{PAIR}.json'])
@@ -766,7 +793,7 @@ class EveryFileWritten(_Folder):
                 what = nothing_files(self.d, nothing)
                 step11_files(self.d)
                 r = self.written(order_words=f'same {nothing} tag tag tags',
-                                 step11=True)
+                                 old_node='/a', new_node='/b', step11=True)
                 for part in ('listed', 'rules_characters'):
                     self.assertEqual(r['step2'][part],
                                      {'state': 'not compared', 'why': what})
@@ -791,8 +818,9 @@ class EveryFileWritten(_Folder):
         """A Latin-1 file name on a Linux machine: written escaped, and
         the run goes on."""
         step2_files(self.d)
+        step11_files(self.d)
         old = os.fsdecode(b'/home/dba/caf\xe9/rhel8.tar.gz')
-        r = self.written(old_node=old, new_node='/b')
+        r = self.written(old_node=old, new_node='/b', step11=True)
         self.assertEqual(r['run']['machines']['old'],
                          '/home/dba/caf\\xe9/rhel8.tar.gz')
 
@@ -808,10 +836,12 @@ class EveryFileWritten(_Folder):
                 (dict(route='sides', tag_side='new',
                       order_words='forward none build tag sides'),
                  ('new side is a tag', 'not checked')),
-                (dict(old_node='/a', new_node='/b'),
+                (dict(old_node='/a', new_node='/b', step11=True),
                  ("tags, because of a machine's file", 'not checked'))):
             with self.subTest(over=over):
                 step2_files(self.d)
+                if over.get('step11'):
+                    step11_files(self.d)
                 r = self.written(**over)
                 self.assertEqual((r['step2']['removed']['source'],
                                   r['step2']['removed']['distro_files']),
@@ -1410,10 +1440,7 @@ class AWarningRefused(_Folder):
     def refused(self, line):
         step2_files(self.d)
         write(self.d, f'step1.{PAIR}.warnings.jsonl', line)
-        argv = ['--out-dir', self.d, '--pair', PAIR, '--old', 'glibc-2.28',
-                '--new', 'glibc-2.34', '--route', 'tags',
-                '--order-words', 'forward none tag tag tags']
-        self.assertEqual(rd.main(argv), 1)
+        self.assertEqual(rd.main(['--db', run_db(args(self.d))]), 1)
         self.assertEqual([n for n in os.listdir(self.d)
                           if n.startswith('report.')], [])
 
@@ -1538,14 +1565,7 @@ class AFileCutShort(_Folder):
 
     def refused(self, **over):
         a = args(self.d, **over)
-        argv = ['--out-dir', a.out_dir, '--pair', a.pair, '--old', a.old,
-                '--new', a.new, '--route', a.route,
-                '--order-words', a.order_words]
-        if a.old_node:
-            argv += ['--old-node', a.old_node, '--new-node', a.new_node]
-        if a.step11:
-            argv.append('--step11')
-        self.assertEqual(rd.main(argv), 1)
+        self.assertEqual(rd.main(['--db', run_db(a)]), 1)
         self.assertEqual([n for n in os.listdir(self.d)
                           if n.startswith('report.')], [])
 
@@ -5798,6 +5818,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
 
 
 B8, B9 = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
+# The name audit.sh gives a run of B8 -> B9 (pair_of).
+BPAIR = __import__('glibc_locale_data').pair_slug(B8, B9)
 DETAIL = 'gpg is not installed; the signature was NOT checked'
 
 
@@ -6864,12 +6886,13 @@ class TheSummaryPage(_Folder):
         """Two machines' files, each machine on its build, and what the
         sides recorded of them."""
         self.fresh()
-        step2_files(self.d, **MACHINES)
-        step11_files(self.d)
-        r = self.written(route='builds', old=B8, new=B9, old_node='/m/old',
-                         new_node='/m/new',
-                         order_words='forward none build build builds',
-                         step11=True)
+        with pair_of(B8, B9):
+            step2_files(self.d, **MACHINES)
+            step11_files(self.d)
+            r = self.written(route='builds', old=B8, new=B9,
+                             old_node='/m/old', new_node='/m/new',
+                             order_words='forward none build build builds',
+                             step11=True)
         r['compared'] = compared_run(True)['compared']
         return self.loaded(r)
 
@@ -6916,9 +6939,10 @@ class TheSummaryPage(_Folder):
         """Two builds rebuilt from their packages, the new one typed as
         latest-el9."""
         self.fresh()
-        step2_files(self.d)
-        r = self.written(route='builds', old=R8, new=R9,
-                         order_words='forward none build build builds')
+        with pair_of(R8, R9):
+            step2_files(self.d)
+            r = self.written(route='builds', old=R8, new=R9,
+                             order_words='forward none build build builds')
         r['compared'] = builds_run(latest=(R8, 'latest-el9'))['compared']
         return self.loaded(r)
 
@@ -7289,7 +7313,7 @@ class TheSummaryPage(_Folder):
             'after it can break unique and exclusion constraints and stay '
             'that way. Open a group for its characters. '
             'Every character, other string and pair found: '
-            f'measured_order_characters.{PAIR}.tsv sv_SE (ISO-8859-1) NOT '
+            f'measured_order_characters.{BPAIR}.tsv sv_SE (ISO-8859-1) NOT '
             'SETTLED in part 1 character(s) moved; 2 pair(s) told apart '
             'differently Its '
             'compiled sort table changed: on one machine it has no levels, so '
@@ -7335,9 +7359,9 @@ class TheSummaryPage(_Folder):
             '[ U+005B \\ U+005C A sample: the first 60 that draw as a '
             'character. '
             'and 196 more, all listed in measured_order_characters.'
-            f'{PAIR}.tsv Not settled', text)
+            f'{BPAIR}.tsv Not settled', text)
         self.assertIn('J U+004A and K U+004B and 2 more, all listed in '
-                      f'measured_order_characters.{PAIR}.tsv Locales '
+                      f'measured_order_characters.{BPAIR}.tsv Locales '
                       'whose character rules changed (LC_CTYPE, measured '
                       'on both machines)',
                       text)
@@ -8715,7 +8739,7 @@ class TheSummaryPage(_Folder):
                       sec)
         self.assertIn('A sample: the first 60 that draw as a character. '
                       'and 10 more, all listed in '
-                      f'measured_order_characters.{PAIR}.tsv Punctuation: '
+                      f'measured_order_characters.{BPAIR}.tsv Punctuation: '
                       '\u25cc\u0300 U+0300 Other: \u20c0 U+20C0', sec)
         # No heading over nothing: the second group has no new character.
         self.assertIn('The 1 locale(s) yy_YY.utf8 Rules changed: 1 '
@@ -8790,7 +8814,7 @@ class TheSummaryPage(_Folder):
         self.assertIn(self.CT + " NOT RUN - no machines' files" + nxt,
                       self.page(self.on_tags()))
         self.assertIn(self.CT + ' NOT REPORTED - the step wrote no '
-                      f'step11.{PAIR}.warnings.jsonl' + nxt,
+                      f'step11.{BPAIR}.warnings.jsonl' + nxt,
                       self.page(self.on_machines()))
         # A box, and step 11's warnings there: those the section would
         # draw and those of upper(), lower() and ILIKE, as their cards.
@@ -10080,6 +10104,334 @@ class EarlyWarningsHeld(unittest.TestCase):
                               ('metadata', 'each file is checked',
                                'each file is not checked',
                                'build_not_checked')])
+
+
+class TheRunsFacts(unittest.TestCase):
+    """scripts/run_store.py: what only audit.sh knows of the run, which
+    report_data reads (run_args). Each value outside its set, one machine's
+    file or one typed side without the other, an empty value, a second
+    write of the order words: refused by the writer, and by the table's
+    own checks for a row written past it. A file missing, not a database,
+    without the table or with other columns, with no row or two, a NULL
+    where a value is required, a value outside its set, the order words
+    not written yet: refused by the reader, never read as a run. And
+    report_data writes no report from a database it refuses, nor from one
+    that is not the file of the folder and pair it names."""
+
+    SIDES = ('glibc-2.28', 'glibc-2.34')
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='run_store_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.db = os.path.join(self.d, f'run.{PAIR}.sqlite')
+
+    def made(self, machines=None, asked=None, order=True):
+        rs.create(self.db, *self.SIDES, os.fsencode(self.d), machines, asked)
+        if order:
+            rs.write_order(self.db, 'forward', 'none', 'tag', 'tag')
+        return self.db
+
+    def bare(self, rows, columns=rs.COLUMNS):
+        """A table run of COLUMNS with none of the schema's checks, holding
+        ROWS: what the reader alone must refuse."""
+        import sqlite3
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute(f'CREATE TABLE run ({", ".join(columns)})')
+            for row in rows:
+                c.execute(f'INSERT INTO run VALUES '
+                          f'({", ".join("?" * len(columns))})', row)
+            c.commit()
+        finally:
+            c.close()
+
+    GOOD = (1, 'glibc-2.28', 'glibc-2.34', None, None, b'/out', None, None,
+            'forward', 'none', 'tag', 'tag')
+
+    def good(self, **over):
+        row = dict(zip(rs.COLUMNS, self.GOOD))
+        row.update(over)
+        return tuple(row[c] for c in rs.COLUMNS)
+
+    def test_written_and_read_back(self):
+        """Each fact as given: the machines' files as bytes, a name that
+        is not UTF-8 included; the sides typed."""
+        self.made((b'/home/caf\xe9/a.tar.gz', b'/b'), ('latest-el8', 'x'))
+        r = rs.read(self.db)
+        self.assertEqual(r, rs.Run(
+            'glibc-2.28', 'glibc-2.34', b'/home/caf\xe9/a.tar.gz', b'/b',
+            os.fsencode(self.d), 'latest-el8', 'x', 'forward', 'none', 'tag',
+            'tag'))
+
+    def test_a_machine_file_not_utf8_reaches_the_report(self):
+        """A Latin-1 machine's file name stored as its bytes: the report
+        names it with its byte that is not UTF-8 written \\xNN, the other
+        file as given."""
+        step2_files(self.d)
+        step11_files(self.d)
+        self.made((b'/home/dba/caf\xe9/rhel8.tar.gz', b'/m/new'))
+        self.assertEqual(rd.main(['--db', self.db]), 0)
+        r = rd.load(os.path.join(self.d, f'report.{PAIR}.json'))
+        self.assertEqual(r['run']['machines'],
+                         {'state': 'given',
+                          'old': '/home/dba/caf\\xe9/rhel8.tar.gz',
+                          'new': '/m/new'})
+
+    def test_the_writer_refuses(self):
+        for what, call, message in (
+                ('old empty', lambda: rs.create(
+                    self.db, '', 'b', b'/o'), 'not a name'),
+                ('new empty', lambda: rs.create(
+                    self.db, 'a', '', b'/o'), 'not a name'),
+                ('out_dir empty', lambda: rs.create(
+                    self.db, 'a', 'b', b''), 'not a path'),
+                ('out_dir as text', lambda: rs.create(
+                    self.db, 'a', 'b', '/o'), 'not a path'),
+                ('one machine file empty', lambda: rs.create(
+                    self.db, 'a', 'b', b'/o', (b'/a', b'')), 'not a path'),
+                ('three machine files', lambda: rs.create(
+                    self.db, 'a', 'b', b'/o', (b'/a', b'/b', b'/c')),
+                 'not two files'),
+                ('one side asked empty', lambda: rs.create(
+                    self.db, 'a', 'b', b'/o', None, ('latest-el9', '')),
+                 'not a name'),
+                ('a side not UTF-8', lambda: rs.create(
+                    self.db, os.fsdecode(b'caf\xe9'), 'b', b'/o'),
+                 'not UTF-8')):
+            with self.subTest(what):
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    call()
+                self.assertEqual(os.listdir(self.d), [])
+
+    def test_one_without_the_other_on_the_command_line(self):
+        for more, message in (
+                (['--old-node=/a'], '--old-node and --new-node go together'),
+                (['--new-node=/b'], '--old-node and --new-node go together'),
+                (['--old-asked=latest-el9'],
+                 '--old-asked and --new-asked go together'),
+                (['--old-node=', '--new-node=/b'], 'not a path')):
+            with self.subTest(more):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    got = rs.main(['create', f'--db={self.db}', '--old=a',
+                                   '--new=b', f'--out-dir={self.d}'] + more)
+                self.assertEqual(got, 2)
+                self.assertIn(message, err.getvalue())
+                self.assertEqual(os.listdir(self.d), [])
+
+    def test_an_earlier_runs_file_is_not_written_over(self):
+        for name in (self.db, self.db + '-journal'):
+            with self.subTest(name):
+                write(self.d, os.path.basename(name), 'x')
+                with self.assertRaisesRegex(rs.StoreError, 'there already'):
+                    self.made()
+                os.remove(name)
+
+    def test_the_order_words_refused(self):
+        for i, (what, allowed) in enumerate((
+                ('order', rs.ORDERS), ('nothing compared', rs.NOTHING),
+                ('old class', rs.CLASSES), ('new class', rs.CLASSES))):
+            with self.subTest(what):
+                self.made(order=False)
+                words = ['forward', 'none', 'tag', 'tag']
+                words[i] = 'reversed'
+                with self.assertRaisesRegex(rs.StoreError,
+                                            f'{what} .* is none of'):
+                    rs.write_order(self.db, *words)
+                with self.assertRaisesRegex(rs.StoreError, 'never written'):
+                    rs.read(self.db)
+                os.remove(self.db)
+
+    def test_the_order_words_once_and_on_a_run(self):
+        with self.assertRaisesRegex(rs.StoreError, 'never created'):
+            rs.write_order(self.db, 'forward', 'none', 'tag', 'tag')
+        self.assertEqual(os.listdir(self.d), [])
+        self.made()
+        with self.assertRaisesRegex(rs.StoreError, 'still to be written'):
+            rs.write_order(self.db, 'same', 'commit', 'tag', 'tag')
+        self.assertEqual(rs.read(self.db).order, 'forward')
+
+    def test_the_tables_checks(self):
+        """A row the writer did not check is refused by the table."""
+        import sqlite3
+        self.made(order=False)
+        for what, sql in (
+                ('one machine', "UPDATE run SET machine_old = x'2f61'"),
+                ('one side asked', "UPDATE run SET old_asked = 'a'"),
+                ('an order outside', "UPDATE run SET ord = 'backward', "
+                 "nothing_compared = 'none', old_class = 'tag', "
+                 "new_class = 'tag'"),
+                ('a class outside', "UPDATE run SET ord = 'forward', "
+                 "nothing_compared = 'none', old_class = 'ref', "
+                 "new_class = 'tag'"),
+                ('words in part', "UPDATE run SET ord = 'forward'"),
+                ('a path as text', "UPDATE run SET out_dir = '/o'"),
+                ('a second row', "INSERT INTO run (id, old, new, out_dir) "
+                 "VALUES (2, 'a', 'b', x'2f')"),
+                ('an empty side', "UPDATE run SET old = ''"),
+                ('a side as bytes', "UPDATE run SET old = x'61'"),
+                ('an empty new side', "UPDATE run SET new = ''"),
+                ('a new side as bytes', "UPDATE run SET new = x'61'"),
+                ('an empty folder', "UPDATE run SET out_dir = x''"),
+                ('an old machine as text', "UPDATE run SET machine_old = "
+                 "'/a', machine_new = x'2f62'"),
+                ('an old machine empty', "UPDATE run SET machine_old = x'', "
+                 "machine_new = x'2f62'"),
+                ('a new machine as text', "UPDATE run SET machine_old = "
+                 "x'2f61', machine_new = '/b'"),
+                ('a new machine empty', "UPDATE run SET machine_old = "
+                 "x'2f61', machine_new = x''"),
+                ('an old side asked empty', "UPDATE run SET old_asked = '', "
+                 "new_asked = 'b'"),
+                ('an old side asked as bytes', "UPDATE run SET old_asked = "
+                 "x'61', new_asked = 'b'"),
+                ('a new side asked empty', "UPDATE run SET old_asked = 'a', "
+                 "new_asked = ''"),
+                ('a new side asked as bytes', "UPDATE run SET old_asked = "
+                 "'a', new_asked = x'62'"),
+                ('nothing compared outside', "UPDATE run SET ord = "
+                 "'forward', nothing_compared = 'all', old_class = 'tag', "
+                 "new_class = 'tag'"),
+                ('a new class outside', "UPDATE run SET ord = 'forward', "
+                 "nothing_compared = 'none', old_class = 'tag', "
+                 "new_class = 'ref'")):
+            with self.subTest(what):
+                c = sqlite3.connect(self.db)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql)
+                finally:
+                    c.close()
+
+    def test_the_reader_refuses(self):
+        cases = (
+            ('missing', lambda: None, 'is not there'),
+            ('not a database', lambda: write(
+                self.d, os.path.basename(self.db), 'x' * 200),
+             'not a database'),
+            ('no table', lambda: self.bare([], columns=('x',)) or
+             self.drop(), 'no table run'),
+            ('other columns', lambda: self.bare(
+                [self.GOOD + ('x',)], rs.COLUMNS + ('word',)), 'columns'),
+            ('no row', lambda: self.bare([]), '0 runs'),
+            ('two rows', lambda: self.bare([self.GOOD, self.GOOD]),
+             '2 runs'),
+            ('a side NULL', lambda: self.bare([self.good(old=None)]),
+             'not a name'),
+            ('out_dir NULL', lambda: self.bare([self.good(out_dir=None)]),
+             'not a path'),
+            ('out_dir as text', lambda: self.bare([self.good(out_dir='/o')]),
+             'not a path'),
+            ('the words not written', lambda: self.bare(
+                [self.good(ord=None)]), 'never written'),
+            ('a word NULL', lambda: self.bare(
+                [self.good(new_class=None)]), 'new class None'),
+            ('an order outside', lambda: self.bare(
+                [self.good(ord='backward')]), 'is none of'),
+            ('nothing outside', lambda: self.bare(
+                [self.good(nothing_compared='x')]), 'is none of'),
+            ('a class outside', lambda: self.bare(
+                [self.good(old_class='ref')]), 'is none of'),
+            ('one machine', lambda: self.bare(
+                [self.good(machine_old=b'/a')]), 'one machine file'),
+            ('a machine as text', lambda: self.bare(
+                [self.good(machine_old='/a', machine_new='/b')]),
+             'not a path'),
+            ('one side asked', lambda: self.bare(
+                [self.good(new_asked='x')]), 'one side asked'),
+            ('a side asked empty', lambda: self.bare(
+                [self.good(old_asked='', new_asked='x')]), 'not a name'))
+        for what, make, message in cases:
+            with self.subTest(what):
+                for n in os.listdir(self.d):
+                    os.remove(os.path.join(self.d, n))
+                make()
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    rs.read(self.db)
+
+    def drop(self):
+        import sqlite3
+        c = sqlite3.connect(self.db)
+        try:
+            c.execute('DROP TABLE run')
+            c.commit()
+        finally:
+            c.close()
+
+    def no_report(self, db=None):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            got = rd.main(['--db', db or self.db])
+        self.assertEqual(got, 1)
+        self.assertEqual([n for n in os.listdir(self.d)
+                          if n.startswith('report.')], [])
+        return err.getvalue()
+
+    def test_report_data_writes_no_report_from_a_run_it_refuses(self):
+        step2_files(self.d)
+        self.assertIn('is not there', self.no_report())
+        self.made(order=False)
+        self.assertIn('never written', self.no_report())
+
+    def test_report_data_reads_the_folders_own_file(self):
+        """The database of another pair, or of another folder, is not
+        this run's."""
+        step2_files(self.d)
+        self.made()
+        other = os.path.join(self.d, 'run.glibc-2.28..glibc-2.39.sqlite')
+        shutil.copy(self.db, other)
+        self.assertIn('the file of the run it holds', self.no_report(other))
+        os.remove(other)
+        d2 = tempfile.mkdtemp(prefix='run_store_')
+        self.addCleanup(shutil.rmtree, d2, True)
+        there = os.path.join(d2, os.path.basename(self.db))
+        shutil.copy(self.db, there)
+        self.assertIn('the file of the run it holds', self.no_report(there))
+        self.assertEqual(rd.main(['--db', self.db]), 0)
+
+    def test_a_folder_named_with_two_slashes(self):
+        """//tmp/x is the folder /tmp/x as given (PG_GLIBC_AUDIT_OUT, or
+        $HOME/x with HOME=/): written, read back and reported, as a path
+        never taken for the name of a host."""
+        step2_files(self.d)
+        out = '/' + self.d
+        db = os.path.join(out, os.path.basename(self.db))
+        rs.create(db, *self.SIDES, os.fsencode(out))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        self.assertEqual(rs.read(db).out_dir, os.fsencode(out))
+        self.assertEqual(rd.main(['--db', db]), 0)
+        self.assertEqual([n for n in os.listdir(self.d)
+                          if n.startswith('report.')], [f'report.{PAIR}.json'])
+
+    def test_what_report_data_draws(self):
+        """The route and the word by pair_noun's and pair_word's rules,
+        the side that is a tag on the sides route, step 11 exactly with
+        the machines' files, for each pair of classes audit.sh accepts."""
+        for oc, nc, route, word, tag_side in (
+                ('tag', 'tag', 'tags', 'tags', ''),
+                ('tag', 'commit', 'tags', 'sides', ''),
+                ('commit', 'tag', 'tags', 'sides', ''),
+                ('commit', 'commit', 'tags', 'sides', ''),
+                ('build', 'build', 'builds', 'builds', ''),
+                ('tag', 'build', 'sides', 'sides', 'old'),
+                ('commit', 'build', 'sides', 'sides', 'old'),
+                ('build', 'tag', 'sides', 'sides', 'new'),
+                ('build', 'commit', 'sides', 'sides', 'new')):
+            for machines in (None, (b'/a', b'/b')):
+                with self.subTest(oc=oc, nc=nc, machines=machines):
+                    for n in os.listdir(self.d):
+                        os.remove(os.path.join(self.d, n))
+                    rs.create(self.db, *self.SIDES, os.fsencode(self.d),
+                              machines)
+                    rs.write_order(self.db, 'forward', 'none', oc, nc)
+                    a = rd.run_args(self.db)
+                    self.assertEqual(
+                        (a.route, a.order_words, a.tag_side, a.step11,
+                         a.old_node, a.new_node, a.pair, a.out_dir),
+                        (route, f'forward none {oc} {nc} {word}', tag_side,
+                         machines is not None,
+                         '/a' if machines else '', '/b' if machines else '',
+                         PAIR, self.d))
 
 
 if __name__ == '__main__':

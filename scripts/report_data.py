@@ -33,10 +33,15 @@ beside the `!!` of its warnings file.
 load() is the strict reader: a key missing or added, or a state outside
 its list, is an error, never a default.
 
-usage: report_data.py --out-dir DIR --pair SLUG --old OLD --new NEW
-         --route tags|builds|sides --order-words "ORDER NOTHING OLD NEW WORD"
-         [--old-node FILE --new-node FILE] [--tag-side old|new]
-         [--old-asked SIDE --new-asked SIDE] [--step11]
+What only audit.sh knows of the run (the sides, each one's class, the
+order check's words, the machines' files, the output folder, the sides as
+typed for latest-elN) is read from run.<pair>.sqlite through run_store,
+and the rest is drawn from it (run_args): the route and the pair's word
+by pair_noun's and pair_word's rules over the classes, the side that is a
+tag on the sides route, whether step 11 ran (audit.sh runs it exactly
+when the machines' files are given), the pair's name.
+
+usage: report_data.py --db OUT_DIR/run.<pair>.sqlite
 """
 import argparse
 import glob
@@ -117,16 +122,11 @@ def shown_path(path):
 
 
 def run_section(a):
-    words = a.order_words.split()
-    if len(words) != 5:
-        raise ReportError(f'--order-words {a.order_words!r} is not five words')
-    order, nothing, old_class, new_class, word = words
+    order, nothing, old_class, new_class, word = a.order_words.split()
     for value, allowed, what in ((order, ORDERS, 'order'),
                                  (nothing, NOTHING, 'nothing compared'),
                                  (old_class, CLASSES, 'old class'),
-                                 (new_class, CLASSES, 'new class'),
-                                 (word, WORDS, 'word'),
-                                 (a.route, ROUTES, 'route')):
+                                 (new_class, CLASSES, 'new class')):
         if value not in allowed:
             raise ReportError(f'{what} {value!r} is none of {allowed}')
     if bool(a.old_node) != bool(a.new_node):
@@ -146,8 +146,6 @@ def removed_source(a, run):
     if a.route == 'builds':
         return 'machine sources' if a.old_node else 'build packages'
     if a.route == 'sides':
-        if a.tag_side not in ('old', 'new'):
-            raise ReportError(f'--tag-side {a.tag_side!r} on the sides route')
         return f'{a.tag_side} side is a tag'
     return "tags, because of a machine's file" if a.old_node else 'tags'
 
@@ -2815,8 +2813,8 @@ def step_warnings(path):
 
 
 def warnings_section(a):
-    """Steps 0, 1, 2 and 11 from their files (step 0 runs only for the
-    machines' files, step 11 only with --step11)."""
+    """Steps 0, 1, 2 and 11 from their files (step 0 and step 11 run
+    only when the machines' files are given: run_args)."""
     f = lambda n: _file(a.out_dir, f'step{n}.{a.pair}.warnings.jsonl')
     step0 = (step_warnings(f(0)) if a.old_node else
              {'state': 'not run', 'why': 'no --old-node and --new-node'})
@@ -3858,13 +3856,13 @@ LATEST_WHEN = re.compile(r'\d{4}-\d\d-\d\d \d\d:\d\d UTC')
 
 def _latest(x, pair, sides, es):
     """compared.latest: 'not asked' when no side was typed as latest-elN
-    (audit.sh passes the sides as typed only then), else each N typed as
-    latest-elN, once, in the order of the sides, named as first typed
-    and resolved to the build of its side; a side typed otherwise is the
-    side without its architecture; each resolved build is a build of
-    that RHEL major rebuilt in this run, in a folder pub/rocky/N; the
-    date of its metadata as printed. That it is the newest build there,
-    the mirror and the date are tied here to nothing."""
+    (audit.sh stores the sides as typed only then, run_store), else each N
+    typed as latest-elN, once, in the order of the sides, named as first
+    typed and resolved to the build of its side; a side typed otherwise is
+    the side without its architecture; each resolved build is a build of
+    that RHEL major rebuilt in this run, in a folder pub/rocky/N; the date
+    of its metadata as printed. That it is the newest build there, the
+    mirror and the date are tied here to nothing."""
     import glibc_locale_data as g
     _stated('compared.latest', x, ('reported', 'not asked', 'not reported'),
             {'reported': ['asked', 'resolved'], 'not asked': [],
@@ -5455,21 +5453,53 @@ def load(path):
 
 # ---------------------------------------------------------------- main
 
+def run_args(db):
+    """What the sections read of the run, from the facts run_store holds
+    in DB and what they draw: the route and the pair's word by the rules
+    of pair_noun and pair_word over the two classes (class_route,
+    class_word); on the sides route the side whose class is not a build;
+    step 11 run exactly when the machines' files are given (audit.sh
+    compares the two measurements whenever --old-node is given, and stops
+    when it cannot); the pair's name by pair_slug, the one audit.sh names
+    every file with. DB must be run.<pair>.sqlite of the folder it names:
+    another run's facts are never this folder's."""
+    import types
+    import glibc_locale_data as g
+    import run_store
+    r = run_store.read(db)
+    out_dir = os.fsdecode(r.out_dir)
+    pair = g.pair_slug(r.old, r.new)
+    want = _file(out_dir, f'run.{pair}.sqlite')
+    if not (os.path.basename(db) == os.path.basename(want) and
+            os.path.isdir(out_dir) and
+            os.path.samefile(os.path.dirname(os.path.abspath(db)), out_dir)):
+        raise ReportError(f'{db} is not {want}, the file of the run it holds')
+    route = g.class_route(r.old_class, r.new_class)
+    word = g.class_word(r.old_class, r.new_class)
+    tag_side = ('' if route != 'sides' else
+                'old' if r.old_class != 'build' else 'new')
+    given = r.machine_old is not None
+    return types.SimpleNamespace(
+        out_dir=out_dir, pair=pair, old=r.old, new=r.new, route=route,
+        order_words=' '.join((r.order, r.nothing_compared, r.old_class,
+                              r.new_class, word)),
+        old_node=os.fsdecode(r.machine_old) if given else '',
+        new_node=os.fsdecode(r.machine_new) if given else '',
+        tag_side=tag_side, old_asked=r.old_asked or '',
+        new_asked=r.new_asked or '', step11=given)
+
+
 def main(argv=None):
+    import run_store
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('--out-dir', required=True)
-    ap.add_argument('--pair', required=True)
-    ap.add_argument('--old', required=True)
-    ap.add_argument('--new', required=True)
-    ap.add_argument('--route', required=True)
-    ap.add_argument('--order-words', required=True)
-    ap.add_argument('--old-node', default='')
-    ap.add_argument('--new-node', default='')
-    ap.add_argument('--tag-side', default='')
-    ap.add_argument('--old-asked', default='')
-    ap.add_argument('--new-asked', default='')
-    ap.add_argument('--step11', action='store_true')
-    a = ap.parse_args(argv)
+    ap.add_argument('--db', required=True)
+    db = ap.parse_args(argv).db
+    try:
+        a = run_args(db)
+    except (OSError, ValueError, ReportError, run_store.StoreError) as e:
+        print(f'error: cannot write the data file of the run in {db}: {e}',
+              file=sys.stderr)
+        return 1
     path = _file(a.out_dir, f'report.{a.pair}.json')
     partial = path + '.partial'
     try:

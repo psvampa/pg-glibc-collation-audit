@@ -204,8 +204,8 @@ trap 'trap - HUP; kill -HUP $$' HUP
 # of step 0 and step 11; never the reader's, which would have every other
 # call write its `!!` there too.
 unset PG_GLIBC_AUDIT_WARNINGS
-# The sides as the user typed them, for the run's data file when one is
-# latest-elN (report_data's --old-asked and --new-asked).
+# The sides as the user typed them, into the run's facts when one is
+# latest-elN (run_store.py's --old-asked and --new-asked).
 ASKED_OLD=$OLD; ASKED_NEW=$NEW
 RESOLVED=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-resolve.XXXXXX")
 python3 "$SCRIPTS/glibc_locale_data.py" resolve --to "$RESOLVED" "$OLD" "$NEW"
@@ -426,6 +426,18 @@ ORDER_CM=()
 # (on_exit, above), and a signal ends it at once again.
 UNTOUCHED_OUT=""
 trap - TERM HUP
+# The run's facts that only this script holds (scripts/run_store.py), which
+# report_data.py reads at the end and draws the rest from: created here, at
+# the first write under the pair's name, so that a run refused before it
+# leaves the folder as it was (16.211). Never one an earlier run left, nor
+# its journal. The order check's words are written into it once read, below.
+RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
+mkdir -p "$OUT_DIR"
+rm -f "$RUN_DB" "$RUN_DB-journal"
+python3 "$SCRIPTS/run_store.py" create --db="$RUN_DB" --old="$OLD" \
+  --new="$NEW" --out-dir="$OUT_DIR" \
+  ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
+  ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
 # Never one an earlier run left: removed before the layout writes it, and
 # the variable is exported only when this run wrote the file (a value from
 # the reader's environment would send the steps to another run's folders).
@@ -436,7 +448,6 @@ unset PG_GLIBC_AUDIT_MACHINES
 # reader's.
 unset PG_GLIBC_AUDIT_STEP11
 if [ -n "$OLD_NODE" ]; then
-  mkdir -p "$OUT_DIR"
   for side in old new; do
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
     dir="$OUT_DIR/node_file.$PAIR.$side"
@@ -479,8 +490,6 @@ if [ -n "$OLD_NODE" ]; then
     export PG_GLIBC_AUDIT_MACHINES="$MACHINES_FILE"
   fi
 fi
-
-mkdir -p "$OUT_DIR"
 
 # Every file this script later READS must have been written by this run. A
 # name that carries no pair (step 4's, until step 9.3) let a leftover from a
@@ -724,6 +733,10 @@ case "$OLD_CLASS $NEW_CLASS $WORD/$EXTRA" in
     exit 1
     ;;
 esac
+# Into the run's facts, checked above; the word is not stored: report_data
+# draws it from the two classes by pair_word's rule.
+python3 "$SCRIPTS/run_store.py" order --db="$RUN_DB" --order="$ORDER" \
+  --nothing="$NOTHING" --old-class="$OLD_CLASS" --new-class="$NEW_CLASS"
 
 banner "STEP 2  Which locales' sort rules changed"
 run_step 2 python3 "$SCRIPTS/filter_lc_collate_changes.py" \
@@ -989,16 +1002,10 @@ if [ -n "$WARNINGS" ]; then
 fi
 
 # The run's data file, beside the text, from the files the steps wrote and
-# the words above that only this script holds. Prints nothing when it is
-# written; when it cannot be, says why on stderr and the run fails, so that
-# a run never ends with no data file and exit 0.
-python3 "$SCRIPTS/report_data.py" --out-dir "$OUT_DIR" --pair "$PAIR" \
-  --old "$OLD" --new "$NEW" --route "$NOUN" \
-  --order-words "$ORDER $NOTHING $OLD_CLASS $NEW_CLASS $WORD" \
-  ${OLD_NODE:+--old-node "$OLD_NODE" --new-node "$NEW_NODE"} \
-  ${TAG_SIDE:+--tag-side "$TAG_SIDE"} \
-  ${LATEST_RECORD:+--old-asked "$ASKED_OLD" --new-asked "$ASKED_NEW"} \
-  ${OLD_ORDER:+--step11}
+# the run's facts this script stored (RUN_DB, above). Prints nothing when it
+# is written; when it cannot be, says why on stderr and the run fails, so
+# that a run never ends with no data file and exit 0.
+python3 "$SCRIPTS/report_data.py" --db "$RUN_DB"
 # The summary page, from the data file alone; prints nothing when it is
 # written, and the run fails when it cannot be.
 python3 "$SCRIPTS/report_html.py" "$REPORT_DATA"

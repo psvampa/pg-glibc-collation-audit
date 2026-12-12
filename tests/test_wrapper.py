@@ -403,6 +403,18 @@ def warnings_data(out_dir, step):
     return [(i['kind'], i['data']) for i in w['items']]
 
 
+def earlier_run_with_machines(out_dir, old, new):
+    """The facts an earlier run of OLD -> NEW in OUT_DIR would have left
+    there, machines' files given (scripts/run_store.py): the same pair and
+    folder, its order words written. audit.sh removes them before it
+    writes its own."""
+    import run_store
+    db = os.path.join(out_dir, f'run.{pair_slug(old, new)}.sqlite')
+    run_store.create(db, old, new, os.fsencode(out_dir),
+                     (b'/earlier/old.tar.gz', b'/earlier/new.tar.gz'))
+    run_store.write_order(db, 'forward', 'none', 'tag', 'tag')
+
+
 class _PrintedHeldRefuses:
     """24.5b: values printed_held holds, planted one at a time in a copy of
     the class's run or of its report (printed_plants), are refused in their
@@ -423,12 +435,27 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
     @classmethod
     def setUpClass(cls):
         cls.out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-')
+        # An earlier run's facts, left in the folder on purpose
+        # (test_an_earlier_runs_facts_are_not_read).
+        earlier_run_with_machines(cls.out_dir, OLD, MID)
         # Set as a reader's shell might have it: audit.sh unsets it, and
         # only its own step 11 sets it, so the C.UTF-8 `!!` below must not
         # say step 11 measured anything (test_C_UTF_8_is_flagged...).
         cls.rc, cls.out = run_wrapper(
             OLD, MID, out_dir=cls.out_dir,
             env_extra={g.STEP11_ENV: '1'})
+
+    def test_an_earlier_runs_facts_are_not_read(self):
+        """setUpClass left in the folder the facts of an earlier run of
+        the same pair and folder, with machines' files given. This run had
+        none: its facts and its report say so, never the earlier run's."""
+        import run_store
+        db = os.path.join(self.out_dir, f'run.{pair_slug(OLD, MID)}.sqlite')
+        self.assertEqual((run_store.read(db).machine_old,
+                          run_store.read(db).machine_new), (None, None))
+        self.assertEqual(run_report(self.out_dir)['run']['machines'],
+                         {'state': 'not given',
+                          'why': 'no --old-node and --new-node'})
 
     def test_no_step_11_to_keep(self):
         """Step 11 did not run: _harness.step11_kept fails, never an empty
@@ -1152,6 +1179,14 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         self.assertEqual((r['run']['nothing_compared'],
                           r['step2']['listed']['state'], r['run']['word']),
                          ('tree', 'not compared', 'tags'))
+        # The order check's four words as the run stored them
+        # (scripts/run_store.py), and the order as its report reads it.
+        import run_store
+        f = run_store.read(os.path.join(
+            self.out_dir, f'run.{pair_slug(NEW, NEW)}.sqlite'))
+        self.assertEqual((f.order, f.nothing_compared, f.old_class,
+                          f.new_class), ('undetermined', 'tree', 'tag', 'tag'))
+        self.assertEqual(r['run']['order'], 'undetermined')
         self.assertEqual(summary_block(out, REINDEX),
                          nothing_compared_lines(r['run']['word']))
         assert_no_deleted_block(self, out)
