@@ -3091,8 +3091,9 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         self.assertEqual(recs[1]['data']['new'], o)
 
     def test_one_tree_reversed_on_request_compares_nothing(self):
-        """--allow-reverse runs a reversed pair; of one tree, it still
-        compares nothing, and says so beside the REVERSED notice
+        """pair_check's allow_reverse (step 2's --allow-reverse) runs a
+        reversed pair; of one tree, it still compares nothing, and says
+        so beside the REVERSED notice
         (false-negative-reviewer, round 1 of 7.1: step 5 printed its clean
         verdict over 9b3aac58 -> 7423da21 of the clone)."""
         out = io.StringIO()

@@ -229,9 +229,9 @@ for kind in "$OLD_KIND" "$NEW_KIND"; do
 done
 # The route the pair takes (glibc_locale_data.pair_noun): tags (two refs of
 # the clone, a commit included), builds, or sides (a ref and a build). A
-# sentence names the sides by WORD instead, which the sides' order check
-# gives below. Set again below once each machine's file has said what its
-# side is.
+# sentence names the sides by WORD instead, drawn below from each side's
+# class, which the sides write (order-words). Set again below once each
+# machine's file has said what its side is.
 set_noun() {
   if [ "$OLD_KIND" = tag ] && [ "$NEW_KIND" = tag ]; then
     NOUN=tags
@@ -645,7 +645,8 @@ run_step 1 compared
 # clone the repository, verify both refs and record each build's commit,
 # so nothing before them can ask git anything -- and wrote last into the
 # run's database (glibc_locale_data.write_order_words): read back here,
-# never asked again; step 2 asks it again for itself. The words:
+# which this script never asks again; step 2 asks it again for itself.
+# The words:
 #
 #   reversed -- never: the sides refuse the pair, exit 2, and this script
 #               stops with them, so that no finding is printed for a pair

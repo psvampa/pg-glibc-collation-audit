@@ -1085,9 +1085,11 @@ class WrapperDirectionUndetermined(unittest.TestCase):
     check's words are stood in for by a `python3` shim, and every other
     invocation goes to the real interpreter: words a run can hold are
     written over the ones the sides wrote into the run's database, as the
-    sides would have written them; words outside their sets, which the
-    database refuses, are answered for its reader (order-words). Silence
-    here would read as "the direction was checked and is fine"."""
+    sides would have written them; answers no run's database can hold
+    (a word outside its set, or a pair's word missing, extra or not the
+    one class_word draws) are given for its reader (order-words).
+    Silence here would read as "the direction was checked and is
+    fine"."""
 
     def setUp(self):
         self.out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-undet-')
