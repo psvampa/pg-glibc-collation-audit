@@ -3810,15 +3810,13 @@ class _AuditOnBuilds:
                 ('machine', bool(c['machines']))) if held]
             self.assertLessEqual(len(kinds), 1, label)
             kind = kinds[0] if kinds else 'tag'
-            compared = compared_text(out)
-            for k, title, w, said in (
-                    ('build', 'Build provenance', 'build_not_checked',
+            for k, w, said in (
+                    ('build', 'build_not_checked',
                      '!! Not checked for these builds:'),
-                    ('machine', 'Machine provenance', 'machine_not_checked',
+                    ('machine', 'machine_not_checked',
                      '!! Not checked for these machines:')):
                 self.assertEqual(early_warns(r, 'step1', w), k == kind,
                                  (label, k))
-                self.assertEqual(title in compared, k == kind, (label, k))
                 self.assertEqual(flat(warnings).count(said),
                                  1 if k == kind else 0, (label, k))
             self.assertTrue(early_warns(r, 'step1', 'code_not_compared'),

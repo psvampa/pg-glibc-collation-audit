@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The run's facts, run.<pair>.sqlite in the output folder: what audit.sh
 alone knows of the run, written by audit.sh when it creates the run, and
-the commit made for each build and the order check's words, written by
-the sides (glibc_locale_data.compared_sides); read by the sides, audit.sh
+the commit made for each build, what 'What was compared' says and the
+order check's words, written by the sides
+(glibc_locale_data.compared_sides); read by the sides, audit.sh
 (the order check's words), the steps after them and report_data.py,
 which draws everything else from them. This file holds the schema and the
 only code that writes or reads it.
 
-Two tables. `run`, one row:
+Eight tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -29,6 +30,22 @@ it again:
   name               the build
   commit_id          the commit the sides made for it (40 or 64 hex)
 
+Six tables of what 'What was compared' says, each value once, written by
+the sides as they print it; a side's name, a build's commit, tag and
+version and the tarball's line are drawn from the two tables above
+(glibc_locale_data.compared_record), never written:
+  tag                each tag the sides read, by position: its commit's
+                     12 hex, verify_tag's status and detail
+  machine            each machine's build: `rpm -q glibc`'s word, the
+                     measurement's sha256, the locale sources counted, the
+                     charmaps counted or why there are none
+  rebuilt            each rebuilt build: the patches applied of the SRPM's
+  rebuilt_file       each file fetched for it: package, URL, sha256 and
+                     whether metadata lists it (only the SRPM may not be)
+  rebuilt_line       each line build_sources verified for it, in order
+  tag_version        the glibc version of each side that is a tag or a
+                     commit, NULL where its version.h holds none
+
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the order
 words, a commit that is not 40 or 64 lowercase hex, and a build already
@@ -37,7 +54,13 @@ reader refuses a file that is missing or not a database, without its table
 or with other columns, a `run` with no row or more than one, a NULL where
 a value is required, a value outside its set, a build named twice or whose
 commit is not one, and the order words not written yet (unless asked for
-during the run, read_run): never a default.
+during the run, read_run): never a default. The six tables' writers
+refuse a value outside its type or set, no tag, files other than none or
+the three packages in order, a file metadata does not list that is not
+the SRPM, more patches applied than the SRPM has, and a row already
+written; their reader (compared) refuses other columns, a position
+missing, a file or a line of no rebuilt build and a value outside its
+set.
 
 usage: run_store.py create --db=PATH --old=OLD --new=NEW --out-dir=DIR
                            [--old-node=FILE --new-node=FILE]
@@ -104,6 +127,98 @@ CREATE TABLE build (
                                  AND commit_id NOT GLOB '*[^0-9a-f]*')
 )
 """
+
+# What 'What was compared' says (glibc_locale_data.compared_sides), each
+# value once, written by the sides as they print it: what each tag read
+# (its commit's 12 hex as printed, verify_tag's status and detail, by
+# position; its name is drawn from the sides), what each machine's file
+# gave and how each build was rebuilt (by the build's name, a row of the
+# table build), and the glibc version of each side that is a tag or a
+# commit (by its name). A side's name, a build's commit, tag and version,
+# and the tarball's line are drawn (glibc_locale_data.compared_record),
+# never written twice.
+# glibc_locale_data.SIGNATURE_MARKS's statuses (verify_tag): 'bad' too,
+# written before the run dies on it.
+TAG_STATUSES = ('good', 'bad', 'no-key', 'no-gpg', 'unverifiable',
+                'revoked-key', 'expired-key', 'expired-sig', 'untrusted',
+                'unsigned', 'not-a-tag')
+# glibc_locale_data.BUILD_FILES's packages, in its order.
+PACKAGES = ('srpm', 'glibc-locale-source', 'glibc-common')
+
+
+def _name(col):
+    return f"typeof({col}) = 'text' AND {col} <> ''"
+
+
+def _count(col):
+    return f"typeof({col}) = 'integer' AND {col} >= 0"
+
+
+def _hex(col, n):
+    return (f"typeof({col}) = 'text' AND length({col}) = {n} "
+            f"AND {col} NOT GLOB '*[^0-9a-f]*'")
+
+
+COMPARED_COLUMNS = {
+    'tag': ('pos', 'commit_id', 'status', 'detail'),
+    'machine': ('name', 'word', 'measurement_sha256', 'locales', 'charmaps',
+                'charmaps_why'),
+    'rebuilt': ('name', 'patches_applied', 'patches_of'),
+    'rebuilt_file': ('name', 'package', 'url', 'sha256', 'listed'),
+    'rebuilt_line': ('name', 'pos', 'line'),
+    'tag_version': ('name', 'version'),
+}
+
+COMPARED_SCHEMA = (
+    f"""
+CREATE TABLE tag (
+  pos INTEGER PRIMARY KEY CHECK (pos >= 0),
+  commit_id TEXT NOT NULL CHECK ({_hex('commit_id', 12)}),
+  status TEXT NOT NULL CHECK ({_in('status', TAG_STATUSES)}),
+  detail TEXT NOT NULL CHECK ({_name('detail')})
+)""", f"""
+CREATE TABLE machine (
+  name TEXT PRIMARY KEY NOT NULL CHECK ({_name('name')}),
+  word TEXT NOT NULL CHECK ({_name('word')}),
+  measurement_sha256 TEXT NOT NULL CHECK ({_hex('measurement_sha256', 64)}),
+  locales INTEGER NOT NULL CHECK ({_count('locales')}),
+  charmaps INTEGER CHECK (charmaps IS NULL OR ({_count('charmaps')})),
+  charmaps_why TEXT CHECK (charmaps_why IS NULL OR ({_name('charmaps_why')})),
+  CHECK ((charmaps IS NULL) <> (charmaps_why IS NULL))
+)""", f"""
+CREATE TABLE rebuilt (
+  name TEXT PRIMARY KEY NOT NULL CHECK ({_name('name')}),
+  patches_applied INTEGER NOT NULL CHECK ({_count('patches_applied')}),
+  patches_of INTEGER NOT NULL CHECK ({_count('patches_of')}),
+  CHECK (patches_applied <= patches_of)
+)""", f"""
+CREATE TABLE rebuilt_file (
+  name TEXT NOT NULL CHECK ({_name('name')}),
+  package TEXT NOT NULL CHECK ({_in('package', PACKAGES)}),
+  url TEXT NOT NULL CHECK ({_name('url')}),
+  sha256 TEXT NOT NULL CHECK ({_hex('sha256', 64)}),
+  listed INTEGER NOT NULL CHECK (typeof(listed) = 'integer'
+                                 AND listed IN (0, 1)),
+  CHECK (listed = 1 OR package = 'srpm'),
+  PRIMARY KEY (name, package)
+)""", f"""
+CREATE TABLE rebuilt_line (
+  name TEXT NOT NULL CHECK ({_name('name')}),
+  pos INTEGER NOT NULL CHECK ({_count('pos')}),
+  line TEXT NOT NULL CHECK ({_name('line')}),
+  PRIMARY KEY (name, pos)
+)""", f"""
+CREATE TABLE tag_version (
+  name TEXT PRIMARY KEY NOT NULL CHECK ({_name('name')}),
+  version TEXT CHECK (version IS NULL OR ({_name('version')}))
+)""")
+
+Machine = collections.namedtuple('Machine', [
+    'word', 'measurement_sha256', 'locales', 'charmaps', 'charmaps_why'])
+Rebuilt = collections.namedtuple('Rebuilt', [
+    'patches_applied', 'patches_of', 'files', 'lines'])
+Compared = collections.namedtuple('Compared', [
+    'tags', 'machines', 'rebuilt', 'versions'])
 
 Run = collections.namedtuple('Run', [
     'old', 'new', 'machine_old', 'machine_new', 'out_dir', 'old_asked',
@@ -180,6 +295,8 @@ def create(path, old, new, out_dir, machines=None, asked=None):
             c.execute('BEGIN')
             c.execute(SCHEMA)
             c.execute(BUILD_SCHEMA)
+            for table in COMPARED_SCHEMA:
+                c.execute(table)
             c.execute('INSERT INTO run (id, old, new, machine_old, '
                       'machine_new, out_dir, old_asked, new_asked) '
                       'VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
@@ -232,6 +349,190 @@ def write_builds(path, builds):
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot write the builds: {e}')
+
+
+def _is_count(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def _is_hex(v, n):
+    return isinstance(v, str) and len(v) == n and \
+        not v.strip('0123456789abcdef')
+
+
+def _write(path, what, statements):
+    """Each (sql, rows) of STATEMENTS into the run PATH holds, in one
+    transaction; a row a table holds already is refused by its key."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            for sql, rows in statements:
+                c.executemany(sql, rows)
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write {what}: {e}')
+
+
+def _tag_row(row):
+    commit, status, detail = row
+    if not _is_hex(commit, 12):
+        raise StoreError(f'tag commit {commit!r} is not 12 hex')
+    _one_of('tag status', status, TAG_STATUSES)
+    _text('tag detail', detail)
+    return commit, status, detail
+
+
+def write_tags(path, tags):
+    """What 'Tag provenance' read of each tag, in the order it prints
+    them: (commit's 12 hex, status, detail) each; once."""
+    rows = [_tag_row(t) for t in tags]
+    if not rows:
+        raise StoreError('no tag to write')
+    _write(path, 'the tags', [(
+        'INSERT INTO tag (pos, commit_id, status, detail) VALUES (?, ?, ?, ?)',
+        [(i,) + r for i, r in enumerate(rows)])])
+
+
+def _machine_row(name, row):
+    _text('machine', name)
+    m = Machine(*row)
+    _text(f'machine {name} word', m.word)
+    if not _is_hex(m.measurement_sha256, 64):
+        raise StoreError(f'machine {name}: measurement '
+                         f'{m.measurement_sha256!r} is not a sha256')
+    if not _is_count(m.locales):
+        raise StoreError(f'machine {name}: locales {m.locales!r}')
+    if (m.charmaps is None) == (m.charmaps_why is None):
+        raise StoreError(f'machine {name}: charmaps {m.charmaps!r} and why '
+                         f'{m.charmaps_why!r}: one of the two')
+    if m.charmaps is not None and not _is_count(m.charmaps):
+        raise StoreError(f'machine {name}: charmaps {m.charmaps!r}')
+    if m.charmaps_why is not None:
+        _text(f'machine {name} charmaps why', m.charmaps_why)
+    return m
+
+
+def write_machines(path, machines):
+    """What each machine's file gave 'Machine provenance', {build: (word,
+    measurement sha256, locale sources, charmaps or None, why none or
+    None)}; once."""
+    rows = [(n,) + tuple(_machine_row(n, r)) for n, r in machines.items()]
+    _write(path, 'the machines', [(
+        'INSERT INTO machine (name, word, measurement_sha256, locales, '
+        'charmaps, charmaps_why) VALUES (?, ?, ?, ?, ?, ?)', rows)])
+
+
+def _rebuilt_row(name, row):
+    _text('build', name)
+    b = Rebuilt(*row)
+    if not (_is_count(b.patches_applied) and _is_count(b.patches_of)
+            and b.patches_applied <= b.patches_of):
+        raise StoreError(f'build {name}: patches {b.patches_applied!r} of '
+                         f'{b.patches_of!r}')
+    files = list(b.files)
+    if [f[0] for f in files] not in ([], list(PACKAGES)):
+        raise StoreError(f'build {name}: files {files!r}')
+    for package, url, sha, listed in files:
+        _text(f'build {name} url', url)
+        if not _is_hex(sha, 64):
+            raise StoreError(f'build {name}: {package} sha256 {sha!r}')
+        if listed not in (True, False) or not (listed or package == 'srpm'):
+            raise StoreError(f'build {name}: {package} listed {listed!r}')
+    for line in b.lines:
+        _text(f'build {name} line', line)
+    return b._replace(files=files, lines=list(b.lines))
+
+
+def write_rebuilt(path, builds):
+    """How each build was rebuilt, as 'Build provenance' prints it,
+    {build: (patches applied, patches of the SRPM's, [(package, url,
+    sha256, listed)] in PACKAGES' order or none, [each line build_sources
+    verified, in order])}; once."""
+    rows = {n: _rebuilt_row(n, r) for n, r in builds.items()}
+    _write(path, 'the rebuilt builds', [
+        ('INSERT INTO rebuilt (name, patches_applied, patches_of) '
+         'VALUES (?, ?, ?)',
+         [(n, b.patches_applied, b.patches_of) for n, b in rows.items()]),
+        ('INSERT INTO rebuilt_file (name, package, url, sha256, listed) '
+         'VALUES (?, ?, ?, ?, ?)',
+         [(n, p, u, s, int(li)) for n, b in rows.items()
+          for p, u, s, li in b.files]),
+        ('INSERT INTO rebuilt_line (name, pos, line) VALUES (?, ?, ?)',
+         [(n, i, line) for n, b in rows.items()
+          for i, line in enumerate(b.lines)])])
+
+
+def write_tag_versions(path, versions):
+    """The glibc version of each side that is a tag or a commit, {name:
+    version or None (version.h holds none)}; once."""
+    for n, v in versions.items():
+        _text('tag', n)
+        if v is not None:
+            _text(f'tag {n} version', v)
+    _write(path, 'the versions', [(
+        'INSERT INTO tag_version (name, version) VALUES (?, ?)',
+        list(versions.items()))])
+
+
+def compared(path):
+    """What the sides wrote of 'What was compared' in the run PATH holds,
+    every row checked: Compared(tags [(commit, status, detail)] in order,
+    machines {build: Machine}, rebuilt {build: Rebuilt}, versions {name:
+    version or None}); a StoreError otherwise. Rows not written yet are
+    none: the caller holds them to the sides (glibc_locale_data.
+    compared_record)."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    got = {}
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            for table, want in COMPARED_COLUMNS.items():
+                cols = tuple(r[1] for r in
+                             c.execute(f'PRAGMA table_info({table})'))
+                if sorted(cols) != sorted(want):
+                    raise StoreError(f'{path}: the table {table} has the '
+                                     f'columns {cols}')
+                got[table] = c.execute(
+                    f'SELECT {", ".join(want)} FROM {table} '
+                    f'ORDER BY {", ".join(want[:2])}').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    tags = []
+    for i, (pos, *row) in enumerate(got['tag']):
+        if pos != i:
+            raise StoreError(f'{path}: tag {pos} where {i} was due')
+        tags.append(_tag_row(row))
+    machines = {}
+    for name, *row in got['machine']:
+        machines[name] = _machine_row(name, row)
+    files, lines = {}, {}
+    for name, package, url, sha, listed in got['rebuilt_file']:
+        if listed not in (0, 1):
+            raise StoreError(f'{path}: build {name}: listed {listed!r}')
+        files.setdefault(name, []).append((package, url, sha, bool(listed)))
+    for name, pos, line in got['rebuilt_line']:
+        have = lines.setdefault(name, [])
+        if pos != len(have):
+            raise StoreError(f'{path}: build {name}: line {pos} where '
+                             f'{len(have)} was due')
+        have.append(line)
+    rebuilt = {}
+    for name, applied, of in got['rebuilt']:
+        fs = sorted(files.pop(name, []), key=lambda f: PACKAGES.index(f[0]))
+        rebuilt[name] = _rebuilt_row(name, (applied, of, fs,
+                                            lines.pop(name, [])))
+    if files or lines:
+        raise StoreError(f'{path}: files or lines of no rebuilt build: '
+                         f'{sorted(set(files) | set(lines))}')
+    versions = {}
+    for name, version in got['tag_version']:
+        _text('tag', name)
+        if version is not None:
+            _text(f'tag {name} version', version)
+        versions[name] = version
+    return Compared(tags, machines, rebuilt, versions)
 
 
 def builds(path):

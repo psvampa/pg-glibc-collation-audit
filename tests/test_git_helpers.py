@@ -130,9 +130,15 @@ class CollationVersionOfEachSide(unittest.TestCase):
                 self.assertEqual(g.side_glibc_version(GLIBC_CLONE, ref), want)
 
     def test_a_build_or_a_machine_gives_the_version_of_its_name(self):
-        s = g.side(GLIBC_CLONE, build='glibc-2.34-275.el9_8.src',
-                   version='glibc 2.34')
-        self.assertEqual(g.side_glibc_version(GLIBC_CLONE, s), '2.34')
+        for sides, versions, want in (
+                (('glibc-2.34-275.el9_8', 'glibc-2.39-128.el10_2'), {},
+                 {'state': 'differ', 'old': '2.34', 'new': '2.39'}),
+                (('glibc-2.34-275.el9_8', MID), {MID: '2.34'},
+                 {'state': 'same', 'version': '2.34'}),
+                (('glibc-2.28', 'glibc-2.34-275.el9_8'), {'glibc-2.28': None},
+                 {'state': 'unknown', 'sides': ['glibc-2.28']})):
+            with self.subTest(sides=sides):
+                self.assertEqual(g.version_state(sides, versions), want)
 
     def _commit(self, tmp, version_h):
         """A commit of a shared clone on glibc-2.34, its version.h replaced

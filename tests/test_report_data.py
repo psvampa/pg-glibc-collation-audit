@@ -683,6 +683,43 @@ def run_db(a):
     return db
 
 
+def compared_stored(a, c):
+    """The run's facts A gives (run_db), and what the sides of such a run
+    write of 'What was compared', from C, a report's compared: each
+    build's commit (its 12 hex, then 0), the tags, the machines, the
+    rebuilt builds and the version of each side that is not a build;
+    through run_store, as compared_sides writes them. The path of the
+    database."""
+    import glibc_locale_data as g
+    db = run_db(a)
+    es = c['builds'].get('entries', [])
+    rs.write_builds(db, [(e['build'], e['commit'] + '0' * 28)
+                         for e in c['machines'] + es])
+    rs.write_tags(db, [(t['commit'], t['status'], t['detail'])
+                       for t in c['tags']])
+    if c['machines']:
+        rs.write_machines(db, {m['build']: (
+            m['word'], m['measurement_sha256'], m['locales'],
+            m['charmaps'].get('count'), m['charmaps'].get('why'))
+            for m in c['machines']})
+    if es:
+        rs.write_rebuilt(db, {e['build']: (
+            e['patches']['applied'], e['patches']['of'],
+            [(f['package'], f['url'], f['sha256'], f['listed'])
+             for f in e['files']],
+            e['checked'][1:] + [
+                f"!! charmaps NOT checked against {u['package']}: "
+                f"{u['why']}" for u in e['charmaps_unchecked']])
+            for e in es})
+    v = c['collation_version']
+    said = {'differ': (v.get('old'), v.get('new')),
+            'same': (v.get('version'),) * 2,
+            'unknown': (None, None)}[v['state']]
+    rs.write_tag_versions(db, {n: x for n, x in zip((a.old, a.new), said)
+                               if not g.is_build_name(n)})
+    return db
+
+
 class _Folder(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='report_data_')
@@ -6685,10 +6722,11 @@ class WhatWasComparedAgainstTheText(unittest.TestCase):
 
 
 class BuildsAgainstTheText(unittest.TestCase):
-    """_harness.compared_held on a run of two builds made here, for what
-    no audit.sh run of the suite prints: a SRPM no metadata lists (vault
-    9.3) and latest-elN whose metadata gives no date; held, and a line
-    the data does not give, refused."""
+    """_harness.compared_held on a run of two builds made here, for
+    latest-elN whose metadata gives no date, which no audit.sh run of the
+    suite prints: held, and lines above the block the data does not give,
+    refused; and the words the block prints for it and for a SRPM no
+    metadata lists (vault 9.3)."""
 
     def text(self, r, before=None):
         import glibc_locale_data as g
@@ -6717,18 +6755,25 @@ class BuildsAgainstTheText(unittest.TestCase):
             with self.subTest(before=before):
                 with self.assertRaisesRegex(AssertionError, 'before'):
                     _harness.compared_held(self.text(r, before), r, 'x')
-        bad = text.replace('no metadata gives this sha256', 'x', 1)
-        with self.assertRaisesRegex(AssertionError, 'the block'):
-            _harness.compared_held(bad, r, 'x')
 
 
 class WhatWasComparedRead(_Folder):
-    """compared as the files of a run give it: the sides' record, step 0's
-    note beside it on the machines' files, and each machine's measurement
-    against the file the run laid out."""
+    """compared as the files of a run give it: what the sides wrote into
+    the run's database, step 0's note beside it on the machines' files,
+    and each machine's measurement against the file the run laid out."""
+
+    def a(self):
+        return args(self.d, old=B8, new=B9, **ON_MACHINES)
+
+    def pair(self, old, new):
+        """PAIR named for OLD -> NEW until the test ends (pair_of)."""
+        p = pair_of(old, new)
+        p.start()
+        self.addCleanup(p.stop)
 
     def files(self, sha_old=None):
         import hashlib
+        self.pair(B8, B9)
         step2_files(self.d)
         run = compared_run(True)
         for side, m in zip(('old', 'new'), run['compared']['machines']):
@@ -6740,17 +6785,13 @@ class WhatWasComparedRead(_Folder):
             m['measurement_sha256'] = hashlib.sha256(data).hexdigest()
         if sha_old:
             run['compared']['machines'][0]['measurement_sha256'] = sha_old
-        record = {k: run['compared'][k] for k in
-                  ('tags', 'machines', 'builds', 'collation_version')}
-        write(self.d, f'step1_compared.{PAIR}.json',
-              json.dumps(dict(record, step=1)) + '\n')
+        compared_stored(self.a(), run['compared'])
         write(self.d, f'step0.{PAIR}.json',
               json.dumps(dict(run['compared']['note'], step=0)) + '\n')
         return run
 
     def section(self):
-        return rd.compared_section(args(self.d, old=B8, new=B9,
-                                        old_node='/a', new_node='/b'))
+        return rd.compared_section(self.a())
 
     def test_the_record_and_the_note(self):
         run = self.files()
@@ -6762,16 +6803,21 @@ class WhatWasComparedRead(_Folder):
         with self.assertRaisesRegex(rd.ReportError, 'measurement'):
             self.section()
 
+    def builds_args(self, asked=(R8, 'latest-el9')):
+        return args(self.d, old=R8, new=R9, route='builds',
+                    order_words='forward none build build builds',
+                    old_asked=asked[0] if asked else '',
+                    new_asked=asked[1] if asked else '')
+
     def builds(self, latest=True):
         """A run of two builds rebuilt from their packages, as its files
-        give it, latest-elN on its new side."""
+        and its database give it, latest-elN on its new side."""
+        self.pair(R8, R9)
         step2_files(self.d)
         run = builds_run(latest=(R8, 'latest-el9') if latest else None)
         run['compared']['note']['why'] = 'no --old-node and --new-node'
-        record = {k: run['compared'][k] for k in
-                  ('tags', 'machines', 'builds', 'collation_version')}
-        write(self.d, f'step1_compared.{PAIR}.json',
-              json.dumps(dict(record, step=1)) + '\n')
+        compared_stored(self.builds_args(
+            (R8, 'latest-el9') if latest else None), run['compared'])
         if latest:
             write(self.d, f'latest.{PAIR}.json', json.dumps(
                 {'step': 'latest',
@@ -6779,10 +6825,7 @@ class WhatWasComparedRead(_Folder):
         return run
 
     def builds_section(self, asked=(R8, 'latest-el9')):
-        return rd.compared_section(args(
-            self.d, old=R8, new=R9, route='builds',
-            old_asked=asked[0] if asked else '',
-            new_asked=asked[1] if asked else ''))
+        return rd.compared_section(self.builds_args(asked))
 
     def test_the_builds_and_latest(self):
         run = self.builds()
@@ -6809,20 +6852,47 @@ class WhatWasComparedRead(_Folder):
         os.remove(os.path.join(self.d, f'step0.{PAIR}.json'))
         self.assertEqual(self.section()['note']['state'], 'not reported')
 
-    def test_a_record_of_another_shape(self):
-        for name, text, message in (
-                (f'step1_compared.{PAIR}.json', '{"step": 1}\n',
-                 'has the keys'),
-                (f'step1_compared.{PAIR}.json', '{"step": 2}\n',
-                 'not what step 1 writes'),
-                (f'step1_compared.{PAIR}.json', '{}\n{}\n',
-                 'not one line'),
-                (f'step0.{PAIR}.json', '{"step": 1}\n',
-                 'not what step 0 writes')):
-            with self.subTest(name=name, text=text):
+    def test_a_note_of_another_shape(self):
+        self.files()
+        write(self.d, f'step0.{PAIR}.json', '{"step": 1}\n')
+        with self.assertRaisesRegex(rd.ReportError, 'not what step 0 writes'):
+            self.section()
+
+    def test_nothing_the_sides_wrote_is_not_reported(self):
+        """A run whose sides wrote nothing of 'What was compared': not
+        reported, as the summary page says (_harness.compared_held refuses
+        such a run of audit.sh)."""
+        self.pair(B8, B9)
+        run_db(self.a())
+        self.assertEqual(self.section(), {
+            'state': 'not reported',
+            'why': f'the sides wrote none of it in run.{PAIR}.sqlite'})
+
+    def test_what_the_sides_wrote_is_held_to_the_sides(self):
+        """What compared_record draws refuses rows that are not the run's
+        sides': a tag row more or less, a machine whose build is no side,
+        a version of a build side or none of a tag side."""
+        import sqlite3
+
+        def tags(db):
+            with contextlib.closing(sqlite3.connect(db)) as c:
+                c.execute('DELETE FROM tag WHERE pos = 1')
+                c.commit()
+
+        def machine(db):
+            with contextlib.closing(sqlite3.connect(db)) as c:
+                c.execute('UPDATE machine SET name = ? WHERE name = ?',
+                          ('glibc-2.39-128.el10_2', B9))
+                c.commit()
+
+        def version(db):
+            rs.write_tag_versions(db, {B8: '2.28'})
+        for change, message in ((tags, 'tag row'), (machine, 'no build side'),
+                                (version, 'versions of')):
+            with self.subTest(change.__name__):
                 self.files()
-                write(self.d, name, text)
-                with self.assertRaisesRegex(rd.ReportError, message):
+                change(os.path.join(self.d, f'run.{PAIR}.sqlite'))
+                with self.assertRaisesRegex(rs.StoreError, message):
                     self.section()
 
 
@@ -10078,6 +10148,320 @@ class EarlyWarningsHeld(unittest.TestCase):
                               ('metadata', 'each file is checked',
                                'each file is not checked',
                                'build_not_checked')])
+
+
+class WhatWasComparedStored(unittest.TestCase):
+    """run_store's tables of what 'What was compared' says (29.4c), which
+    the sides write and print from (glibc_locale_data._stored), and
+    report_data reads (compared_record): each written once and read back
+    as written, the values of routes no audit.sh run of the suite meets
+    included (a good and a bad signature, a version.h with no version, an
+    SRPM no metadata lists, a machine of two architectures, a charmaps
+    `!!` of a build); refused by the writers, by the tables' own checks
+    for a row past them, and by the reader; drawn back with each side's
+    name, each build's commit, tag and version and the tarball's line
+    from the run and the table build; and the sides die when they cannot
+    write them."""
+
+    TAG = 'glibc-2.39'
+    WORD = B8 + '.x86_64\n' + B8 + '.i686'
+    SRPM = (ROCKY + 'vault/rocky/9.3/BaseOS/source/tree/Packages/g/'
+            + R9 + '.src.rpm')
+    LINES = ['locale sources: 356, each the sha256 glibc-locale-source '
+             'records',
+             '!! charmaps NOT checked against glibc-locale-source-2.34-275.'
+             'el9_8: no zstd reader']
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='compared_store_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def made(self, old, new, classes):
+        db = os.path.join(self.d, f'run.{len(os.listdir(self.d))}.sqlite')
+        rs.create(db, old, new, os.fsencode(self.d))
+        rs.write_order(db, 'forward', 'none', *classes)
+        return db
+
+    def tags(self):
+        return [('3c03baca37fd', 'good', 'key 0123456789ABCDEF'),
+                ('a4d4e2bd2a5c', 'bad', 'key 0123456789ABCDEF')]
+
+    def machine(self):
+        return (self.WORD, 'a' * 64, 355, None, 'the file holds none')
+
+    def rebuilt(self):
+        return (21, 1109, [('srpm', self.SRPM, 'b' * 64, False),
+                           ('glibc-locale-source', ROCKY + 'l', 'c' * 64,
+                            True),
+                           ('glibc-common', ROCKY + 'c', 'd' * 64, True)],
+                list(self.LINES))
+
+    def test_written_and_read_back(self):
+        db = self.made(B8, self.TAG, ('build', 'tag'))
+        rs.write_tags(db, self.tags())
+        rs.write_machines(db, {B8: self.machine()})
+        rs.write_rebuilt(db, {R9: self.rebuilt()})
+        rs.write_tag_versions(db, {self.TAG: None})
+        self.assertEqual(rs.compared(db), rs.Compared(
+            self.tags(), {B8: rs.Machine(*self.machine())},
+            {R9: rs.Rebuilt(*self.rebuilt())}, {self.TAG: None}))
+        empty = self.made(B8, self.TAG, ('build', 'tag'))
+        self.assertEqual(rs.compared(empty), rs.Compared([], {}, {}, {}))
+
+    def test_the_writers_refuse(self):
+        """Each value outside its kind or set, files not the three of
+        BUILD_FILES in order or an unlisted one that is not the SRPM, a
+        second write of a row, a run never created: refused, no row
+        written."""
+        good = self.rebuilt()
+        cases = [
+            ('no tag', lambda db: rs.write_tags(db, []), 'no tag'),
+            ('a long commit', lambda db: rs.write_tags(
+                db, [('3c03baca37fda', 'good', 'd')]), 'not 12 hex'),
+            ('a status outside', lambda db: rs.write_tags(
+                db, [('3c03baca37fd', 'fine', 'd')]), 'is none of'),
+            ('no detail', lambda db: rs.write_tags(
+                db, [('3c03baca37fd', 'good', '')]), 'not a name'),
+            ('no word', lambda db: rs.write_machines(
+                db, {B8: ('',) + self.machine()[1:]}), 'not a name'),
+            ('a short sha', lambda db: rs.write_machines(
+                db, {B8: (self.WORD, 'a' * 63, 1, 1, None)}), 'not a sha256'),
+            ('a count that is a bool', lambda db: rs.write_machines(
+                db, {B8: (self.WORD, 'a' * 64, True, 1, None)}), 'locales'),
+            ('charmaps and why', lambda db: rs.write_machines(
+                db, {B8: (self.WORD, 'a' * 64, 1, 1, 'w')}), 'one of the two'),
+            ('neither', lambda db: rs.write_machines(
+                db, {B8: (self.WORD, 'a' * 64, 1, None, None)}),
+             'one of the two'),
+            ('more patches applied', lambda db: rs.write_rebuilt(
+                db, {R9: (1110,) + good[1:]}), 'patches'),
+            ('no patches counted', lambda db: rs.write_rebuilt(
+                db, {R9: (0, None) + good[2:]}), 'patches'),
+            ('files out of order', lambda db: rs.write_rebuilt(
+                db, {R9: good[:2] + (good[2][::-1], good[3])}), 'files'),
+            ('one file', lambda db: rs.write_rebuilt(
+                db, {R9: good[:2] + (good[2][:1], good[3])}), 'files'),
+            ('an unlisted package', lambda db: rs.write_rebuilt(
+                db, {R9: good[:2] + ([good[2][0], good[2][1][:3] + (False,),
+                                      good[2][2]], good[3])}), 'listed'),
+            ('an empty line', lambda db: rs.write_rebuilt(
+                db, {R9: good[:3] + ([''],)}), 'not a name'),
+            ('an empty version', lambda db: rs.write_tag_versions(
+                db, {self.TAG: ''}), 'not a name')]
+        for what, write, message in cases:
+            with self.subTest(what):
+                db = self.made(B8, self.TAG, ('build', 'tag'))
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    write(db)
+                self.assertEqual(rs.compared(db), rs.Compared([], {}, {}, {}))
+        db = self.made(B8, self.TAG, ('build', 'tag'))
+        rs.write_tags(db, self.tags())
+        rs.write_machines(db, {B8: self.machine()})
+        rs.write_rebuilt(db, {R9: self.rebuilt()})
+        rs.write_tag_versions(db, {self.TAG: '2.39'})
+        for what, write, message in (
+                ('the tags', lambda: rs.write_tags(db, self.tags()),
+                 'cannot write the tags'),
+                ('a machine', lambda: rs.write_machines(
+                    db, {B8: self.machine()}), 'cannot write the machines'),
+                ('a build', lambda: rs.write_rebuilt(
+                    db, {R9: self.rebuilt()}), 'cannot write the rebuilt'),
+                ('a version', lambda: rs.write_tag_versions(
+                    db, {self.TAG: '2.39'}), 'cannot write the versions')):
+            with self.subTest(f'{what} twice'):
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    write()
+        with self.assertRaisesRegex(rs.StoreError, 'never created'):
+            rs.write_tags(os.path.join(self.d, 'none.sqlite'), self.tags())
+
+    def test_the_tables_refuse(self):
+        """A row written past the writers: refused by the table."""
+        import sqlite3
+        for what, sql in (
+                ('a commit of 11', "INSERT INTO tag VALUES (0, "
+                 "'3c03baca37f', 'good', 'd')"),
+                ('an upper-case commit', "INSERT INTO tag VALUES (0, "
+                 "'3C03BACA37FD', 'good', 'd')"),
+                ('a status outside', "INSERT INTO tag VALUES (0, "
+                 "'3c03baca37fd', 'fine', 'd')"),
+                ('no detail', "INSERT INTO tag VALUES (0, '3c03baca37fd', "
+                 "'good', '')"),
+                ('a negative position', "INSERT INTO tag VALUES (-1, "
+                 "'3c03baca37fd', 'good', 'd')"),
+                ('a sha of 63', "INSERT INTO machine VALUES ('b', 'w', '%s', "
+                 "1, 1, NULL)" % ('a' * 63)),
+                ('locales as a word', "INSERT INTO machine VALUES ('b', "
+                 "'w', '%s', 'x', 1, NULL)" % ('a' * 64)),
+                ('charmaps and why', "INSERT INTO machine VALUES ('b', 'w', "
+                 "'%s', 1, 1, 'w')" % ('a' * 64)),
+                ('neither', "INSERT INTO machine VALUES ('b', 'w', '%s', 1, "
+                 "NULL, NULL)" % ('a' * 64)),
+                ('more patches applied', "INSERT INTO rebuilt VALUES ('b', "
+                 "2, 1)"),
+                ('a package outside', "INSERT INTO rebuilt_file VALUES ('b', "
+                 "'glibc', 'u', '%s', 1)" % ('a' * 64)),
+                ('an unlisted package', "INSERT INTO rebuilt_file VALUES "
+                 "('b', 'glibc-common', 'u', '%s', 0)" % ('a' * 64)),
+                ('listed 2', "INSERT INTO rebuilt_file VALUES ('b', 'srpm', "
+                 "'u', '%s', 2)" % ('a' * 64)),
+                ('an empty line', "INSERT INTO rebuilt_line VALUES ('b', 0, "
+                 "'')"),
+                ('an empty version', "INSERT INTO tag_version VALUES "
+                 "('t', '')")):
+            with self.subTest(what):
+                db = self.made(B8, self.TAG, ('build', 'tag'))
+                c = sqlite3.connect(db)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql)
+                finally:
+                    c.close()
+
+    def test_the_reader_refuses(self):
+        """No database, a table missing or with other columns, a position
+        missing among the tags or a build's lines, a file or a line of no
+        rebuilt build, a value outside its set past the table's checks:
+        refused, never read as less than was written."""
+        import sqlite3
+        with self.assertRaisesRegex(rs.StoreError, 'is not there'):
+            rs.compared(os.path.join(self.d, 'none.sqlite'))
+        for what, sql, message in (
+                ('no table tag', 'DROP TABLE tag', 'columns'),
+                ('other columns', 'ALTER TABLE machine ADD COLUMN x',
+                 'columns'),
+                ('a tag missing', 'DELETE FROM tag WHERE pos = 0',
+                 'where 0 was due'),
+                ('a line missing', 'DELETE FROM rebuilt_line WHERE pos = 0',
+                 'where 0 was due'),
+                ('the build gone', "DELETE FROM rebuilt", 'no rebuilt build'),
+                ('a status past the checks',
+                 "DROP TABLE tag; CREATE TABLE tag (pos, commit_id, status, "
+                 "detail); INSERT INTO tag VALUES (0, '3c03baca37fd', 'fine', "
+                 "'d')", 'is none of')):
+            with self.subTest(what):
+                db = self.made(B8, self.TAG, ('build', 'tag'))
+                rs.write_tags(db, self.tags())
+                rs.write_rebuilt(db, {R9: self.rebuilt()})
+                c = sqlite3.connect(db)
+                try:
+                    c.executescript(sql)
+                    c.commit()
+                finally:
+                    c.close()
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    rs.compared(db)
+
+    def test_drawn_from_the_run(self):
+        """compared_record: the tags named by the sides, a machine's and a
+        build's name, commit, tag and version from the run and the table
+        build, the tarball's line first and the charmaps `!!` apart; the
+        versions of a tag with none, of two the same, of two apart."""
+        import build_sources as bs
+        import glibc_locale_data as g
+        db = self.made(B8, self.TAG, ('build', 'tag'))
+        rs.write_builds(db, [(B8, 'e' * 40)])
+        rs.write_tags(db, self.tags())
+        rs.write_machines(db, {B8: self.machine()})
+        rs.write_tag_versions(db, {self.TAG: '2.39'})
+        self.assertEqual(g.compared_record(db), {
+            'tags': [{'ref': 'glibc-2.28', 'commit': '3c03baca37fd',
+                      'status': 'good', 'detail': 'key 0123456789ABCDEF'},
+                     {'ref': self.TAG, 'commit': 'a4d4e2bd2a5c',
+                      'status': 'bad', 'detail': 'key 0123456789ABCDEF'}],
+            'machines': [{'build': B8, 'commit': 'e' * 12,
+                          'tag': 'glibc-2.28', 'word': self.WORD,
+                          'measurement_sha256': 'a' * 64, 'locales': 355,
+                          'charmaps': {'state': 'none',
+                                       'why': 'the file holds none'}}],
+            'builds': {'state': 'none'},
+            'collation_version': {'state': 'differ', 'old': '2.28',
+                                  'new': '2.39'}})
+        db = self.made(R8, R9, ('build', 'build'))
+        rs.write_builds(db, [(R8, 'f' * 64), (R9, 'e' * 40)])
+        rs.write_tags(db, self.tags())
+        rs.write_rebuilt(db, {R9: self.rebuilt(), R8: self.rebuilt()})
+        rs.write_tag_versions(db, {})
+        got = g.compared_record(db)['builds']
+        self.assertEqual([e['build'] for e in got['entries']], [R8, R9])
+        self.assertEqual(got['entries'][1], {
+            'build': R9, 'commit': 'e' * 12, 'tag': 'glibc-2.34',
+            'charmaps_unchecked': [{
+                'package': 'glibc-locale-source-2.34-275.el9_8',
+                'why': 'no zstd reader'}],
+            'files': [{'package': 'srpm', 'url': self.SRPM,
+                       'sha256': 'b' * 64, 'listed': False},
+                      {'package': 'glibc-locale-source', 'url': ROCKY + 'l',
+                       'sha256': 'c' * 64, 'listed': True},
+                      {'package': 'glibc-common', 'url': ROCKY + 'c',
+                       'sha256': 'd' * 64, 'listed': True}],
+            'checked': [bs.TARBALL_IS_TAG % 'glibc-2.34', self.LINES[0]],
+            'patches': {'applied': 21, 'of': 1109}})
+        for versions, want in (
+                ({'glibc-2.28': None, self.TAG: '2.39'},
+                 {'state': 'unknown', 'sides': ['glibc-2.28']}),
+                ({'glibc-2.28': '2.39', self.TAG: '2.39'},
+                 {'state': 'same', 'version': '2.39'})):
+            with self.subTest(versions=versions):
+                db = self.made('glibc-2.28', self.TAG, ('tag', 'tag'))
+                rs.write_tags(db, self.tags())
+                rs.write_tag_versions(db, versions)
+                self.assertEqual(g.compared_record(db)['collation_version'],
+                                 want)
+
+    def test_two_sides_of_one_build_read_apart_die(self):
+        """Both sides of the pair one build, each read with another row:
+        the sides die before they write or print, never one row in the
+        other's place."""
+        import glibc_locale_data as g
+        db = self.made(B8, B8, ('build', 'build'))
+
+        def side(sha):
+            return SimpleNamespace(kind='build', build=B8 + '.src',
+                                   ref='e' * 40, prov={
+                                       'word': self.WORD, 'locales': 1,
+                                       'measurement_sha256': sha,
+                                       'charmaps': 2, 'charmaps_why': None})
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            g.report_machine_provenance([side('a' * 64), side('b' * 64)])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn(f'the two sides of {B8} were read apart',
+                      err.getvalue())
+        self.assertEqual((out.getvalue(), rs.compared(db).machines), ('', {}))
+
+    def test_the_sides_die_when_they_cannot_record(self):
+        """glibc_locale_data._stored: a run's database the sides cannot
+        write what they compared into (never created, or the part written
+        already) stops them, naming why, before they print it; never a
+        block printed from what the database does not hold."""
+        import glibc_locale_data as g
+        none = os.path.join(self.d, 'none.sqlite')
+        db = self.made('glibc-2.28', self.TAG, ('tag', 'tag'))
+        rs.write_tags(db, self.tags())
+        for what, path, said in ((
+                'never created', none, 'the run was never created'),
+                ('written already', db, 'cannot write the tags')):
+            with self.subTest(what):
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.dict(os.environ, {g.RUN_DB_ENV: path}), \
+                        mock.patch.object(g, 'tag_provenance',
+                                          lambda repo, tags: [
+                                              {'ref': t, 'commit': c,
+                                               'status': s, 'detail': d}
+                                              for t, (c, s, d) in zip(
+                                                  tags, self.tags())]), \
+                        contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit) as cm:
+                    g.report_tag_provenance(None, 'glibc-2.28', self.TAG)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertIn('cannot record what was compared',
+                              err.getvalue())
+                self.assertIn(said, err.getvalue())
+                self.assertEqual(out.getvalue(), '')
 
 
 class TheRunsFacts(unittest.TestCase):

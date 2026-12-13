@@ -8,10 +8,11 @@ reason, never an absent key or a null, so that a reader cannot take "this
 was not looked at" for "nothing was found". What 'What was compared'
 says of the tags, the machines, the builds rebuilt from their packages
 and the glibc versions, and what is printed above it (step 0's note, or
-the line of each latest-elN), is data: step1_compared.<pair>.json and,
-when the machines' files are given, step0.<pair>.json, or, when a side
-was typed as latest-elN, latest.<pair>.json, read into compared and tied
-to other facts of the run (_compared, _latest). What step 2 prints of its
+the line of each latest-elN), is data: what the sides wrote of it into
+run.<pair>.sqlite (glibc_locale_data.compared_record) and, when the
+machines' files are given, step0.<pair>.json, or, when a side was typed
+as latest-elN, latest.<pair>.json, read into compared and tied to other
+facts of the run (_compared, _latest). What step 2 prints of its
 rules is data:
 step2_rules.<pair>.json, read into step2.rules and tied to the other
 facts of the run (_rules); and so is what it prints of its character
@@ -2827,9 +2828,8 @@ def warnings_section(a):
 
 # ---------------------------------------------------------------- compared
 
-# What 'What was compared' says (glibc_locale_data.COMPARED_RECORD), and
+# What 'What was compared' says (glibc_locale_data.compared_record), and
 # step 0's note (STEP0_RECORD_ENV).
-COMPARED_KEYS = ['builds', 'collation_version', 'machines', 'step', 'tags']
 NOTE_STATES = ('printed', 'not printed', 'fallback')
 
 
@@ -2843,20 +2843,33 @@ def _one_json(path, step):
     return {k: v for k, v in data.items() if k != 'step'}
 
 
+def _sorted(v):
+    """V with the keys of each of its objects sorted, at every level: the
+    order the data file gives compared's."""
+    if isinstance(v, dict):
+        return {k: _sorted(v[k]) for k in sorted(v)}
+    if isinstance(v, list):
+        return [_sorted(x) for x in v]
+    return v
+
+
 def compared_section(a):
-    """What 'What was compared' printed, read from its record, with step
-    0's note (or 'not run' without the machines' files, 'not reported'
-    without its file); each machine's measurement sha256 held to the file
+    """What 'What was compared' printed, drawn from what the sides wrote
+    of it into the run's database (glibc_locale_data.compared_record;
+    'not reported' when they wrote none of it), with step 0's note (or
+    'not run' without the machines' files, 'not reported' without its
+    file); each machine's measurement sha256 held to the file
     this run laid out for the side its build names: the old side's where
     both sides are one build, whose file the sides read for both."""
     import hashlib
-    path = _file(a.out_dir, f'step1_compared.{a.pair}.json')
-    if not os.path.isfile(path):
-        return not_reported(path)
-    data = _one_json(path, 1)
-    if sorted(list(data) + ['step']) != COMPARED_KEYS:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
-    out = dict(data, state='reported')
+    import glibc_locale_data as g
+    import run_store as rs
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    if not rs.compared(path).tags:
+        return {'state': 'not reported',
+                'why': f'the sides wrote none of it in '
+                       f'{os.path.basename(path)}'}
+    out = dict(_sorted(g.compared_record(path)), state='reported')
     if a.old_node:
         p0 = _file(a.out_dir, f'step0.{a.pair}.json')
         out['note'] = (_one_json(p0, 0) if os.path.isfile(p0)
@@ -3904,7 +3917,8 @@ def _compared(r):
     charmaps, the architecture of `rpm -q glibc`, a build's "checked:"
     lines after the first and its counts of patches, the sha256 of each
     file and the URL of each file metadata lists are tied here to
-    nothing; _harness.compared_held holds them to the printed text."""
+    nothing: the sides print them from the run's database, which compared
+    is drawn from (glibc_locale_data.compared_record)."""
     c, run, w, pair = r['compared'], r['run'], r['warnings'], r['pair']
     _stated('compared', c, ('reported', 'not reported'),
             {'reported': ['tags', 'machines', 'builds', 'collation_version',

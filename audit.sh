@@ -422,9 +422,10 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 trap - TERM HUP
 # The run's database (scripts/run_store.py): what only this script knows of
-# the run, and each build's commit, which the sides write; the sides and
-# the steps read it, and report_data.py at the end, which draws the rest
-# from it. Created here, at the first write under the pair's name, so that
+# the run, and each build's commit and what 'What was compared' says,
+# which the sides write; the sides and the steps read it, and
+# report_data.py at the end, which draws the rest from it. Created here,
+# at the first write under the pair's name, so that
 # a run refused before it leaves the folder as it was (16.211). Never one
 # an earlier run left, nor its journal. The sides write the order check's
 # words into it last, read back below.
@@ -436,8 +437,9 @@ python3 "$SCRIPTS/run_store.py" create --db="$RUN_DB" --old="$OLD" \
   ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
   ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
 # For the steps (glibc_locale_data.RUN_DB_ENV): the sides record each
-# build's commit there, which the steps after them read back, and last the
-# order check's words, which this script reads back below; the folder
+# build's commit there, which the steps after them read back, what they
+# print under 'What was compared', and last the order check's words,
+# which this script reads back below; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
@@ -622,8 +624,9 @@ run_step() {
 # warns about a collation's version between them, and what no step reads
 # (glibc_locale_data.compared_sides), with each machine's file named
 # as it was given. What it says of the tags, the machines, the rebuilt
-# builds and the glibc versions is written as data too
-# (glibc_locale_data.COMPARED_RECORD). Its log keeps the name step
+# builds and the glibc versions is printed from the run's database, which
+# report_data.py reads too (glibc_locale_data.compared_record). Its log
+# keeps the name step
 # 1's had: the warnings block below repeats the `!!` blocks of every
 # step*.$PAIR.log, and has to repeat these (CODE_NOT_COMPARED is the one
 # line that covers ko_KR without the machines' files), after step0's,
