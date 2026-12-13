@@ -20,10 +20,12 @@ set check: step2_character_sets.<pair>.json, read into
 step2.character_sets (_character_sets), and of the collating elements
 built out of transliterations: step2_transliteration.<pair>.json, read
 into step2.transliteration (_transliteration).
-The `!!` notices of steps 0, 1, 2 and 11
+The `!!` notices of steps 0, 2 and 11
 are data: a file beside each step's log holds them (step 0's copied
-there by audit.sh, step 11's step11.<pair>.warnings.jsonl), and KINDS
-gives each kind its list and its short title. Step 11's counts are
+there by audit.sh, step 11's step11.<pair>.warnings.jsonl); step 1's
+are rows of the run's database, drawn as it printed them
+(step1_warnings); and KINDS gives each kind its list and its short
+title. Step 11's counts are
 data too, and so is each group of locales it found changed, with what
 moved in it and its sort table, each check beside the order, and what
 it prints of the SQL files it wrote, each file's number of tests and
@@ -2815,15 +2817,32 @@ def step_warnings(path):
 
 
 def warnings_section(a):
-    """Steps 0, 1, 2 and 11 from their files (step 0 and step 11 run
-    only when the machines' files are given: run_args)."""
+    """Steps 0, 2 and 11 from their files (step 0 and step 11 run only
+    when the machines' files are given: run_args), step 1 from the run's
+    database (step1_warnings)."""
     f = lambda n: _file(a.out_dir, f'step{n}.{a.pair}.warnings.jsonl')
     step0 = (step_warnings(f(0)) if a.old_node else
              {'state': 'not run', 'why': 'no --old-node and --new-node'})
     step11 = (step_warnings(f(11)) if a.step11 else
               {'state': 'not run', 'why': "no machines' files"})
-    return {'step0': step0, 'step1': step_warnings(f(1)),
+    return {'step0': step0, 'step1': step1_warnings(a),
             'step2': step_warnings(f(2)), 'step11': step11}
+
+
+def step1_warnings(a):
+    """Step 1's `!!` as the sides wrote them into the run's database,
+    drawn as they printed them (glibc_locale_data.step1_items); 'not
+    reported' when they wrote none."""
+    import glibc_locale_data as g
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    items = g.step1_items(path)
+    if not items:
+        return {'state': 'not reported',
+                'why': f'step 1 wrote none of its `!!` in '
+                       f'{os.path.basename(path)}'}
+    return {'state': 'reported',
+            'items': [warning_item(f'{path}: `!!` {i} of step 1', k, d, t)
+                      for i, (k, d, t) in enumerate(items)]}
 
 
 # ---------------------------------------------------------------- compared

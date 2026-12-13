@@ -4609,10 +4609,13 @@ def report_page_held(path, r):
 
 def check_warnings(r, out_dir, path):
     """The `!!` of steps 0, 1 and 2 in the report `r` read from `path`:
-    every block each step's log in `out_dir` holds, as audit.sh's warnings
-    block reads it, is a warning of the data file, one by one and in
-    order, with the same text; and each one's data to its text
-    (data_in_text)."""
+    each step that ran is reported; for steps 0 and 2, every block each
+    step's log in `out_dir` holds, as audit.sh's warnings block reads it,
+    is a warning of the data file, one by one and in order, with the same
+    text, and each one's data is held to its text (data_in_text). Step
+    1's data and text are drawn from the run's database by the function
+    that printed them (glibc_locale_data.step1_items), so only its state
+    is checked here."""
     slug = os.path.basename(path)[len('report.'):-len('.json')]
     for step in ('step0', 'step1', 'step2'):
         w = r['warnings'][step]
@@ -4621,6 +4624,11 @@ def check_warnings(r, out_dir, path):
         if w['state'] != 'reported':
             raise AssertionError(f'{path}: warnings of {step} {w!r}, but '
                                  'audit.sh reached its summary')
+        if step == 'step1':
+            # Drawn, data and text, from the rows step 1 wrote into the
+            # run's database (glibc_locale_data.step1_items), as it
+            # printed them.
+            continue
         log = os.path.join(out_dir, f'{step}.{slug}.log')
         blocks = bang_blocks(log)
         texts = [i['text'] for i in w['items']]
@@ -4669,13 +4677,18 @@ def summary_warning_blocks(out):
 
 
 def check_summary_warnings(r, out, path):
-    """The summary's warnings block of the run `out` is the warnings of
-    steps 0, 1 and 2 of the report `r` read from `path`, in order, each
-    text once (audit.sh repeats a block two steps printed once)."""
+    """The summary's warnings block of the run `out` is, in order, the
+    warnings of step 0 of the report `r` read from `path`, the `!!` blocks
+    of step 1's log beside it, and the warnings of step 2 of the report,
+    each text once (audit.sh repeats a block two steps printed once)."""
     texts = []
     for step in ('step0', 'step1', 'step2'):
         w = r['warnings'][step]
-        if w['state'] == 'reported':
+        if step == 'step1':
+            slug = os.path.basename(path)[len('report.'):-len('.json')]
+            texts += bang_blocks(os.path.join(os.path.dirname(path),
+                                              f'step1.{slug}.log'))
+        elif w['state'] == 'reported':
             texts += [i['text'] for i in w['items']]
     want = list(dict.fromkeys(texts))
     got = summary_warning_blocks(out)
@@ -5354,8 +5367,10 @@ def data_in_text(kind, data, text):
 
 
 def written_warnings(call):
-    """call() under glibc_locale_data.WARNINGS_ENV, as audit.sh runs a
-    step: (what it printed, each `!!` it wrote as data). Each one written
+    """call() under glibc_locale_data.WARNINGS_ENV, as audit.sh runs
+    steps 0, 2 and 11 (a printer of step 1, called here with no run's
+    database, prints through warn() and writes there too): (what it
+    printed, each `!!` it wrote as data). Each one written
     is a block it printed, read by report_data.step_warnings, and its data
     is in its text (data_in_text)."""
     import contextlib
@@ -7391,20 +7406,17 @@ def reports_alike(a, a_dir, b, b_dir):
 
 
 # The functions of glibc_locale_data.py whose `!!` each step prints:
-# audit.sh's step 0 runs its `machines`, step 1 its `sides` (compared_sides
-# and what it calls, the order check included, whose words it writes into
-# the run's database for audit.sh), and step 2,
-# filter_lc_collate_changes.py, runs the order check again. Every `!!` of
+# audit.sh's step 0 runs its `machines` (machine_sides); step 1, its
+# `sides`, gives each of its own through step1_warn, of the kinds
+# glibc_locale_data.STEP1_KINDS names (the order check's among them,
+# pair_given); step 2, filter_lc_collate_changes.py, runs the order check
+# again (pair_check, of the kinds ORDER_SPLIT names). Every `!!` of
 # filter_lc_collate_changes.py and of node_charmaps.py, which step 2 runs,
 # is step 2's.
 EARLY_FUNCTIONS = {
     'machine_sides': ('step0',),
-    'compared_sides': ('step1',),
-    'report_tag_provenance': ('step1',),
-    'print_collation_version': ('step1',),
-    'report_machine_provenance': ('step1',),
-    'report_build_provenance': ('step1',),
-    'pair_check': ('step1', 'step2'),
+    'step1_warn': ('step1',),
+    'pair_check': ('step2',),
 }
 _EARLY_KINDS = {}
 
@@ -7419,7 +7431,14 @@ def early_kinds(step):
     hands on from its caller."""
     if not _EARLY_KINDS:
         import ast
+        import glibc_locale_data as g
+        # The two that take the kind from their caller name their kinds
+        # in a table each.
+        tables = {'step1_warn': g.STEP1_KINDS, 'pair_check': g.ORDER_SPLIT}
         found = {'step0': set(), 'step1': set(), 'step2': set()}
+        for fn, kinds in tables.items():
+            for st in EARLY_FUNCTIONS[fn]:
+                found[st] |= set(kinds)
         at = {'warn': 1, '_warn_block': 2, '_bang': 0}
         for name in ('glibc_locale_data.py', 'filter_lc_collate_changes.py',
                      'node_charmaps.py'):
@@ -7441,7 +7460,8 @@ def early_kinds(step):
                                      or fn == 'warn'):
                         k = n.args[at[fn]] if len(n.args) > at[fn] else None
                         if not isinstance(k, ast.Constant):
-                            if here != '_warn_block':
+                            if here not in ('_warn_block', 'step1_warn',
+                                            'pair_check'):
                                 raise AssertionError(
                                     f'{name}:{n.lineno}: a `!!` whose kind '
                                     f'is not a literal')
@@ -7845,7 +7865,7 @@ def _block_entries(text):
 
 
 def early_phrases(kind, d, r):
-    """[(how, phrase, whether the block holds it)] for a `!!` of step 0, 1
+    """[(how, phrase, whether the block holds it)] for a `!!` of step 0
     or 2: what its data, or the run's own facts (its route and word,
     whether step 11 ran, the machines' charmaps), decide in its words;
     how says where the block holds it: None anywhere, else WHOLE_BLOCK,
@@ -7855,26 +7875,7 @@ def early_phrases(kind, d, r):
     step11 = r['step11']['state'] != 'not run'
     machines = run['machines']['state'] == 'given'
     out = []
-    if kind == 'sides_read_as_tags':
-        refs, cl = d['refs'], d['classes']
-        one = len(refs) == 1
-        if len(set(cl)) == 1:
-            what = (f'it is an upstream {cl[0]}' if one
-                    else f'they are upstream {cl[0]}s')
-            read = f'that {cl[0]} holds' if one else f'the {cl[0]}s hold'
-        else:
-            what = (f'{refs[0]} is an upstream {cl[0]} and {refs[1]} an '
-                    f'upstream {cl[1]}')
-            read = 'they hold'
-        runs = 'that machine runs' if one else 'the machines run'
-        sides = 'that side' if one else 'each side'
-        out += [(None, f"Not checked for {' and '.join(refs)}: {what}, "
-                       f"which hold{'s' if one else ''} none", True),
-                (None, f'Step 2 reads only what {read}.', True),
-                (None, f"If {runs} RHEL 8, 9 or 10, name {sides} as its "
-                       f"build instead", d['ask'] == 'build'),
-                (None, 'as its build instead', d['ask'] == 'build')]
-    elif kind == 'machine_falls_back_to_tags':
+    if kind == 'machine_falls_back_to_tags':
         said = '; and '.join(
             f"the {u['side']} machine's file names {u['build']}, which this "
             f"run cannot read: {u['why']}" for u in d['unread'])
@@ -7977,28 +7978,6 @@ def early_phrases(kind, d, r):
                  f"{n} SUPPORTED entr{'y' if one else 'ies'} at both "
                  f"{run['word']} {is_are} not compared", True),
                 (ENTRIES, [', '.join(d['entries'])], True)]
-    elif kind == 'machine_entries_skipped':
-        n = len(d['entries'])
-        out.append((WHOLE_BLOCK, f"{d['machine']}: {n} entr"
-                    f"{'y' if n == 1 else 'ies'} of the machine's files "
-                    f"{'was' if n == 1 else 'were'} not read, so a locale "
-                    f"that is, or copies, one of them is not compared: "
-                    + ', '.join(f"{e['entry']} ({e['why']})"
-                                for e in d['entries']) + '.', True))
-    elif kind == 'build_not_checked':
-        out.append((None, "and the mirror metadata's (the sha256 it records "
-                          "for each file is checked)", d['metadata']))
-        u = d['unlisted']
-        if u:
-            many = len(u) > 1
-            whose = "each one's" if many else 'its'
-            out.append((None, f"but no metadata gives one for the "
-                              f"SRPM{'s' if many else ''} of "
-                        + ' and '.join(f"{x['build']} ({x['folder']} "
-                                       f"publishes no source metadata)"
-                                       for x in u)
-                        + f": {whose} sha256 is the file's as downloaded",
-                        True))
     return out
 
 
@@ -8024,8 +8003,8 @@ def early_facts(kind, r):
         'sides_read_as_tags': lambda: {
             'refs': [r['pair'][s] for s in tags()],
             'classes': [run[f'{s}_class'] for s in tags()],
-            # audit.sh asks for nothing (PG_GLIBC_AUDIT_TAG_ASK) when the
-            # machines' files were given.
+            # Nothing is asked when the machines' files were given
+            # (glibc_locale_data.step1_data).
             'ask': 'none' if run['machines']['state'] == 'given'
                    else 'build'},
         'added_not_at_old': lambda: {'named': run['old_class']},
@@ -8033,9 +8012,11 @@ def early_facts(kind, r):
 
 
 def early_held(r, path):
-    """Each `!!` of steps 0, 1 and 2 against what its data and the run's
-    own facts decide in its words (early_phrases), and the values of its
-    data that early_facts takes from the run's own facts."""
+    """Each `!!` of steps 0 and 2 against what its data and the run's
+    own facts decide in its words (early_phrases), and the values of the
+    data of each `!!` of steps 0, 1 and 2 that early_facts takes from the
+    run's own facts. Step 1's words are drawn from its data by the
+    function that printed them (glibc_locale_data.step1_items)."""
     for step in ('step0', 'step1', 'step2'):
         w = r['warnings'][step]
         if w['state'] != 'reported':
@@ -8044,7 +8025,8 @@ def early_held(r, path):
             text, kind = i['text'], i['kind']
             for what, want in early_facts(kind, r).items():
                 _held(path, f'{kind}\'s {what}', i['data'][what], want)
-            for how, phrase, held in early_phrases(kind, i['data'], r):
+            for how, phrase, held in (early_phrases(kind, i['data'], r)
+                                      if step != 'step1' else ()):
                 if how == ENTRIES:
                     _held(path, f'{step} {kind}\'s entries',
                           _block_entries(text),
@@ -8366,8 +8348,6 @@ def printed_plants(out, r, out_dir):
     for kind, i in kinds.items():
         d = i['data']
         if kind == 'sides_read_as_tags':
-            item('tags class', kind, f"upstream {d['classes'][-1]}",
-                 f"upstream x{d['classes'][-1]}", kind)
             for what, value in (('refs', d['refs'] + d['refs'][:1]),
                                 ('classes', ['commit' if x == 'tag' else 'tag'
                                              for x in d['classes']]),
@@ -8376,15 +8356,6 @@ def printed_plants(out, r, out_dir):
                 plants.append((f'tags data {what}', out,
                                _with_item_data(r, kind, what, value),
                                f"{kind}'s {what}"))
-            if d['ask'] == 'none':
-                item('tags asks', kind, 'what the tags hold.',
-                     'what the tags hold. Name each side as its build '
-                     'instead.', kind)
-            item('tags read', kind, 'Step 2 reads only what',
-                 'Step 2 reads all of what', kind)
-            if d['ask'] == 'build':
-                item('tags ask', kind, 'as its build instead',
-                     'as its buildx instead', kind)
         elif kind == 'machine_falls_back_to_tags':
             item('fallback side', kind, f"{d['unread'][0]['side']} machine's",
                  f"{d['unread'][0]['side']}x machine's", kind)
@@ -8426,12 +8397,6 @@ def printed_plants(out, r, out_dir):
             plants.append(('added data named', out, _with_item_data(
                 r, kind, 'named', 'commit' if d['named'] == 'tag' else 'tag'),
                 f"{kind}'s named"))
-        elif kind == 'machine_entries_skipped':
-            n = len(d['entries'])
-            item('skipped count', kind, f"{n} entr", f"{n + 1} entr", kind)
-        elif kind == 'build_not_checked' and d['metadata']:
-            item('build metadata', kind, 'for each file is checked',
-                 'for each file is not checked', kind)
         elif kind in ('names_untraced', 'added_rules_unknown'):
             n = (d.get('names') or d['locales'])[0]['name']
             item(f'{kind} entry', kind, f'     {n}: ', f'     {n}x: ',

@@ -468,8 +468,8 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
     def test_the_warnings_of_steps_0_to_2_as_data(self):
         """Step 0 did not run (no machine files); step 1's three `!!` and
         step 2's two, each its kind and data. Step 11 set in the reader's
-        shell is not this run's: code_not_compared says it did not
-        measure."""
+        shell is not this run's: code_not_compared, drawn from the run's
+        facts (no machines' files), says it did not measure."""
         self.assertEqual(warnings_data(self.out_dir, 'step0'), 'not run')
         self.assertEqual(warnings_data(self.out_dir, 'step1'), [
             ('signatures_unchecked',
@@ -485,8 +485,9 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
             ('c_utf8_no_source', {'sides': [OLD, MID]})])
 
     def test_check_report_holds_each_warning_to_the_log(self):
-        """The same run with a warning dropped from its data file:
-        check_report refuses it (a copy of the folder; the run's own is
+        """The same run with step 2's last warning dropped from its
+        report: check_report refuses it, because step 2's log still holds
+        the block (check_warnings; a copy of the folder, the run's own
         left as it is)."""
         import json
         tmp = tempfile.mkdtemp(prefix='pg-glibc-wrapper-dropped-')
@@ -496,10 +497,14 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         path = os.path.join(copy, f'report.{pair_slug(OLD, MID)}.json')
         with open(path, encoding='utf-8') as f:
             r = json.load(f)
-        r['warnings']['step1']['items'].pop()
+        self.assertEqual(r['warnings']['step2']['items'][-1]['kind'],
+                         'c_utf8_no_source')
+        r['warnings']['step2']['items'].pop()
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(r, f)
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(
+                AssertionError, re.escape(f'step2.{pair_slug(OLD, MID)}.log '
+                                          'holds the !! blocks')):
             check_report(self.rc, self.out, copy)
 
     def test_check_report_holds_the_summary_to_the_warnings(self):
@@ -592,20 +597,6 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
             self.assertEqual(sorted(n.strip() for n in fh if n.strip()),
                              ['or_IN', 'sv_FI', 'sv_FI@euro', 'sv_SE',
                               'swedish'])
-
-    def test_summary_repeats_the_tags_warning_in_full(self):
-        """A warning that scrolled past 400 lines ago was not delivered.
-
-        And it must be the whole block: the first `!!` line alone stops at
-        "...nor glibc-2.34, but", cutting off exactly where the reason starts.
-        """
-        i = early_one(run_report(self.out_dir), 'step1', 'sides_read_as_tags')
-        self.assertEqual(i['data'], {'refs': [OLD, MID],
-                                     'classes': ['tag', 'tag'],
-                                     'ask': 'build'})
-        summary = self.out[self.out.index('AUDIT SUMMARY'):]
-        self.assertIn('Warnings the clean results above do NOT cover', summary)
-        self.assertIn(flat(i['text']), flat(summary))
 
     def test_what_was_compared_names_no_machines_file_without_one(self):
         r = run_report(self.out_dir)
@@ -1054,16 +1045,11 @@ class WrapperSameCommitSpeltTwoWays(_PrintedHeldRefuses, unittest.TestCase):
 
     def test_the_sha_is_called_a_commit(self):
         """The sha is a commit, not an upstream tag; the tag stays one
-        (16.155). Said once under 'What was compared' and once among the
-        summary's warnings."""
+        (16.155), in the data of the `!!` for the sides read as tags."""
         i = early_one(run_report(self.out_dir), 'step1', 'sides_read_as_tags')
         self.assertEqual(i['data'], {'refs': [NEW, EXPECTED_SHA[NEW]],
                                      'classes': ['tag', 'commit'],
                                      'ask': 'build'})
-        said = flat(i['text'])
-        self.assertEqual(flat(compared_text(self.out)).count(said), 1,
-                         self.out)
-        self.assertEqual(summary_warnings(self.out).count(said), 1, self.out)
         self.assertNotIn('they are upstream tags', flat(self.out))
         # Step 2 says the same of the pair, two screens below.
         self.assertEqual(Step2Report(step_text(self.out, 2)).nothing,
@@ -1773,18 +1759,9 @@ class WrapperStaleStepLog(unittest.TestCase):
         with open(stale, 'w', encoding='utf-8') as fh:
             fh.write('!! a warning from a run that read a node\n'
                      '   with its indented continuation line\n')
-        # And the same warning as data, in the file a step of an earlier
-        # run wrote beside its log: check_report (run_wrapper) holds the
-        # data file's warnings to this run's blocks, one by one.
-        with open(os.path.join(out_dir, f'step1.{NEW}..{NEW}.warnings.jsonl'),
-                  'w', encoding='utf-8') as fh:
-            fh.write('{"kind": "machine_not_checked", "data": {}, '
-                     '"text": "!! a warning from a run that read a node"}\n')
         rc, out = run_wrapper(NEW, NEW, out_dir=out_dir)
         self.assertEqual(rc, 0, out)
         self.assertNotIn('a warning from a run that read a node', out)
-        self.assertFalse(early_warns(run_report(out_dir), 'step1',
-                                     'machine_not_checked'))
 
 
 # --- --old-node and --new-node -------------------------------------------------
@@ -2290,13 +2267,10 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         self.assertEqual(new['data']['entries'], [
             {'entry': 'de_IT', 'why': 'symlink'},
             {'entry': 'zz_LINK', 'why': 'symlink'}])
-        for i in (old, new):
-            self.assertIn(flat(i['text']), flat(compared_text(out)))
-        # A `!!`, so the summary repeats it among its warnings.
+        # A `!!`, so the summary has its warnings block.
         warnings = out.split('AUDIT SUMMARY', 1)[1].split(
             '-- Warnings the clean results above do NOT cover', 1)
         self.assertEqual(len(warnings), 2, out[-2000:])
-        self.assertIn(flat(new['text']), flat(warnings[1]))
 
     def test_two_builds_of_one_release_with_the_same_sources(self):
         out = self.out('same_sources')
@@ -2334,10 +2308,10 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
     def test_the_same_sources_without_charmaps_never_claim_the_charmaps(self):
         """Neither file holds charmaps, so no charmap was read: one source
         tree, said as the same locale sources, and the character sets as
-        not compared, under 'What was compared', in step 2, in the
-        summary's warnings (where its line under step 2's list points) and
-        in the line beside step 11's verdict -- never "the same charmaps"
-        (false-negative-reviewer and doc-sweep, round 2 of 9.4a)."""
+        not compared, under 'What was compared', in step 2 and in the line
+        beside step 11's verdict -- never "the same charmaps", there nor in
+        the summary's warnings (false-negative-reviewer and doc-sweep,
+        round 2 of 9.4a)."""
         out = self.out('same_no_charmaps')
         r = run_report(self.runs['same_no_charmaps'][0])
         self.assertEqual(r['run']['order'], 'forward')
@@ -2368,7 +2342,6 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         self.assertEqual(summary_block(out, REINDEX)[:2],
                          nothing_compared_lines(r['run']['word']))
         warnings = summary_warnings(out)
-        self.assertEqual(warnings.count(flat(i['text'])), 1)
         reindex = section_body(out.split('AUDIT SUMMARY', 1)[1], REINDEX)
         # Beside step 11's verdict too (2.1): step 2's state for its
         # charmaps is "not read", and the line gives each file's reason.
@@ -2680,12 +2653,12 @@ class WrapperNodeFilesWithoutSources(_PrintedHeldRefuses, unittest.TestCase):
         """The files were given and hold no sources: the `!!` for the two
         tags says what a tag does not hold and asks for nothing, never to
         name each side as its build, which with these files is refused
-        (TAG_ASK none; false-negative-reviewer, 11.1)."""
+        (ask none, drawn from the machines' files given;
+        false-negative-reviewer, 11.1)."""
         i = early_one(run_report(self.out_dir), 'step1', 'sides_read_as_tags')
         self.assertEqual(i['data'], {'refs': [OLD, MID],
                                      'classes': ['tag', 'tag'],
                                      'ask': 'none'})
-        self.assertIn(flat(i['text']), flat(self.summary))
         self.assertNotIn('name each side as its build', flat(self.out))
 
     def test_step_2s_list_says_where_the_measured_answer_is(self):

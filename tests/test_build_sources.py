@@ -4211,7 +4211,8 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         self.assertEqual(flat(out.split('AUDIT SUMMARY', 1)[1]).count(
             C_NOT_COMPARED.format(c['sides'][0]) + step2.C_NO_VERSION), 1)
         # The order check's `!!` is all the summary says of the direction,
-        # once, true at the end of the run, naming the kind of the sides.
+        # once, true at the end of the run; its detail names the kind of
+        # the sides.
         d = early_one(r, 'step1', 'direction_undetermined')['data']
         self.assertEqual((d['old'], d['new'], run['order']),
                          (TAG, B275, 'undetermined'))
@@ -4222,7 +4223,6 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
             '!! The DIRECTION of this pair could not be established'), 1, out)
         self.assertIn('Nothing in this run has checked it', warnings)
         self.assertIn('Confirm which side is the older one.', warnings)
-        self.assertIn(flat(d['detail']), warnings)
         assert_no_deleted_block(self, out)
 
     def test_a_commit_and_a_build_name_the_commit(self):
@@ -4247,7 +4247,6 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         d = early_one(r, 'step1', 'direction_undetermined')['data']
         self.assertIn('nothing here places a build against a commit of its '
                       'own release', d['detail'])
-        self.assertIn(flat(d['detail']), summary_warnings(out))
         # A 40-character id wraps the sentence over four lines, not three.
         r = run_report(os.path.join(self.tmp, 'out', 'build_sha'))
         rem, run, pair = r['step2']['removed'], r['run'], r['pair']

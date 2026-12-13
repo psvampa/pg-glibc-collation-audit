@@ -1363,6 +1363,33 @@ class TagModeCorpusFloor(unittest.TestCase):
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertIn(b'below the floor', p.stderr)
 
+    def test_a_run_the_floor_cuts_holds_no_order_words(self):
+        """Under audit.sh the sides write each side's class before their
+        first `!!`, and the order check's words last: a run the floor
+        stops holds the classes and no order words, and the run's reader
+        refuses it as a run cut before them."""
+        import run_store as rs
+        repo = make_glibc_shaped_repo(self.tmp, n_files=3, rename=True,
+                                      base=None)
+        here = os.path.join(self.tmp, 'here-db')
+        os.mkdir(here)
+        os.symlink(repo, os.path.join(here, 'glibc'))
+        db = os.path.join(self.tmp, 'run.t1..t2.sqlite')
+        rs.create(db, 't1', 't2', os.fsencode(self.tmp))
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as cm:
+            g.compared_sides(here, 't1', 't2')
+        self.assertEqual(cm.exception.code, 2)
+        r = rs.read_run(db)
+        self.assertEqual((r.old_class, r.new_class, r.order,
+                          r.nothing_compared),
+                         ('commit', 'commit', None, None))
+        with self.assertRaises(rs.StoreError) as e:
+            rs.read(db)
+        self.assertIn('the order words were never written', str(e.exception))
+
     def test_the_sides_refuse_a_new_tag_below_the_floor(self):
         """The other side: t1 holds a corpus above the floor, and t3, after it,
         loses ten files. Every other case of the sides has the short tag

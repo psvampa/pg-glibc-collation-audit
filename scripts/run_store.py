@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """The run's facts, run.<pair>.sqlite in the output folder: what audit.sh
 alone knows of the run, written by audit.sh when it creates the run, and
-the commit made for each build, what 'What was compared' says and the
-order check's words, written by the sides
-(glibc_locale_data.compared_sides); read by the sides, audit.sh
+the commit made for each build, what 'What was compared' says, each
+side's class, step 1's `!!` and the order check's words, written by the
+sides (glibc_locale_data.compared_sides); read by the sides, audit.sh
 (the order check's words), the steps after them and report_data.py,
 which draws everything else from them. This file holds the schema and the
 only code that writes or reads it.
 
-Eight tables. `run`, one row:
+Nine tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -17,11 +17,16 @@ Eight tables. `run`, one row:
   out_dir            the output folder as given (its bytes)
   old_asked,         each side as typed, only when one was latest-elN;
   new_asked          both or neither
-  ord, nothing_compared, old_class, new_class
-                     the order check's first four words, written by the
-                     sides last (glibc_locale_data.write_order_words); NULL
-                     until then, so that a run cut before them is told apart
-                     from one that got there
+  old_class,         each side's class, the order check's third and
+  new_class          fourth words: written by the sides once they are
+                     read, before step 1's first `!!`
+                     (glibc_locale_data.write_side_classes), both or
+                     neither; NULL until then
+  ord,               the order check's first two words, written by the
+  nothing_compared   sides last (glibc_locale_data.write_order_words), with
+                     the classes already written, if they were; NULL until
+                     then, so that a run cut before them is told apart from
+                     one that got there; never without the classes
 
 `build`, a row for each build the run reads (a side named as `rpm -q
 glibc` names it, without the architecture), written once the sides are
@@ -46,9 +51,16 @@ version and the tarball's line are drawn from the two tables above
   tag_version        the glibc version of each side that is a tag or a
                      commit, NULL where its version.h holds none
 
+`warning`, a row for each `!!` step 1 prints (compared_sides), written as
+it prints it: its step, its position among that step's, its kind and, as
+a JSON object, what of its data no other table holds; the rest of its
+data and its text are drawn (glibc_locale_data.step1_items), never
+written.
+
 The writer refuses a value outside its set, one machine's file or one
-typed side without the other, an empty value, a second write of the order
-words, a commit that is not 40 or 64 lowercase hex, and a build already
+typed side without the other, an empty value, a second write of the
+classes or of the order words, order words whose classes are not those
+written, a commit that is not 40 or 64 lowercase hex, and a build already
 written (one given twice in one write, with one commit, is one row). The
 reader refuses a file that is missing or not a database, without its table
 or with other columns, a `run` with no row or more than one, a NULL where
@@ -60,7 +72,9 @@ the three packages in order, a file metadata does not list that is not
 the SRPM, more patches applied than the SRPM has, and a row already
 written; their reader (compared) refuses other columns, a position
 missing, a file or a line of no rebuilt build and a value outside its
-set.
+set. The writer of `warning` refuses a step it does not hold, an empty
+kind and data that is not a JSON object; its reader (warnings) refuses
+other columns, a position missing and data that is not an object.
 
 usage: run_store.py create --db=PATH --old=OLD --new=NEW --out-dir=DIR
                            [--old-node=FILE --new-node=FILE]
@@ -69,6 +83,7 @@ usage: run_store.py create --db=PATH --old=OLD --new=NEW --out-dir=DIR
 import argparse
 import collections
 import contextlib
+import json
 import os
 import sqlite3
 import sys
@@ -112,8 +127,8 @@ CREATE TABLE run (
   CHECK ((machine_old IS NULL) = (machine_new IS NULL)),
   CHECK ((old_asked IS NULL) = (new_asked IS NULL)),
   CHECK ((ord IS NULL) = (nothing_compared IS NULL) AND
-         (ord IS NULL) = (old_class IS NULL) AND
-         (ord IS NULL) = (new_class IS NULL))
+         (old_class IS NULL) = (new_class IS NULL) AND
+         (ord IS NULL OR old_class IS NOT NULL))
 )
 """
 
@@ -213,6 +228,20 @@ CREATE TABLE tag_version (
   version TEXT CHECK (version IS NULL OR ({_name('version')}))
 )""")
 
+WARNING_COLUMNS = ('step', 'pos', 'kind', 'data')
+# The steps whose `!!` the database holds.
+WARNING_STEPS = (1,)
+
+WARNING_SCHEMA = f"""
+CREATE TABLE warning (
+  step INTEGER NOT NULL CHECK (typeof(step) = 'integer'
+                               AND step IN ({', '.join(map(str, WARNING_STEPS))})),
+  pos INTEGER NOT NULL CHECK ({_count('pos')}),
+  kind TEXT NOT NULL CHECK ({_name('kind')}),
+  data TEXT NOT NULL CHECK (typeof(data) = 'text' AND data GLOB '{{*}}'),
+  PRIMARY KEY (step, pos)
+)"""
+
 Machine = collections.namedtuple('Machine', [
     'word', 'measurement_sha256', 'locales', 'charmaps', 'charmaps_why'])
 Rebuilt = collections.namedtuple('Rebuilt', [
@@ -297,6 +326,7 @@ def create(path, old, new, out_dir, machines=None, asked=None):
             c.execute(BUILD_SCHEMA)
             for table in COMPARED_SCHEMA:
                 c.execute(table)
+            c.execute(WARNING_SCHEMA)
             c.execute('INSERT INTO run (id, old, new, machine_old, '
                       'machine_new, out_dir, old_asked, new_asked) '
                       'VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
@@ -306,8 +336,32 @@ def create(path, old, new, out_dir, machines=None, asked=None):
             raise StoreError(f'{path}: cannot write the run: {e}')
 
 
+def write_classes(path, old_class, new_class):
+    """Each side's class, once, into the run PATH holds, before its order
+    words (write_order)."""
+    _one_of('old class', old_class, CLASSES)
+    _one_of('new class', new_class, CLASSES)
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            cur = c.execute('UPDATE run SET old_class = ?, new_class = ? '
+                            'WHERE id = 1 AND old_class IS NULL',
+                            (old_class, new_class))
+            if cur.rowcount != 1:
+                c.execute('ROLLBACK')
+                raise StoreError(f'{path}: no run whose sides\' classes are '
+                                 f'still to be written')
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write the classes: {e}')
+
+
 def write_order(path, order, nothing, old_class, new_class):
-    """The order check's first four words, once, into the run PATH holds."""
+    """The order check's first four words, once, into the run PATH holds:
+    the two classes the same as written before (write_classes), if they
+    were."""
     _one_of('order', order, ORDERS)
     _one_of('nothing compared', nothing, NOTHING)
     _one_of('old class', old_class, CLASSES)
@@ -317,14 +371,21 @@ def write_order(path, order, nothing, old_class, new_class):
     with contextlib.closing(_connect(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
-            cur = c.execute('UPDATE run SET ord = ?, nothing_compared = ?, '
-                            'old_class = ?, new_class = ? '
-                            'WHERE id = 1 AND ord IS NULL',
-                            (order, nothing, old_class, new_class))
-            if cur.rowcount != 1:
+            row = c.execute('SELECT ord, old_class, new_class FROM run '
+                            'WHERE id = 1').fetchone()
+            if row is None or row[0] is not None:
                 c.execute('ROLLBACK')
                 raise StoreError(f'{path}: no run whose order words are '
                                  f'still to be written')
+            if row[1] is not None and (row[1], row[2]) != (old_class,
+                                                           new_class):
+                c.execute('ROLLBACK')
+                raise StoreError(f'{path}: the classes written are '
+                                 f'{row[1]!r} and {row[2]!r}, not '
+                                 f'{old_class!r} and {new_class!r}')
+            c.execute('UPDATE run SET ord = ?, nothing_compared = ?, '
+                      'old_class = ?, new_class = ? WHERE id = 1',
+                      (order, nothing, old_class, new_class))
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot write the order words: {e}')
@@ -476,6 +537,70 @@ def write_tag_versions(path, versions):
         list(versions.items()))])
 
 
+def _warning_data(what, data):
+    """DATA as the warning table holds it: a JSON object."""
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError as e:
+            raise StoreError(f'{what}: data {data!r} is not JSON: {e}')
+    if not isinstance(data, dict):
+        raise StoreError(f'{what}: data {data!r} is not an object')
+    return data
+
+
+def write_warning(path, step, kind, data):
+    """A `!!` of STEP (WARNING_STEPS), of KIND, with DATA (an object:
+    what of its data no other table holds), at the next position of that
+    step's; returns the position."""
+    _one_of('step', step, WARNING_STEPS)
+    _text('warning kind', kind)
+    text = json.dumps(_warning_data(f'warning {kind}', data))
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            pos = c.execute('SELECT count(*) FROM warning WHERE step = ?',
+                            (step,)).fetchone()[0]
+            c.execute('INSERT INTO warning (step, pos, kind, data) '
+                      'VALUES (?, ?, ?, ?)', (step, pos, kind, text))
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write a `!!` of step {step}: '
+                             f'{e}')
+    return pos
+
+
+def warnings(path, step):
+    """[(kind, data)] of the `!!` STEP wrote into the run PATH holds, in
+    their order, every row checked: its positions 0, 1, ... with no gap,
+    each kind a name, each data an object; a StoreError otherwise."""
+    _one_of('step', step, WARNING_STEPS)
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            cols = tuple(r[1] for r in
+                         c.execute('PRAGMA table_info(warning)'))
+            if sorted(cols) != sorted(WARNING_COLUMNS):
+                raise StoreError(f'{path}: the table warning has the '
+                                 f'columns {cols}')
+            rows = c.execute('SELECT pos, kind, data FROM warning WHERE '
+                             'step = ? ORDER BY pos', (step,)).fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    out = []
+    for i, (pos, kind, data) in enumerate(rows):
+        if pos != i:
+            raise StoreError(f'{path}: `!!` {pos} of step {step} where {i} '
+                             f'was due')
+        out.append((_text(f'{path}: warning kind', kind),
+                    _warning_data(f'{path}: `!!` {pos} of step {step}',
+                                  data)))
+    return out
+
+
 def compared(path):
     """What the sides wrote of 'What was compared' in the run PATH holds,
     every row checked: Compared(tags [(commit, status, detail)] in order,
@@ -610,10 +735,10 @@ def _read(path, during):
     if r.old_asked is not None:
         _text('old side asked', r.old_asked)
         _text('new side asked', r.new_asked)
-    if not during or any(w is not None for w in (
-            r.order, r.nothing_compared, r.old_class, r.new_class)):
+    if not during or r.order is not None or r.nothing_compared is not None:
         _one_of('order', r.order, ORDERS)
         _one_of('nothing compared', r.nothing_compared, NOTHING)
+    if not during or r.old_class is not None or r.new_class is not None:
         _one_of('old class', r.old_class, CLASSES)
         _one_of('new class', r.new_class, CLASSES)
     return r
