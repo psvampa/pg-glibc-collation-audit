@@ -1149,8 +1149,7 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         checked", and this is the one branch where the tool cannot tell which
         way round the pair is. The shim in test_wrapper stands in for the
         order check's words alone, over a real check of a pair whose
-        direction is known, so only this test reaches this warning; the
-        summary repeats it among its warnings."""
+        direction is known; the summary repeats it among its warnings."""
         add_unrelated_commit(self.repo, '2020-01-01T00:00:00+0000',
                              parent=MID)
         rc, out = self.step2('t1', 'unrelated')

@@ -36,7 +36,7 @@ it again:
   commit_id          the commit the sides made for it (40 or 64 hex)
 
 Six tables of what 'What was compared' says, each value once, written by
-the sides as they print it; a side's name, a build's commit, tag and
+the sides before they print it; a side's name, a build's commit, tag and
 version and the tarball's line are drawn from the two tables above
 (glibc_locale_data.compared_record), never written:
   tag                each tag the sides read, by position: its commit's
@@ -694,8 +694,8 @@ def read(path):
 
 def read_run(path):
     """The run PATH holds while it runs: as read(), but the order words
-    may still be all NULL (the sides read the run before they write
-    them)."""
+    may still be NULL, each side's class written or not (the sides read
+    the run before they write them)."""
     return _read(path, during=True)
 
 

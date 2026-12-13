@@ -434,8 +434,8 @@ python3 "$SCRIPTS/run_store.py" create --db="$RUN_DB" --old="$OLD" \
   ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
 # For the steps (glibc_locale_data.RUN_DB_ENV): the sides record each
 # build's commit there, which the steps after them read back, what they
-# print under 'What was compared' (its `!!` included, drawn from each
-# side's class), and last the order check's words,
+# print under 'What was compared' (its `!!` included, drawn from what
+# it holds), and last the order check's words,
 # which this script reads back below; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"

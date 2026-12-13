@@ -35,8 +35,9 @@ def collate(*body):
 
 
 class WhatAuditShTellsTheSteps(unittest.TestCase):
-    """The two variables audit.sh exports for its steps' `!!`: a value it
-    never sets is refused by its message, never read as one it does."""
+    """What audit.sh tells the steps' `!!`: PG_GLIBC_AUDIT_STEP11, a
+    value it never sets refused by its message, never read as one it
+    does; and what the tags' `!!` asks for, by its argument."""
 
     def refused(self, call):
         err = io.StringIO()

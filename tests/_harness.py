@@ -926,7 +926,9 @@ def check_report(returncode, out, out_dir):
     run printed above 'What was compared' and the machines' files at its
     top, in step 2's section, in step 11's outputs, among the `!!` and in
     the summary is held to that
-    data, or, where audit.sh copies a file a step wrote, to that file. A run
+    data, or, where audit.sh copies a file a step wrote, to that file
+    (step 1's `!!` excepted: drawn from the run's database by the
+    function that printed them, glibc_locale_data.step1_items). A run
     that printed the summary and has no data file or no page fails here,
     whatever its exit code; no run leaves a report.*.partial. Called on
     every run of the suite that reaches the summary, with no run of its own,
@@ -8087,11 +8089,14 @@ def compared_values_held(out, r, path):
 
 def printed_held(out, r, out_dir, path):
     """What the run printed of its summary, of the files audit.sh copies
-    into its output, of the `!!` of steps 0 to 2 and above 'What was
+    into its output, of the `!!` of steps 0 and 2 and above 'What was
     compared', against the report R read from PATH or, where audit.sh
     copies a file a step wrote, that file, in this file's own words (a
     `!!` through the report's copy of it, which check_warnings and
-    check_summary_warnings hold to the printed text); called by
+    check_summary_warnings hold to the printed text; step 1's are drawn
+    from the run's database by the function that printed them,
+    glibc_locale_data.step1_items, and only their facts are held here,
+    early_facts); called by
     check_report on every run that printed its summary, and by the tests
     that plant one wrong value at a time."""
     listed_held(out, r, out_dir, path)

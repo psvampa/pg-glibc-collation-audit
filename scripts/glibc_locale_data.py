@@ -983,8 +983,9 @@ def pair_check(repo, old, new, allow_reverse=False, commits=None):
     nothing_compared's answer). The steps that skip a read, or refuse a
     clean verdict, when nothing was compared take the second; the
     direction is the first. Its `!!` (pair_given) printed by warn(), from
-    what pair_facts says of the run; step 1 writes its own into the run's
-    database instead (compared_sides, step1_warn)."""
+    what pair_facts says of the run; step 1 gives its own through
+    step1_warn (compared_sides): under audit.sh, into the run's
+    database."""
     status, nothing, given = pair_given(repo, old, new, allow_reverse,
                                         commits)
     facts = pair_facts(repo, old, new)
@@ -1873,7 +1874,8 @@ def write_order_words(repo, sides, status, nothing):
     """The order check's first four words into the run's database
     (RUN_DB_ENV), once: pair_check's direction and nothing_compared's
     answer ('none' for none), then each side's class (side_class), asked
-    after the clone and the tags are there; nothing when the variable is
+    after the clone and the tags are there, held by run_store.write_order
+    to those write_side_classes wrote; nothing when the variable is
     unset. audit.sh reads them back (order-words), report_data at the
     end. Dies when they cannot be written."""
     import run_store as rs
@@ -2667,7 +2669,8 @@ def compared_sides(here, old, new):
         for kind, data in given:
             step1_warn(kind, data, facts)
     # What is printed below, written into the run's database part by
-    # part and printed from it (_stored).
+    # part and printed from it (_stored); the machines' rows, written
+    # above (store_machines), only read back (_drawn).
     if not builds:
         report_tag_provenance(repo, old, new)
     else:

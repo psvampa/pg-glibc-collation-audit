@@ -655,8 +655,9 @@ STEP1_EVERY_RUN = [('code_not_compared', {})]
 def step1_rows(d, rows, versions=None):
     """Step 1's `!!` of the run in the folder D, which run_db writes into
     each database it creates for D from now on, right after the order
-    words (glibc_locale_data.step1_items refuses a `!!` written before
-    them), through run_store.write_warning as the sides write them
+    words, which write each side's class here
+    (glibc_locale_data.step1_items refuses a `!!` written before each
+    side's class), through run_store.write_warning as the sides write them
     (glibc_locale_data.step1_warn): ROWS, [(kind, stored)] in their
     order, STORED only the keys STEP1_KINDS names for the kind (the rest
     of each one's data and its text are drawn from the database); and
@@ -10663,8 +10664,8 @@ class StepOnesWarningsStored(unittest.TestCase):
 
     def test_rows_step1_does_not_write_are_refused(self):
         """step1_items: a kind step 1 does not give; stored keys that are
-        not its kind's, one more or one less; a row written before the
-        order words; entries skipped of a machine that is no side of the
+        not its kind's, one more or one less; a row written before each
+        side's class; entries skipped of a machine that is no side of the
         run; collation_version_same where the versions differ."""
         import glibc_locale_data as g
         b8, b9 = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
