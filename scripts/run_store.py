@@ -482,9 +482,7 @@ def compared(path):
     machines {build: Machine}, rebuilt {build: Rebuilt}, versions {name:
     version or None}); a StoreError otherwise. Rows not written yet are
     none: the callers hold them to the sides (glibc_locale_data.
-    compared_record: a tag row for each tag, no row of another side, a
-    version for each side that is no build; report_data._compared: a row
-    for each machine and each rebuilt build)."""
+    compared_record, and report_data._compared on what that draws)."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
     got = {}
