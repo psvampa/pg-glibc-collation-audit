@@ -33,9 +33,10 @@ hand run:
       provenance and where PostgreSQL warns about a collation's version
       between the sides; under audit.sh it also records each build's commit for
       the steps after it (RUN_DB_ENV), writes what it prints of the tags,
-      the machines, the rebuilt builds and the glibc versions into the
-      run's database and prints it from there (compared_record), and,
-      last, writes the order check's words (write_order_words)
+      the machines, the rebuilt builds and the glibc versions, each
+      side's class and each of its `!!` into the run's database and
+      prints them from there (compared_record, step1_items), and, last,
+      writes the order check's words (write_order_words)
   python3 glibc_locale_data.py resolve --to F <old> <new>
       for audit.sh, before anything runs: writes to F `<side>\t<kind>` a
       line each, the side without the architecture `rpm -q` prints
@@ -441,8 +442,9 @@ def refuse_build_commits(repo, commits):
 # (run_step, WARNING_STEPS; the calls of step 0 and step 11), where every
 # warn(), and step 11's report (locale_order.report_warnings), also writes
 # one line of JSON a block: its kind, its data and the block as printed
-# (scripts/report_data.py reads those of steps 0, 1, 2 and 11). Unset,
-# nothing is written.
+# (scripts/report_data.py reads those of steps 0, 2 and 11; step 1's go
+# into the run's database instead, step1_warn). Unset, nothing is
+# written.
 WARNINGS_ENV = 'PG_GLIBC_AUDIT_WARNINGS'
 
 
@@ -488,12 +490,18 @@ def warn(text, kind, data, split_words=True):
     default, so every other block wraps exactly as the published transcripts
     show it.
     """
-    block = textwrap.fill(text, width=78,
-                          initial_indent='!! ', subsequent_indent='   ',
-                          break_on_hyphens=split_words,
-                          break_long_words=split_words)
+    block = bang_block(text, split_words)
     print(block)
     record_warning(kind, data, block)
+
+
+def bang_block(text, split_words=True):
+    """TEXT as the `!!` block warn() prints (its docstring says why
+    split_words)."""
+    return textwrap.fill(text, width=78,
+                         initial_indent='!! ', subsequent_indent='   ',
+                         break_on_hyphens=split_words,
+                         break_long_words=split_words)
 
 
 def require_full_history(repo, step, why):
@@ -926,8 +934,11 @@ def is_machine(s):
 # Whether step 11 compared the two machines' measurements in this run:
 # audit.sh unsets it before any step runs and sets it to
 # '1' only once step 11's comparison has ended with no error (step 11 runs
-# before every other step). Unset, by hand: no. What step 11 does is said in
-# STEP11_MEASURES, one sentence for every `!!` that names it.
+# before every other step). Unset, by hand: no. Step 1's `!!` under
+# audit.sh take it from the run's facts instead: step 11 compares, or ends
+# the run, exactly when the machines' files were given (step1_data). What
+# step 11 does is said in STEP11_MEASURES, one sentence for every `!!` that
+# names it.
 STEP11_ENV = 'PG_GLIBC_AUDIT_STEP11'
 STEP11_MEASURES = ("step 11 measures how each machine's glibc sorts every "
                    "locale its locale -a lists")
@@ -971,7 +982,81 @@ def pair_check(repo, old, new, allow_reverse=False, commits=None):
     """The pair's order, and what it found: (status,
     nothing_compared's answer). The steps that skip a read, or refuse a
     clean verdict, when nothing was compared take the second; the
-    direction is the first."""
+    direction is the first. Its `!!` (pair_given) printed by warn(), from
+    what pair_facts says of the run; step 1 gives its own through
+    step1_warn (compared_sides): under audit.sh, into the run's
+    database."""
+    status, nothing, given = pair_given(repo, old, new, allow_reverse,
+                                        commits)
+    facts = pair_facts(repo, old, new)
+    for kind, data in given:
+        warn(order_text(kind, data, *facts), kind, data,
+             split_words=ORDER_SPLIT[kind])
+    return status, nothing
+
+
+# Whether the sentence of each `!!` of pair_check breaks a word (warn).
+ORDER_SPLIT = {'same_commit': False, 'same_tree_machines': False,
+               'same_tree': False, 'reversed_allowed': True,
+               'direction_undetermined': True}
+
+
+def pair_facts(repo, old, new):
+    """What order_text reads of the run besides a `!!`'s data, from the
+    two sides: the route (pair_noun), the pair's word (pair_word),
+    whether step 11 compared (step11_compared), and, when both sides are
+    machines, whether both files hold charmaps this reads
+    (machines_charmaps), else None."""
+    machines = is_machine(old) and is_machine(new)
+    return (pair_noun(old, new), pair_word(repo, old, new),
+            step11_compared(),
+            machines_charmaps(old, new) if machines else None)
+
+
+def order_text(kind, d, route, word, step11, charmaps):
+    """The sentence of pair_check's `!!` of KIND with the data D (its
+    sides, old and new, as printed; the direction's and the reversed
+    pair's detail), the run's ROUTE, WORD and STEP11 and the machines'
+    CHARMAPS (pair_facts)."""
+    old, new = d['old'], d['new']
+    one = ONE[word]
+    on = 'the tags' if word == 'tags' else 'upstream commits'
+    rest = ((_NOTHING_COMPARED_REST_STEP11.format(On=on[0].upper() + on[1:])
+             if step11 else _NOTHING_COMPARED_REST.format(on=on))
+            if route == 'tags' else
+            nothing_compared_machines(charmaps)
+            if charmaps is not None else
+            _NOTHING_COMPARED_BUILDS.format(noun=route, one=one))
+    source = 'upstream source' if route == 'tags' else 'that commit'
+    if kind == 'same_commit':
+        return (f"{old} and {new} are the same commit. Step 2 compares "
+                f"nothing: it would compare {source} against itself. {rest}")
+    if kind == 'same_tree_machines':
+        return f"{old} and {new}: {rest[0].lower()}{rest[1:]}"
+    if kind == 'same_tree':
+        return (f"{old} and {new} are two commits of one source tree. Step "
+                f"2 compares nothing: it would compare that tree against "
+                f"itself. {rest}")
+    if kind == 'reversed_allowed':
+        return (f"REVERSED PAIR, allowed on request: {d['detail']}. Every "
+                f"finding below has old and new the other way round -- what "
+                f"reads as added was deleted in the real upgrade. Not an "
+                f"audit of an upgrade.")
+    if kind == 'direction_undetermined':
+        # The summary repeats this block at its end, and it is all the
+        # summary says of the direction: "below" would be false there.
+        return (f"The DIRECTION of this pair could not be established: "
+                f"{d['detail']}. Nothing in this run has checked it: if the "
+                f"two arguments are the wrong way round, every step still "
+                f"runs, and step 2 reports a deleted locale as a harmless "
+                f"addition. Confirm which {one} is the older one.")
+    die(f"pair_check gives no `!!` of kind {kind!r}")
+
+
+def pair_given(repo, old, new, allow_reverse=False, commits=None):
+    """pair_check's answer, (status, nothing_compared's answer, [(kind,
+    data)] of the `!!` it gives, in order), with nothing printed; a
+    reversed pair not allowed dies."""
     status, detail = pair_order(repo, old, new, commits)
     word = pair_word(repo, old, new)
     one = ONE[word]
@@ -987,48 +1072,21 @@ def pair_check(repo, old, new, allow_reverse=False, commits=None):
     # order, of one source tree compares nothing either; the clone holds
     # such pairs on glibc's own branches.
     nothing = nothing_compared(repo, old, new, commits)
-    noun = pair_noun(old, new)
-    one = ONE[word]
     machines = is_machine(old) and is_machine(new)
-    on = 'the tags' if word == 'tags' else 'upstream commits'
-    rest = ((_NOTHING_COMPARED_REST_STEP11.format(On=on[0].upper() + on[1:])
-             if step11_compared() else _NOTHING_COMPARED_REST.format(on=on))
-            if noun == 'tags' else
-            nothing_compared_machines(machines_charmaps(old, new))
-            if machines else
-            _NOTHING_COMPARED_BUILDS.format(noun=noun, one=one))
-    source = 'upstream source' if noun == 'tags' else 'that commit'
-    charmaps = machines and machines_charmaps(old, new)
-    old, new = label(old), label(new)
-    pair = {'old': old, 'new': new}
+    pair = {'old': label(old), 'new': label(new)}
+    given = []
     if nothing == 'commit':
-        warn(f"{old} and {new} are the same commit. Step 2 compares "
-             f"nothing: it would compare {source} against itself. {rest}",
-             'same_commit', pair, split_words=False)
+        given.append(('same_commit', pair))
     elif nothing == 'tree' and machines:
-        warn(f"{old} and {new}: {rest[0].lower()}{rest[1:]}",
-             'same_tree_machines', {**pair, 'charmaps': charmaps},
-             split_words=False)
+        given.append(('same_tree_machines',
+                      {**pair, 'charmaps': machines_charmaps(old, new)}))
     elif nothing == 'tree':
-        warn(f"{old} and {new} are two commits of one source tree. Step 2 "
-             f"compares nothing: it would compare that tree against "
-             f"itself. {rest}", 'same_tree', pair, split_words=False)
+        given.append(('same_tree', pair))
     if status == 'reversed':
-        warn(f"REVERSED PAIR, allowed on request: {detail}. Every finding "
-             f"below has old and new the other way round -- what reads as "
-             f"added was deleted in the real upgrade. Not an audit of an "
-             f"upgrade.", 'reversed_allowed', {**pair, 'detail': detail})
+        given.append(('reversed_allowed', {**pair, 'detail': detail}))
     elif status == 'undetermined':
-        # The summary repeats this block at its end, and it is all the
-        # summary says of the direction: "below" would be false there.
-        warn(f"The DIRECTION of this pair could not be established: {detail}. "
-             f"Nothing in this run has checked it: if the two arguments are "
-             f"the wrong way round, every "
-             f"step still runs, and step 2 reports "
-             f"a deleted locale as a harmless addition. "
-             f"Confirm which {one} is the older one.",
-             'direction_undetermined', {**pair, 'detail': detail})
-    return status, nothing
+        given.append(('direction_undetermined', {**pair, 'detail': detail}))
+    return status, nothing, given
 
 
 def verify_tag(repo, tag):
@@ -1213,14 +1271,8 @@ def report_tag_provenance(repo, *tags):
         # git does not accept) and UNSIGNED (no signature, or a commit given
         # by its id) alike. A commit is no tag: "signatures", not "tag
         # signatures".
-        warn(f"Signatures NOT checked for {', '.join(unchecked)} (why is on "
-             f"each one's line under 'Tag provenance', in 'What was "
-             f"compared'). The commit ids printed there are what was read; "
-             f"compare them against a source you trust "
-             f"(sourceware.org/git/glibc.git) if it matters.",
-             'signatures_unchecked',
-             {'refs': [{'ref': r, 'status': s} for r, s in unchecked.items()]},
-             split_words=False)
+        step1_warn('signatures_unchecked', {
+            'refs': [{'ref': r, 'status': s} for r, s in unchecked.items()]})
     return entries
 
 
@@ -1782,9 +1834,9 @@ def _need_tags(repo, tags):
 # again; the folder each machine's file is laid out in is drawn from its
 # run (machine_folders). A step run on its own makes the commit. The sides
 # also write there what 'What was compared' says of the tags, the
-# machines, the rebuilt builds and the glibc versions, and print it from
-# there (compared_record), and last the order check's words
-# (write_order_words).
+# machines, the rebuilt builds and the glibc versions, each side's class
+# and each `!!` of step 1, and print them from there (compared_record,
+# step1_items), and last the order check's words (write_order_words).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -1802,11 +1854,28 @@ def write_recorded(builds):
         die(f"cannot record the builds' commits: {e}", 2)
 
 
+def write_side_classes(repo, sides):
+    """Each side's class (side_class) into the run's database
+    (RUN_DB_ENV), once the sides are read and before step 1's first
+    `!!`, whose sentences are drawn from it; nothing when the variable is
+    unset. Dies when it cannot be written."""
+    import run_store as rs
+    path = os.environ.get(RUN_DB_ENV)
+    if not path:
+        return
+    try:
+        rs.write_classes(path, side_class(repo, sides[0]),
+                         side_class(repo, sides[1]))
+    except rs.StoreError as e:
+        die(f"cannot record each side's class: {e}", 2)
+
+
 def write_order_words(repo, sides, status, nothing):
     """The order check's first four words into the run's database
     (RUN_DB_ENV), once: pair_check's direction and nothing_compared's
     answer ('none' for none), then each side's class (side_class), asked
-    after the clone and the tags are there; nothing when the variable is
+    after the clone and the tags are there, held by run_store.write_order
+    to those write_side_classes wrote; nothing when the variable is
     unset. audit.sh reads them back (order-words), report_data at the
     end. Dies when they cannot be written."""
     import run_store as rs
@@ -2553,8 +2622,9 @@ def compared_sides(here, old, new):
     what no step compares (CODE_NOT_COMPARED), and hold each side to the
     floor; under audit.sh, what it prints of the tags, the machines, the
     rebuilt builds and the glibc versions is written into the run's
-    database first and printed from what the database holds (_stored);
-    and, last, under audit.sh, the order check's words
+    database first and printed from what the database holds (_stored),
+    and so is each `!!`, after each side's class (step1_warn); and,
+    last, under audit.sh, the order check's words
     (write_order_words), so that a run cut before them has none.
     A build name (is_build_name) is never asked of git: build_side
     fetches it and makes its commit again, or makes it from a machine's own
@@ -2582,13 +2652,25 @@ def compared_sides(here, old, new):
         refuse_build_commits(repo, resolve_commits(repo, tags))
     sides = [n if n in tags else side(repo, n, make=True) for n in names]
     with contextlib.redirect_stdout(sys.stderr):
-        status, nothing = pair_check(repo, sides[0], sides[1])
+        status, nothing, given = pair_given(repo, sides[0], sides[1])
     builds = [sd for sd in sides if not _is_tag(sd)]
+    machines = [sd for sd in builds if is_machine(sd)]
+    rebuilt = [sd for sd in builds if not is_machine(sd)]
     # Under audit.sh, for the steps after this one (RUN_DB_ENV): after the
     # order check, so a refused pair records nothing.
     write_recorded(builds)
+    # Under audit.sh, what the `!!` below are drawn from besides their own
+    # rows, written before the first of them: each side's class and the
+    # machines' rows (their charmaps).
+    write_side_classes(repo, sides)
+    store_machines(machines)
+    facts = pair_facts(repo, sides[0], sides[1])
+    with contextlib.redirect_stdout(sys.stderr):
+        for kind, data in given:
+            step1_warn(kind, data, facts)
     # What is printed below, written into the run's database part by
-    # part and printed from it (_stored).
+    # part and printed from it (_stored); the machines' rows, written
+    # above (store_machines), only read back (_drawn).
     if not builds:
         report_tag_provenance(repo, old, new)
     else:
@@ -2598,20 +2680,16 @@ def compared_sides(here, old, new):
             if t not in under:
                 under.append(t)
         report_tag_provenance(repo, *under)
-        machines = [sd for sd in builds if is_machine(sd)]
         if machines:
             report_machine_provenance(machines)
-        rebuilt = [sd for sd in builds if not is_machine(sd)]
         if rebuilt:
             report_build_provenance(rebuilt)
     print_collation_version(repo, sides[0], sides[1])
     if tags:
-        classes = [side_class(repo, t) for t in tags]
-        warn(tag_sides_text(tags, classes), 'sides_read_as_tags',
-             {'refs': list(tags), 'classes': classes, 'ask': tag_ask()},
-             split_words=False)
-    warn(CODE_NOT_COMPARED, 'code_not_compared',
-         {'step11': step11_compared()}, split_words=False)
+        step1_warn('sides_read_as_tags', {
+            'refs': list(tags), 'classes': [side_class(repo, t) for t in tags],
+            'ask': 'build'})
+    step1_warn('code_not_compared', {'step11': step11_compared()})
     # The corpus floor: both tags must hold a real locale corpus, or the
     # diff is empty for a reason that has nothing to do with collation and
     # reads as "nothing changed". A build was held to it by build_side.
@@ -2619,6 +2697,19 @@ def compared_sides(here, old, new):
         side(repo, n)
     write_order_words(repo, sides, status, nothing)
     return repo, sides[0], sides[1]
+
+
+def _drawn(draw):
+    """Under audit.sh (RUN_DB_ENV), what `draw` draws from the run's
+    database (written by compared_sides before); None by hand."""
+    import run_store as rs
+    path = os.environ.get(RUN_DB_ENV)
+    if not path:
+        return None
+    try:
+        return draw(path)
+    except rs.StoreError as e:
+        die(f"cannot read back what was compared: {e}", 2)
 
 
 def _stored(write, draw):
@@ -2636,6 +2727,252 @@ def _stored(write, draw):
         return draw(path)
     except rs.StoreError as e:
         die(f"cannot record what was compared: {e}", 2)
+
+
+def step1_warn(kind, data, facts=None):
+    """A `!!` of step 1 of KIND, DATA its data whole as a hand run
+    computes it: under audit.sh (RUN_DB_ENV) written into the run's
+    database as (1, its position, KIND, the keys of DATA STEP1_KINDS
+    names, which no other table holds) and printed as the database draws
+    it (step1_items); by hand, printed by warn() from DATA, and FACTS for
+    pair_check's (pair_facts). Dies when it cannot be written or read
+    back."""
+    import run_store as rs
+    keys, split, _ = STEP1_KINDS[kind]
+    path = os.environ.get(RUN_DB_ENV)
+    if not path:
+        warn(warning_text(kind, data, facts), kind, data, split_words=split)
+        return
+    try:
+        pos = rs.write_warning(path, 1, kind, {k: data[k] for k in keys})
+        drawn = step1_items(path)
+    except rs.StoreError as e:
+        die(f"cannot record step 1's `!!`: {e}", 2)
+    if pos != len(drawn) - 1:
+        die(f"step 1's `!!` {pos} of {kind} is not its last", 2)
+    print(drawn[pos][2])
+
+
+def warning_text(kind, d, facts=None):
+    """The sentence of step 1's `!!` of KIND with the data D (whole),
+    FACTS what pair_check's read of the run besides (pair_facts)."""
+    if kind not in STEP1_KINDS:
+        die(f"step 1 gives no `!!` of kind {kind!r}")
+    return STEP1_KINDS[kind][2](d, facts)
+
+
+def _signatures_text(d, _):
+    return (f"Signatures NOT checked for "
+            f"{', '.join(r['ref'] for r in d['refs'])} (why is on each one's "
+            f"line under 'Tag provenance', in 'What was compared'). The "
+            f"commit ids printed there are what was read; compare them "
+            f"against a source you trust (sourceware.org/git/glibc.git) if "
+            f"it matters.")
+
+
+def _skipped_text(d, _):
+    n = len(d['entries'])
+    return (f"{d['machine']}: {n} entr{'y' if n == 1 else 'ies'} of the "
+            f"machine's files {'was' if n == 1 else 'were'} not read, so a "
+            f"locale that is, or copies, one of them is not compared: "
+            + ', '.join(f"{e['entry']} ({e['why']})" for e in d['entries'])
+            + '.')
+
+
+def _build_not_checked_text(d, _):
+    import build_sources as bs
+    items = list(bs.NOT_CHECKED)
+    gpg = [i for i, t in enumerate(items) if 'GPG signatures' in t]
+    tarball = [i for i, t in enumerate(items)
+               if t.startswith('localedata/SUPPORTED and locale/')]
+    if len(gpg) != 1 or len(tarball) != 1:
+        die("build_sources.NOT_CHECKED no longer names the GPG signatures "
+            "and the tarball once each, so what was not checked cannot be "
+            "said.")
+    if d['metadata']:
+        items[gpg[0]] += (", and the mirror metadata's (the sha256 it "
+                          "records for each file is checked)")
+        u = d['unlisted']
+        if u:
+            many = len(u) > 1
+            whose = "each one's" if many else 'its'
+            items[gpg[0]] += (
+                f", but no metadata gives one for the "
+                f"SRPM{'s' if many else ''} of "
+                + ' and '.join(f"{x['build']} ({x['folder']} publishes no "
+                               f"source metadata)" for x in u)
+                + f": {whose} sha256 is the file's as downloaded")
+    items[tarball[0]] = ("localedata/SUPPORTED and locale/ are in no binary "
+                         "package: they are the SRPM's tarball, checked above "
+                         "against the upstream tag, and its patches")
+    return "Not checked for these builds: " + '; '.join(items) + '.'
+
+
+# The `!!` step 1 prints (compared_sides and what it calls), each kind:
+# the keys of its data written into the run's database (the rest is drawn
+# from what the database holds, step1_data), whether its sentence breaks a
+# word (warn), and its sentence (warning_text).
+STEP1_KINDS = {
+    'same_commit': ((), False, lambda d, f: order_text(
+        'same_commit', d, *f)),
+    'same_tree_machines': ((), False, lambda d, f: order_text(
+        'same_tree_machines', d, *f)),
+    'same_tree': ((), False, lambda d, f: order_text('same_tree', d, *f)),
+    'direction_undetermined': (('detail',), True, lambda d, f: order_text(
+        'direction_undetermined', d, *f)),
+    'signatures_unchecked': ((), False, _signatures_text),
+    'sides_read_as_tags': ((), False, lambda d, _: tag_sides_text(
+        d['refs'], d['classes'], d['ask'])),
+    'code_not_compared': ((), False, lambda d, _: CODE_NOT_COMPARED),
+    'collation_version_unknown': ((), False, lambda d, _: (
+        "Whether PostgreSQL warns about a collation's version is NOT "
+        f"known: no glibc version could be read for "
+        f"{', '.join(d['sides'])}.")),
+    'collation_version_same': ((), True, lambda d, _: (
+        "PostgreSQL warns about no libc collation between these two "
+        f"sides: both are glibc {d['version']}, the version a PostgreSQL "
+        "that runs it records for a collation and compares. Whatever this "
+        "run finds changed between them, PostgreSQL does not report.")),
+    'machine_entries_skipped': (('machine', 'entries'), False,
+                                _skipped_text),
+    'machine_not_checked': ((), False, lambda d, _: MACHINE_NOT_CHECKED),
+    'build_charmaps_unchecked': (('build',), False, lambda d, _: (
+        f"{d['build']}: charmaps NOT checked against {d['package']}: "
+        f"{d['why']}")),
+    'build_not_checked': ((), False, _build_not_checked_text),
+}
+
+
+def step1_data(kind, stored, path, run):
+    """The data of step 1's `!!` of KIND, whole, from its row's STORED
+    and what the run's database PATH holds (RUN its run row): the sides'
+    names, each side's class, whether the machines' files were given (and
+    so step 11 run), the machines' charmaps, the tags, the versions and
+    the rebuilt builds; a StoreError when they do not hold what it needs."""
+    import run_store as rs
+    pair = {'old': run.old, 'new': run.new}
+    given = run.machine_old is not None
+    if kind in ('same_commit', 'same_tree'):
+        return pair
+    if kind == 'same_tree_machines':
+        cm = _drawn_charmaps(path, run)
+        if cm is None:
+            raise rs.StoreError(f'{path}: one source tree of two machines, '
+                                f'and the sides are not two machines')
+        return {**pair, 'charmaps': cm}
+    if kind == 'direction_undetermined':
+        return {**pair, 'detail': stored['detail']}
+    if kind == 'signatures_unchecked':
+        return {'refs': [{'ref': e['ref'], 'status': e['status']}
+                         for e in drawn_tags(path) if e['status'] != 'good']}
+    if kind == 'sides_read_as_tags':
+        tags = [(n, c) for n, c in ((run.old, run.old_class),
+                                    (run.new, run.new_class)) if c != 'build']
+        return {'refs': [n for n, _ in tags], 'classes': [c for _, c in tags],
+                'ask': 'none' if given else 'build'}
+    if kind == 'code_not_compared':
+        return {'step11': given}
+    if kind in ('collation_version_unknown', 'collation_version_same'):
+        v = drawn_version(path)
+        want = kind[len('collation_version_'):]
+        if v['state'] != want:
+            raise rs.StoreError(f'{path}: a `!!` {kind} where the versions '
+                                f'are {v!r}')
+        return ({'sides': v['sides']} if want == 'unknown'
+                else {'version': v['version']})
+    if kind == 'machine_entries_skipped':
+        if stored['machine'] not in (run.old, run.new):
+            raise rs.StoreError(f'{path}: entries skipped of '
+                                f'{stored["machine"]!r}, no side of the run')
+        return {'machine': stored['machine'], 'entries': stored['entries']}
+    if kind == 'machine_not_checked':
+        return {}
+    if kind == 'build_charmaps_unchecked':
+        got = [u for e in drawn_rebuilt(path) if e['build'] == stored['build']
+               for u in e['charmaps_unchecked']]
+        if len({repr(u) for u in got}) != 1:
+            raise rs.StoreError(f'{path}: charmaps not checked of '
+                                f'{stored["build"]!r}: {got!r}')
+        return dict(got[0], build=stored['build'])
+    if kind == 'build_not_checked':
+        entries = drawn_rebuilt(path)
+        try:
+            return build_not_checked_data(entries)
+        except ValueError as e:
+            raise rs.StoreError(f'{path}: {e}')
+    raise rs.StoreError(f'{path}: a `!!` of step 1 of kind {kind!r}')
+
+
+def build_not_checked_data(entries):
+    """build_not_checked's data from the rebuilt builds' entries
+    (build_entry): whether any file was fetched, and each build whose SRPM
+    no metadata lists, with the folder it was taken from
+    (build_sources.unlisted_folder); ValueError for an SRPM's URL that
+    folder cannot be cut from."""
+    import build_sources as bs
+    unlisted = []
+    for e in entries:
+        for f in e['files']:
+            if not f['listed']:
+                folder = bs.unlisted_folder(f['url'])
+                if folder is None:
+                    raise ValueError(f"{e['build']}: no folder in the URL "
+                                     f"{f['url']!r} of an SRPM no metadata "
+                                     f"lists")
+                unlisted.append({'build': e['build'], 'folder': folder})
+    return {'metadata': any(e['files'] for e in entries),
+            'unlisted': unlisted}
+
+
+def _drawn_charmaps(path, run):
+    """Whether both machines' files hold charmaps this reads, from the
+    run's machines' rows; None unless both sides are machines."""
+    import run_store as rs
+    rows = rs.compared(path).machines
+    if run.old not in rows or run.new not in rows:
+        return None
+    return all(rows[n].charmaps is not None for n in (run.old, run.new))
+
+
+def step1_items(path):
+    """[(kind, data, block)] of step 1's `!!` in the run's database
+    PATH, in order: each one's data drawn whole from its row and what the
+    database holds (step1_data), its block from them (warning_text, as
+    warn prints it); a StoreError when a row is not one step 1 writes."""
+    import run_store as rs
+    rows = rs.warnings(path, 1)
+    if not rows:
+        return []
+    run = rs.read_run(path)
+    if run.old_class is None:
+        raise rs.StoreError(f'{path}: step 1 wrote its `!!` before each '
+                            f'side\'s class')
+    facts = (class_route(run.old_class, run.new_class),
+             class_word(run.old_class, run.new_class),
+             run.machine_old is not None, _drawn_charmaps(path, run))
+    out = []
+    for i, (kind, stored) in enumerate(rows):
+        if kind not in STEP1_KINDS:
+            raise rs.StoreError(f'{path}: `!!` {i} of step 1 is of kind '
+                                f'{kind!r}, which step 1 does not give')
+        keys, split, text = STEP1_KINDS[kind]
+        if sorted(stored) != sorted(keys):
+            raise rs.StoreError(f'{path}: `!!` {i} of step 1, {kind}, holds '
+                                f'{sorted(stored)}, not {sorted(keys)}')
+        d = step1_data(kind, stored, path, run)
+        out.append((kind, d, bang_block(text(d, facts), split)))
+    return out
+
+
+def store_machines(machines):
+    """Under audit.sh (RUN_DB_ENV), the rows of the machine Sides
+    MACHINES (machine_row), one a build (_by_build), written before step
+    1's first `!!`, whose sentences read their charmaps; nothing by hand
+    or without machines."""
+    import run_store as rs
+    if machines:
+        _stored(lambda p: rs.write_machines(
+            p, _by_build(machines, machine_row)), lambda p: None)
 
 
 def _by_build(sides, row):
@@ -2725,13 +3062,6 @@ def compared_record(path):
             'builds': ({'state': 'rebuilt', 'entries': rebuilt} if rebuilt
                        else {'state': 'none'}),
             'collation_version': drawn_version(path)}
-
-
-# How audit.sh tells tag_sides_text what a reader of this run can do to have a
-# side read as a build (tag_sides_text): 'build' (name it), or 'none' (a
-# machine's file holds no locale sources or names a build that is not of
-# RHEL 8, 9 or 10, and its own `!!` says so). Unset, by hand: 'build'.
-TAG_ASK_ENV = 'PG_GLIBC_AUDIT_TAG_ASK'
 
 
 # What no comparison of sources reads, said once: compared_sides prints it as
@@ -2848,18 +3178,9 @@ def print_collation_version(repo, old, new):
     if v is None:
         v = collation_version(repo, old, new)
     if v['state'] == 'unknown':
-        warn("Whether PostgreSQL warns about a collation's version is NOT "
-             f"known: no glibc version could be read for "
-             f"{', '.join(v['sides'])}.",
-             'collation_version_unknown', {'sides': v['sides']},
-             split_words=False)
+        step1_warn('collation_version_unknown', {'sides': v['sides']})
     elif v['state'] == 'same':
-        nv = v['version']
-        warn("PostgreSQL warns about no libc collation between these two "
-             f"sides: both are glibc {nv}, the version a PostgreSQL that "
-             "runs it records for a collation and compares. Whatever this "
-             "run finds changed between them, PostgreSQL does not report.",
-             'collation_version_same', {'version': nv})
+        step1_warn('collation_version_same', {'version': v['version']})
     else:
         for line in collation_version_lines(v):
             print(line)
@@ -2922,19 +3243,13 @@ def class_word(old_class, new_class):
             'builds' if classes == {'build'} else 'sides')
 
 
-def tag_ask():
-    """What TAG_ASK_ENV names: 'build' unset, else 'build' or 'none'."""
-    ask = os.environ.get(TAG_ASK_ENV) or 'build'
-    if ask not in ('build', 'none'):
-        die(f"{TAG_ASK_ENV}={ask!r} is not one of build, none.")
-    return ask
-
-
-def tag_sides_text(tags, kinds=None):
+def tag_sides_text(tags, kinds, ask):
     """The `!!` for the sides read as upstream tags: what a tag does not
     hold, said once here (the summary relays it from the log of "What was
-    compared"), and what to pass instead, by the route TAG_ASK_ENV names."""
-    ask = tag_ask()
+    compared"), and what to pass instead by ASK: 'build' (name a side as
+    its build), or 'none' when the machines' files were given (a tag is
+    then read only where a file holds no locale sources or names a build
+    that is not of RHEL 8, 9 or 10, and step 0's `!!` says so)."""
     one = len(tags) == 1
     kinds = kinds or ['tag'] * len(tags)
     if len(set(kinds)) == 1:
@@ -3025,29 +3340,24 @@ def report_machine_provenance(machines):
     what it held (machine_entry, returned); a `!!` for the entries of its
     sources that were not read; one `!!` for what no step reads of a
     machine (MACHINE_NOT_CHECKED)."""
-    import run_store as rs
-    entries = _stored(lambda p: rs.write_machines(
-        p, _by_build(machines, machine_row)), drawn_machines)
+    entries = _drawn(drawn_machines)
     if entries is None:
         entries = [machine_entry(label(sd), sd.ref, machine_row(sd))
                    for sd in machines]
+    elif [e['build'] for e in entries] != [label(sd) for sd in machines]:
+        die(f"the run's database holds the machines "
+            f"{[e['build'] for e in entries]}, the sides are "
+            f"{[label(sd) for sd in machines]}", 2)
     for line in machine_provenance_lines(entries):
         print(line)
     for sd in machines:
         skipped = sd.prov['skipped']
         if skipped:
-            warn(f"{label(sd)}: {len(skipped)} entr"
-                 f"{'y' if len(skipped) == 1 else 'ies'} of the machine's "
-                 f"files {'was' if len(skipped) == 1 else 'were'} not read, "
-                 f"so a locale that is, or copies, one of them is not "
-                 f"compared: "
-                 + ', '.join(f"{shown(e)} ({why})" for e, why in skipped)
-                 + '.', 'machine_entries_skipped',
-                 {'machine': label(sd),
-                  'entries': [{'entry': shown(e), 'why': why}
-                              for e, why in skipped]},
-                 split_words=False)
-    warn(MACHINE_NOT_CHECKED, 'machine_not_checked', {}, split_words=False)
+            step1_warn('machine_entries_skipped', {
+                'machine': label(sd),
+                'entries': [{'entry': shown(e), 'why': why}
+                            for e, why in skipped]})
+    step1_warn('machine_not_checked', {})
     return entries
 
 
@@ -3158,7 +3468,6 @@ def report_build_provenance(builds):
     """Print where each build Side came from and what was checked
     (build_entry, returned); a `!!` for each build's charmaps not checked,
     and one for what is not checked for any build."""
-    import build_sources as bs
     import run_store as rs
     entries = _stored(lambda p: rs.write_rebuilt(
         p, _by_build(builds, build_row)), drawn_rebuilt)
@@ -3167,53 +3476,14 @@ def report_build_provenance(builds):
                    for sd in builds]
     for line in build_provenance_lines(entries):
         print(line)
-    fetched = any(e['files'] for e in entries)
-    warned, unlisted = [], []
-    for sd in builds:
-        prov = sd.prov
-        files = (prov.get('fetched') or {}).get('files') or {}
-        for key, _ in BUILD_FILES:
-            e = files.get(key)
-            if e and e.get('listed') is False:
-                unlisted.append(
-                    (label(sd), e['url'].split(e['tree'] + '/')[0]
-                     + e['tree']))
     for e in entries:
         for u in e['charmaps_unchecked']:
-            warned.append((f"{e['build']}: charmaps NOT checked against "
-                           f"{u['package']}: {u['why']}",
-                           dict(u, build=e['build'])))
-    for w, data in warned:
-        warn(w, 'build_charmaps_unchecked', data, split_words=False)
-    items = list(bs.NOT_CHECKED)
-    gpg = [i for i, t in enumerate(items) if 'GPG signatures' in t]
-    tarball = [i for i, t in enumerate(items)
-               if t.startswith('localedata/SUPPORTED and locale/')]
-    if len(gpg) != 1 or len(tarball) != 1:
-        die("build_sources.NOT_CHECKED no longer names the GPG signatures "
-            "and the tarball once each, so what was not checked cannot be "
-            "said.")
-    if fetched:
-        items[gpg[0]] += (", and the mirror metadata's (the sha256 it "
-                          "records for each file is checked)")
-        if unlisted:
-            many = len(unlisted) > 1
-            whose = "each one's" if many else 'its'
-            items[gpg[0]] += (
-                f", but no metadata gives one for the "
-                f"SRPM{'s' if many else ''} of "
-                + ' and '.join(f"{b} ({where} publishes no source "
-                               f"metadata)" for b, where in unlisted)
-                + f": {whose} sha256 is the file's as downloaded")
-    items[tarball[0]] = ("localedata/SUPPORTED and locale/ are in no binary "
-                         "package: they are the SRPM's tarball, checked above "
-                         "against the upstream tag, and its patches")
-    warn("Not checked for these builds: " + '; '.join(items) + '.',
-         'build_not_checked',
-         {'metadata': fetched,
-          'unlisted': [{'build': b, 'folder': where}
-                       for b, where in unlisted]},
-         split_words=False)
+            step1_warn('build_charmaps_unchecked', dict(u, build=e['build']))
+    try:
+        data = build_not_checked_data(entries)
+    except ValueError as e:
+        die(f"what is not checked for these builds cannot be said: {e}", 2)
+    step1_warn('build_not_checked', data)
     return entries
 
 

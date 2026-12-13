@@ -373,16 +373,6 @@ OLD_MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
 # run's database holds now. Nothing reads it; removed below, like the two
 # above.
 OLD_COMPARED_FILE="$OUT_DIR/step1_compared.$PAIR.json"
-# What the `!!` for a side read as a tag asks for
-# (glibc_locale_data.TAG_ASK_ENV): without the machines' files, a build;
-# with a machine's file, nothing, as a tag is then read only when a file
-# holds no locale sources or names a build that is not of RHEL 8, 9 or 10,
-# which NODE_NOTE says.
-if [ -n "$OLD_NODE" ]; then
-  export PG_GLIBC_AUDIT_TAG_ASK=none
-else
-  export PG_GLIBC_AUDIT_TAG_ASK=build
-fi
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
@@ -433,7 +423,8 @@ trap - TERM HUP
 # at the first write under the pair's name, so that
 # a run refused before it leaves the folder as it was (16.211). Never one
 # an earlier run left, nor its journal. The sides write the order check's
-# words into it last, read back below.
+# words into it last, read back below; before them, each side's class and
+# every `!!` of step 1.
 RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
 mkdir -p "$OUT_DIR"
 rm -f "$RUN_DB" "$RUN_DB-journal"
@@ -443,13 +434,14 @@ python3 "$SCRIPTS/run_store.py" create --db="$RUN_DB" --old="$OLD" \
   ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
 # For the steps (glibc_locale_data.RUN_DB_ENV): the sides record each
 # build's commit there, which the steps after them read back, what they
-# print under 'What was compared', and last the order check's words,
+# print under 'What was compared' (its `!!` included, drawn from what
+# it holds), and last the order check's words,
 # which this script reads back below; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
-# steps' `!!` that name step 11 (glibc_locale_data.STEP11_ENV); never the
-# reader's.
+# `!!` of step 2 that name step 11 (glibc_locale_data.STEP11_ENV; step 1
+# takes it from the run's facts); never the reader's.
 unset PG_GLIBC_AUDIT_STEP11
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
@@ -610,8 +602,9 @@ banner() {
 # first, so that a step that printed none is told apart from one that
 # never ran. Exported in the left side of the pipe only, a subshell: no
 # later command inherits it. Step 11 does not run through run_step: its
-# call is given its own file, above.
-WARNING_STEPS="1 2"
+# call is given its own file, above. Step 1 writes its `!!` into the
+# run's database instead (glibc_locale_data.step1_warn).
+WARNING_STEPS="2"
 run_step() {
   local num=$1; shift
   local log="$OUT_DIR/step$num.$PAIR.log"
@@ -629,8 +622,9 @@ run_step() {
 # warns about a collation's version between them, and what no step reads
 # (glibc_locale_data.compared_sides), with each machine's file named
 # as it was given. What it says of the tags, the machines, the rebuilt
-# builds and the glibc versions is printed from the run's database, which
-# report_data.py reads too (glibc_locale_data.compared_record). Its log
+# builds and the glibc versions, and each of its `!!`, is printed from the
+# run's database, which report_data.py reads too
+# (glibc_locale_data.compared_record, step1_items). Its log
 # keeps the name step
 # 1's had: the warnings block below repeats the `!!` blocks of every
 # step*.$PAIR.log, and has to repeat these (CODE_NOT_COMPARED is the one

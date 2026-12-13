@@ -35,8 +35,9 @@ def collate(*body):
 
 
 class WhatAuditShTellsTheSteps(unittest.TestCase):
-    """The two variables audit.sh exports for its steps' `!!`: a value it
-    never sets is refused by its message, never read as one it does."""
+    """What audit.sh tells the steps' `!!`: PG_GLIBC_AUDIT_STEP11, a
+    value it never sets refused by its message, never read as one it
+    does; and what the tags' `!!` asks for, by its argument."""
 
     def refused(self, call):
         err = io.StringIO()
@@ -47,22 +48,17 @@ class WhatAuditShTellsTheSteps(unittest.TestCase):
         return flat(err.getvalue())
 
     def test_the_tags_warning_takes_build_or_none(self):
-        """'node' asked for the machines' files beside --old-order, deleted
-        in step 11.1."""
+        """'build' asks to name the side as its build; 'none' asks for
+        nothing."""
         for ask, words in (('build', 'name that side as its build'),
                            ('none', None)):
-            with self.subTest(ask=ask), \
-                    mock.patch.dict(os.environ, {g.TAG_ASK_ENV: ask}):
-                text = g.tag_sides_text(['glibc-2.28'])
+            with self.subTest(ask=ask):
+                text = g.tag_sides_text(['glibc-2.28'], None, ask)
                 if words:
                     self.assertIn(words, text)
                 else:
                     self.assertTrue(text.endswith(
                         'Step 2 reads only what that tag holds.'), text)
-        with mock.patch.dict(os.environ, {g.TAG_ASK_ENV: 'node'}):
-            self.assertIn("PG_GLIBC_AUDIT_TAG_ASK='node' is not one of "
-                          "build, none.", self.refused(
-                              lambda: g.tag_sides_text(['glibc-2.28'])))
 
     def test_step_11_is_one_or_unset(self):
         with mock.patch.dict(os.environ):

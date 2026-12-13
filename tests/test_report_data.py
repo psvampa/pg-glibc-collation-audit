@@ -8,9 +8,10 @@ kind of run read back, and what no run reaches: a file a step did not
 write (each one said as 'not reported', never as an empty list), a file
 cut short or two files that do not agree, and a report that load() must
 refuse (a key missing or added, a state outside its list, a null, another
-format, facts that do not hang together). The `!!` of steps 0, 1, 2 and
-11: one of every kind with its title, and the lines of a step's warnings
-file that are refused."""
+format, facts that do not hang together). The `!!` of steps 0, 2 and 11,
+read from their files: one of every kind with its title, and the lines
+of a step's warnings file that are refused; and step 1's, rows of the
+run's database (step1_rows, StepOnesWarningsStored)."""
 import contextlib
 import copy
 import html
@@ -628,9 +629,43 @@ SAMPLES = {
 
 
 def warnings_file(d, step, kinds):
+    """The warnings file step STEP (0, 2 or 11) writes beside its log in
+    D: one `!!` of each of KINDS, its data SAMPLES', its text '!! KIND'.
+    Step 1 writes no such file: its `!!` are rows of the run's database,
+    which report_data draws them from (step1_rows)."""
+    if step == 1:
+        raise AssertionError("step 1's `!!` are rows of the run's "
+                             "database: step1_rows")
     write(d, f'step{step}.{PAIR}.warnings.jsonl', ''.join(
         json.dumps({'kind': k, 'data': SAMPLES[k][0], 'text': f'!! {k}'})
         + '\n' for k in kinds))
+
+
+# Step 1's `!!` of the run in a folder, as step1_rows records them:
+# {folder: (rows, versions)}.
+_STEP1_ROWS = {}
+
+# The `!!` step 1 gives on every run (code_not_compared), which report_data
+# holds to no other part of the report: step 1 'reported' with nothing the
+# checks of the other parts read, where a step 1 of no `!!` is 'not
+# reported'.
+STEP1_EVERY_RUN = [('code_not_compared', {})]
+
+
+def step1_rows(d, rows, versions=None):
+    """Step 1's `!!` of the run in the folder D, which run_db writes into
+    each database it creates for D from now on, right after the order
+    words, which write each side's class here
+    (glibc_locale_data.step1_items refuses a `!!` written before each
+    side's class), through run_store.write_warning as the sides write them
+    (glibc_locale_data.step1_warn): ROWS, [(kind, stored)] in their
+    order, STORED only the keys STEP1_KINDS names for the kind (the rest
+    of each one's data and its text are drawn from the database); and
+    VERSIONS, {side: glibc version}, the tag_version rows a
+    collation_version `!!` is drawn from, or None. ROWS [] writes none:
+    step 1 is then 'not reported'. TheSummaryPage.fresh() forgets them
+    with the folder's files."""
+    _STEP1_ROWS[d] = ([(k, dict(s)) for k, s in rows], versions)
 
 
 ON_MACHINES = dict(route='builds', old_node='/a', new_node='/b',
@@ -664,7 +699,9 @@ def run_db(a):
     the database does not store (the route, the pair's word, the side that
     is a tag, whether step 11 ran, the pair's name) report_data draws from
     what it does, and it must be what A asked for: a test that asks for
-    what no run can be is refused here, never run on something else."""
+    what no run can be is refused here, never run on something else.
+    Then step 1's `!!` recorded for the folder (step1_rows), after the
+    order words."""
     order, nothing, old_class, new_class, _ = a.order_words.split()
     db = os.path.join(a.out_dir, f'run.{a.pair}.sqlite')
     for p in (db, db + '-journal'):
@@ -676,6 +713,11 @@ def run_db(a):
               (a.old_asked, a.new_asked)
               if a.old_asked or a.new_asked else None)
     rs.write_order(db, order, nothing, old_class, new_class)
+    rows, versions = _STEP1_ROWS.get(a.out_dir, ([], None))
+    for kind, stored in rows:
+        rs.write_warning(db, 1, kind, stored)
+    if versions is not None:
+        rs.write_tag_versions(db, versions)
     drawn = vars(rd.run_args(db))
     if drawn != vars(a):
         raise AssertionError(f'the run stored draws {drawn!r}, the test '
@@ -770,10 +812,12 @@ class EveryFileWritten(_Folder):
         self.assertEqual(r['warnings']['step11'], {
             'state': 'not run', 'why': "no machines' files"})
         self.assertEqual(r['warnings']['step0']['state'], 'not run')
-        for n in (1, 2):
-            self.assertEqual(r['warnings'][f'step{n}'], {
-                'state': 'not reported',
-                'why': f'the step wrote no step{n}.{PAIR}.warnings.jsonl'})
+        self.assertEqual(r['warnings']['step1'], {
+            'state': 'not reported',
+            'why': f'step 1 wrote none of its `!!` in run.{PAIR}.sqlite'})
+        self.assertEqual(r['warnings']['step2'], {
+            'state': 'not reported',
+            'why': f'the step wrote no step2.{PAIR}.warnings.jsonl'})
 
     def test_machines(self):
         step2_files(self.d, **MACHINES)
@@ -887,13 +931,31 @@ class EveryFileWritten(_Folder):
 
 
 class Warnings(_Folder):
-    """The `!!` of steps 0, 1, 2 and 11, each read from the file its
-    step wrote beside its log, with its list and its title."""
+    """The `!!` of steps 0, 2 and 11, each read from the file its step
+    wrote beside its log, with its list and its title: every kind through
+    step 2's file (every_kind), which report_data reads as it reads step
+    0's and step 11's (step_warnings). Step 1's are rows of the run's
+    database (StepOnesWarningsStored)."""
+
+    def every_kind(self):
+        """Step 2's files, and one `!!` of every kind (SAMPLES) in its
+        warnings file. report_data holds step 2's `!!` to step 2's records
+        of the same run (_rules, _character_sets,
+        _transliteration), and SAMPLES' are no one run's: charmaps_not_run
+        says the character set check did not run where translit_unsettled
+        names builds it compared, and added_not_at_old and
+        added_rules_unknown name different files only the new side has.
+        So those three records are not written, 'not reported', which
+        none of these `!!` is held to; the rest of step 2's files are."""
+        step2_files(self.d)
+        for name in ('step2_rules', 'step2_character_sets',
+                     'step2_transliteration'):
+            os.remove(os.path.join(self.d, f'{name}.{PAIR}.json'))
+        warnings_file(self.d, 2, list(SAMPLES))
 
     def test_every_kind_and_its_title(self):
-        step2_files(self.d)
-        warnings_file(self.d, 1, list(SAMPLES))
-        items = self.written()['warnings']['step1']['items']
+        self.every_kind()
+        items = self.written()['warnings']['step2']['items']
         self.assertEqual([i['kind'] for i in items], list(SAMPLES))
         for i in items:
             with self.subTest(kind=i['kind']):
@@ -931,12 +993,15 @@ class Warnings(_Folder):
                                      'glibc-2.34-100.el9.'})
 
     def test_every_kind_written_is_a_kind_read(self):
-        """The kinds the calls that print a `!!` write are KINDS, every
-        one as a literal: glibc_locale_data's warn() (each once), step
-        2's _warn_block and _bang (node_charmaps,
-        filter_lc_collate_changes), and step 11's (step11_kinds, which
-        names those that are not a literal); a call without one would be
-        a block with no data."""
+        """The kinds the calls that print a `!!` write are KINDS:
+        glibc_locale_data's warn() (each a literal, once, but in
+        pair_check and step1_warn, which print the kinds of ORDER_SPLIT
+        and of STEP1_KINDS), its step1_warn calls (each a literal, once,
+        which with the order check's step 1 gives are every kind of
+        STEP1_KINDS), step 2's _warn_block and _bang (node_charmaps,
+        filter_lc_collate_changes), each a literal, and step 11's
+        (step11_kinds, which names those that are not a literal); a call
+        without one would be a block with no data."""
         import ast
         where = {'warn': 1, '_warn_block': 2, '_bang': 0}
         kinds = []
@@ -945,10 +1010,12 @@ class Warnings(_Folder):
             src = os.path.join(os.path.dirname(rd.__file__), name)
             with open(src, encoding='utf-8') as f:
                 tree = ast.parse(f.read())
-            # _warn_block hands its own kind on to _bang.
+            # _warn_block hands its own kind on to _bang, pair_check and
+            # step1_warn theirs to warn (their tables, below).
             inner = {id(x) for d in ast.walk(tree)
                      if isinstance(d, ast.FunctionDef)
-                     and d.name == '_warn_block' for x in ast.walk(d)}
+                     and d.name in ('_warn_block', 'pair_check', 'step1_warn')
+                     for x in ast.walk(d)}
             for n in ast.walk(tree):
                 if id(n) in inner:
                     continue
@@ -962,6 +1029,22 @@ class Warnings(_Folder):
                     kinds.append((name, n.args[i].value))
         gld = [k for f, k in kinds if f == 'glibc_locale_data.py']
         self.assertEqual(len(gld), len(set(gld)))
+        # Step 1's, through step1_warn: each literal once, of its table,
+        # which is every one of them and the order check's.
+        import glibc_locale_data as g
+        src = os.path.join(os.path.dirname(rd.__file__),
+                           'glibc_locale_data.py')
+        with open(src, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        step1 = [n.args[0].value for n in ast.walk(tree)
+                 if isinstance(n, ast.Call)
+                 and getattr(n.func, 'id', None) == 'step1_warn'
+                 and n.args and isinstance(n.args[0], ast.Constant)]
+        self.assertEqual(len(step1), len(set(step1)))
+        self.assertEqual(sorted(set(step1) | set(g.ORDER_SPLIT)
+                                & set(g.STEP1_KINDS)), sorted(g.STEP1_KINDS))
+        kinds += [('glibc_locale_data.py', k)
+                  for k in set(g.STEP1_KINDS) | set(g.ORDER_SPLIT)]
         kinds += [('locale_order.py', k) for k in self.step11_kinds()]
         self.assertEqual(sorted({k for _, k in kinds}), sorted(rd.KINDS))
 
@@ -1009,9 +1092,8 @@ class Warnings(_Folder):
         return kinds
 
     def test_the_lists(self):
-        step2_files(self.d)
-        warnings_file(self.d, 1, list(SAMPLES))
-        items = self.written()['warnings']['step1']['items']
+        self.every_kind()
+        items = self.written()['warnings']['step2']['items']
         self.assertEqual([i['kind'] for i in items if i['class'] == 'change'],
                          ['collation_version_same', 'c_utf8_differs',
                           'charmap_distro_buildable', 'glibc_refused',
@@ -1285,7 +1367,7 @@ class Warnings(_Folder):
             ['machine_falls_back_to_tags'])
 
     def test_step11_with_the_machines(self):
-        """Step 11's file, read as steps 0 to 2's are once step 11 ran:
+        """Step 11's file, read as steps 0's and 2's are once step 11 ran:
         none is not reported, one holds its closing, and each `!!` it
         holds comes with its list and title; without step 11 it is not
         read."""
@@ -1312,18 +1394,19 @@ class Warnings(_Folder):
 
     def test_an_empty_file_is_no_warning(self):
         step2_files(self.d)
-        warnings_file(self.d, 1, [])
-        self.assertEqual(self.written()['warnings']['step1'],
+        warnings_file(self.d, 2, [])
+        self.assertEqual(self.written()['warnings']['step2'],
                          {'state': 'reported', 'items': []})
 
 
 class TheLogAgainstTheFile(_Folder):
     """_harness.check_warnings and check_summary_warnings, which every
     audit.sh run of the suite that reaches its summary passes through: the
-    `!!` blocks of each step's log, read as audit.sh's warnings block
-    reads them, are the step's warnings in the data file, one by one; and
-    the summary's warnings block is those of steps 0, 1 and 2, each text
-    once, in order."""
+    `!!` blocks of the log of step 0 and of step 2, read as audit.sh's
+    warnings block reads them, are the step's warnings in the data file,
+    one by one (step 1's are drawn from the run's database); and the
+    summary's warnings block is those of step 0, the blocks of step 1's
+    log and those of step 2, each text once, in order."""
 
     LOG = ('Tag provenance:\n'
            '!! first block,\n'
@@ -1334,18 +1417,18 @@ class TheLogAgainstTheFile(_Folder):
     BLOCKS = ['!! first block,\n   its second line\n     an item',
               '!! second block']
 
-    def report(self, texts, step0=None, step2=()):
+    def report(self, texts, step0=None, step1=()):
         item = lambda t: {'kind': 'machine_not_checked', 'data': {},
                           'text': t}
         return {'warnings': {
             'step0': step0 or {'state': 'not run', 'why': 'x'},
             'step1': {'state': 'reported',
-                      'items': [item(t) for t in texts]},
+                      'items': [item(t) for t in step1]},
             'step2': {'state': 'reported',
-                      'items': [item(t) for t in step2]}}}
+                      'items': [item(t) for t in texts]}}}
 
     def check(self, texts, **more):
-        write(self.d, f'step1.{PAIR}.log', self.LOG)
+        write(self.d, f'step2.{PAIR}.log', self.LOG)
         _harness.check_warnings(self.report(texts, **more), self.d,
                                 os.path.join(self.d, f'report.{PAIR}.json'))
 
@@ -1409,22 +1492,19 @@ class TheLogAgainstTheFile(_Folder):
                                               {'code': code}, said)
 
     def test_a_step_not_reported_is_refused(self):
-        write(self.d, f'step1.{PAIR}.log', self.LOG)
+        write(self.d, f'step2.{PAIR}.log', self.LOG)
         r = self.report(self.BLOCKS)
         r['warnings']['step1'] = {'state': 'not reported', 'why': 'x'}
         with self.assertRaises(AssertionError):
             _harness.check_warnings(r, self.d, os.path.join(
                 self.d, f'report.{PAIR}.json'))
 
-    def test_step2_against_its_own_log(self):
-        """Step 2 is held to its log like step 1: a block of its log the
-        data file lacks, or one it adds, is refused."""
-        write(self.d, f'step2.{PAIR}.log', 'Rules:\n!! two\n   lines\n')
-        self.check(self.BLOCKS, step2=['!! two\n   lines'])
-        for step2 in ([], ['!! two'], ['!! two\n   lines', '!! more']):
-            with self.subTest(step2=step2):
-                with self.assertRaises(AssertionError):
-                    self.check(self.BLOCKS, step2=step2)
+    def test_step1_is_not_held_to_its_log(self):
+        """Step 1's are drawn, data and text, from the rows it wrote
+        into the run's database (glibc_locale_data.step1_items), as it
+        printed them: its log is not read here."""
+        write(self.d, f'step1.{PAIR}.log', '!! not in the data file\n')
+        self.check(self.BLOCKS)
 
     SUMMARY = ('== AUDIT SUMMARY  a -> b\n'
                'Listed:\n'
@@ -1435,9 +1515,11 @@ class TheLogAgainstTheFile(_Folder):
                '(see docs/limitations.md)\n')
 
     def summary(self, step1, step2, printed):
+        write(self.d, f'step1.{PAIR}.log', ''.join(b + '\n' for b in step1))
         _harness.check_summary_warnings(
-            self.report(step1, step2=step2),
-            self.SUMMARY.format(''.join(b + '\n' for b in printed)), 'r')
+            self.report(step2, step1=step1),
+            self.SUMMARY.format(''.join(b + '\n' for b in printed)),
+            os.path.join(self.d, f'report.{PAIR}.json'))
 
     def test_the_summary_repeats_steps_0_to_2_once_each(self):
         """In order, a text two steps printed once; no warning, no block.
@@ -1445,7 +1527,9 @@ class TheLogAgainstTheFile(_Folder):
         so is a block with no end or a line that is not of a block."""
         one, two = '!! one\n   wrapped', '!! two'
         self.summary([one], [two, one], [one, two])
-        _harness.check_summary_warnings(self.report([]), 'x\n', 'r')
+        write(self.d, f'step1.{PAIR}.log', '')
+        r = os.path.join(self.d, f'report.{PAIR}.json')
+        _harness.check_summary_warnings(self.report([]), 'x\n', r)
         for printed in ([one], [two, one], [one, two, one],
                         [one, two, '!! three'], []):
             with self.subTest(printed=printed):
@@ -1453,14 +1537,14 @@ class TheLogAgainstTheFile(_Folder):
                     self.summary([one], [two, one], printed)
         with self.assertRaises(AssertionError):
             _harness.check_summary_warnings(
-                self.report([]), self.SUMMARY.format(''), 'r')
+                self.report([]), self.SUMMARY.format(''), r)
         for out in (self.SUMMARY.format(one + '\n').replace(
                         '(see docs/limitations.md)\n', ''),
                     self.SUMMARY.format(one + '\nnot a block line\n')):
             with self.subTest(out=out):
+                write(self.d, f'step1.{PAIR}.log', one + '\n')
                 with self.assertRaises(AssertionError):
-                    _harness.check_summary_warnings(self.report([one]), out,
-                                                    'r')
+                    _harness.check_summary_warnings(self.report([]), out, r)
 
     def test_step0_against_its_own_log(self):
         """Reported, step 0 is held to its log; with no log, to none."""
@@ -1473,11 +1557,13 @@ class TheLogAgainstTheFile(_Folder):
 
 class AWarningRefused(_Folder):
     """A line of a step's warnings file that is not a known kind with its
-    data: refused, and no report written."""
+    data: refused, and no report written. Written in step 2's file, which
+    report_data reads as it reads step 0's and step 11's (step_warnings);
+    no kind of these lines is one report_data holds to step 2's records."""
 
     def refused(self, line):
         step2_files(self.d)
-        write(self.d, f'step1.{PAIR}.warnings.jsonl', line)
+        write(self.d, f'step2.{PAIR}.warnings.jsonl', line)
         self.assertEqual(rd.main(['--db', run_db(args(self.d))]), 1)
         self.assertEqual([n for n in os.listdir(self.d)
                           if n.startswith('report.')], [])
@@ -1489,8 +1575,8 @@ class AWarningRefused(_Folder):
 
     def test_the_good_line_is_read(self):
         step2_files(self.d)
-        write(self.d, f'step1.{PAIR}.warnings.jsonl', self.line())
-        self.assertEqual(len(self.written()['warnings']['step1']['items']), 1)
+        write(self.d, f'step2.{PAIR}.warnings.jsonl', self.line())
+        self.assertEqual(len(self.written()['warnings']['step2']['items']), 1)
 
     def test_an_unknown_kind(self):
         self.refused(self.line(kind='same_thing'))
@@ -1671,8 +1757,12 @@ class TheReaderIsStrict(_Folder):
         step2_files(self.d, **MACHINES)
         step11_files(self.d)
         warnings_file(self.d, 0, [])
-        warnings_file(self.d, 1, ['signatures_unchecked',
-                                  'collation_version_same'])
+        # Step 1's: one not checked and, [1], one of a change, each drawn
+        # from the run's database with 'What was compared' not reported
+        # (no tag row): collation_version_same from the sides' versions.
+        step1_rows(self.d, [('machine_not_checked', {}),
+                            ('collation_version_same', {})],
+                   versions={'glibc-2.28': '2.28', 'glibc-2.34': '2.28'})
         warnings_file(self.d, 2, ['c_utf8_differs', 'names_untraced'])
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
@@ -4914,7 +5004,7 @@ class StepTwosRulesHangTogether(_Folder):
         step2_files(self.d, **MACHINES)
         step11_files(self.d)
         warnings_file(self.d, 0, [])
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         warnings_file(self.d, 2, [])
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
@@ -5042,7 +5132,7 @@ class StepTwosRulesHangTogether(_Folder):
 
     def test_on_two_tags(self):
         step2_files(self.d)
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
                   encoding='utf-8') as f:
             rules = json.load(f)
@@ -5194,7 +5284,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
 
     def test_on_two_tags(self):
         self.files()
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         good = self.written()
         T = self.T
         self.assertEqual(T(good)['line'], 'elements')
@@ -5317,7 +5407,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
         self.files(**dict(MACHINES, locales=locales))
         step11_files(self.d)
         warnings_file(self.d, 0, [])
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
         good = self.written(**ON_MACHINES)
@@ -5448,7 +5538,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
 
     def test_where_the_check_did_not_run(self):
         step2_files(self.d, charmaps={'state': 'not run', 'why': 'no file'})
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
             {'kind': 'charmaps_not_run', 'text': '!! charmaps_not_run',
              'data': {'why': 'no file'}}) + '\n')
@@ -5575,7 +5665,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
 
     def test_on_two_tags(self):
         step2_files(self.d)
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         self.cs()
         good = self.written()
         self.assertEqual(self.C(good)['state'], 'reported')
@@ -5718,8 +5808,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
                   None],
             'sv_SE': ['sv_SE', 'differs', '', 'changed', 'sv_SE']}))
         step11_files(self.d)
-        for step in (0, 1):
-            warnings_file(self.d, step, [])
+        warnings_file(self.d, 0, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
         anyway = {'entry': 'sv_SE', 'source': 'sv_SE', 'old': 'UTF-8',
@@ -5772,7 +5862,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
 
     def test_where_the_check_did_not_run(self):
         step2_files(self.d, charmaps={'state': 'not run', 'why': 'no builds'})
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         write(self.d, f'step2_character_sets.{PAIR}.json', json.dumps(
             {'step': 2, 'state': 'not run', 'why': 'no builds',
              'not_compared': ['zz.UTF-8']}) + '\n')
@@ -6021,7 +6111,7 @@ class StepTwosSentences(_Folder):
         build names a character, each row of the three printed lists its
         line, none on the row of the `!!`."""
         step2_files(self.d)
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         StepTwosCharacterSetsHangTogether.cs(
             self, listed=[
                 {'entry': x + '.UTF-8', 'source': x, 'old': 'UTF-8',
@@ -6192,8 +6282,9 @@ class StepTwosSentences(_Folder):
         or none, refused."""
         step2_files(self.d, **MACHINES)
         step11_files(self.d)
-        for n in (0, 1, 2):
+        for n in (0, 2):
             warnings_file(self.d, n, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
         good = self.written(**ON_MACHINES)
@@ -6211,7 +6302,7 @@ class StepTwosSentences(_Folder):
         compared): its row's line missing, empty, not a sentence, and the
         row of the `!!` with one, refused."""
         StepTwosTransliterationHangsTogether.files(self)
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         good = self.written()
         T = StepTwosTransliterationHangsTogether.T
         self.assertEqual(sorted(T(good)['text']), ['line', 'listed'])
@@ -6231,7 +6322,7 @@ class StepTwosSentences(_Folder):
         transliterations none; the line missing, empty, or another part,
         and a transliteration that keeps one, refused."""
         nothing_files(self.d)
-        warnings_file(self.d, 1, [])
+        step1_rows(self.d, STEP1_EVERY_RUN)
         good = self.written(order_words='forward commit tag tag tags')
         C = lambda r: r['step2']['character_sets']  # noqa: E731
         T = lambda r: r['step2']['transliteration']  # noqa: E731
@@ -6938,9 +7029,11 @@ class TheSummaryPage(_Folder):
         return rd.load(path)
 
     def fresh(self):
-        """The folder emptied of the files of the case before."""
+        """The folder emptied of the files of the case before, and step
+        1's `!!` it recorded for the folder forgotten (step1_rows)."""
         for name in os.listdir(self.d):
             os.remove(os.path.join(self.d, name))
+        _STEP1_ROWS.pop(self.d, None)
 
     def on_machines(self):
         """Two machines' files, each machine on its build, and what the
@@ -7008,11 +7101,20 @@ class TheSummaryPage(_Folder):
 
     def on_one_commit(self):
         """Two tags that are one commit: step 2 compared nothing, and the
-        sides and step 2 print the same `!!`."""
+        sides and step 2 print the same `!!`: the sides' drawn from the
+        run's database, step 2's in its file as its order check prints it
+        (pair_check: order_text over the run's route, word, step 11 not
+        run and no machines)."""
+        import glibc_locale_data as g
         self.fresh()
         nothing_files(self.d, 'commit')
-        warnings_file(self.d, 1, ['same_commit', 'code_not_compared'])
-        warnings_file(self.d, 2, ['same_commit'])
+        step1_rows(self.d, [('same_commit', {}), ('code_not_compared', {})])
+        pair = {'old': 'glibc-2.28', 'new': 'glibc-2.34'}
+        write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps({
+            'kind': 'same_commit', 'data': pair,
+            'text': g.bang_block(
+                g.order_text('same_commit', pair, 'tags', 'tags', False,
+                             None), g.ORDER_SPLIT['same_commit'])}) + '\n')
         return self.written(order_words='same commit tag tag tags')
 
     def on_every_kind(self):
@@ -7072,7 +7174,12 @@ class TheSummaryPage(_Folder):
             page = f.read()
         os.remove(path[:-5] + '.html')
         page = re.sub(r'<style>.*?</style>', '', page, flags=re.S)
-        text = html.unescape(re.sub(r'<[^>]+>', ' ', page))
+        return self.flat(html.unescape(re.sub(r'<[^>]+>', ' ', page)))
+
+    @staticmethod
+    def flat(text):
+        """TEXT as page() gives the page's: each run of white space one
+        space, no space inside a parenthesis or before a stop."""
         text = re.sub(r'\s+', ' ', text.replace('\u2014', '-'))
         return re.sub(r'\( ', '(', re.sub(r' ([.,;:)])', r'\1', text))
 
@@ -7179,12 +7286,20 @@ class TheSummaryPage(_Folder):
         COMPARED with its reason; the `!!` the sides and step 2 print
         alike, one card, counted once, as the text's warnings block
         prints it once."""
-        text = self.page(self.on_one_commit())
+        r = self.on_one_commit()
+        text = self.page(r)
         self.assertIn('Nothing was compared: the two sides are one commit',
                       text)
         self.assertIn('New at glibc-2.34 NOT COMPARED - the two tags are '
                       'one commit', text)
-        self.assertEqual(text.count('same_commit'), 1)  # its text, once
+        # Its text, once: one `!!` of each step, the same text, its words
+        # on the page once.
+        said = [i['text'] for st in ('step1', 'step2')
+                for i in r['warnings'][st]['items']
+                if i['kind'] == 'same_commit']
+        self.assertEqual(len(said), 2)
+        self.assertEqual(said[0], said[1])
+        self.assertEqual(text.count(self.flat(said[0][len('!! '):])), 1)
         # 24.4-3a-2: and its own entry for how it was compared, NOT
         # REPORTED here, which no card says; and one for what the distros
         # add or drop, NOT CHECKED on two tags, which no card of
@@ -9132,8 +9247,8 @@ class TheSummaryPage(_Folder):
         self.assertIn(
             "Other changes the run found The warnings of the machines' "
             'files NOT RUN - no --old-node and --new-node The warnings of '
-            'the two sides NOT REPORTED - the step wrote no '
-            f'step1.{PAIR}.warnings.jsonl', text)
+            'the two sides NOT REPORTED - step 1 wrote none of its `!!` in '
+            f'run.{PAIR}.sqlite', text)
         self.assertIn("The warnings of step 11 NOT RUN - no machines' files "
                       'Not verified', text)
         r = self.on_every_kind()
@@ -9927,7 +10042,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2398))
+        self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2399))
 
 
 
@@ -9958,10 +10073,10 @@ def _block(head, entries):
 
 class EarlyWarningsHeld(unittest.TestCase):
     """24.5b: the `!!` of steps 0 to 2, read by step (early_kinds,
-    early_warns), and held to what their data decides in their words
-    (early_held) for the kinds, or the variant of a kind, no run of the
-    suite prints; what a run prints is planted on that run
-    (printed_plants)."""
+    early_warns), and those of steps 0 and 2 held to what their data
+    decides in their words (early_held) for the kinds, or the variant of
+    a kind, no run of the suite prints; what a run prints is planted on
+    that run (printed_plants)."""
 
     def test_each_kind_of_steps_0_to_2_has_its_step(self):
         """The kinds the three steps can write are every kind but step
@@ -9996,11 +10111,8 @@ class EarlyWarningsHeld(unittest.TestCase):
                     if isinstance(n, ast.FunctionDef)}
         gld = defs(tree('glibc_locale_data.py'))
         steps = _harness.EARLY_FUNCTIONS
-        for fn, where in steps.items():
-            if 'step1' in where and fn != 'compared_sides':
-                with self.subTest(fn):
-                    self.assertIn(fn, called(gld['compared_sides']))
-        self.assertEqual(steps['pair_check'], ('step1', 'step2'))
+        self.assertEqual(steps['step1_warn'], ('step1',))
+        self.assertEqual(steps['pair_check'], ('step2',))
         self.assertIn('pair_check', called(tree(
             'filter_lc_collate_changes.py')))
         self.assertEqual(steps['machine_sides'], ('step0',))
@@ -10142,29 +10254,6 @@ class EarlyWarningsHeld(unittest.TestCase):
                        'charmap_distro_buildable'),
                       ('a charmap', 'de_DE (ISO-8859-15)', 'de_DE (KOI8-R)',
                        'entries')])
-
-    def test_build_not_checked_names_each_srpm_no_metadata_gives(self):
-        for unlisted, whose in (([('B1', 'f1')], 'its'),
-                                ([('B1', 'f1'), ('B2', 'f2')], "each one's")):
-            many = len(unlisted) > 1
-            text = ("!! Not checked for these builds: the GPG signatures, "
-                    "and the mirror metadata's (the sha256 it records for "
-                    "each file is checked), but no metadata gives one for "
-                    f"the SRPM{'s' if many else ''} of "
-                    + ' and '.join(f'{b} ({f} publishes no source metadata)'
-                                   for b, f in unlisted)
-                    + f": {whose} sha256 is the file's as downloaded.")
-            r = _early_report('step1', 'build_not_checked', {
-                'metadata': True, 'unlisted': [{'build': b, 'folder': f}
-                                               for b, f in unlisted]},
-                text, word='builds')
-            with self.subTest(len(unlisted)):
-                self.held(r, [('whose', f'{whose} sha256', 'the sha256',
-                               'build_not_checked'),
-                              ('metadata', 'each file is checked',
-                               'each file is not checked',
-                               'build_not_checked')])
-
 
 class WhatWasComparedStored(unittest.TestCase):
     """run_store's tables of what 'What was compared' says (29.4c), which
@@ -10426,8 +10515,10 @@ class WhatWasComparedStored(unittest.TestCase):
 
     def test_two_sides_of_one_build_read_apart_die(self):
         """Both sides of the pair one build, each read with another row:
-        the sides die before they write or print, never one row in the
-        other's place."""
+        the sides die where they write the machines' rows
+        (store_machines, which compared_sides calls before step 1's
+        first `!!` and before 'Machine provenance'), writing and printing
+        nothing, never one row in the other's place."""
         import glibc_locale_data as g
         db = self.made(B8, B8, ('build', 'build'))
 
@@ -10442,7 +10533,7 @@ class WhatWasComparedStored(unittest.TestCase):
                 contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(err), \
                 self.assertRaises(SystemExit) as cm:
-            g.report_machine_provenance([side('a' * 64), side('b' * 64)])
+            g.store_machines([side('a' * 64), side('b' * 64)])
         self.assertEqual(cm.exception.code, 2)
         self.assertIn(f'the two sides of {B8} were read apart',
                       err.getvalue())
@@ -10478,6 +10569,343 @@ class WhatWasComparedStored(unittest.TestCase):
                               err.getvalue())
                 self.assertIn(said, err.getvalue())
                 self.assertEqual(out.getvalue(), '')
+
+
+class StepOnesWarningsStored(unittest.TestCase):
+    """run_store's table warning, a row for each `!!` step 1 prints
+    (glibc_locale_data.step1_warn), and what draws them back
+    (glibc_locale_data.step1_items, report_data.step1_warnings), on what
+    no audit.sh run of the suite reaches: each refusal of the writer and
+    of the reader of the table, and of step1_items for a row step 1 does
+    not write, with its message; no row, 'not reported'; and the rows of
+    each kind the run's row alone draws, drawn back with the data and the
+    text warning_text gives that data built by hand."""
+
+    COMMIT = 'a4d4e2bd2a5c0c1d9b7e6f5a4b3c2d1e0f9a8b7c'
+    OTHER = '3c03baca37fd6e5d4c3b2a1f0e9d8c7b6a5f4e3d'
+    # Whether each kind's sentence breaks a word: the order check's as
+    # step 2 prints them (pair_check, ORDER_SPLIT), the other two not.
+    SPLIT = {'same_commit': False, 'same_tree': False,
+             'direction_undetermined': True, 'sides_read_as_tags': False,
+             'code_not_compared': False}
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step1_store_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def made(self, old='glibc-2.28', new='glibc-2.34',
+             words=('forward', 'none', 'tag', 'tag'), machines=None):
+        """A run's database with its order words (none where WORDS is
+        None), each machine's file where MACHINES gives them."""
+        db = os.path.join(self.d, f'run.{len(os.listdir(self.d))}.sqlite')
+        rs.create(db, old, new, os.fsencode(self.d), machines)
+        if words:
+            rs.write_order(db, *words)
+        return db
+
+    def refused(self, call, message, error=rs.StoreError):
+        with self.assertRaises(error) as cm:
+            call()
+        self.assertEqual(str(cm.exception), message)
+
+    def test_the_writer_refuses(self):
+        """A step whose `!!` the table does not hold, an empty kind, data
+        that is not a JSON object: refused, no row written."""
+        db = self.made()
+        for what, call, message in (
+                ('step 2', lambda: rs.write_warning(
+                    db, 2, 'code_not_compared', {}),
+                 'step 2 is none of (1,)'),
+                ('no kind', lambda: rs.write_warning(db, 1, '', {}),
+                 "warning kind '' is not a name"),
+                ('a list', lambda: rs.write_warning(
+                    db, 1, 'code_not_compared', [1]),
+                 'warning code_not_compared: data [1] is not an object'),
+                ('the JSON of a list', lambda: rs.write_warning(
+                    db, 1, 'code_not_compared', '[1]'),
+                 'warning code_not_compared: data [1] is not an object'),
+                ('not JSON', lambda: rs.write_warning(
+                    db, 1, 'code_not_compared', 'x'),
+                 "warning code_not_compared: data 'x' is not JSON: "
+                 "Expecting value: line 1 column 1 (char 0)")):
+            with self.subTest(what):
+                self.refused(call, message)
+        self.assertEqual(rs.warnings(db, 1), [])
+
+    def test_the_reader_refuses(self):
+        """Rows written past the writer: a position missing, the table
+        with another column, data that is not an object (in a table
+        without the check that refuses it)."""
+        import sqlite3
+        for what, sql, message in (
+                ('a position missing',
+                 "INSERT INTO warning VALUES (1, 0, 'code_not_compared', "
+                 "'{}'); INSERT INTO warning VALUES (1, 2, "
+                 "'machine_not_checked', '{}')",
+                 '{db}: `!!` 2 of step 1 where 1 was due'),
+                ('another column', 'ALTER TABLE warning ADD COLUMN x',
+                 "{db}: the table warning has the columns ('step', 'pos', "
+                 "'kind', 'data', 'x')"),
+                ('data a list',
+                 'DROP TABLE warning; CREATE TABLE warning (step, pos, kind, '
+                 "data); INSERT INTO warning VALUES (1, 0, "
+                 "'code_not_compared', '[1]')",
+                 '{db}: `!!` 0 of step 1: data [1] is not an object')):
+            with self.subTest(what):
+                db = self.made()
+                c = sqlite3.connect(db)
+                try:
+                    c.executescript(sql)
+                    c.commit()
+                finally:
+                    c.close()
+                self.refused(lambda: rs.warnings(db, 1),
+                             message.format(db=db))
+
+    def test_rows_step1_does_not_write_are_refused(self):
+        """step1_items: a kind step 1 does not give; stored keys that are
+        not its kind's, one more or one less; a row written before each
+        side's class; entries skipped of a machine that is no side of the
+        run; collation_version_same where the versions differ."""
+        import glibc_locale_data as g
+        b8, b9 = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
+
+        def versions(db):
+            rs.write_tag_versions(db, {'glibc-2.28': '2.28',
+                                       'glibc-2.34': '2.34'})
+        for what, made, kind, stored, before, message in (
+                ('a kind of step 11', {}, 'closing', {}, None,
+                 "{db}: `!!` 0 of step 1 is of kind 'closing', which step 1 "
+                 "does not give"),
+                ('a key more', {}, 'code_not_compared', {'step11': False},
+                 None, "{db}: `!!` 0 of step 1, code_not_compared, holds "
+                       "['step11'], not []"),
+                ('a key less', {'words': ('undetermined', 'none', 'tag',
+                                          'tag')},
+                 'direction_undetermined', {}, None,
+                 "{db}: `!!` 0 of step 1, direction_undetermined, holds [], "
+                 "not ['detail']"),
+                ('before the classes', {'words': None},
+                 'code_not_compared', {}, None,
+                 "{db}: step 1 wrote its `!!` before each side's class"),
+                ('a machine no side', {
+                    'old': b8, 'new': b9, 'machines': (b'/a', b'/b'),
+                    'words': ('forward', 'none', 'build', 'build')},
+                 'machine_entries_skipped', {
+                     'machine': 'glibc-2.28-1.el8',
+                     'entries': [{'entry': 'de_IT', 'why': 'symlink'}]},
+                 None, "{db}: entries skipped of 'glibc-2.28-1.el8', no "
+                       "side of the run"),
+                ('versions that differ', {}, 'collation_version_same', {},
+                 versions, "{db}: a `!!` collation_version_same where the "
+                           "versions are {{'state': 'differ', 'old': "
+                           "'2.28', 'new': '2.34'}}")):
+            with self.subTest(what):
+                db = self.made(**made)
+                if before:
+                    before(db)
+                rs.write_warning(db, 1, kind, stored)
+                self.refused(lambda: g.step1_items(db),
+                             message.format(db=db))
+
+    def test_no_row_is_not_reported(self):
+        """report_data.step1_warnings: no row, 'not reported' with the
+        database's name; rows, each item as warning_item makes it of its
+        drawn kind, data and text."""
+        import glibc_locale_data as g
+        a = args(self.d)
+        self.addCleanup(_STEP1_ROWS.pop, self.d, None)
+        run_db(a)
+        self.assertEqual(rd.step1_warnings(a), {
+            'state': 'not reported',
+            'why': f'step 1 wrote none of its `!!` in run.{PAIR}.sqlite'})
+        step1_rows(self.d, [('sides_read_as_tags', {}),
+                            ('code_not_compared', {})])
+        db = run_db(a)
+        self.assertEqual(rd.step1_warnings(a), {
+            'state': 'reported',
+            'items': [rd.warning_item('x', k, d, t)
+                      for k, d, t in g.step1_items(db)]})
+        self.assertEqual([i['kind'] for i in rd.step1_warnings(a)['items']],
+                         ['sides_read_as_tags', 'code_not_compared'])
+
+    def test_printed_as_the_database_draws_it(self):
+        """Under audit.sh step 1 prints what the run's database draws, not
+        what it computed: a side the database holds as a commit is named
+        a commit, whatever the data handed in says."""
+        import glibc_locale_data as g
+        db = self.made(words=('forward', 'none', 'tag', 'commit'))
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stdout(out):
+            g.step1_warn('sides_read_as_tags', {
+                'refs': ['glibc-2.28', 'glibc-2.34'],
+                'classes': ['tag', 'tag'], 'ask': 'build'})
+        drawn = g.step1_items(db)
+        self.assertEqual(out.getvalue(), drawn[0][2] + '\n')
+        self.assertIn('glibc-2.34 an upstream commit', _harness.flat(out.getvalue()))
+
+    def test_the_charmaps_of_both_machines(self):
+        """One source tree of two machines: the sentence says the
+        character sets are the same only where both machines' rows hold
+        charmaps, whichever side has none."""
+        import glibc_locale_data as g
+        old, new = 'glibc-2.34-275.el9_8', 'glibc-2.34-283.el9_8'
+        row = lambda cm: ('w', 'a' * 64, 1, cm, None if cm else 'none here')
+        for cms, want in (((3, 3), True), ((None, 3), False),
+                          ((3, None), False)):
+            with self.subTest(cms=cms):
+                db = self.made(old, new, ('forward', 'tree', 'build', 'build'),
+                               (b'/a', b'/b'))
+                rs.write_machines(db, {old: row(cms[0]), new: row(cms[1])})
+                rs.write_warning(db, 1, 'same_tree_machines', {})
+                (kind, data, text), = g.step1_items(db)
+                self.assertEqual(data['charmaps'], want)
+                self.assertEqual(
+                    'hold the same locale sources and charmaps' in _harness.flat(text),
+                    want)
+
+    def test_a_refusal_to_record_stops_step_1(self):
+        """A run's database that cannot take the row stops step 1 with
+        its reason, before the block is printed."""
+        import glibc_locale_data as g
+        none = os.path.join(self.d, 'never.sqlite')
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: none}), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            g.step1_warn('code_not_compared', {'step11': False})
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("cannot record step 1's `!!`", err.getvalue())
+        self.assertIn('the run was never created', err.getvalue())
+        self.assertEqual(out.getvalue(), '')
+
+    def test_the_srpms_no_metadata_lists_are_the_rebuilt_ones(self):
+        """build_not_checked, drawn from the rebuilt rows alone: each build
+        whose SRPM no metadata lists, with the folder cut from that URL
+        (build_sources.unlisted_folder), and whether any file was fetched;
+        a URL of no such shape refused; no file fetched, no metadata."""
+        import glibc_locale_data as g
+        old, new = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
+        srpm = ('https://m/vault/rocky/9.3/BaseOS/source/tree/Packages/g/'
+                'x.src.rpm')
+        rest = [('glibc-locale-source', 'https://m/l.rpm', 'd' * 64, True),
+                ('glibc-common', 'https://m/c.rpm', 'e' * 64, True)]
+        for files, lines, want in (
+                ([('srpm', srpm, 'c' * 64, False)] + rest, ['locale sources'],
+                 {'metadata': True, 'unlisted': [
+                     {'build': old, 'folder': 'https://m/vault/rocky/9.3'}]}),
+                ([('srpm', 'https://m/x.src.rpm', 'c' * 64, True)] + rest,
+                 ['locale sources'], {'metadata': True, 'unlisted': []}),
+                ([], [], {'metadata': False, 'unlisted': []}),
+                ([('srpm', 'https://m/x.src.rpm', 'c' * 64, False)] + rest,
+                 ['locale sources'], None)):
+            with self.subTest(files=files):
+                db = self.made(old, new, ('forward', 'none', 'build', 'build'))
+                rs.write_builds(db, [(old, 'a' * 40), (new, 'b' * 40)])
+                rs.write_rebuilt(db, {old: (0, 1, files, lines)})
+                rs.write_warning(db, 1, 'build_not_checked', {})
+                if want is None:
+                    self.refused(lambda: g.step1_items(db),
+                                 f"{db}: {old}: no folder in the URL "
+                                 f"'https://m/x.src.rpm' of an SRPM no "
+                                 f"metadata lists")
+                    continue
+                (_, data, text), = g.step1_items(db)
+                self.assertEqual(data, want)
+                self.assertEqual(text, g.bang_block(
+                    g.warning_text('build_not_checked', want), False))
+                self.assertEqual(
+                    'no metadata gives one for the SRPM of ' in
+                    _harness.flat(text), bool(want['unlisted']))
+
+    def test_no_version_for_a_side(self):
+        """collation_version_unknown, drawn from the versions the run's
+        database holds: the side whose version.h holds none named."""
+        import glibc_locale_data as g
+        db = self.made()
+        rs.write_tag_versions(db, {'glibc-2.28': None, 'glibc-2.34': '2.34'})
+        rs.write_warning(db, 1, 'collation_version_unknown', {})
+        (_, data, text), = g.step1_items(db)
+        self.assertEqual(data, {'sides': ['glibc-2.28']})
+        self.assertEqual(text, g.bang_block(g.warning_text(
+            'collation_version_unknown', data), False))
+
+    def test_drawn_as_warning_text_words_them(self):
+        """The rows of each kind the run's row alone draws, each drawn
+        back by step1_items as (kind, its data whole, the block of the
+        sentence warning_text gives that data built by hand, with the
+        run's route, word, step 11 and charmaps, also by hand); three in
+        one run come back in their order."""
+        import glibc_locale_data as g
+        t28, t34, b8 = 'glibc-2.28', 'glibc-2.34', 'glibc-2.28-251.el8_10.40'
+        b9, c, o = 'glibc-2.34-275.el9_8', self.COMMIT, self.OTHER
+        both = (b'/a', b'/b')
+        tags = ('tags', 'tags', False, None)
+        sides = ('tags', 'sides', False, None)
+        why = 'git finds neither side an ancestor of the other'
+        refs = lambda r, k, ask='build': {  # noqa: E731
+            'refs': r, 'classes': k, 'ask': ask}
+        for what, run, words, rows, facts in (
+                ('code_not_compared, no machines', (t28, t34, None),
+                 ('forward', 'none', 'tag', 'tag'),
+                 [('code_not_compared', {}, {'step11': False})], tags),
+                ('code_not_compared, the machines given', (b8, b9, both),
+                 ('forward', 'none', 'build', 'build'),
+                 [('code_not_compared', {}, {'step11': True})],
+                 ('builds', 'builds', True, None)),
+                ('two tags', (t28, t34, None),
+                 ('forward', 'none', 'tag', 'tag'),
+                 [('sides_read_as_tags', {},
+                   refs([t28, t34], ['tag', 'tag']))], tags),
+                ('a tag and a commit', (t28, c, None),
+                 ('forward', 'none', 'tag', 'commit'),
+                 [('sides_read_as_tags', {},
+                   refs([t28, c], ['tag', 'commit']))], sides),
+                ('one build side', (b8, t34, None),
+                 ('forward', 'none', 'build', 'tag'),
+                 [('sides_read_as_tags', {}, refs([t34], ['tag']))],
+                 ('sides', 'sides', False, None)),
+                ('the machines given, read as tags', (t28, t34, both),
+                 ('forward', 'none', 'tag', 'tag'),
+                 [('sides_read_as_tags', {},
+                   refs([t28, t34], ['tag', 'tag'], 'none'))],
+                 ('tags', 'tags', True, None)),
+                ('same_commit, the word tags', (t34, t34, None),
+                 ('same', 'commit', 'tag', 'tag'),
+                 [('same_commit', {}, {'old': t34, 'new': t34})], tags),
+                ('same_commit, the word sides', (t34, c, None),
+                 ('same', 'commit', 'tag', 'commit'),
+                 [('same_commit', {}, {'old': t34, 'new': c})], sides),
+                ('same_commit, step 11 run', (t34, t34, both),
+                 ('same', 'commit', 'tag', 'tag'),
+                 [('same_commit', {}, {'old': t34, 'new': t34})],
+                 ('tags', 'tags', True, None)),
+                ('same_tree, the word tags', (t28, t34, None),
+                 ('forward', 'tree', 'tag', 'tag'),
+                 [('same_tree', {}, {'old': t28, 'new': t34})], tags),
+                ('same_tree, the word sides', (o, c, None),
+                 ('forward', 'tree', 'commit', 'commit'),
+                 [('same_tree', {}, {'old': o, 'new': c})], sides),
+                ('direction_undetermined', (t28, c, None),
+                 ('undetermined', 'none', 'tag', 'commit'),
+                 [('direction_undetermined', {'detail': why},
+                   {'old': t28, 'new': c, 'detail': why})], sides),
+                ('two tags of one commit, in order', (t34, t34, None),
+                 ('same', 'commit', 'tag', 'tag'),
+                 [('same_commit', {}, {'old': t34, 'new': t34}),
+                  ('sides_read_as_tags', {},
+                   refs([t34, t34], ['tag', 'tag'])),
+                  ('code_not_compared', {}, {'step11': False})], tags)):
+            with self.subTest(what):
+                db = self.made(run[0], run[1], words, run[2])
+                for k, stored, _ in rows:
+                    rs.write_warning(db, 1, k, stored)
+                self.assertEqual(g.step1_items(db), [
+                    (k, d, g.bang_block(g.warning_text(k, d, facts),
+                                        self.SPLIT[k]))
+                    for k, _, d in rows])
 
 
 class TheRunsFacts(unittest.TestCase):
@@ -10627,6 +11055,27 @@ class TheRunsFacts(unittest.TestCase):
         self.made()
         with self.assertRaisesRegex(rs.StoreError, 'still to be written'):
             rs.write_order(self.db, 'same', 'commit', 'tag', 'tag')
+        self.assertEqual(rs.read(self.db).order, 'forward')
+
+    def test_the_classes_before_the_order_words(self):
+        """Each side's class, once, before the order words: read during
+        the run, the run refused until the order words are there, which
+        then take the same classes, never others."""
+        self.made(order=False)
+        rs.write_classes(self.db, 'tag', 'commit')
+        r = rs.read_run(self.db)
+        self.assertEqual((r.old_class, r.new_class, r.order),
+                         ('tag', 'commit', None))
+        with self.assertRaisesRegex(rs.StoreError,
+                                    'the order words were never written'):
+            rs.read(self.db)
+        with self.assertRaisesRegex(rs.StoreError, 'still to be written'):
+            rs.write_classes(self.db, 'tag', 'tag')
+        with self.assertRaisesRegex(rs.StoreError,
+                                    "the classes written are 'tag' and "
+                                    "'commit', not 'tag' and 'tag'"):
+            rs.write_order(self.db, 'forward', 'none', 'tag', 'tag')
+        rs.write_order(self.db, 'forward', 'none', 'tag', 'commit')
         self.assertEqual(rs.read(self.db).order, 'forward')
 
     def test_the_builds_written_and_read_back(self):
