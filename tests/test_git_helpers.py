@@ -119,7 +119,8 @@ class CollationVersionOfEachSide(unittest.TestCase):
     gnu_get_libc_version(), glibc's VERSION, whole, compared with strcmp
     (pg_locale_libc.c:669@REL_18_6, pg_locale.c:1649@REL_13_23). A tag or a
     commit reads it from its version.h, so a development tag is not its
-    release; a build or a machine gives the 'glibc X.Y' of its name; a ref
+    release; a build or a machine gives the version of its name
+    (version_state); a ref
     with no VERSION gives None, which is said, never taken as equal."""
 
     def test_a_tag_or_a_commit_reads_version_h_whole(self):

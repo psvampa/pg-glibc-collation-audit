@@ -6895,6 +6895,22 @@ class WhatWasComparedRead(_Folder):
                 with self.assertRaisesRegex(rs.StoreError, message):
                     self.section()
 
+    def test_a_refusal_of_what_the_sides_wrote_ends_main(self):
+        """report_data.main() on a run whose sides wrote a version of no
+        side: the refusal named after 'error: cannot write', exit 1, and
+        neither the data file nor its .partial left."""
+        step2_files(self.d)
+        db = run_db(args(self.d))
+        rs.write_tags(db, [('a' * 12, 'no-gpg', 'd')] * 2)
+        rs.write_tag_versions(db, {'glibc-2.99': '2.99'})
+        err = io.StringIO()
+        with mock.patch('sys.stderr', err):
+            self.assertEqual(rd.main(['--db', db]), 1)
+        self.assertIn('error: cannot write', err.getvalue())
+        self.assertIn('versions of', err.getvalue())
+        self.assertEqual([n for n in os.listdir(self.d)
+                          if n.startswith('report.')], [])
+
 
 # The records of _harness.PAGE_STATES the pages of
 # TheSummaryPage.test_the_state_table_is_closed do not decide (measured).

@@ -1185,7 +1185,8 @@ def tag_provenance_lines(entries):
 
 def report_tag_provenance(repo, *tags):
     """Print what is known about where each tag's content came from, and
-    return it (tag_provenance), printed from what is returned.
+    return it as printed: tag_provenance's entries, or under audit.sh what
+    the run's database holds of them (drawn_tags).
 
     Aborts on a bad signature. Everything else is reported and the audit
     continues -- an unchecked signature is a gap in evidence, not proof of

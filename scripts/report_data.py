@@ -5501,7 +5501,7 @@ def main(argv=None):
             f.write('\n')
         load(partial)
         os.replace(partial, path)
-    except (OSError, ValueError, ReportError) as e:
+    except (OSError, ValueError, ReportError, run_store.StoreError) as e:
         try:
             os.remove(partial)
         except OSError:

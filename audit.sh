@@ -368,6 +368,11 @@ PAIR=$(slug "$OLD" "$NEW")
 # left there is never taken for this run's.
 OLD_SIDES_FILE="$OUT_DIR/build_sides.$PAIR.txt"
 OLD_MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
+# Written by the sides until 29.4c: what 'What was compared' says of the
+# tags, the machines, the rebuilt builds and the glibc versions, which the
+# run's database holds now. Nothing reads it; removed below, like the two
+# above.
+OLD_COMPARED_FILE="$OUT_DIR/step1_compared.$PAIR.json"
 # What the `!!` for a side read as a tag asks for
 # (glibc_locale_data.TAG_ASK_ENV): without the machines' files, a build;
 # with a machine's file, nothing, as a tag is then read only when a file
@@ -504,7 +509,7 @@ rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
       "$OUT_DIR/step2_rules.$PAIR.json" \
       "$OUT_DIR/step2_character_sets.$PAIR.json" \
       "$OUT_DIR/step2_transliteration.$PAIR.json" \
-      "$OUT_DIR/step0.$PAIR.json" "$OUT_DIR/step1_compared.$PAIR.json" \
+      "$OUT_DIR/step0.$PAIR.json" "$OLD_COMPARED_FILE" \
       "$OUT_DIR/latest.$PAIR.json"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
