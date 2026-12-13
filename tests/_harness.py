@@ -923,8 +923,9 @@ MEASURED_NOT_RUN = '-- Measured order: NOT RUN'
 def check_report(returncode, out, out_dir):
     """A run that printed its summary wrote report.<pair>.json, which
     report_data.load reads whole, and the summary page beside it; what the
-    run printed before and under 'What was compared', in step 2's section,
-    in step 11's outputs, among the `!!` and in the summary is held to that
+    run printed above 'What was compared' and the machines' files at its
+    top, in step 2's section, in step 11's outputs, among the `!!` and in
+    the summary is held to that
     data, or, where audit.sh copies a file a step wrote, to that file. A run
     that printed the summary and has no data file or no page fails here,
     whatever its exit code; no run leaves a report.*.partial. Called on
@@ -7522,13 +7523,14 @@ def _without_bangs(lines):
 
 
 def compared_held(out, r, path):
-    """What the run printed before 'What was compared' and under it,
+    """What the run printed before 'What was compared' and at its top,
     without its `!!` (check_warnings holds those), against the report's
-    compared and run.machines, line by line, both ends: step 0's note;
-    the machines' files as given; the tags, the machines and the line of
-    the glibc versions, rebuilt from the data by the functions that print
-    them; latest-elN's lines and the rebuilt builds' the same way. Set
-    aside: what the run says it does (cloning, fetching tags)."""
+    compared and run.machines, line by line: step 0's note, latest-elN's
+    lines, the machines' files as given. What the block says of the tags,
+    the machines, the rebuilt builds and the glibc versions is drawn from
+    the run's database, as the report's compared is (glibc_locale_data.
+    compared_record), and the run's expected console holds it
+    (console_held)."""
     import glibc_locale_data as g
     c = r['compared']
 
@@ -7565,26 +7567,14 @@ def compared_held(out, r, path):
                  '  new  ' + m['new']]
         if body[:3] != given:
             no("the machines' files", body[:3], given)
-        body = body[3:]
-    body = [x for x in _without_bangs(body)
-            if not x.startswith(('Cloning glibc (full history',
-                                 'Refs not present locally: '))]
-    want = g.tag_provenance_lines(c['tags'])
-    if c['machines']:
-        want += g.machine_provenance_lines(c['machines'])
-    if c['builds']['state'] != 'none':
-        want += g.build_provenance_lines(c['builds']['entries'])
-    want += g.collation_version_lines(c['collation_version'])
-    if body != want:
-        no('the block', body, want)
 
 
 # --- what check_report holds of the summary, the copies and the `!!` -------
 #
 # Each value the run prints, checked against its data in this file's own
-# words, never through the functions the tool prints with (compared_held
-# rebuilds 'What was compared' through those, so a slip inside one is the
-# same in both halves). Each value is checked in its block, and at its
+# words, never through the functions the tool prints with (a slip inside
+# one would be the same in both halves). Each value is checked in its
+# block, and at its
 # line where the block's shape gives one: a whole line, an entry from
 # where its line opens to where the next one opens, or a block's last
 # sentence. A fixed sentence is left to the tests of the text's shape; a
@@ -8086,109 +8076,11 @@ def early_held(r, path):
                         f"{text!r}")
 
 
-# The word 'Tag provenance' marks each status with (this file's own rule:
-# good, bad, and no signature to check; every other status is unchecked).
-TAG_MARKS = {'good': 'OK', 'bad': 'INVALID', 'unsigned': 'UNSIGNED',
-             'not-a-tag': 'UNSIGNED'}
-
-
-def _indented_under(lines, title, path):
-    """The lines at two blanks or more after the heading opening with
-    TITLE, which may wrap onto a line of its own."""
-    heads = [i for i, x in enumerate(lines) if x.startswith(title)]
-    if len(heads) != 1:
-        raise AssertionError(f'{path}: {len(heads)} {title!r} headings')
-    got = []
-    for x in lines[heads[0] + 1:]:
-        if x.startswith('  '):
-            got.append(x)
-        elif got:
-            break
-    return got
-
-
-def _entry_runs(lines):
-    out = []
-    for x in lines:
-        if re.match(r'  (?! )', x):
-            out.append(x.strip())
-        elif out:
-            out[-1] += ' ' + x.strip()
-    return [_collapsed(e) for e in out]
-
-
 def compared_values_held(out, r, path):
-    """What 'What was compared' and the lines above it print against the
-    report's compared, each value beside the words that carry it, entry by
-    entry (which, not only what)."""
+    """What the lines above 'What was compared' print against the
+    report's compared, each value beside the words that carry it: step 0's
+    note and latest-elN's lines."""
     c = r['compared']
-    lines = compared_text(out).split('\n')
-    flat_ = _collapsed(' '.join(lines))
-    _held(path, 'the tag lines',
-          _entry_runs(_indented_under(lines, 'Tag provenance', path)),
-          [_collapsed(f"{TAG_MARKS.get(e['status'], 'UNCHECKED')} "
-                      f"{e['ref']} = {e['commit']} {e['detail']}")
-           for e in c['tags']])
-    v = c['collation_version']
-    if v['state'] == 'differ':
-        o, n = v['old'], v['new']
-        for said in (f"glibc {o} on the old side, {n} on the new: the "
-                     f"version",
-                     f"the version it recorded is not {n} ({o} if it was "
-                     f"recorded on the old side)",
-                     f"Where it recorded {n}, it does not warn",
-                     f"record {n} for every collation"):
-            if said not in flat_:
-                raise AssertionError(f'{path}: the collation version line '
-                                     f'does not say {said!r}')
-    if c['machines']:
-        joined = []
-        for x in _indented_under(lines, 'Machine provenance', path):
-            # "charmaps none, because" wraps onto lines at 19 blanks.
-            if joined and x.startswith(' ' * 19):
-                joined[-1] += ' ' + _collapsed(x)
-            else:
-                joined.append(_collapsed(x))
-        want = []
-        for e in c['machines']:
-            cm = e['charmaps']
-            want += [f"{e['build']} = {e['commit']}, one parent: {e['tag']}",
-                     f"rpm -q glibc {e['word']}",
-                     f"measurement sha256 {e['measurement_sha256']}",
-                     f"locale sources {e['locales']} file(s)",
-                     _collapsed(f"charmaps none, because {cm['why']}")
-                     if cm['state'] == 'none'
-                     else f"charmaps {cm['count']} file(s)"]
-        _held(path, 'the machine lines', joined, want)
-    if c['builds']['state'] != 'none':
-        # Each build's lines, from its header to the next one's.
-        runs = _entry_runs(_indented_under(lines, 'Build provenance', path))
-        entries = c['builds']['entries']
-        if len(runs) != len(entries):
-            raise AssertionError(f'{path}: {len(runs)} builds printed, the '
-                                 f'data {len(entries)}')
-        for run, e in zip(runs, entries):
-            line = f"{e['build']} = {e['commit']}, one parent: {e['tag']} "
-            if not (run + ' ').startswith(line):
-                raise AssertionError(f'{path}: no line {line.strip()!r} '
-                                     f'opening {run[:120]!r}')
-            _held(path, f"{e['build']}'s files",
-                  re.findall(r' (\S+) sha256 ([0-9a-f]{64})(?= |$)', run),
-                  [(f['url'], f['sha256']) for f in e['files']])
-            _held(path, f"{e['build']}'s checked lines",
-                  re.findall(r' checked: (.*?)(?= checked: | patches: )',
-                             run),
-                  [_collapsed(x) for x in e['checked']])
-            for f in e['files']:
-                note = (f" {f['url']} sha256 {f['sha256']} no metadata gives "
-                        f"this sha256")
-                _held(path, f"{e['build']}'s note on {f['url']}",
-                      note in run, not f['listed'])
-            p = e['patches']
-            said = f"patches: {p['applied']} of the SRPM's {p['of']} change"
-            if said not in run:
-                raise AssertionError(f"{path}: no {said!r} in "
-                                     f"{e['build']}'s lines")
     above = _collapsed(before_compared(out))
     note = c['note']
     if note['state'] == 'printed':
@@ -8211,10 +8103,9 @@ def compared_values_held(out, r, path):
                                      f'\'What was compared\'')
 
 
-
 def printed_held(out, r, out_dir, path):
     """What the run printed of its summary, of the files audit.sh copies
-    into its output, of the `!!` of steps 0 to 2 and of 'What was
+    into its output, of the `!!` of steps 0 to 2 and above 'What was
     compared', against the report R read from PATH or, where audit.sh
     copies a file a step wrote, that file, in this file's own words (a
     `!!` through the report's copy of it, which check_warnings and
@@ -8319,13 +8210,6 @@ def _edit_region(out, start, end, old, new, exact=True):
                      + lines[end:])
 
 
-def _edit_line(out, at, old, new):
-    """OUT with OLD replaced by NEW once in its line AT."""
-    lines = out.split('\n')
-    return '\n'.join(lines[:at] + [sub_once(lines[at], old, new)]
-                     + lines[at + 1:])
-
-
 def _summary_region(out, heading):
     lines = out.split('\n')
     at = max(i for i, x in enumerate(lines) if x.startswith('== AUDIT SUM'))
@@ -8337,13 +8221,6 @@ def _summary_region(out, heading):
             not lines[end].startswith('--'):
         end += 1
     return head[0] + 1, end
-
-
-def _compared_region(out):
-    lines, at = _compared_at(out)
-    end = next(j for j in range(at + 2, len(lines))
-               if lines[j].startswith(('== STEP ', '== AUDIT SUMMARY ')))
-    return at + 2, end - 2
 
 
 def printed_plants(out, r, out_dir):
@@ -8358,11 +8235,6 @@ def printed_plants(out, r, out_dir):
     def summ(name, heading, old, new, words, exact=True):
         a, b = _summary_region(out, heading)
         plants.append((name, _edit_region(out, a, b, old, new, exact), r,
-                       words))
-
-    def comp(name, old, new, words):
-        a, b = _compared_region(out)
-        plants.append((name, _edit_region(out, a, b, old, new, False), r,
                        words))
 
     def item(name, kind, old, new, words):
@@ -8601,117 +8473,8 @@ def printed_plants(out, r, out_dir):
                     if x['kind'] == kind:
                         x['data']['step11'] = not step11
             plants.append(('code_not_compared step11', out, rr, 'step11'))
-    # 'What was compared'.
+    # Above 'What was compared'.
     c = r['compared']
-    for e in c['tags'][:1]:
-        # The mark is padded to a width; the line is found by its ref and
-        # commit, and its first word swapped for another mark.
-        a, b = _compared_region(out)
-        ls = out.split('\n')
-        at = [j for j in range(a, b) if ls[j].startswith('  ')
-              and f" {e['ref']} = {e['commit']}" in ls[j]]
-        if len(at) != 1:
-            raise AssertionError(f"{len(at)} lines of the tag {e['ref']}")
-        mark = ls[at[0]].split()[0]
-        other = 'UNCHECKED' if mark == 'OK' else 'OK'
-        plants.append(('tag mark', '\n'.join(
-            ls[:at[0]] + [ls[at[0]].replace(mark, other, 1)]
-            + ls[at[0] + 1:]), r, 'tag lines'))
-        comp('tag commit', f"{e['ref']} = {e['commit']}",
-             f"{e['ref']} = {e['commit'][:-1]}x", 'tag lines')
-    v = c['collation_version']
-    if v['state'] == 'differ':
-        for a in (f"glibc {v['old']} on the old side, {v['new']} on the new",
-                  f"({v['old']} if it was recorded",
-                  f"Where it recorded {v['new']}, it",
-                  f"record {v['new']} for every"):
-            comp('collation line', a, a.replace(v['new'], v['new'] + 'x', 1)
-                 if v['new'] in a else a.replace(v['old'], v['old'] + 'x',
-                                                  1),
-                 'collation version line')
-    if c['machines']:
-        # The first machine's own lines, by their place after its header:
-        # two machines can print the same value.
-        e = c['machines'][0]
-        a, b = _compared_region(out)
-        ls = out.split('\n')
-        head = [j for j in range(a, b) if ls[j].startswith(
-            f"  {e['build']} = {e['commit']},")][0]
-        for name, old_, new_ in (
-                ('machine word', f"   {e['word']}", f"   {e['word']}x"),
-                ('machine sha', f"sha256 {e['measurement_sha256']}",
-                 f"sha256 {e['measurement_sha256'][:-1]}x"),
-                ('machine locales', f"locale sources {e['locales']} file(s)",
-                 f"locale sources {e['locales'] + 1} file(s)")):
-            at = [j for j in range(head + 1, head + 5) if old_ in ls[j]][0]
-            plants.append((name, _edit_line(out, at, old_, new_), r,
-                           'machine lines'))
-        cm = e['charmaps']
-        old_, new_ = (('none, because', 'none, becausex')
-                      if cm['state'] == 'none' else
-                      (f"charmaps       {cm['count']} file(s)",
-                       f"charmaps       {cm['count'] + 1} file(s)"))
-        at = [j for j in range(head + 1, head + 7) if old_ in ls[j]][0]
-        plants.append(('machine charmaps', _edit_line(out, at, old_, new_), r,
-                       'machine lines'))
-    if len(c['machines']) == 2 and \
-            c['machines'][0]['build'] != c['machines'][1]['build']:
-        b0, b1 = (m['build'] for m in c['machines'])
-        a, b = _compared_region(out)
-        region = '\n'.join(out.split('\n')[a:b])
-        swapped = region.replace(f'  {b0} = ', '\0').replace(
-            f'  {b1} = ', f'  {b0} = ').replace('\0', f'  {b1} = ')
-        ls = out.split('\n')
-        plants.append(('machines swapped', '\n'.join(
-            ls[:a] + swapped.split('\n') + ls[b:]), r, 'machine lines'))
-    built = [e for e in c['builds']['entries'] if e['files']] \
-        if c['builds']['state'] != 'none' else []
-    if built:
-        e = built[0]
-        f = e['files'][0]
-        a, b = _compared_region(out)
-        ls = out.split('\n')
-        head = [j for j in range(a, b) if ls[j].startswith(
-            f"  {e['build']} = {e['commit']},")][0]
-        plants.append(('build line', _edit_line(
-            out, head, f"{e['commit']},", f"{e['commit'][:-1]}x,"), r,
-            'no line'))
-        at = [j for j in range(head + 1, b)
-              if ls[j].rstrip().endswith(' ' + f['url'])][0]
-        plants.append(('build url', _edit_line(out, at, f['url'],
-                                               f['url'] + 'x'), r,
-                       "'s files"))
-        plants.append(('build sha', _edit_line(
-            out, at + 1, f"sha256 {f['sha256']}",
-            f"sha256 {f['sha256'][:-1]}x"), r, "'s files"))
-        p = e['patches']
-        at = [j for j in range(head + 1, b) if 'patches: ' in ls[j]][0]
-        plants.append(('build patches', _edit_line(
-            out, at, f"patches: {p['applied']} of",
-            f"patches: {p['applied'] + 1} of"), r, 'patches:'))
-        nxt = [j for j in range(head + 1, b)
-               if re.match(r'  (?! )', ls[j]) or not ls[j].startswith('  ')]
-        stop = nxt[0] if nxt else b
-        if e['checked']:
-            w = e['checked'][0].split()[0]
-            plants.append(('build checked', _edit_region(
-                out, head, stop, f"checked: {w}", f"checked: x{w}"), r,
-                'checked lines'))
-        # A build the data has and the output leaves out: its lines cut.
-        plants.append(('build left out', '\n'.join(ls[:head] + ls[stop:]),
-                       r, 'builds printed'))
-        plants.append(('build checked more', '\n'.join(
-            ls[:at] + ['    checked: one more'] + ls[at:]), r,
-            'checked lines'))
-        first = [j for j in range(head + 1, stop) if 'checked: ' in ls[j]][0]
-        plants.append(('build file more', '\n'.join(
-            ls[:first] + ['    one more file        file:///one/more',
-                          '                         sha256 ' + 'a' * 64]
-            + ls[first:]), r, "'s files"))
-        rr = copy.deepcopy(r)
-        [x for x in rr['compared']['builds']['entries']
-         if x['build'] == e['build']][0]['files'][0]['listed'] = False
-        plants.append(('build note', out, rr, 'note on'))
     _, at = _compared_at(out)
     note = c['note']
     if note['state'] == 'printed':

@@ -119,7 +119,8 @@ class CollationVersionOfEachSide(unittest.TestCase):
     gnu_get_libc_version(), glibc's VERSION, whole, compared with strcmp
     (pg_locale_libc.c:669@REL_18_6, pg_locale.c:1649@REL_13_23). A tag or a
     commit reads it from its version.h, so a development tag is not its
-    release; a build or a machine gives the 'glibc X.Y' of its name; a ref
+    release; a build or a machine gives the version of its name
+    (version_state); a ref
     with no VERSION gives None, which is said, never taken as equal."""
 
     def test_a_tag_or_a_commit_reads_version_h_whole(self):
@@ -130,9 +131,15 @@ class CollationVersionOfEachSide(unittest.TestCase):
                 self.assertEqual(g.side_glibc_version(GLIBC_CLONE, ref), want)
 
     def test_a_build_or_a_machine_gives_the_version_of_its_name(self):
-        s = g.side(GLIBC_CLONE, build='glibc-2.34-275.el9_8.src',
-                   version='glibc 2.34')
-        self.assertEqual(g.side_glibc_version(GLIBC_CLONE, s), '2.34')
+        for sides, versions, want in (
+                (('glibc-2.34-275.el9_8', 'glibc-2.39-128.el10_2'), {},
+                 {'state': 'differ', 'old': '2.34', 'new': '2.39'}),
+                (('glibc-2.34-275.el9_8', MID), {MID: '2.34'},
+                 {'state': 'same', 'version': '2.34'}),
+                (('glibc-2.28', 'glibc-2.34-275.el9_8'), {'glibc-2.28': None},
+                 {'state': 'unknown', 'sides': ['glibc-2.28']})):
+            with self.subTest(sides=sides):
+                self.assertEqual(g.version_state(sides, versions), want)
 
     def _commit(self, tmp, version_h):
         """A commit of a shared clone on glibc-2.34, its version.h replaced

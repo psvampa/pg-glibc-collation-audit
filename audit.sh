@@ -368,6 +368,11 @@ PAIR=$(slug "$OLD" "$NEW")
 # left there is never taken for this run's.
 OLD_SIDES_FILE="$OUT_DIR/build_sides.$PAIR.txt"
 OLD_MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
+# Written by the sides until 29.4c: what 'What was compared' says of the
+# tags, the machines, the rebuilt builds and the glibc versions, which the
+# run's database holds now. Nothing reads it; removed below, like the two
+# above.
+OLD_COMPARED_FILE="$OUT_DIR/step1_compared.$PAIR.json"
 # What the `!!` for a side read as a tag asks for
 # (glibc_locale_data.TAG_ASK_ENV): without the machines' files, a build;
 # with a machine's file, nothing, as a tag is then read only when a file
@@ -422,9 +427,10 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 trap - TERM HUP
 # The run's database (scripts/run_store.py): what only this script knows of
-# the run, and each build's commit, which the sides write; the sides and
-# the steps read it, and report_data.py at the end, which draws the rest
-# from it. Created here, at the first write under the pair's name, so that
+# the run, and each build's commit and what 'What was compared' says,
+# which the sides write; the sides and the steps read it, and
+# report_data.py at the end, which draws the rest from it. Created here,
+# at the first write under the pair's name, so that
 # a run refused before it leaves the folder as it was (16.211). Never one
 # an earlier run left, nor its journal. The sides write the order check's
 # words into it last, read back below.
@@ -436,8 +442,9 @@ python3 "$SCRIPTS/run_store.py" create --db="$RUN_DB" --old="$OLD" \
   ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
   ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
 # For the steps (glibc_locale_data.RUN_DB_ENV): the sides record each
-# build's commit there, which the steps after them read back, and last the
-# order check's words, which this script reads back below; the folder
+# build's commit there, which the steps after them read back, what they
+# print under 'What was compared', and last the order check's words,
+# which this script reads back below; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
@@ -502,7 +509,7 @@ rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
       "$OUT_DIR/step2_rules.$PAIR.json" \
       "$OUT_DIR/step2_character_sets.$PAIR.json" \
       "$OUT_DIR/step2_transliteration.$PAIR.json" \
-      "$OUT_DIR/step0.$PAIR.json" "$OUT_DIR/step1_compared.$PAIR.json" \
+      "$OUT_DIR/step0.$PAIR.json" "$OLD_COMPARED_FILE" \
       "$OUT_DIR/latest.$PAIR.json"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
@@ -622,8 +629,9 @@ run_step() {
 # warns about a collation's version between them, and what no step reads
 # (glibc_locale_data.compared_sides), with each machine's file named
 # as it was given. What it says of the tags, the machines, the rebuilt
-# builds and the glibc versions is written as data too
-# (glibc_locale_data.COMPARED_RECORD). Its log keeps the name step
+# builds and the glibc versions is printed from the run's database, which
+# report_data.py reads too (glibc_locale_data.compared_record). Its log
+# keeps the name step
 # 1's had: the warnings block below repeats the `!!` blocks of every
 # step*.$PAIR.log, and has to repeat these (CODE_NOT_COMPARED is the one
 # line that covers ko_KR without the machines' files), after step0's,

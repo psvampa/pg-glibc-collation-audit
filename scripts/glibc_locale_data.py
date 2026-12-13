@@ -32,11 +32,10 @@ hand run:
       machine_folders); checks the order and the floor and prints the
       provenance and where PostgreSQL warns about a collation's version
       between the sides; under audit.sh it also records each build's commit for
-      the steps after it (RUN_DB_ENV); writes what it printed of the
-      tags, the machines, the rebuilt builds and the glibc versions to
-      step1_compared.<pair>.json in the output folder (COMPARED_RECORD);
-      and, last, under audit.sh, the order check's words
-      (write_order_words)
+      the steps after it (RUN_DB_ENV), writes what it prints of the tags,
+      the machines, the rebuilt builds and the glibc versions into the
+      run's database and prints it from there (compared_record), and,
+      last, writes the order check's words (write_order_words)
   python3 glibc_locale_data.py resolve --to F <old> <new>
       for audit.sh, before anything runs: writes to F `<side>\t<kind>` a
       line each, the side without the architecture `rpm -q` prints
@@ -1186,14 +1185,21 @@ def tag_provenance_lines(entries):
 
 def report_tag_provenance(repo, *tags):
     """Print what is known about where each tag's content came from, and
-    return it (tag_provenance), printed from what is returned.
+    return it as printed: tag_provenance's entries, or under audit.sh what
+    the run's database holds of them (drawn_tags).
 
     Aborts on a bad signature. Everything else is reported and the audit
     continues -- an unchecked signature is a gap in evidence, not proof of
     tampering, and refusing to run without gpg would make the tool unusable on
     a stock container for no gain in truth.
     """
+    import run_store as rs
     entries = tag_provenance(repo, tags)
+    drawn = _stored(lambda p: rs.write_tags(
+        p, [(e['commit'], e['status'], e['detail']) for e in entries]),
+        drawn_tags)
+    if drawn is not None:
+        entries = drawn
     for line in tag_provenance_lines(entries):
         print(line)
     if any(e['status'] == 'bad' for e in entries):
@@ -1775,7 +1781,10 @@ def _need_tags(repo, tags):
 # the steps after it take the commit from there instead of making it
 # again; the folder each machine's file is laid out in is drawn from its
 # run (machine_folders). A step run on its own makes the commit. The sides
-# write the order check's words there last (write_order_words).
+# also write there what 'What was compared' says of the tags, the
+# machines, the rebuilt builds and the glibc versions, and print it from
+# there (compared_record), and last the order check's words
+# (write_order_words).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -2542,9 +2551,10 @@ def compared_sides(here, old, new):
     (print_collation_version, a `!!` when it never does or cannot be
     told), a `!!` for the sides read as tags (tag_sides_text) and one for
     what no step compares (CODE_NOT_COMPARED), and hold each side to the
-    floor; then write what it printed of the tags, the machines, the
-    rebuilt builds and the glibc versions as data (COMPARED_RECORD), from
-    which it printed it; and, last, under audit.sh, the order check's words
+    floor; under audit.sh, what it prints of the tags, the machines, the
+    rebuilt builds and the glibc versions is written into the run's
+    database first and printed from what the database holds (_stored);
+    and, last, under audit.sh, the order check's words
     (write_order_words), so that a run cut before them has none.
     A build name (is_build_name) is never asked of git: build_side
     fetches it and makes its commit again, or makes it from a machine's own
@@ -2577,27 +2587,24 @@ def compared_sides(here, old, new):
     # Under audit.sh, for the steps after this one (RUN_DB_ENV): after the
     # order check, so a refused pair records nothing.
     write_recorded(builds)
-    # What is printed below, as data (COMPARED_RECORD), written once the
-    # block is.
-    record = {'step': 1, 'machines': [], 'builds': {'state': 'none'}}
+    # What is printed below, written into the run's database part by
+    # part and printed from it (_stored).
     if not builds:
-        record['tags'] = report_tag_provenance(repo, old, new)
+        report_tag_provenance(repo, old, new)
     else:
         under = []
         for sd in sides:
             t = sd if _is_tag(sd) else sd.prov['tag']
             if t not in under:
                 under.append(t)
-        record['tags'] = report_tag_provenance(repo, *under)
+        report_tag_provenance(repo, *under)
         machines = [sd for sd in builds if is_machine(sd)]
         if machines:
-            record['machines'] = report_machine_provenance(machines)
+            report_machine_provenance(machines)
         rebuilt = [sd for sd in builds if not is_machine(sd)]
         if rebuilt:
-            record['builds'] = {'state': 'rebuilt',
-                                'entries': report_build_provenance(rebuilt)}
-    record['collation_version'] = print_collation_version(
-        repo, sides[0], sides[1])
+            report_build_provenance(rebuilt)
+    print_collation_version(repo, sides[0], sides[1])
     if tags:
         classes = [side_class(repo, t) for t in tags]
         warn(tag_sides_text(tags, classes), 'sides_read_as_tags',
@@ -2610,19 +2617,114 @@ def compared_sides(here, old, new):
     # reads as "nothing changed". A build was held to it by build_side.
     for n in tags:
         side(repo, n)
-    # Written on every run that gets here, so that a missing file means the
-    # sides did not; through named(), as the screen.
-    write_list(COMPARED_RECORD % pair_slug(old, new),
-               [named(json.dumps(record, sort_keys=True))])
     write_order_words(repo, sides, status, nothing)
     return repo, sides[0], sides[1]
 
 
-# What 'What was compared' prints, as data, beside the log of the step that
-# prints it (compared_sides): its tags, its machines, its rebuilt builds
-# and the glibc versions as collation_version says them; report_data.py
-# reads it.
-COMPARED_RECORD = 'step1_compared.%s.json'
+def _stored(write, draw):
+    """Under audit.sh (RUN_DB_ENV), a part of what 'What was compared'
+    says: written into the run's database by `write`, and returned as
+    the database holds it, drawn by `draw` (compared_record's parts),
+    which is what is printed; None by hand, where nothing is written.
+    Dies when it cannot be written or read back."""
+    import run_store as rs
+    path = os.environ.get(RUN_DB_ENV)
+    if not path:
+        return None
+    try:
+        write(path)
+        return draw(path)
+    except rs.StoreError as e:
+        die(f"cannot record what was compared: {e}", 2)
+
+
+def _by_build(sides, row):
+    """{build: row(sd)} of the build Sides `sides`, one row a build: two
+    Sides of one build (both sides of the pair) give one row; dies when
+    they give two, since which of them was compared could not be said."""
+    out = {}
+    for sd in sides:
+        r = row(sd)
+        if out.setdefault(label(sd), r) != r:
+            die(f"the two sides of {label(sd)} were read apart, so what was "
+                f"compared of it cannot be said once", 2)
+    return out
+
+
+def upstream_tag(name):
+    """A side's upstream tag: a tag's or a commit's own name, a build's
+    glibc-X.Y (machine_side and build_side: prov['tag'])."""
+    parsed = build_name(name)
+    return name if parsed is None else 'glibc-' + parsed[0]
+
+
+def _drawn_sides(path):
+    """The run's two sides as its database holds them."""
+    import run_store as rs
+    r = rs.read_run(path)
+    return r.old, r.new
+
+
+def drawn_tags(path):
+    """'Tag provenance' of the run's database: each tag the sides read,
+    in their order and once (compared_sides), with the row written for
+    it (tag_provenance)."""
+    import run_store as rs
+    refs = list(dict.fromkeys(upstream_tag(n) for n in _drawn_sides(path)))
+    rows = rs.compared(path).tags
+    if len(rows) != len(refs):
+        raise rs.StoreError(f'{path}: {len(rows)} tag row(s) for the tags '
+                            f'{refs}')
+    return [{'ref': ref, 'commit': c, 'status': s, 'detail': d}
+            for ref, (c, s, d) in zip(refs, rows)]
+
+
+def _drawn_builds(path, table):
+    """[(side's build, its commit, its row of `table`)] in the sides'
+    order, for each side of the run whose build has one."""
+    import run_store as rs
+    rows = getattr(rs.compared(path), table)
+    commits = rs.builds(path)
+    sides = _drawn_sides(path)
+    for name in rows:
+        if name not in sides or name not in commits:
+            raise rs.StoreError(f'{path}: {table} {name!r} is no build side '
+                                f'of the run')
+    return [(n, commits[n], rows[n]) for n in sides if n in rows]
+
+
+def drawn_machines(path):
+    """'Machine provenance' of the run's database (machine_entry)."""
+    return [machine_entry(*e) for e in _drawn_builds(path, 'machines')]
+
+
+def drawn_rebuilt(path):
+    """'Build provenance' of the run's database (build_entry)."""
+    return [build_entry(*e) for e in _drawn_builds(path, 'rebuilt')]
+
+
+def drawn_version(path):
+    """collation_version's state from the run's database: each side
+    that is a tag or a commit by its row, a build by its name."""
+    import run_store as rs
+    versions = rs.compared(path).versions
+    sides = _drawn_sides(path)
+    tags = [n for n in sides if not is_build_name(n)]
+    if sorted(versions) != sorted(set(tags)):
+        raise rs.StoreError(f'{path}: versions of {sorted(versions)}, the '
+                            f'tag sides {tags}')
+    return version_state(sides, versions)
+
+
+def compared_record(path):
+    """What 'What was compared' printed, drawn from the run's database
+    (report_data reads it): its tags, its machines, its rebuilt builds
+    and collation_version's state."""
+    rebuilt = drawn_rebuilt(path)
+    return {'tags': drawn_tags(path), 'machines': drawn_machines(path),
+            'builds': ({'state': 'rebuilt', 'entries': rebuilt} if rebuilt
+                       else {'state': 'none'}),
+            'collation_version': drawn_version(path)}
 
 
 # How audit.sh tells tag_sides_text what a reader of this run can do to have a
@@ -2654,16 +2756,13 @@ CODE_NOT_COMPARED = (
 
 
 def side_glibc_version(repo, s):
-    """glibc's VERSION on side `s`, whole ("2.34", "2.34.9000"): the
-    string a PostgreSQL that runs that glibc records as a libc collation's
-    version, gnu_get_libc_version() (pg_locale_libc.c:669@REL_18_6). A tag
-    or a commit: version.h at that ref, probed for, then read as content
-    (run_git dies if it cannot). A build or a machine: the 'glibc X.Y' of
-    its name, the rpm Version, which load() holds to the machine's own
-    confstr. None when the ref has no version.h or no VERSION in it."""
-    if not _is_tag(s):
-        v = s.version or ''
-        return v[len('glibc '):] if v.startswith('glibc ') else None
+    """glibc's VERSION on the side `s`, a tag or a commit, whole ("2.34",
+    "2.34.9000"): the string a PostgreSQL that runs that glibc records as
+    a libc collation's version, gnu_get_libc_version()
+    (pg_locale_libc.c:669@REL_18_6), read from version.h at that ref,
+    probed for, then read as content (run_git dies if it cannot). None
+    when the ref has no version.h or no VERSION in it. A build's is the
+    'X.Y' of its name (version_state)."""
     spec = f'{_ref(s)}:version.h'
     if run_git(['cat-file', '-e', spec], repo, allow_fail=True).returncode:
         return None
@@ -2692,11 +2791,28 @@ def collation_version(repo, old, new):
     createdb takes the running glibc's, dbcommands.c:1300-1316@REL_18_6).
     So the line collation_version_lines prints says where a warning comes
     from, and what records the version that never warns."""
-    ov, nv = side_glibc_version(repo, old), side_glibc_version(repo, new)
+    return version_state((label(old), label(new)),
+                         tag_versions(repo, old, new))
+
+
+def tag_versions(repo, old, new):
+    """{name: side_glibc_version} of each side that is a tag or a
+    commit (run_store's table tag_version); a build's is its name's."""
+    return {_ref(s): side_glibc_version(repo, s) for s in (old, new)
+            if _is_tag(s)}
+
+
+def version_state(sides, versions):
+    """collation_version's state for the two sides' names: a tag's or
+    a commit's version is versions[name] (None when its version.h holds
+    none), a build's the 'X.Y' of its name, the rpm Version (a machine's,
+    which load() holds to the machine's own confstr; a rebuilt build's,
+    which build_sources.fetch_build holds to its SRPM)."""
+    got = [(n, build_name(n)[0] if is_build_name(n) else versions[n])
+           for n in sides]
+    (_, ov), (_, nv) = got
     if ov is None or nv is None:
-        return {'state': 'unknown',
-                'sides': [_ref(s) if _is_tag(s) else s.build
-                          for s, v in ((old, ov), (new, nv)) if v is None]}
+        return {'state': 'unknown', 'sides': [n for n, v in got if v is None]}
     if ov == nv:
         return {'state': 'same', 'version': nv}
     return {'state': 'differ', 'old': ov, 'new': nv}
@@ -2726,7 +2842,11 @@ def collation_version_lines(v):
 
 def print_collation_version(repo, old, new):
     """Print collation_version's state, and return it."""
-    v = collation_version(repo, old, new)
+    import run_store as rs
+    v = _stored(lambda p: rs.write_tag_versions(
+        p, tag_versions(repo, old, new)), drawn_version)
+    if v is None:
+        v = collation_version(repo, old, new)
     if v['state'] == 'unknown':
         warn("Whether PostgreSQL warns about a collation's version is NOT "
              f"known: no glibc version could be read for "
@@ -2859,16 +2979,25 @@ MACHINE_PROVENANCE_HEAD = (
     "nothing downloaded):")
 
 
-def machine_entry(sd):
-    """What 'Machine provenance' prints of the machine Side `sd`."""
+def machine_row(sd):
+    """What the machine Side `sd`'s file gave 'Machine provenance'
+    (run_store's table machine): `rpm -q glibc`'s word, the measurement's
+    sha256, the count of locale sources, and the count of charmaps or why
+    there are none."""
     prov = sd.prov
-    return {'build': label(sd), 'commit': sd.ref[:12], 'tag': prov['tag'],
-            'word': prov['word'],
-            'measurement_sha256': prov['measurement_sha256'],
-            'locales': prov['locales'],
-            'charmaps': ({'state': 'none', 'why': prov['charmaps_why']}
-                         if prov['charmaps'] is None else
-                         {'state': 'counted', 'count': prov['charmaps']})}
+    return (prov['word'], prov['measurement_sha256'], prov['locales'],
+            prov['charmaps'],
+            prov['charmaps_why'] if prov['charmaps'] is None else None)
+
+
+def machine_entry(name, commit, row):
+    """What 'Machine provenance' prints of the machine side whose build
+    is `name` and commit `commit`, from its row (machine_row)."""
+    word, sha, locales, charmaps, why = row
+    return {'build': name, 'commit': commit[:12], 'tag': upstream_tag(name),
+            'word': word, 'measurement_sha256': sha, 'locales': locales,
+            'charmaps': ({'state': 'none', 'why': why} if charmaps is None
+                         else {'state': 'counted', 'count': charmaps})}
 
 
 def machine_provenance_lines(entries):
@@ -2896,7 +3025,12 @@ def report_machine_provenance(machines):
     what it held (machine_entry, returned); a `!!` for the entries of its
     sources that were not read; one `!!` for what no step reads of a
     machine (MACHINE_NOT_CHECKED)."""
-    entries = [machine_entry(sd) for sd in machines]
+    import run_store as rs
+    entries = _stored(lambda p: rs.write_machines(
+        p, _by_build(machines, machine_row)), drawn_machines)
+    if entries is None:
+        entries = [machine_entry(label(sd), sd.ref, machine_row(sd))
+                   for sd in machines]
     for line in machine_provenance_lines(entries):
         print(line)
     for sd in machines:
@@ -2935,36 +3069,57 @@ BUILD_FILES = (('srpm', 'SRPM'),
                ('glibc-common', 'glibc-common'))
 
 
-def build_entry(sd):
-    """What 'Build provenance' prints of the build Side `sd`: its name,
-    the 12 hex of its commit, its tag, each file fetched (url, sha256 and
-    whether metadata lists it), each "checked:" line in order and the
-    patches applied of the SRPM's; and what its `!!` of charmaps not
-    checked says (build_sources.check_charmaps), printed under the block
-    as build_charmaps_unchecked."""
-    prov = sd.prov
-    files = (prov.get('fetched') or {}).get('files') or {}
+def _charmaps_unchecked(name, verified):
+    """What the `!!` among the lines build_sources verified of the build
+    `name` say of its charmaps not checked (build_sources.check_charmaps,
+    the one `!!` it writes): [{package, why}]. Dies on another `!!`."""
     unchecked = []
-    for line in prov.get('verified') or ():
+    for line in verified:
         if line.startswith('!!'):
-            # build_sources.check_charmaps, the one `!!` it writes.
             m = re.fullmatch(r'!! charmaps NOT checked against (\S+): '
                              r'(.+)', line, re.S)
             if not m:
-                die(f"a line of {label(sd)}'s provenance opens with !! "
+                die(f"a line of {name}'s provenance opens with !! "
                     f"and is not the charmaps one: {line!r}")
             unchecked.append({'package': m[1], 'why': m[2]})
-    return {'build': label(sd), 'commit': sd.ref[:12], 'tag': prov['tag'],
-            'charmaps_unchecked': unchecked,
-            'files': [{'package': key, 'url': files[key]['url'],
-                       'sha256': files[key]['sha256'],
-                       'listed': files[key].get('listed') is not False}
-                      for key, _ in BUILD_FILES if files.get(key)],
-            'checked': [prov['tarball']] + [
-                line for line in prov.get('verified') or ()
-                if not line.startswith('!!')],
-            'patches': {'applied': len(prov.get('applied') or ()),
-                        'of': prov.get('patches')}}
+    return unchecked
+
+
+def build_row(sd):
+    """How the build Side `sd` was rebuilt (run_store's table rebuilt):
+    the patches applied of the SRPM's, each file fetched (package, url,
+    sha256, whether metadata lists it) in BUILD_FILES' order, and each
+    line build_sources verified, in order."""
+    prov = sd.prov
+    files = (prov.get('fetched') or {}).get('files') or {}
+    verified = list(prov.get('verified') or ())
+    _charmaps_unchecked(label(sd), verified)
+    return (len(prov.get('applied') or ()), prov.get('patches'),
+            [(key, files[key]['url'], files[key]['sha256'],
+              files[key].get('listed') is not False)
+             for key, _ in BUILD_FILES if files.get(key)],
+            verified)
+
+
+def build_entry(name, commit, row):
+    """What 'Build provenance' prints of the build `name`, whose commit
+    is `commit`, from its row (build_row): its name, the 12 hex of its
+    commit, its tag, each file fetched (url, sha256 and whether metadata
+    lists it), each "checked:" line in order, the tarball's against its
+    tag first, and the patches applied of the SRPM's; and what its `!!`
+    of charmaps not checked says (build_sources.check_charmaps), printed
+    under the block as build_charmaps_unchecked."""
+    import build_sources as bs
+    applied, of, files, verified = row
+    tag = upstream_tag(name)
+    return {'build': name, 'commit': commit[:12], 'tag': tag,
+            'charmaps_unchecked': _charmaps_unchecked(name, verified),
+            'files': [{'package': key, 'url': url, 'sha256': sha,
+                       'listed': listed}
+                      for key, url, sha, listed in files],
+            'checked': [bs.TARBALL_IS_TAG % tag] + [
+                line for line in verified if not line.startswith('!!')],
+            'patches': {'applied': applied, 'of': of}}
 
 
 def build_provenance_lines(entries):
@@ -3004,7 +3159,12 @@ def report_build_provenance(builds):
     (build_entry, returned); a `!!` for each build's charmaps not checked,
     and one for what is not checked for any build."""
     import build_sources as bs
-    entries = [build_entry(sd) for sd in builds]
+    import run_store as rs
+    entries = _stored(lambda p: rs.write_rebuilt(
+        p, _by_build(builds, build_row)), drawn_rebuilt)
+    if entries is None:
+        entries = [build_entry(label(sd), sd.ref, build_row(sd))
+                   for sd in builds]
     for line in build_provenance_lines(entries):
         print(line)
     fetched = any(e['files'] for e in entries)
