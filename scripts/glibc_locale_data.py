@@ -48,8 +48,9 @@ hand run:
       are what `rpm -q glibc` printed on each, each folder that file laid
       out (whether it holds locales/, else the sources-not-included
       reason); writes to F, a line each, the side the run reads, its
-      kind and its upstream tag, and prints which each side reads; and,
-      when STEP0_RECORD_ENV names a file, its note as data (machine_note)
+      kind and its upstream tag, and prints which each side reads; under
+      audit.sh (RUN_DB_ENV) writes what it read of each side into the
+      run's database first and prints what that draws (step0_draw)
   python3 glibc_locale_data.py latest --to F <old> <new>
       for audit.sh, once: writes to F each side a line, latest-elN
       replaced by the newest build of RHEL N the mirror lists, and prints
@@ -439,12 +440,12 @@ def refuse_build_commits(repo, commits):
 
 
 # The file audit.sh names for a step whose `!!` are all written as data
-# (run_step, WARNING_STEPS; the calls of step 0 and step 11), where every
-# warn(), and step 11's report (locale_order.report_warnings), also writes
-# one line of JSON a block: its kind, its data and the block as printed
-# (scripts/report_data.py reads those of steps 0, 2 and 11; step 1's go
-# into the run's database instead, step1_warn). Unset, nothing is
-# written.
+# (run_step, WARNING_STEPS; the call of step 11), where every warn(), and
+# step 11's report (locale_order.report_warnings), also writes one line of
+# JSON a block: its kind, its data and the block as printed
+# (scripts/report_data.py reads those of steps 2 and 11; step 1's go into
+# the run's database instead, step1_warn, and step 0's are drawn from
+# what it writes there, step0_draw). Unset, nothing is written.
 WARNINGS_ENV = 'PG_GLIBC_AUDIT_WARNINGS'
 
 
@@ -1612,9 +1613,10 @@ def machine_build(words):
 def machine_sides(given, words, no_sources=(None, None)):
     """What the run reads for each side when audit.sh is given each
     machine's file: [(name, kind, tag)], kind 'build' or 'tag', tag the
-    upstream tag of that side, which step 11 reads; the lines to print,
-    `!!` blocks included; and step 0's note as data (machine_note;
-    'fallback' where both sides read their tags).
+    upstream tag of that side, which step 11 reads; and what step 0 read
+    of each side, [(the side as given, the build its file names, why that
+    build cannot be read or None)], from which its note and its `!!` are
+    drawn (step0_draw).
 
     `given` are the two sides as typed, `words` what `rpm -q glibc` printed
     on each machine, `no_sources` for each side None when its file holds
@@ -1674,22 +1676,54 @@ def machine_sides(given, words, no_sources=(None, None)):
         if asked:
             die(f"cannot read the build {b}: {why}", 2)
         unread.append((side, b, why))
+    whys = {side: why for side, _, why in unread}
+    facts = [(g, b, whys.get(side))
+             for side, g, b in zip(sides, given, builds)]
+    if not unread:
+        return [(b, 'build', t) for b, t in zip(builds, tags)], facts
+    return [(t, 'tag', t) for t in tags], facts
+
+
+# The kind of step 0's `!!` (step0_draw), one: where neither machine's
+# build is read and both sides read their tags.
+STEP0_KINDS = ('machine_falls_back_to_tags',)
+
+
+def step0_draw(facts):
+    """Step 0's note (machine_note; 'fallback' where both sides read
+    their tags), the lines it prints and its `!!` [(kind, data, block)],
+    from what it read of each machine's file, FACTS [(the side as given,
+    the build its file names, why that build cannot be read or None)] for
+    the old side and the new (machine_sides): the one function the
+    console and the report (report_data) draw them with."""
+    given = [f[0] for f in facts]
+    builds = [f[1] for f in facts]
+    unread = [(side, f[1], f[2]) for side, f in zip(('old', 'new'), facts)
+              if f[2] is not None]
     if not unread:
         note = machine_note(given, builds)
-        return ([(b, 'build', t) for b, t in zip(builds, tags)],
-                machine_note_lines(note), note)
-    out = io.StringIO()
+        return note, machine_note_lines(note), []
+    tags = ['glibc-' + b.split('-', 2)[1] for b in builds]
     said = '; and '.join(f"the {side} machine's file names {b}, which this "
                          f"run cannot read: {why}" for side, b, why in unread)
-    with contextlib.redirect_stdout(out):
-        warn(f"{said[0].upper()}{said[1:]}. So step 2 reads the tags "
-             f"{tags[0]} and {tags[1]}, which hold neither build's patches.",
-             'machine_falls_back_to_tags',
-             {'unread': [{'side': side, 'build': b, 'why': why}
-                         for side, b, why in unread],
-              'tags': list(tags)}, split_words=False)
-    return ([(t, 'tag', t) for t in tags],
-            out.getvalue().rstrip('\n').split('\n'), {'state': 'fallback'})
+    block = bang_block(f"{said[0].upper()}{said[1:]}. So step 2 reads the "
+                       f"tags {tags[0]} and {tags[1]}, which hold neither "
+                       f"build's patches.", split_words=False)
+    data = {'unread': [{'side': side, 'build': b, 'why': why}
+                       for side, b, why in unread],
+            'tags': tags}
+    kind, = STEP0_KINDS
+    return {'state': 'fallback'}, block.split('\n'), [(kind, data, block)]
+
+
+def step0_drawn(path):
+    """step0_draw of what step 0 wrote into the run's database PATH;
+    None when it wrote nothing; a StoreError when it cannot be read."""
+    import run_store as rs
+    rows = rs.step0(path)
+    if not rows:
+        return None
+    return step0_draw([tuple(r) for r in rows])
 
 
 def machine_note(given, builds):
@@ -1713,12 +1747,6 @@ def machine_note_lines(note):
         f"and {g[1]}, from each machine's own locale sources.",
         width=78, break_long_words=False,
         break_on_hyphens=False).split('\n')
-
-
-# Where audit.sh has step 0 write its note (machine_note) as data, beside
-# its `!!` (WARNINGS_ENV); 'fallback' where both machines read their tags,
-# which its `!!` says. Unset, nothing is written.
-STEP0_RECORD_ENV = 'PG_GLIBC_AUDIT_STEP0_RECORD'
 
 
 def latest_major(name):
@@ -1827,8 +1855,10 @@ def _need_tags(repo, tags):
             sys.exit(2)
 
 
-# Under audit.sh, the run's database (scripts/run_store.py), created before
-# the sides are read and exported to the steps only: compared_sides records
+# Under audit.sh, the run's database (scripts/run_store.py): given to step
+# 0 (`machines`) while it is still under TMPDIR, where step 0 writes what
+# it read of each side (run_store.write_step0), and exported to the steps
+# once it is in the output folder: compared_sides records
 # there the commit it made for each build of the run (its table build), and
 # the steps after it take the commit from there instead of making it
 # again; the folder each machine's file is laid out in is drawn from its
@@ -3530,11 +3560,11 @@ def _main(argv):
         return 0
     if argv and argv[0] == 'machines':
         # audit.sh, given each machine's file, before the sides are read:
-        # which side the run reads (machine_sides), its kind and its tag, a line
-        # each in --to; what to say about it on stdout, and its note as
-        # data where STEP0_RECORD_ENV names a file. Each machine's
-        # laid-out file says whether it holds the locale sources, and why
-        # not (sources-not-included).
+        # which side the run reads (machine_sides), its kind and its tag, a
+        # line each in --to; what it read of each side into the run's
+        # database (RUN_DB_ENV), and on stdout what that draws (step0_draw).
+        # Each machine's laid-out file says whether it holds the locale
+        # sources, and why not (sources-not-included).
         if len(argv) != 9 or argv[1] != '--to':
             die("usage: glibc_locale_data.py machines --to <file> <old> "
                 "<new> <old_build> <new_build> <old_folder> <new_folder>")
@@ -3550,15 +3580,21 @@ def _main(argv):
             except OSError:
                 why = ''
             no_sources.append(why or "the file gives no reason")
-        sides, lines, note = machine_sides(argv[3:5], argv[5:7], no_sources)
+        sides, facts = machine_sides(argv[3:5], argv[5:7], no_sources)
         with open(argv[2], 'w', encoding='utf-8') as fh:
             for name, kind, tag in sides:
                 fh.write(f"{name}\t{kind}\t{tag}\n")
-        record = os.environ.get(STEP0_RECORD_ENV)
-        if record:
-            with open(record, 'w', encoding='utf-8') as fh:
-                fh.write(json.dumps(dict(note, step=0), sort_keys=True)
-                         + '\n')
+        path = os.environ.get(RUN_DB_ENV)
+        if path:
+            import run_store as rs
+            try:
+                rs.write_step0(path, facts)
+                drawn = step0_drawn(path)
+            except rs.StoreError as e:
+                die(f"cannot record what step 0 read: {e}", 2)
+        else:
+            drawn = step0_draw(facts)
+        _, lines, _ = drawn
         for ln in lines:
             print(ln, flush=True)
         return 0
