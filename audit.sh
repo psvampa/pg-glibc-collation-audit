@@ -326,8 +326,9 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   trap 'stop_latest INT' INT
   trap 'stop_latest QUIT' QUIT
   # What it resolved of each N goes into the run's database (RUN_TMP,
-  # above; glibc_locale_data.RUN_DB_ENV), and the line it prints is drawn
-  # from there, as the run's data file draws it.
+  # above; glibc_locale_data.RUN_DB_ENV), and the line it prints takes
+  # the folder and the date from there, through the function the run's
+  # data file draws it with (latest_draw).
   LATEST_ASKED=1
   PG_GLIBC_AUDIT_RUN_DB="$RUN_TMP/run.sqlite" \
     python3 "$SCRIPTS/glibc_locale_data.py" latest \

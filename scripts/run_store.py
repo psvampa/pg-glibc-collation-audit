@@ -66,8 +66,9 @@ be read (NULL when it can); its note and its `!!` are drawn from them
 glibc_locale_data's `latest` before the run's row: the folder of the
 mirror whose metadata it read and that metadata's date as the metadata
 gives it (NULL when it gives none); the name typed and the build it
-resolved to are the run's (old_asked/new_asked, old/new), and its line is
-drawn from them (glibc_locale_data.latest_draw), never written.
+resolved to are the run's (old_asked/new_asked, old/new). Its line is
+drawn from these rows and the two sides as typed and as resolved
+(glibc_locale_data.latest_draw), never written.
 
 `warning`, a row for each `!!` step 1 prints (compared_sides), written as
 it prints it: its step, its position among that step's, its kind and, as
@@ -97,7 +98,8 @@ writer of `step0` refuses anything but two sides, an empty value and a
 second write; its reader (step0) refuses other columns and one side
 without the other. The writer of `latest` refuses no N, an N that is not
 a whole number, an empty folder or date, and an N written twice; its
-reader (latest) refuses other columns and the same.
+reader (latest) refuses other columns, an N that is not a whole number
+and an empty folder or date, and gives {} when no N was written.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
@@ -681,7 +683,8 @@ def _latest_row(where, major, row):
 
 def write_latest(path, rows):
     """What latest-elN resolved of each N, {N: (the folder of the mirror
-    it read, the date its metadata gives or None)}, at least one N; once."""
+    it read, the date its metadata gives or None)}, at least one N; an N
+    already written is refused by the table's key."""
     if not rows:
         raise StoreError('latest-elN resolved nothing to write')
     got = [(n,) + tuple(_latest_row('', n, r)) for n, r in rows.items()]

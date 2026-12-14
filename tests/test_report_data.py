@@ -6666,7 +6666,6 @@ class WhatWasComparedHangsTogether(unittest.TestCase):
     def test_latest(self):
         """Each latest-elN typed, once, resolved to its side's build; the
         date as latest_entry writes it from the metadata's timestamp."""
-        import build_sources as bs
         import glibc_locale_data as g
         when = g.latest_entry('latest-el9', R9, ROCKY + 'pub/rocky/9',
                               '1762000000')['when']

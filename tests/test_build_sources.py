@@ -3465,8 +3465,8 @@ class ResolvesTheLatestBuild(unittest.TestCase):
     """glibc_locale_data's `resolve` and `latest` subcommands on a mirror
     the test makes (FakeMirror, in place of build_sources._get), and the
     refusal of latest-elN by every step run on its own; `latest` as
-    audit.sh runs it, on a run's database run_store made, whose rows each
-    test reads back, and once by hand, without one. In one process: no
+    audit.sh runs it, on a run's database run_store made, whose rows the
+    tests read back, and once by hand, without one. In one process: no
     git and no network is reached, and a mutant that reaches either fails
     on the stand-in that raises."""
 
