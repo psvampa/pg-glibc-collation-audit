@@ -3073,7 +3073,8 @@ class ABuildIsASide(unittest.TestCase):
         d = tempfile.mkdtemp(prefix='run_db_', dir=self.dir)
         path = os.path.join(d, 'run.sqlite')
         if builds is not None:
-            run_store.create(path, TAG, B275, os.fsencode(d))
+            run_store.create(path)
+            run_store.write_run(path, TAG, B275, os.fsencode(d))
             run_store.write_builds(path, builds)
         return mock.patch.dict(os.environ, {self.g.RUN_DB_ENV: path})
 
@@ -4417,7 +4418,8 @@ W8, W9 = B40 + '.x86_64', B275 + '.x86_64'
 
 class MachineSides(unittest.TestCase):
     """glibc_locale_data.machine_sides in this process, each rule on its own:
-    what the run reads when audit.sh is given each machine's file.
+    what the run reads when audit.sh is given each machine's file, and
+    what step 0 draws of it (step0_draw).
     build_sources.fetch_build is replaced by one that records its calls and
     fails, so that a side read by downloading its build shows."""
 
@@ -4428,8 +4430,9 @@ class MachineSides(unittest.TestCase):
             calls.append(name)
             raise bs.Refused('this test downloads nothing')
         with mock.patch.object(bs, 'fetch_build', fake):
-            *got, self.note = g.machine_sides(given, words, no_sources)
-        return tuple(got), calls
+            sides, facts = g.machine_sides(given, words, no_sources)
+        self.note, lines, _ = g.step0_draw(facts)
+        return (sides, lines), calls
 
     def test_the_note_is_the_one_printed(self):
         """Step 0's note as data (machine_note), the one its lines are

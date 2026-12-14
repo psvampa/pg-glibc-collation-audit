@@ -10,9 +10,10 @@ says of the tags, the machines, the builds rebuilt from their packages
 and the glibc versions, and what is printed above it (step 0's note, or
 the line of each latest-elN), is data: what the sides wrote of it into
 run.<pair>.sqlite (glibc_locale_data.compared_record) and, when the
-machines' files are given, step0.<pair>.json, or, when a side was typed
-as latest-elN, latest.<pair>.json, read into compared and tied to other
-facts of the run (_compared, _latest). What step 2 prints of its
+machines' files are given, what step 0 wrote there (glibc_locale_data.
+step0_draw), or, when a side was typed as latest-elN,
+latest.<pair>.json, read into compared and tied to other facts of the
+run (_compared, _latest). What step 2 prints of its
 rules is data:
 step2_rules.<pair>.json, read into step2.rules and tied to the other
 facts of the run (_rules); and so is what it prints of its character
@@ -20,12 +21,11 @@ set check: step2_character_sets.<pair>.json, read into
 step2.character_sets (_character_sets), and of the collating elements
 built out of transliterations: step2_transliteration.<pair>.json, read
 into step2.transliteration (_transliteration).
-The `!!` notices of steps 0, 2 and 11
-are data: a file beside each step's log holds them (step 0's copied
-there by audit.sh, step 11's step11.<pair>.warnings.jsonl); step 1's
-are rows of the run's database, drawn as it printed them
-(step1_warnings); and KINDS gives each kind its list and its short
-title. Step 11's counts are
+The `!!` notices of steps 2 and 11
+are data: a file beside each step's log holds them (step 11's
+step11.<pair>.warnings.jsonl); step 0's and step 1's are drawn from the
+run's database as they printed them (step0_warnings, step1_warnings);
+and KINDS gives each kind its list and its short title. Step 11's counts are
 data too, and so is each group of locales it found changed, with what
 moved in it and its sort table, each check beside the order, and what
 it prints of the SQL files it wrote, each file's number of tests and
@@ -2817,16 +2817,40 @@ def step_warnings(path):
 
 
 def warnings_section(a):
-    """Steps 0, 2 and 11 from their files (step 0 and step 11 run only
-    when the machines' files are given: run_args), step 1 from the run's
-    database (step1_warnings)."""
+    """Steps 2 and 11 from their files (step 0 and step 11 run only
+    when the machines' files are given: run_args), steps 0 and 1 from the
+    run's database (step0_warnings, step1_warnings)."""
     f = lambda n: _file(a.out_dir, f'step{n}.{a.pair}.warnings.jsonl')
-    step0 = (step_warnings(f(0)) if a.old_node else
+    step0 = (step0_warnings(a) if a.old_node else
              {'state': 'not run', 'why': 'no --old-node and --new-node'})
     step11 = (step_warnings(f(11)) if a.step11 else
               {'state': 'not run', 'why': "no machines' files"})
     return {'step0': step0, 'step1': step1_warnings(a),
             'step2': step_warnings(f(2)), 'step11': step11}
+
+
+def _step0(a):
+    """What step 0 wrote into the run's database, as it printed it
+    (glibc_locale_data.step0_drawn): (note, lines, `!!`), or None."""
+    import glibc_locale_data as g
+    return g.step0_drawn(_file(a.out_dir, f'run.{a.pair}.sqlite'))
+
+
+def _step0_none(a):
+    return {'state': 'not reported',
+            'why': f'step 0 wrote nothing in run.{a.pair}.sqlite'}
+
+
+def step0_warnings(a):
+    """Step 0's `!!` drawn from what it wrote into the run's database,
+    as it printed them; 'not reported' when it wrote nothing."""
+    drawn = _step0(a)
+    if drawn is None:
+        return _step0_none(a)
+    return {'state': 'reported',
+            'items': [warning_item(f'run.{a.pair}.sqlite: `!!` {i} of step 0',
+                                   k, d, t)
+                      for i, (k, d, t) in enumerate(drawn[2])]}
 
 
 def step1_warnings(a):
@@ -2848,18 +2872,8 @@ def step1_warnings(a):
 # ---------------------------------------------------------------- compared
 
 # What 'What was compared' says (glibc_locale_data.compared_record), and
-# step 0's note (STEP0_RECORD_ENV).
+# step 0's note (glibc_locale_data.step0_draw).
 NOTE_STATES = ('printed', 'not printed', 'fallback')
-
-
-def _one_json(path, step):
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != step:
-        raise ReportError(f'{path} is not what step {step} writes')
-    return {k: v for k, v in data.items() if k != 'step'}
 
 
 def _sorted(v):
@@ -2877,7 +2891,7 @@ def compared_section(a):
     of it into the run's database (glibc_locale_data.compared_record;
     'not reported' when they wrote none of it), with step 0's note (or
     'not run' without the machines' files, 'not reported' without its
-    file); each machine's measurement sha256 held to the file
+    rows); each machine's measurement sha256 held to the file
     this run laid out for the side its build names: the old side's where
     both sides are one build, whose file the sides read for both."""
     import hashlib
@@ -2890,9 +2904,9 @@ def compared_section(a):
                        f'{os.path.basename(path)}'}
     out = dict(_sorted(g.compared_record(path)), state='reported')
     if a.old_node:
-        p0 = _file(a.out_dir, f'step0.{a.pair}.json')
-        out['note'] = (_one_json(p0, 0) if os.path.isfile(p0)
-                       else not_reported(p0))
+        drawn = _step0(a)
+        out['note'] = (_step0_none(a) if drawn is None
+                       else _sorted(drawn[0]))
     else:
         out['note'] = {'state': 'not run',
                        'why': 'no --old-node and --new-node'}

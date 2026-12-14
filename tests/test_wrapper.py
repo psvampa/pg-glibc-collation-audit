@@ -410,8 +410,9 @@ def earlier_run_with_machines(out_dir, old, new):
     writes its own."""
     import run_store
     db = os.path.join(out_dir, f'run.{pair_slug(old, new)}.sqlite')
-    run_store.create(db, old, new, os.fsencode(out_dir),
-                     (b'/earlier/old.tar.gz', b'/earlier/new.tar.gz'))
+    run_store.create(db)
+    run_store.write_run(db, old, new, os.fsencode(out_dir),
+                        (b'/earlier/old.tar.gz', b'/earlier/new.tar.gz'))
     run_store.write_order(db, 'forward', 'none', 'tag', 'tag')
 
 
@@ -2978,9 +2979,10 @@ class WrapperKilledAlone(unittest.TestCase):
                     self.assertEndsBy(p, sig, out, tmp)
                     continue
                 # SIGQUIT ends macOS's bash 3.2 by the signal without its
-                # EXIT trap: no sentence and its TMPDIR file left, as
-                # today. bash 5 (CI, Linux) exits 131 and runs the trap,
-                # which then says the sentence and removes that file.
+                # EXIT trap: no sentence, and its TMPDIR files left (the
+                # sides resolved, latest's record and the run's database
+                # not yet moved). bash 5 (CI, Linux) exits 131 and runs
+                # the trap, which then says the sentence and removes them.
                 got = self.assertEndsBy(p, sig, out, tmp, sentence=False,
                                         codes=(-sig, 128 + sig))
                 said = flat(got).count(LEFT_NOTHING.format(out))
@@ -2992,7 +2994,8 @@ class WrapperKilledAlone(unittest.TestCase):
 
     def test_once_the_run_writes_a_kill_ends_it_at_once(self):
         """Past the stretch where it waits, audit.sh does not wait for the
-        step under way (here step 11): it ends when the signal comes."""
+        step under way (here step 11): it ends when the signal comes, and
+        leaves nothing of its own in TMPDIR."""
         p, work, out, tmp = self.start(
             (OLD, MID, '--old-node', self.old, '--new-node', self.new),
             hold=r'locale_order\.py --compare ')
@@ -3004,6 +3007,7 @@ class WrapperKilledAlone(unittest.TestCase):
             self.fail('audit.sh waited for the step under way')
         self.assertEqual(p.returncode, -signal.SIGTERM, got)
         self.assertNotIn('This run left nothing', flat(got))
+        self.assertEqual(os.listdir(tmp), [], got)
 
 
 @needs_clone

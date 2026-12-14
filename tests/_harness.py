@@ -4611,13 +4611,13 @@ def report_page_held(path, r):
 
 def check_warnings(r, out_dir, path):
     """The `!!` of steps 0, 1 and 2 in the report `r` read from `path`:
-    each step that ran is reported; for steps 0 and 2, every block each
-    step's log in `out_dir` holds, as audit.sh's warnings block reads it,
-    is a warning of the data file, one by one and in order, with the same
-    text, and each one's data is held to its text (data_in_text). Step
-    1's data and text are drawn from the run's database by the function
-    that printed them (glibc_locale_data.step1_items), so only its state
-    is checked here."""
+    each step that ran is reported; for step 2, every block its log in
+    `out_dir` holds, as audit.sh's warnings block reads it, is a warning
+    of the data file, one by one and in order, with the same text, and
+    each one's data is held to its text (data_in_text). The data and text
+    of steps 0 and 1 are drawn from the run's database by the function
+    that printed them (glibc_locale_data.step0_draw, step1_items), so only
+    their state is checked here."""
     slug = os.path.basename(path)[len('report.'):-len('.json')]
     for step in ('step0', 'step1', 'step2'):
         w = r['warnings'][step]
@@ -4626,10 +4626,10 @@ def check_warnings(r, out_dir, path):
         if w['state'] != 'reported':
             raise AssertionError(f'{path}: warnings of {step} {w!r}, but '
                                  'audit.sh reached its summary')
-        if step == 'step1':
-            # Drawn, data and text, from the rows step 1 wrote into the
-            # run's database (glibc_locale_data.step1_items), as it
-            # printed them.
+        if step in ('step0', 'step1'):
+            # Drawn, data and text, from what steps 0 and 1 wrote into
+            # the run's database (glibc_locale_data.step0_draw,
+            # step1_items), as they printed them.
             continue
         log = os.path.join(out_dir, f'{step}.{slug}.log')
         blocks = bang_blocks(log)
@@ -4680,16 +4680,16 @@ def summary_warning_blocks(out):
 
 def check_summary_warnings(r, out, path):
     """The summary's warnings block of the run `out` is, in order, the
-    warnings of step 0 of the report `r` read from `path`, the `!!` blocks
-    of step 1's log beside it, and the warnings of step 2 of the report,
-    each text once (audit.sh repeats a block two steps printed once)."""
+    `!!` blocks of the logs of steps 0 and 1 beside the report `r` read
+    from `path`, and the warnings of step 2 of the report, each text once
+    (audit.sh repeats a block two steps printed once)."""
     texts = []
     for step in ('step0', 'step1', 'step2'):
         w = r['warnings'][step]
-        if step == 'step1':
+        if step in ('step0', 'step1'):
             slug = os.path.basename(path)[len('report.'):-len('.json')]
             texts += bang_blocks(os.path.join(os.path.dirname(path),
-                                              f'step1.{slug}.log'))
+                                              f'{step}.{slug}.log'))
         elif w['state'] == 'reported':
             texts += [i['text'] for i in w['items']]
     want = list(dict.fromkeys(texts))
@@ -5370,7 +5370,7 @@ def data_in_text(kind, data, text):
 
 def written_warnings(call):
     """call() under glibc_locale_data.WARNINGS_ENV, as audit.sh runs
-    steps 0, 2 and 11 (a printer of step 1, called here with no run's
+    steps 2 and 11 (a printer of step 1, called here with no run's
     database, prints through warn() and writes there too): (what it
     printed, each `!!` it wrote as data). Each one written
     is a block it printed, read by report_data.step_warnings, and its data
@@ -7408,7 +7408,8 @@ def reports_alike(a, a_dir, b, b_dir):
 
 
 # The functions of glibc_locale_data.py whose `!!` each step prints:
-# audit.sh's step 0 runs its `machines` (machine_sides); step 1, its
+# audit.sh's step 0 runs its `machines`, whose `!!` step0_draw gives, of
+# the kinds glibc_locale_data.STEP0_KINDS names; step 1, its
 # `sides`, gives each of its own through step1_warn, of the kinds
 # glibc_locale_data.STEP1_KINDS names (the order check's among them,
 # pair_given); step 2, filter_lc_collate_changes.py, runs the order check
@@ -7416,7 +7417,7 @@ def reports_alike(a, a_dir, b, b_dir):
 # filter_lc_collate_changes.py and of node_charmaps.py, which step 2 runs,
 # is step 2's.
 EARLY_FUNCTIONS = {
-    'machine_sides': ('step0',),
+    'step0_draw': ('step0',),
     'step1_warn': ('step1',),
     'pair_check': ('step2',),
 }
@@ -7434,9 +7435,10 @@ def early_kinds(step):
     if not _EARLY_KINDS:
         import ast
         import glibc_locale_data as g
-        # The two that take the kind from their caller name their kinds
-        # in a table each.
-        tables = {'step1_warn': g.STEP1_KINDS, 'pair_check': g.ORDER_SPLIT}
+        # The two that take the kind from their caller, and step0_draw,
+        # name their kinds in a table each.
+        tables = {'step0_draw': g.STEP0_KINDS, 'step1_warn': g.STEP1_KINDS,
+                  'pair_check': g.ORDER_SPLIT}
         found = {'step0': set(), 'step1': set(), 'step2': set()}
         for fn, kinds in tables.items():
             for st in EARLY_FUNCTIONS[fn]:
@@ -7530,8 +7532,9 @@ def bang_blocks(log):
 
 
 def _without_bangs(lines):
-    """LINES without the `!!` blocks (text_bang_blocks' rule): those are
-    held to the run's warnings by check_warnings."""
+    """LINES without the `!!` blocks (text_bang_blocks' rule): those
+    printed above 'What was compared' are step 0's, which copies_held
+    holds."""
     out, inside = [], False
     for line in lines:
         if line.startswith('!!'):
@@ -7546,11 +7549,12 @@ def _without_bangs(lines):
 
 def compared_held(out, r, path):
     """What the run printed before 'What was compared' and at its top,
-    without its `!!` (check_warnings holds those), against the report's
+    without its `!!` (copies_held holds those), against the report's
     compared and run.machines, line by line: step 0's note, latest-elN's
-    lines, the machines' files as given. What the block says of the tags,
-    the machines, the rebuilt builds and the glibc versions is drawn from
-    the run's database, as the report's compared is (glibc_locale_data.
+    lines, the machines' files as given; nothing else is printed above
+    the block. What the block says of the tags, the
+    machines, the rebuilt builds and the glibc versions is drawn from the
+    run's database, as the report's compared is (glibc_locale_data.
     compared_record), and the run's expected console holds it
     (console_held)."""
     import glibc_locale_data as g
@@ -7819,9 +7823,9 @@ def measured_held(out, r, out_dir, path):
 
 def copies_held(out, r, out_dir, path):
     """What audit.sh copies into its output from a file a step wrote: step
-    11's section is its log, a blank line and the rules beside; the `!!`
-    printed above 'What was compared' are step 0's, as its data holds
-    them, in order."""
+    11's section is its log, a blank line and the rules beside; and no
+    `!!` is printed above 'What was compared' but step 0's, as the report
+    draws them, in order."""
     lines = out.split('\n')
     at = [i for i, x in enumerate(lines)
           if x.startswith('== STEP 11  MEASURED ORDER')]
@@ -7847,10 +7851,9 @@ def copies_held(out, r, out_dir, path):
 
 
 _ONE = {'tags': 'tag', 'builds': 'build', 'sides': 'side'}
-# A phrase that is the whole block, after its `!! `; one that ends it; and
-# the list of the block's entry lines (each at five blanks, continued at
-# seven), in order.
-WHOLE_BLOCK, ENDS_BLOCK, ENTRIES = 'whole', 'ends', 'entries'
+# A phrase that ends the block; and the list of the block's entry lines
+# (each at five blanks, continued at seven), in order.
+ENDS_BLOCK, ENTRIES = 'ends', 'entries'
 # The openings of the block's entry lines, in order, where each entry goes
 # on over lines of its own (code points).
 ENTRY_HEADS = 'entry heads'
@@ -7867,24 +7870,17 @@ def _block_entries(text):
 
 
 def early_phrases(kind, d, r):
-    """[(how, phrase, whether the block holds it)] for a `!!` of step 0
-    or 2: what its data, or the run's own facts (its route and word,
-    whether step 11 ran, the machines' charmaps), decide in its words;
-    how says where the block holds it: None anywhere, else WHOLE_BLOCK,
-    ENDS_BLOCK, ENTRIES or ENTRY_HEADS (their comment). A kind whose data
-    holds only names and reasons, which data_in_text holds, has none."""
+    """[(how, phrase, whether the block holds it)] for a `!!` of step 2:
+    what its data, or the run's own facts (its route and word, whether
+    step 11 ran, the machines' charmaps), decide in its words; how says
+    where the block holds it: None anywhere, else ENDS_BLOCK, ENTRIES or
+    ENTRY_HEADS (their comment). A kind whose data holds only names and
+    reasons, which data_in_text holds, has none."""
     run = r['run']
     step11 = r['step11']['state'] != 'not run'
     machines = run['machines']['state'] == 'given'
     out = []
-    if kind == 'machine_falls_back_to_tags':
-        said = '; and '.join(
-            f"the {u['side']} machine's file names {u['build']}, which this "
-            f"run cannot read: {u['why']}" for u in d['unread'])
-        out.append((WHOLE_BLOCK, f"{said[0].upper()}{said[1:]}. So step 2 "
-                    f"reads the tags {d['tags'][0]} and {d['tags'][1]}, which "
-                    f"hold neither build's patches.", True))
-    elif kind == 'same_tree_machines':
+    if kind == 'same_tree_machines':
         # Whether both files hold charmaps, from what 'What was compared'
         # says of each machine, not the flag the sentence was chosen by.
         ms = r['compared']['machines']
@@ -8014,12 +8010,13 @@ def early_facts(kind, r):
 
 
 def early_held(r, path):
-    """Each `!!` of steps 0 and 2 against what its data and the run's
-    own facts decide in its words (early_phrases), and the values of the
-    data of each `!!` of steps 0, 1 and 2 that early_facts takes from the
-    run's own facts. Step 1's words are drawn from its data by the
-    function that printed them (glibc_locale_data.step1_items)."""
-    for step in ('step0', 'step1', 'step2'):
+    """Each `!!` of step 2 against what its data and the run's own
+    facts decide in its words (early_phrases), and the values of the data
+    of each `!!` of steps 1 and 2 that early_facts takes from the run's own
+    facts. Step 0's `!!` holds none of those, and its words, like step
+    1's, are drawn from its data by the function that printed them
+    (glibc_locale_data.step0_draw, step1_items)."""
+    for step in ('step1', 'step2'):
         w = r['warnings'][step]
         if w['state'] != 'reported':
             continue
@@ -8028,7 +8025,7 @@ def early_held(r, path):
             for what, want in early_facts(kind, r).items():
                 _held(path, f'{kind}\'s {what}', i['data'][what], want)
             for how, phrase, held in (early_phrases(kind, i['data'], r)
-                                      if step != 'step1' else ()):
+                                      if step == 'step2' else ()):
                 if how == ENTRIES:
                     _held(path, f'{step} {kind}\'s entries',
                           _block_entries(text),
@@ -8041,9 +8038,7 @@ def early_held(r, path):
                           [x[:len(h)] for x, h in zip(got, phrase)]
                           + got[len(phrase):], phrase)
                     continue
-                if how == WHOLE_BLOCK:
-                    found = _blankless(text) == _blankless('!! ' + phrase)
-                elif how == ENDS_BLOCK:
+                if how == ENDS_BLOCK:
                     found = _blankless(text).endswith(_blankless(phrase))
                 elif phrase[:1].isdigit():
                     # A count: no digit or comma right before it, so 12
@@ -8062,19 +8057,11 @@ def early_held(r, path):
 
 def compared_values_held(out, r, path):
     """What the lines above 'What was compared' print against the
-    report's compared, each value beside the words that carry it: step 0's
-    note and latest-elN's lines."""
+    report's compared, each value beside the words that carry it:
+    latest-elN's lines. Step 0's note is drawn from the run's database as
+    the report's is (glibc_locale_data.step0_draw)."""
     c = r['compared']
     above = _collapsed(before_compared(out))
-    note = c['note']
-    if note['state'] == 'printed':
-        b, g = note['builds'], note['given']
-        said = (f"Each machine's file names the build it runs: step 2 reads "
-                f"{b[0]} and {b[1]}, in place of {g[0]} and {g[1]}, from "
-                f"each machine's own locale sources.")
-        if said not in above:
-            raise AssertionError(f'{path}: step 0\'s note {said!r} is not '
-                                 f'printed above \'What was compared\'')
     if c['latest']['state'] == 'reported':
         for e in c['latest']['resolved']:
             when = (f"by its metadata of {e['when']['utc']}"
@@ -8092,11 +8079,12 @@ def printed_held(out, r, out_dir, path):
     into its output, of the `!!` of steps 0 and 2 and above 'What was
     compared', against the report R read from PATH or, where audit.sh
     copies a file a step wrote, that file, in this file's own words (a
-    `!!` through the report's copy of it, which check_warnings and
-    check_summary_warnings hold to the printed text; step 1's are drawn
-    from the run's database by the function that printed them,
-    glibc_locale_data.step1_items, and only their facts are held here,
-    early_facts); called by
+    `!!` of step 2 through the report's copy of it, which check_warnings
+    and check_summary_warnings hold to the printed text; those of steps 0
+    and 1 are drawn from the run's database by the function that printed
+    them, glibc_locale_data.step0_draw and step1_items: step 0's are held
+    above 'What was compared' as the report draws them, copies_held, and
+    of step 1's only their facts, early_facts); called by
     check_report on every run that printed its summary, and by the tests
     that plant one wrong value at a time."""
     listed_held(out, r, out_dir, path)
@@ -8225,12 +8213,7 @@ def printed_plants(out, r, out_dir):
                        words))
 
     def item(name, kind, old, new, words):
-        rr = with_item_text(r, kind, old, new)
-        o = out
-        if kind in early_kinds('step0'):
-            # Printed above 'What was compared' too (copies_held).
-            o = _edit_region(out, 0, _compared_at(out)[1], old, new, False)
-        plants.append((name, o, rr, words))
+        plants.append((name, out, with_item_text(r, kind, old, new), words))
 
     run, li, rem = r['run'], r['step2']['listed'], r['step2']['removed']
     old, new, word = r['pair']['old'], r['pair']['new'], run['word']
@@ -8343,9 +8326,11 @@ def printed_plants(out, r, out_dir):
         plants.append(('step 0 above', '\n'.join(
             lines[:at - 2] + ['!! Not printed by step 0.'] + lines[at - 2:]),
             r, "above 'What was compared'"))
-    # The `!!` of steps 0 to 2, in the report's copy of each.
+    # The `!!` of steps 1 and 2, in the report's copy of each (step 0's is
+    # drawn from the run's database as it printed it, and above 'What was
+    # compared' it is planted above).
     kinds = {}
-    for step in ('step0', 'step1', 'step2'):
+    for step in ('step1', 'step2'):
         if r['warnings'][step]['state'] == 'reported':
             for i in r['warnings'][step]['items']:
                 kinds.setdefault(i['kind'], i)
@@ -8361,9 +8346,6 @@ def printed_plants(out, r, out_dir):
                 plants.append((f'tags data {what}', out,
                                _with_item_data(r, kind, what, value),
                                f"{kind}'s {what}"))
-        elif kind == 'machine_falls_back_to_tags':
-            item('fallback side', kind, f"{d['unread'][0]['side']} machine's",
-                 f"{d['unread'][0]['side']}x machine's", kind)
         elif kind in ('same_tree_machines', 'same_commit', 'same_tree'):
             for a, b in (('hold the same locale sources and charmaps',
                           'hold the same locale sources and charmapz'),
@@ -8446,11 +8428,6 @@ def printed_plants(out, r, out_dir):
     # Above 'What was compared'.
     c = r['compared']
     _, at = _compared_at(out)
-    note = c['note']
-    if note['state'] == 'printed':
-        plants.append(('note', _edit_region(
-            out, 0, at, f"reads {note['builds'][0]} and",
-            f"reads {note['builds'][0]}x and", False), r, "step 0's note"))
     if c['latest']['state'] == 'reported':
         e = c['latest']['resolved'][0]
         plants.append(('latest', _edit_region(

@@ -549,7 +549,8 @@ class OrderWordsReadTheRunsDatabase(unittest.TestCase):
         self.d = tempfile.mkdtemp(prefix='pg-glibc-order-words-')
         self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
         self.db = os.path.join(self.d, 'run.a..b.sqlite')
-        rs.create(self.db, 'a', 'b', os.fsencode(self.d))
+        rs.create(self.db)
+        rs.write_run(self.db, 'a', 'b', os.fsencode(self.d))
 
     def test_the_five_words(self):
         for words, word in ((('forward', 'none', 'tag', 'tag'), 'tags'),
@@ -558,7 +559,8 @@ class OrderWordsReadTheRunsDatabase(unittest.TestCase):
                              'builds')):
             with self.subTest(words):
                 os.remove(self.db)
-                self.rs.create(self.db, 'a', 'b', os.fsencode(self.d))
+                self.rs.create(self.db)
+                self.rs.write_run(self.db, 'a', 'b', os.fsencode(self.d))
                 self.rs.write_order(self.db, *words)
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
@@ -1374,7 +1376,8 @@ class TagModeCorpusFloor(unittest.TestCase):
         os.mkdir(here)
         os.symlink(repo, os.path.join(here, 'glibc'))
         db = os.path.join(self.tmp, 'run.t1..t2.sqlite')
-        rs.create(db, 't1', 't2', os.fsencode(self.tmp))
+        rs.create(db)
+        rs.write_run(db, 't1', 't2', os.fsencode(self.tmp))
         with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
                 contextlib.redirect_stderr(io.StringIO()), \
                 contextlib.redirect_stdout(io.StringIO()), \
@@ -3042,7 +3045,8 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         db = os.path.join(self.tmp, 'run.sqlite')
         if os.path.exists(db):
             os.remove(db)
-        rs.create(db, old, new, os.fsencode(self.tmp))
+        rs.create(db)
+        rs.write_run(db, old, new, os.fsencode(self.tmp))
         with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
                 contextlib.redirect_stdout(io.StringIO()):
             status, nothing = g.pair_check(self.repo, old, new)

@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""The run's facts, run.<pair>.sqlite in the output folder: what audit.sh
-alone knows of the run, written by audit.sh when it creates the run, and
-the commit made for each build, what 'What was compared' says, each
-side's class, step 1's `!!` and the order check's words, written by the
-sides (glibc_locale_data.compared_sides); read by the sides, audit.sh
-(the order check's words), the steps after them and report_data.py,
-which draws everything else from them. This file holds the schema and the
-only code that writes or reads it.
+"""The run's facts, run.<pair>.sqlite in the output folder: made by
+audit.sh before step 0, its tables and no run, in a folder of its own
+under TMPDIR (create), and moved into the output folder under the pair's
+name once the pair is named, with what audit.sh alone knows of the run
+written first (place); then the commit made for each build, what 'What
+was compared' says, each side's class, step 1's `!!` and the order
+check's words, written by the sides (glibc_locale_data.compared_sides);
+read by the sides, audit.sh (the order check's words), the steps after
+them and report_data.py, which draws everything else from them. This
+file holds the schema and the only code that writes or reads it.
 
-Nine tables. `run`, one row:
+Ten tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -51,6 +53,12 @@ version and the tarball's line are drawn from the two tables above
   tag_version        the glibc version of each side that is a tag or a
                      commit, NULL where its version.h holds none
 
+`step0`, a row for each side when the machines' files are given, written
+by step 0 (glibc_locale_data's `machines`) before the run's row: the side
+as given, the build its machine's file names, and why that build cannot
+be read (NULL when it can); its note and its `!!` are drawn from them
+(glibc_locale_data.step0_draw), never written.
+
 `warning`, a row for each `!!` step 1 prints (compared_sides), written as
 it prints it: its step, its position among that step's, its kind and, as
 a JSON object, what of its data no other table holds; the rest of its
@@ -76,9 +84,10 @@ set. The writer of `warning` refuses a step it does not hold, an empty
 kind and data that is not a JSON object; its reader (warnings) refuses
 other columns, a position missing and data that is not an object.
 
-usage: run_store.py create --db=PATH --old=OLD --new=NEW --out-dir=DIR
-                           [--old-node=FILE --new-node=FILE]
-                           [--old-asked=SIDE --new-asked=SIDE]
+usage: run_store.py create --db=PATH
+       run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
+                          --out-dir=DIR [--old-node=FILE --new-node=FILE]
+                          [--old-asked=SIDE --new-asked=SIDE]
 """
 import argparse
 import collections
@@ -229,7 +238,8 @@ CREATE TABLE tag_version (
 )""")
 
 WARNING_COLUMNS = ('step', 'pos', 'kind', 'data')
-# The steps whose `!!` the database holds.
+# The steps whose `!!` are rows of `warning`; step 0's are drawn from
+# `step0` (glibc_locale_data.step0_draw).
 WARNING_STEPS = (1,)
 
 WARNING_SCHEMA = f"""
@@ -241,6 +251,18 @@ CREATE TABLE warning (
   data TEXT NOT NULL CHECK (typeof(data) = 'text' AND data GLOB '{{*}}'),
   PRIMARY KEY (step, pos)
 )"""
+
+STEP0_COLUMNS = ('side', 'given', 'build', 'unread')
+
+STEP0_SCHEMA = f"""
+CREATE TABLE step0 (
+  side TEXT PRIMARY KEY NOT NULL CHECK (side IN ('old', 'new')),
+  given TEXT NOT NULL CHECK ({_name('given')}),
+  build TEXT NOT NULL CHECK ({_name('build')}),
+  unread TEXT CHECK (unread IS NULL OR ({_name('unread')}))
+)"""
+
+Step0 = collections.namedtuple('Step0', ['given', 'build', 'unread'])
 
 Machine = collections.namedtuple('Machine', [
     'word', 'measurement_sha256', 'locales', 'charmaps', 'charmaps_why'])
@@ -294,11 +316,31 @@ def _one_of(what, value, allowed):
     return value
 
 
-def create(path, old, new, out_dir, machines=None, asked=None):
-    """A new database at PATH with the run's first facts: the sides, the
-    output folder, each machine's file (a pair of bytes, or None) and each
-    side as typed when one was latest-elN (a pair, or None). PATH must not
-    exist, nor its journal: audit.sh removes those an earlier run left."""
+def create(path):
+    """A new database at PATH holding every table and no run yet
+    (write_run). PATH must not exist, nor its journal."""
+    for p in (path, path + '-journal'):
+        if os.path.lexists(p):
+            raise StoreError(f'{p} is there already: an earlier run\'s')
+    with contextlib.closing(_connect(path, 'rwc')) as c:
+        try:
+            c.execute('BEGIN')
+            c.execute(SCHEMA)
+            c.execute(BUILD_SCHEMA)
+            for table in COMPARED_SCHEMA:
+                c.execute(table)
+            c.execute(WARNING_SCHEMA)
+            c.execute(STEP0_SCHEMA)
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot make the tables: {e}')
+
+
+def write_run(path, old, new, out_dir, machines=None, asked=None):
+    """The run's first facts, once, into the database PATH holds
+    (create): the sides, the output folder, each machine's file (a pair of
+    bytes, or None) and each side as typed when one was latest-elN (a
+    pair, or None)."""
     old = _text('old', old)
     new = _text('new', new)
     out_dir = _bytes('out_dir', out_dir)
@@ -316,17 +358,11 @@ def create(path, old, new, out_dir, machines=None, asked=None):
             raise StoreError(f'asked {asked!r} is not two sides')
         k = (_text('old side asked', asked[0]),
              _text('new side asked', asked[1]))
-    for p in (path, path + '-journal'):
-        if os.path.lexists(p):
-            raise StoreError(f'{p} is there already: an earlier run\'s')
-    with contextlib.closing(_connect(path, 'rwc')) as c:
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
         try:
-            c.execute('BEGIN')
-            c.execute(SCHEMA)
-            c.execute(BUILD_SCHEMA)
-            for table in COMPARED_SCHEMA:
-                c.execute(table)
-            c.execute(WARNING_SCHEMA)
+            c.execute('BEGIN IMMEDIATE')
             c.execute('INSERT INTO run (id, old, new, machine_old, '
                       'machine_new, out_dir, old_asked, new_asked) '
                       'VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
@@ -334,6 +370,28 @@ def create(path, old, new, out_dir, machines=None, asked=None):
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot write the run: {e}')
+
+
+def move(path, dest):
+    """The database PATH holds copied whole into DEST through SQLite,
+    then PATH removed. DEST must not exist, nor its journal: audit.sh
+    removes those an earlier run left; a folder DEST cannot be made in is
+    refused as SQLite words it."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    for p in (dest, dest + '-journal'):
+        if os.path.lexists(p):
+            raise StoreError(f'{p} is there already: an earlier run\'s')
+    with contextlib.closing(_connect(path, 'ro')) as src, \
+            contextlib.closing(_connect(dest, 'rwc')) as dst:
+        try:
+            src.backup(dst)
+        except sqlite3.Error as e:
+            raise StoreError(f'{dest}: cannot write the run: {e}')
+    try:
+        os.remove(path)
+    except OSError as e:
+        raise StoreError(f'{path}: cannot remove it once moved: {e}')
 
 
 def write_classes(path, old_class, new_class):
@@ -535,6 +593,53 @@ def write_tag_versions(path, versions):
     _write(path, 'the versions', [(
         'INSERT INTO tag_version (name, version) VALUES (?, ?)',
         list(versions.items()))])
+
+
+def _step0_row(where, side, row):
+    r = Step0(*row)
+    _text(f'{where}{side} side given', r.given)
+    _text(f'{where}{side} build', r.build)
+    if r.unread is not None:
+        _text(f'{where}{side} build unread', r.unread)
+    return r
+
+
+def write_step0(path, sides):
+    """What step 0 read of each machine's file, (side as given, the
+    build the file names, why that build cannot be read or None) for the
+    old side and the new; once."""
+    if len(sides) != 2:
+        raise StoreError(f'step 0 {sides!r} is not two sides')
+    rows = [(s,) + tuple(_step0_row('', s, r))
+            for s, r in zip(('old', 'new'), sides)]
+    _write(path, "step 0's sides", [(
+        'INSERT INTO step0 (side, given, build, unread) VALUES (?, ?, ?, ?)',
+        rows)])
+
+
+def step0(path):
+    """[Step0 of the old side, of the new] that step 0 wrote into the run
+    PATH holds, every row checked; [] when it wrote none; a StoreError
+    otherwise (one side without the other included)."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(step0)'))
+            if sorted(cols) != sorted(STEP0_COLUMNS):
+                raise StoreError(f'{path}: the table step0 has the columns '
+                                 f'{cols}')
+            rows = c.execute('SELECT side, given, build, unread FROM '
+                             'step0').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    if not rows:
+        return []
+    by_side = {r[0]: r[1:] for r in rows}
+    if sorted(by_side) != ['new', 'old'] or len(rows) != 2:
+        raise StoreError(f'{path}: step 0 wrote the sides '
+                         f'{[r[0] for r in rows]}')
+    return [_step0_row(f'{path}: ', s, by_side[s]) for s in ('old', 'new')]
 
 
 def _warning_data(what, data):
@@ -749,28 +854,34 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd')
     cr = sub.add_parser('create')
     cr.add_argument('--db', required=True)
-    cr.add_argument('--old', required=True)
-    cr.add_argument('--new', required=True)
-    cr.add_argument('--out-dir', required=True)
-    cr.add_argument('--old-node')
-    cr.add_argument('--new-node')
-    cr.add_argument('--old-asked')
-    cr.add_argument('--new-asked')
+    pl = sub.add_parser('place')
+    pl.add_argument('--db', required=True)
+    pl.add_argument('--to', required=True)
+    pl.add_argument('--old', required=True)
+    pl.add_argument('--new', required=True)
+    pl.add_argument('--out-dir', required=True)
+    pl.add_argument('--old-node')
+    pl.add_argument('--new-node')
+    pl.add_argument('--old-asked')
+    pl.add_argument('--new-asked')
     a = ap.parse_args(argv)
     try:
         if a.cmd == 'create':
+            create(a.db)
+        elif a.cmd == 'place':
             nodes = (a.old_node, a.new_node)
             if (nodes[0] is None) != (nodes[1] is None):
                 raise StoreError('--old-node and --new-node go together')
             asked = (a.old_asked, a.new_asked)
             if (asked[0] is None) != (asked[1] is None):
                 raise StoreError('--old-asked and --new-asked go together')
-            create(a.db, a.old, a.new, os.fsencode(a.out_dir),
-                   None if nodes[0] is None else
-                   tuple(os.fsencode(n) for n in nodes),
-                   None if asked[0] is None else asked)
+            write_run(a.db, a.old, a.new, os.fsencode(a.out_dir),
+                      None if nodes[0] is None else
+                      tuple(os.fsencode(n) for n in nodes),
+                      None if asked[0] is None else asked)
+            move(a.db, a.to)
         else:
-            ap.error('create')
+            ap.error('create or place')
     except StoreError as e:
         print(f'error: run_store: {e}', file=sys.stderr)
         return 2
