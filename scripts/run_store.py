@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """The run's facts, run.<pair>.sqlite in the output folder: made by
-audit.sh before step 0, its tables and no run, in a folder of its own
-under TMPDIR (create), and moved into the output folder under the pair's
-name once the pair is named, with what audit.sh alone knows of the run
-written first (place); then the commit made for each build, what 'What
-was compared' says, each side's class, step 1's `!!` and the order
-check's words, written by the sides (glibc_locale_data.compared_sides);
-read by the sides, audit.sh (the order check's words), the steps after
-them and report_data.py, which draws everything else from them. This
-file holds the schema and the only code that writes or reads it.
+audit.sh before step 0, its tables and no run (create), in a folder
+audit.sh makes for it under TMPDIR, where step 0 writes what it read of
+each side (glibc_locale_data's `machines`), and moved into the output
+folder under the pair's name once the pair is named, with what audit.sh
+alone knows of the run written first (place); then the commit made for
+each build, what 'What was compared' says, each side's class, step 1's
+`!!` and the order check's words, written by the sides
+(glibc_locale_data.compared_sides); read by step 0, the sides, audit.sh
+(the order check's words), the steps after them and report_data.py,
+which draws everything else from them. This file holds the schema and
+the only code that writes or reads it.
 
 Ten tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
@@ -82,7 +84,10 @@ written; their reader (compared) refuses other columns, a position
 missing, a file or a line of no rebuilt build and a value outside its
 set. The writer of `warning` refuses a step it does not hold, an empty
 kind and data that is not a JSON object; its reader (warnings) refuses
-other columns, a position missing and data that is not an object.
+other columns, a position missing and data that is not an object. The
+writer of `step0` refuses anything but two sides, an empty value and a
+second write; its reader (step0) refuses other columns and one side
+without the other.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW

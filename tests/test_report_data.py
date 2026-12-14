@@ -1441,8 +1441,8 @@ class TheLogAgainstTheFile(_Folder):
     `!!` blocks of the log of step 2, read as audit.sh's warnings block
     reads them, are the step's warnings in the data file, one by one
     (those of steps 0 and 1 are drawn from the run's database); and the
-    summary's warnings block is those of step 0, the blocks of step 1's
-    log and those of step 2, each text once, in order."""
+    summary's warnings block is the blocks of the logs of steps 0 and 1
+    and those of step 2, each text once, in order."""
 
     LOG = ('Tag provenance:\n'
            '!! first block,\n'
@@ -10957,7 +10957,10 @@ class StepOnesWarningsStored(unittest.TestCase):
 
 
 class TheRunsFacts(unittest.TestCase):
-    """scripts/run_store.py: what only audit.sh knows of the run and the
+    """scripts/run_store.py: the database made with no run and moved
+    whole once its run is written (create, place); what step 0 read of
+    each side, and step 0 stopped when it cannot record it; what only
+    audit.sh knows of the run and the
     order check's words, which the sides write and report_data reads
     (run_args); each build's commit, which the sides record and the
     steps read back, and the folder of each machine's file drawn from
@@ -11167,6 +11170,29 @@ class TheRunsFacts(unittest.TestCase):
         c.close()
         with self.assertRaisesRegex(rs.StoreError, 'the table step0 has'):
             rs.step0(self.db)
+
+    def test_a_refusal_to_record_stops_step_0(self):
+        """glibc_locale_data.py machines, under audit.sh, with no run's
+        database at the path RUN_DB_ENV names: stopped with its reason,
+        exit 2, before anything is printed."""
+        import glibc_locale_data as g
+        folders = []
+        for side in ('old', 'new'):
+            folders.append(os.path.join(self.d, side))
+            os.makedirs(os.path.join(folders[-1], 'locales'))
+        b8, b9 = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            g._main(['machines', '--to', os.path.join(self.d, 'sides'),
+                     'glibc-2.28', b9, b8 + '.x86_64', b9 + '.x86_64']
+                    + folders)
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('cannot record what step 0 read', err.getvalue())
+        self.assertIn('the run was never created', err.getvalue())
+        self.assertEqual(out.getvalue(), '')
 
     def test_one_without_the_other_on_the_command_line(self):
         rs.create(self.db)

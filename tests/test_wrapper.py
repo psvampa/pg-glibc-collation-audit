@@ -2825,12 +2825,13 @@ class WrapperCutShortBeforeItWrites(unittest.TestCase):
 @needs_clone
 class WrapperKilledAlone(unittest.TestCase):
     """A signal to audit.sh alone (kill <pid>, pkill -f audit.sh) reaches no
-    step it runs. Before the run writes in its folder it waits for the local
-    step under way, so that step cannot lay a file out again after on_exit
-    removed it (16.339), and stops latest-elN, which may wait on the mirror
+    step it runs. Until the run's database is in its folder it waits for
+    the local step under way, so that step cannot lay a file out again
+    after on_exit removed it (16.339), and stops latest-elN, which may
+    wait on the mirror
     for minutes; either way it then ends by that signal (bash 5 ends a
-    SIGQUIT there with 131) and no process of the run is left. Once it
-    writes, a kill ends it at once, as before.
+    SIGQUIT there with 131) and no process of the run is left. Once the
+    database is there, a kill ends it at once, as before.
 
     A python3 earlier in PATH holds the step named until the test lets it
     go, so the signal lands while that step runs, every time."""
