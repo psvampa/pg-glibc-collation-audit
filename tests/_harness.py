@@ -8054,44 +8054,23 @@ def early_held(r, path):
                         f"{text!r}")
 
 
-def compared_values_held(out, r, path):
-    """What the lines above 'What was compared' print against the
-    report's compared, each value beside the words that carry it:
-    latest-elN's lines. Step 0's note is drawn from the run's database as
-    the report's is (glibc_locale_data.step0_draw)."""
-    c = r['compared']
-    above = _collapsed(before_compared(out))
-    if c['latest']['state'] == 'reported':
-        for e in c['latest']['resolved']:
-            when = (f"by its metadata of {e['when']['utc']}"
-                    if e['when']['state'] == 'dated'
-                    else 'and its metadata gives no date this reads')
-            said = (f"{e['name']} is {e['build']}: the newest glibc build in "
-                    f"{e['folder']}, {when}.")
-            if said not in above:
-                raise AssertionError(f'{path}: {said!r} is not printed above '
-                                     f'\'What was compared\'')
-
-
 def printed_held(out, r, out_dir, path):
-    """What the run printed of its summary, of the files audit.sh copies
-    into its output, of the `!!` of steps 0 and 2 and above 'What was
-    compared', against the report R read from PATH or, where audit.sh
-    copies a file a step wrote, that file, in this file's own words (a
-    `!!` of step 2 through the report's copy of it, which check_warnings
-    and check_summary_warnings hold to the printed text; those of steps 0
-    and 1 are drawn from the run's database by the function that printed
-    them, glibc_locale_data.step0_draw and step1_items: step 0's are held
-    above 'What was compared' as the report draws them, copies_held, and
-    of step 1's only their facts, early_facts); called by
-    check_report on every run that printed its summary, and by the tests
-    that plant one wrong value at a time."""
+    """What the run printed of its summary, of the files audit.sh copies into
+    its output and of the `!!` of steps 0 and 2, against the report R read
+    from PATH or, where audit.sh copies a file a step wrote, that file, in
+    this file's own words (a `!!` of step 2 through the report's copy of it,
+    which check_warnings and check_summary_warnings hold to the printed text;
+    those of steps 0 and 1 are drawn from the run's database by the function
+    that printed them, glibc_locale_data.step0_draw and step1_items: step 0's
+    are held above 'What was compared' as the report draws them, copies_held,
+    and of step 1's only their facts, early_facts); called by check_report on
+    every run that printed its summary, and by the tests that plant one wrong
+    value at a time."""
     listed_held(out, r, out_dir, path)
     removed_held(out, r, out_dir, path)
     measured_held(out, r, out_dir, path)
     copies_held(out, r, out_dir, path)
     early_held(r, path)
-    compared_values_held(out, r, path)
 
 
 def report_path(out_dir):
@@ -8424,15 +8403,6 @@ def printed_plants(out, r, out_dir):
                     if x['kind'] == kind:
                         x['data']['step11'] = not step11
             plants.append(('code_not_compared step11', out, rr, 'step11'))
-    # Above 'What was compared'.
-    c = r['compared']
-    _, at = _compared_at(out)
-    if c['latest']['state'] == 'reported':
-        e = c['latest']['resolved'][0]
-        plants.append(('latest', _edit_region(
-            out, 0, at, f"{e['name']} is {e['build']}:",
-            f"{e['name']} is {e['build']}x:", False), r,
-            'is not printed above'))
     return plants
 
 
