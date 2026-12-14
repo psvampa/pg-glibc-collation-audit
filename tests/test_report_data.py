@@ -10959,9 +10959,9 @@ class StepOnesWarningsStored(unittest.TestCase):
 class TheRunsFacts(unittest.TestCase):
     """scripts/run_store.py: the database made with no run and moved
     whole once its run is written (create, place); what step 0 read of
-    each side, and step 0 stopped when it cannot record it; what only
-    audit.sh knows of the run and the
-    order check's words, which the sides write and report_data reads
+    each side, and step 0 stopped when the run's database is not there;
+    what only audit.sh knows of the run and the order check's words,
+    which the sides write and report_data reads
     (run_args); each build's commit, which the sides record and the
     steps read back, and the folder of each machine's file drawn from
     the run (glibc_locale_data). Each value outside its

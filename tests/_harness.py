@@ -7822,10 +7822,9 @@ def measured_held(out, r, out_dir, path):
 
 
 def copies_held(out, r, out_dir, path):
-    """What audit.sh copies into its output from a file a step wrote,
-    step 11's section, which is its log, a blank line and the rules
-    beside; and the `!!` printed above 'What was compared', which are
-    step 0's alone, as the report draws them, in order."""
+    """Step 11's section is its log (measured_order.<pair>.log), a blank
+    line and the rules beside; and the `!!` printed above 'What was
+    compared' are step 0's alone, as the report draws them, in order."""
     lines = out.split('\n')
     at = [i for i, x in enumerate(lines)
           if x.startswith('== STEP 11  MEASURED ORDER')]
