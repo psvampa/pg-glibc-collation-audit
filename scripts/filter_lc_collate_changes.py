@@ -924,11 +924,10 @@ RulesFacts = collections.namedtuple('RulesFacts', [
 # unbuilt and not_ascii before step 2 writes its notes), the characters
 # file's lines, the Removed list's rows ((name, renamed to or None),
 # removed_line), the names whose rules differ, those only the new side
-# and only the old side have and the rest not compared (sort_out), as
-# they are, and FACTS.
+# has and the rest not compared (sort_out), as they are, and FACTS.
 Drawn = collections.namedtuple('Drawn', [
-    'record', 'characters', 'removed_rows', 'differs', 'added', 'removed',
-    'listed', 'facts'])
+    'record', 'characters', 'removed_rows', 'differs', 'added', 'listed',
+    'facts'])
 
 
 def nothing_what(nothing, word, machine, charmaps):
@@ -984,7 +983,7 @@ def rules_drawn(rules, notes, facts, unread):
                              f"{notes!r} and the entries not read "
                              f"{sorted(unread)!r}")
         return Drawn({'state': 'not compared', 'why': facts.what},
-                     characters_rows({}, []), [], [], [], [], [], facts)
+                     characters_rows({}, []), [], [], [], [], facts)
     if not rules:
         raise ValueError("step 2 compared something, and holds no rule")
     names = sorted(rules)
@@ -1035,7 +1034,7 @@ def rules_drawn(rules, notes, facts, unread):
         record['not_ascii'] = [g.shown(n) for n in notes.not_ascii]
     return Drawn(record, characters_rows(rules, differs),
                  [(n, rules[n].renamed_to) for n in removed],
-                 differs, added, removed, listed, facts)
+                 differs, added, listed, facts)
 
 
 def removed_line(name, renamed_to):
@@ -1101,7 +1100,10 @@ def rules_from_db(path, during=False):
     if notes is None and not during:
         return None
     facts = rules_facts(path, None if notes is None else notes.nothing)
-    return rules_drawn(rules, notes, facts, unread_drawn(path, facts))
+    # The entries not read count only where step 2 compared: step 1 names
+    # them on every route.
+    return rules_drawn(rules, notes, facts, {} if facts.nothing
+                       else unread_drawn(path, facts))
 
 
 def write_character_sets(slug, record):
@@ -1258,7 +1260,7 @@ def _main(opts):
         import run_store as rs
         try:
             facts = rules_facts(db, nothing or None)
-            unread = unread_drawn(db, facts)
+            unread = {} if nothing else unread_drawn(db, facts)
         except (rs.StoreError, ValueError) as e:
             g.die(f"cannot read back what the run holds for step 2's "
                   f"rules: {e}", 2)

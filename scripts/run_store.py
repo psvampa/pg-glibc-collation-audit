@@ -770,13 +770,22 @@ def latest(path):
     return {n: _latest_row(f'{path}: ', n, (f, t)) for n, f, t in rows}
 
 
+def _named(what, value):
+    """VALUE, a name of a list step 2 keeps as JSON: any text but the
+    empty one, a name a machine's file holds that is not UTF-8 included
+    (JSON writes its lone surrogates as escapes)."""
+    if not isinstance(value, str) or value == '':
+        raise StoreError(f'{what} {value!r} is not a name')
+    return value
+
+
 def _names_json(what, value):
     """VALUE, a list of names, as the tables of step 2's rules hold it:
     JSON text; a StoreError for anything but a list of names."""
     if not isinstance(value, list):
         raise StoreError(f'{what} {value!r} is not a list')
     for v in value:
-        _text(what, v)
+        _named(what, v)
     return json.dumps(value)
 
 
@@ -788,7 +797,7 @@ def _names_back(what, text):
     if not isinstance(value, list):
         raise StoreError(f'{what} {text!r} is not a list')
     for v in value:
-        _text(what, v)
+        _named(what, v)
     return value
 
 

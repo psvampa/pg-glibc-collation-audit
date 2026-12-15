@@ -12041,8 +12041,7 @@ class StepTwosRulesStored(unittest.TestCase):
                           [ascii('fran\xe7ais')]))
         self.assertEqual(got.removed_rows, [('gone', 'came')])
         self.assertEqual(got.characters[1:], ['or_IN\tdiffers\tno\tU+0041'])
-        self.assertEqual((got.added, got.removed, got.listed),
-                         (['C', 'came'], ['gone'], []))
+        self.assertEqual((got.added, got.listed), (['C', 'came'], []))
 
     def test_unshown(self):
         """shown()'s text read back: each name as it was, every name
@@ -12087,6 +12086,31 @@ class StepTwosRulesStored(unittest.TestCase):
                          [ascii('de_DE~'), 'zz_LINK'])
         self.assertEqual(f.unread_drawn(self.made(), f.rules_facts(
             self.made(), None)), {})
+        # Where step 2 compared nothing, step 1 names them all the same
+        # (one tree of two machines): not drawn, as step 2 reads none.
+        rs.write_rules_notes(db, 'commit', None, None)
+        self.assertEqual(f.rules_from_db(db).record, {
+            'state': 'not compared',
+            'why': 'the two builds are one commit'})
+
+    def test_a_name_not_utf8(self):
+        """A name a machine's file holds that is not UTF-8 (a lone
+        surrogate as Python reads it) kept among the names not ASCII:
+        written and read back as it was."""
+        db = self.made()
+        rs.write_rules(db, {'a': rule('both')})
+        rs.write_rules_notes(db, None, [], ['de\udcff'])
+        self.assertEqual(rs.rules(db)[1].not_ascii, ['de\udcff'])
+
+    def test_one_tree_of_two_machines_needs_their_rows(self):
+        """Whether both machines' files hold charmaps is drawn from their
+        rows: one source tree of two machines with none, refused."""
+        import filter_lc_collate_changes as f
+        db = self.made(machines=(b'/a', b'/b'), classes=('build', 'build'),
+                       old='glibc-2.34-1.el9', new='glibc-2.34-2.el9')
+        self.refused(lambda: f.rules_facts(db, 'tree'),
+                     'one source tree of two machines, and no machine row')
+        self.assertIsNone(f.rules_facts(db, None).what)
 
 
 if __name__ == '__main__':

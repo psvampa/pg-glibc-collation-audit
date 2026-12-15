@@ -420,14 +420,11 @@ def step2_section(a, run):
         if rules_s['state'] == 'not compared':
             chars_s = {'state': 'not compared', 'why': rules_s['why']}
         else:
-            rows = [line.split('\t') for line in drawn.characters[1:]]
-            if drawn.characters[0] != '# ' + '\t'.join(
-                    RULES_CHARACTER_COLUMNS) or any(
-                    len(r) != len(RULES_CHARACTER_COLUMNS) for r in rows):
-                raise ReportError(f"step 2's characters file is drawn "
-                                  f"{drawn.characters[:2]!r}")
+            # Its rows held by load (_rules).
             chars_s = {'state': 'reported',
-                       'columns': RULES_CHARACTER_COLUMNS, 'rows': rows}
+                       'columns': RULES_CHARACTER_COLUMNS,
+                       'rows': [line.split('\t')
+                                for line in drawn.characters[1:]]}
     return {
         'listed': listed_s,
         'removed': removed_s,
