@@ -2183,10 +2183,7 @@ class StepTwoReadsTheDiffGitWouldPrintByDefault(unittest.TestCase):
         rc, text = run_script('filter_lc_collate_changes.py', OLD, MID, *extra,
                               env_extra=dict(env_extra,
                                              PG_GLIBC_AUDIT_OUT=out))
-        shown = text.replace(out, '<out>')
-        if text in _harness.STEP2_DATA:
-            _harness.STEP2_DATA[shown] = _harness.STEP2_DATA[text]
-        return rc, shown
+        return rc, text.replace(out, '<out>')
 
     def test_step_2_is_identical_under_each_config(self):
         pad = os.path.join(self.tmp, 'pad.sh')
@@ -3321,6 +3318,34 @@ class OneFloorForEverySide(unittest.TestCase):
                 with mock.patch.object(g, 'MIN_LOCALE_FILES', self.FLOOR):
                     sd, _ = g.machine_side(GLIBC_CLONE, build, [folder])
                 self.assertEqual(len(sd.paths), count)
+
+
+@needs_clone
+class StepTwoRecordsItsRules(unittest.TestCase):
+    """Under audit.sh (PG_GLIBC_AUDIT_RUN_DB) step 2 stores its rules in
+    the run's database before it prints them, and prints what that
+    draws: a database it cannot write stops it, with what it could not
+    do, before any line of its rules."""
+
+    def test_a_database_it_cannot_write_stops_it(self):
+        import run_store as rs
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-step2-db-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db = os.path.join(tmp, 'run.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(tmp))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        os.chmod(db, 0o444)
+        out = os.path.join(tmp, 'out')
+        os.mkdir(out)
+        rc, text = run_script('filter_lc_collate_changes.py', 'glibc-2.28',
+                              'glibc-2.34', env_extra={
+                                  'PG_GLIBC_AUDIT_RUN_DB': db,
+                                  'PG_GLIBC_AUDIT_OUT': out})
+        self.assertEqual(rc, 2, text)
+        self.assertIn("error: cannot record step 2's rules:", text)
+        self.assertNotIn('The sort rules localedef builds', text)
+        self.assertEqual(os.listdir(out), [])
 
 
 if __name__ == '__main__':

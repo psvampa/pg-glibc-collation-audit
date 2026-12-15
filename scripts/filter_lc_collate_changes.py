@@ -32,10 +32,7 @@ the characters named), step2_rules_by_name.<pair>.json (what was
 compared, what became of the character set check, and, for two machines'
 files whose sources it compared, the rules of every locale name measured
 on either machine, which audit.sh sets beside step 11's verdict:
-rules_by_name), and step2_rules.<pair>.json (what it prints of its
-rules: the totals, the groups whose rules differ, the files only one side
-has, the entries of a machine's sources not read and the notes under its
-list, which it prints from that record: write_rules), and
+rules_by_name), and
 step2_character_sets.<pair>.json (what it prints of the character sets,
 each sentence kept as printed, printed from that record where the check
 ran: node_charmaps.charmap_record, write_character_sets; where it
@@ -47,7 +44,13 @@ printed from that record where the check ran:
 node_charmaps.translit_record, write_transliteration). Under audit.sh,
 each `!!` it prints is also written as
 data to the file PG_GLIBC_AUDIT_WARNINGS names
-(glibc_locale_data.record_warning).
+(glibc_locale_data.record_warning), and what it prints of its rules
+(its `!!` aside), the characters file and the Removed list are drawn from
+what it writes into the run's database, compare_rules' answer for each
+name (run_store.write_rules) and then its notes
+(run_store.write_rules_notes), which say it got to the end of its rules,
+and from what the sides and step 1 wrote there; by hand, from what it
+computed, by the same function (rules_drawn).
 
 Usage:
   python3 filter_lc_collate_changes.py <old_tag> <new_tag> [--repo <path>]
@@ -686,24 +689,28 @@ def shown_name(name):
     return 'C.UTF-8' if name == 'C' else g.shown(name)
 
 
-def sort_out(got, old_tree, new_tree):
-    """(differs, added, removed, listed) from compare_rules' answer, each
-    sorted: the names whose rules differ; the not-compared FILES that only
-    the new side has; those only the old side has; and every other name
-    not compared (the reader in doubt, LC_COLLATE stored on one side, an
-    alias one side cannot resolve), which is listed for the summary. Sorted
-    by which side has the file, never by the words of `why`."""
+def sort_out(got, unread):
+    """(differs, added, removed, listed) from compare_rules' answer as
+    step 2 keeps it ({name: run_store.Rule}, rule_rows), each sorted: the
+    names whose rules differ; the not-compared FILES that only the new
+    side has; those only the old side has; and every other name not
+    compared (the reader in doubt, LC_COLLATE stored on one side, an alias
+    one side cannot resolve), which is listed for the summary. Sorted by
+    which side has the file, never by the words of `why`. An entry of a
+    machine's sources not read (UNREAD) is neither added nor removed,
+    whatever the other side holds: its file was not read."""
     differs, added, removed, listed = [], [], [], []
-    old_files, new_files = set(old_tree.names), set(new_tree.names)
     for name in sorted(got):
         r = got[name]
         if r.state == glibc_tree.DIFFERS:
             differs.append(name)
         elif r.state == glibc_tree.NOT_COMPARED:
-            if name in new_files and name not in old_files:
-                added.append(name)
-            elif name in old_files and name not in new_files:
-                removed.append(name)
+            if r.trees == 'new':
+                if name not in unread:
+                    added.append(name)
+            elif r.trees == 'old':
+                if name not in unread:
+                    removed.append(name)
             else:
                 listed.append(name)
         elif r.state != glibc_tree.SAME:
@@ -725,7 +732,8 @@ def differ_groups(got, differs):
     groups = collections.OrderedDict()
     for name in differs:
         r = got[name]
-        groups.setdefault((r.chars, r.every_rule, r.why), []).append(name)
+        chars = None if r.chars is None else tuple(r.chars)
+        groups.setdefault((chars, r.every_rule, r.why), []).append(name)
     out = []
     for (chars, every, why), names in groups.items():
         if chars is None:
@@ -783,37 +791,24 @@ def characters_rows(got, differs):
     return rows
 
 
-def print_added(added, renamed_from, supported, old_side, old_name,
-                missing='(not in SUPPORTED)', unread=None, new_name=None,
-                named='tag'):
-    """The not-compared files only the new side has. `unread` is {name:
-    why} for those of them glibc_tree.Tree.unresolved names at `new_name`,
-    each with its reason: said in a `!!` of its own, which the summary
-    repeats, since nothing else says so (step 1's fan-in did until step
-    9.5).
+def print_added(drawn, old_name, unread=None, new_name=None):
+    """The not-compared files only the new side has, as rules_drawn draws
+    them (DRAWN). `unread` is {name: why} for those of them
+    glibc_tree.Tree.unresolved names at `new_name`, each with its reason:
+    said in a `!!` of its own, which the summary repeats, since nothing
+    else says so (step 1's fan-in did until step 9.5).
 
     With an upstream tag on the old side, whether the old system lacked
     them is not known, so the list is a `!!` the summary repeats (16.123);
     C is left to print_c_utf8's `!!`, which a tag without the file always
     prints, so that the fact is said once."""
-    record = {'state': 'none', 'rows': []}
+    record, added = drawn.record['added'], drawn.added
     if not added:
-        return record
-    notice = g._is_tag(old_side)
-    for name in added:
-        spelt = supported.get(name)
-        record['rows'].append({
-            'name': shown_name(name),
-            # Under an old tag, C is said by the C.UTF-8 `!!` alone.
-            'spellings': {'state': C_NOTICE}
-            if notice and name == 'C' else list(spelt) if spelt else
-            {'state': MISSING_STATES[missing]},
-            'renamed_from': shown_name(renamed_from[name])
-            if name in renamed_from else '-'})
-    record['state'] = 'notice' if notice else 'plain'
+        return
+    named = drawn.facts.old_class
     lines = [(name, added_line(row))
              for name, row in zip(added, record['rows'])]
-    if g._is_tag(old_side):
+    if record['state'] == 'notice':
         rest = [(name, line) for name, line in lines if name != 'C']
         if rest:
             _warn_block(
@@ -848,7 +843,6 @@ def print_added(added, renamed_from, supported, old_side, old_name,
             {'old': old_name, 'new': new_name,
              'locales': [{'name': shown_name(n), 'why': unread[n]}
                          for n in added if n in unread]})
-    return record
 
 
 def added_line(row):
@@ -898,44 +892,221 @@ def print_c_utf8(sides, differs):
                     f"summary. {c_no_version()}", [], 'c_utf8_differs', {})
 
 
-def print_removed(removed, renamed_to, new_side, new_name, named='tag'):
-    """The not-compared files only the old side has, as printed: [{name,
-    renamed_to or '-'}]."""
-    record = [{'name': shown_name(name),
-               'renamed_to': shown_name(renamed_to[name])
-               if name in renamed_to else '-'} for name in removed]
-    if not removed:
-        return record
+def print_removed(drawn, new_name):
+    """The not-compared files only the old side has, as rules_drawn draws
+    them (DRAWN): [{name, renamed_to or '-'}]."""
+    record = drawn.record['removed']
+    if not record:
+        return
     print()
-    print(_fill(f"Not compared, no file at {new_name} ({len(removed)}), "
+    print(_fill(f"Not compared, no file at {new_name} ({len(record)}), "
                 f"listed under Removed in the summary:", '', '   '))
     for x in record:
         extra = (f" (renamed to {x['renamed_to']})"
                  if x['renamed_to'] != '-' else '')
         print(f"  {x['name']}{extra}")
-    if g._is_tag(new_side):
+    if drawn.facts.new_class != 'build':
         print(_fill("Unless its distro ships the file anyway, which an "
-                    f"upstream {named} cannot show, on the new system a "
-                    "database whose locale is one of these does not "
-                    "connect, and a collation of one gives an error "
-                    "when it is used.", '   '))
+                    f"upstream {drawn.facts.new_class} cannot show, on the "
+                    "new system a database whose locale is one of these "
+                    "does not connect, and a collation of one gives an "
+                    "error when it is used.", '   '))
     else:
         print(_fill("On the new system, a database whose locale is one "
                     "of these does not connect, and a collation of one "
                     "gives an error when it is used.", '   '))
-    return record
 
 
-def write_rules(slug, record):
-    """Write step2_rules.<pair>.json, what step 2 prints of its rules:
-    {'state': 'not compared', 'why': ...} where it compared nothing, else
-    its totals, the groups whose rules differ, the files only one side
-    has, the entries of a machine's sources not read, and the two notes
-    under its list. Written on every route, so that a missing file means
-    step 2 did not get there; through named(), as the screen."""
-    import json
-    g.write_list(f"step2_rules.{slug}.json",
-                 [g.named(json.dumps(dict(record, step=2), sort_keys=True))])
+# What rules_drawn draws step 2's rules for, besides their rows: the two
+# sides (the run's names of them), each side's class (side_class), whether
+# both are machines' files, and, where nothing was compared, 'commit' or
+# 'tree' and the reason it says (nothing_what); else None twice.
+RulesFacts = collections.namedtuple('RulesFacts', [
+    'old', 'new', 'old_class', 'new_class', 'machine', 'nothing', 'what'])
+# What rules_drawn draws: the record (report.json's step2.rules; without
+# unbuilt and not_ascii before step 2 writes its notes), the characters
+# file's lines, the Removed list's rows ((name, renamed to or None),
+# removed_line), the names whose rules differ, those only the new side
+# has and the rest not compared (sort_out), as they are, and FACTS.
+Drawn = collections.namedtuple('Drawn', [
+    'record', 'characters', 'removed_rows', 'differs', 'added', 'listed',
+    'facts'])
+
+
+def nothing_what(nothing, word, machine, charmaps):
+    """Why step 2 compared nothing, as it says it: NOTHING 'commit' or
+    'tree', WORD the pair's (class_word), MACHINE whether both sides are
+    machines' files and CHARMAPS whether both of those hold charmaps this
+    reads (never "the same charmaps" where one holds none)."""
+    return (f"the two {word} are one commit" if nothing == 'commit'
+            else "the two machines' files hold the same locale sources "
+                 "and charmaps" if machine and charmaps
+            else "the two machines' files hold the same locale sources"
+            if machine
+            else f"the two {word} are two commits of one source tree")
+
+
+def rule_rows(got, old_tree, new_tree, renamed_to):
+    """{name: run_store.Rule} of compare_rules' answer GOT: each answer,
+    its why as named() prints it; which trees hold a file of that name
+    (sort_out reads it); and the file git found it renamed to
+    (RENAMED_TO). The names the new side builds a file only it has under
+    are the caller's to add (spellings)."""
+    import run_store as rs
+    old_files, new_files = set(old_tree.names), set(new_tree.names)
+    out = {}
+    for name, r in got.items():
+        trees = ('both' if name in old_files and name in new_files else
+                 'old' if name in old_files else
+                 'new' if name in new_files else 'neither')
+        out[name] = rs.Rule(
+            trees, r.state, None if r.why is None else g.named(r.why),
+            None if r.chars is None else list(r.chars), bool(r.every_rule),
+            renamed_to.get(name), None)
+    return out
+
+
+def rules_drawn(rules, notes, facts, unread):
+    """Drawn: what step 2 prints of its rules and report.json's
+    step2.rules, its characters file and its Removed list, from RULES
+    ({name: run_store.Rule}), NOTES (run_store.RulesNotes; None before
+    step 2 writes them, and the record then holds no unbuilt and
+    not_ascii), FACTS (RulesFacts) and UNREAD ({entry: [why, ...]}, the
+    entries of a machine's sources not read): the one function the screen,
+    the two files and report_data draw them with. An entry not read is
+    neither added nor removed, whatever the other side holds; counted
+    where compare_rules answered for it. A ValueError when the rows do not
+    go with the facts."""
+    if facts.nothing:
+        if rules or (notes is not None and (notes.nothing != facts.nothing
+                                            or notes[1:] != (None, None))) \
+                or unread:
+            raise ValueError(f"step 2 compared nothing ({facts.what}), and "
+                             f"holds {len(rules)} rule(s), the notes "
+                             f"{notes!r} and the entries not read "
+                             f"{sorted(unread)!r}")
+        return Drawn({'state': 'not compared', 'why': facts.what},
+                     characters_rows({}, []), [], [], [], [], facts)
+    if not rules:
+        raise ValueError("step 2 compared something, and holds no rule")
+    names = sorted(rules)
+    differs, added, removed, listed = sort_out(rules, unread)
+    n_same = sum(1 for n in names if rules[n].state == glibc_tree.SAME)
+    renamed_from = {r.renamed_to: n for n, r in rules.items()
+                    if r.renamed_to is not None}
+    notice = facts.old_class != 'build'
+    missing = ('not measured on that machine' if facts.machine
+               else 'not in SUPPORTED')
+    rows = []
+    for n in added:
+        sp = rules[n].spellings
+        rows.append({
+            'name': shown_name(n),
+            # Under an old tag, C is said by the C.UTF-8 `!!` alone.
+            'spellings': {'state': C_NOTICE} if notice and n == 'C'
+            else list(sp) if sp else {'state': missing},
+            'renamed_from': shown_name(renamed_from[n])
+            if n in renamed_from else '-'})
+    record = {
+        'state': 'compared',
+        'totals': {'names': len(names), 'same': n_same,
+                   'differ': len(differs),
+                   'not_compared': len(names) - n_same - len(differs)},
+        'differ': differ_groups(rules, differs),
+        'added': {'state': 'none' if not added else
+                  'notice' if notice else 'plain', 'rows': rows},
+        'removed': [{'name': shown_name(n),
+                     'renamed_to': '-' if rules[n].renamed_to is None
+                     else shown_name(rules[n].renamed_to)}
+                    for n in removed],
+        # counted: whether the totals count it among the names not
+        # compared (compare_rules has it: the other side's tree holds it).
+        'unread': [{'name': shown_name(n), 'why': list(w),
+                    'counted': n in rules} for n, w in sorted(unread.items())]}
+    if notes is not None:
+        if notes.nothing is not None or notes.not_ascii is None or \
+                (notes.unbuilt is None) != facts.machine:
+            raise ValueError(f"step 2's notes {notes!r} with "
+                             f"machines={facts.machine}")
+        record['unbuilt'] = (
+            {'state': 'not applicable',
+             'why': "a machine's file holds no SUPPORTED"}
+            if facts.machine else
+            {'state': 'listed',
+             'names': [shown_name(n) for n in notes.unbuilt]})
+        record['not_ascii'] = [g.shown(n) for n in notes.not_ascii]
+    return Drawn(record, characters_rows(rules, differs),
+                 [(n, rules[n].renamed_to) for n in removed],
+                 differs, added, listed, facts)
+
+
+def removed_line(name, renamed_to):
+    """A row of the Removed list (rules_drawn's removed_rows), as written."""
+    return (f"{name} (deleted)" if renamed_to is None
+            else f"{name} (renamed to {renamed_to})")
+
+
+def rules_facts(path, nothing):
+    """RulesFacts of the run PATH holds (run_store): the sides and their
+    classes the sides wrote; whether both are machines' files (the
+    machines' files given and both sides builds: machine_sides makes both
+    sides machines or neither); and, where step 2 compared nothing
+    (NOTHING, 'commit' or 'tree' as its own order check found, which its
+    notes keep), why, drawn as step 2 says it (nothing_what), with whether
+    both machines' files hold charmaps from their rows."""
+    import run_store as rs
+    run = rs.read(path)
+    machine = (run.machine_old is not None
+               and run.old_class == run.new_class == 'build')
+    cm = None
+    if machine and nothing == 'tree':
+        cm = g._drawn_charmaps(path, run)
+        if cm is None:
+            raise rs.StoreError(f'{path}: one source tree of two machines, '
+                                f'and no machine row of each side')
+    what = None if nothing is None else nothing_what(
+        nothing, g.class_word(run.old_class, run.new_class), machine, cm)
+    return RulesFacts(run.old, run.new, run.old_class, run.new_class,
+                      machine, nothing, what)
+
+
+def unread_drawn(path, facts):
+    """{entry: [why on the old machine, why on the new]} of the entries of
+    the machines' sources not read (each an entry of its locales/ folder,
+    glibc_locale_data.node_entries), from step 1's `!!` of them in the run
+    PATH holds (glibc_locale_data.step1_items), each entry as it is named
+    (glibc_locale_data.unshown), old machine first, in the order step 1
+    wrote them; {} unless both sides are machines' files."""
+    out = {}
+    if not facts.machine:
+        return out
+    items = [d for kind, d, _ in g.step1_items(path)
+             if kind == 'machine_entries_skipped']
+    for which, side in (('old', facts.old), ('new', facts.new)):
+        for d in items:
+            if d['machine'] == side:
+                for e in d['entries']:
+                    out.setdefault(g.unshown(e['entry']), []).append(
+                        f"{e['why']} on the {which} machine")
+    return out
+
+
+def rules_from_db(path, during=False):
+    """rules_drawn of what the run PATH holds: step 2's rows
+    (run_store.rules), the run's facts (rules_facts) and step 1's entries
+    not read (unread_drawn); None where step 2 did not get to its notes,
+    unless DURING (step 2 drawing what it prints before them). A
+    run_store.StoreError or a ValueError when the rows cannot be read or
+    do not hold together."""
+    import run_store as rs
+    rules, notes = rs.rules(path)
+    if notes is None and not during:
+        return None
+    facts = rules_facts(path, None if notes is None else notes.nothing)
+    # The entries not read count only where step 2 compared: step 1 names
+    # them on every route.
+    return rules_drawn(rules, notes, facts, {} if facts.nothing
+                       else unread_drawn(path, facts))
 
 
 def write_character_sets(slug, record):
@@ -1040,15 +1211,16 @@ def _main(opts):
             listed_ids[tag], ids[tag] = g.list_tree_ids(
                 repo, tag, [ck.CHARMAPS_DIR + '/', g.SUPPORTED])
 
-    # git's list of the files that differ: what is gone, and where a file
-    # was renamed to, for Removed; and the files whose content changed, whose
+    # git's list of the files that differ: where a file was renamed to,
+    # which Removed gives beside it (what is gone it takes from
+    # compare_rules' answer); and the files whose content changed, whose
     # two texts the transliteration check compares (collation_keys: an
     # LC_CTYPE that changed builds a collating element otherwise). Through
     # git_diff, so the reader's git config cannot change it.
     status, _ = split_raw(g.git_diff(
         repo, ['--raw', '--find-renames', f'{old}..{new}', '--',
                g.LOCALES_DIR + '/']))
-    deleted, renamed_to, content_changed, new_path = [], {}, [], {}
+    renamed_to, content_changed, new_path = {}, [], {}
     for line in status:
         parts = line.split('\t')
         if parts[0].startswith('R'):
@@ -1057,32 +1229,66 @@ def _main(opts):
             content_changed.append(parts[1])
             new_path[parts[1]] = parts[2]
         elif parts[0] == 'D':
-            deleted.append(os.path.basename(parts[1]))
+            # Gone: Removed lists it from compare_rules' answer, which
+            # names every file of either tree (rule_rows, sort_out).
+            continue
         elif parts[0] != 'A':
             content_changed.append(parts[1])
             new_path[parts[1]] = parts[1]
-    renamed_from = {b: a for a, b in renamed_to.items()}
-    removed_rows = sorted(
-        [(n, 'deleted') for n in deleted]
-        + [(a, f'renamed to {b}') for a, b in renamed_to.items()])
 
     tsv = os.path.join(g.OUT_DIR, f"step2_rules_characters.{slug}.tsv")
     machine = g.is_machine(old_side) and g.is_machine(new_side)
+    db = os.environ.get(g.RUN_DB_ENV)
+
+    def stored(write, by_hand, during):
+        # What step 2 prints of its rules, its characters file and its
+        # Removed list: under audit.sh (RUN_DB_ENV), drawn from the run's
+        # database (rules_from_db) once WRITE has written its part there;
+        # by hand, nothing written, the drawing of what was computed
+        # (BY_HAND), by the same function (rules_drawn).
+        if not db:
+            return by_hand()
+        import run_store as rs
+        try:
+            write(db)
+            return rules_from_db(db, during)
+        except (rs.StoreError, ValueError) as e:
+            g.die(f"cannot record step 2's rules: {e}", 2)
+
+    # The two sides, their classes and whether both are machines' files:
+    # under audit.sh what the run holds of them (rules_facts), with the
+    # entries of the machines' sources not read that step 1 wrote
+    # (unread_drawn); by hand, what this step read (no machine's file is
+    # read by hand: glibc_locale_data.machine_folders).
+    if db:
+        import run_store as rs
+        try:
+            facts = rules_facts(db, nothing or None)
+            unread = {} if nothing else unread_drawn(db, facts)
+        except (rs.StoreError, ValueError) as e:
+            g.die(f"cannot read back what the run holds for step 2's "
+                  f"rules: {e}", 2)
+    else:
+        classes = (g.side_class(repo, old_side), g.side_class(repo, new_side))
+        facts = RulesFacts(
+            old_name, new_name, *classes, machine, nothing or None,
+            nothing_what(nothing, g.class_word(*classes), machine,
+                         machine and g.machines_charmaps(old_side, new_side))
+            if nothing else None)
+        unread = {}
     if nothing:
         # A tree compared with itself answers "the same" for every locale
         # the reader settles: nothing was compared, and that is said first.
-        cm = machine and g.machines_charmaps(old_side, new_side)
         charmaps = {'state': 'one commit' if nothing == 'commit'
                     else 'one tree', 'why': None}
         # A commit given as a side is no tag (16.155): the pair is then two
-        # sides, as pair_check says it.
-        said = g.pair_word(repo, old_side, new_side)
-        what = (f"the two {said} are one commit" if nothing == 'commit'
-                else "the two machines' files hold the same locale sources "
-                     "and charmaps" if cm
-                else "the two machines' files hold the same locale sources"
-                if machine
-                else f"the two {said} are two commits of one source tree")
+        # sides, as pair_check says it (nothing_what).
+        import run_store as rs
+        drawn = stored(lambda p: rs.write_rules_notes(p, nothing, None, None),
+                       lambda: rules_drawn({}, rs.RulesNotes(
+                           nothing, None, None), facts, unread), during=False)
+        what = drawn.record['why']
+        cm = machine and g.machines_charmaps(old_side, new_side)
         print(_fill(f"Rules: not compared, {what}.", '', '   '))
         if machine and not cm and nothing != 'commit':
             # Never "the same charmaps": a file without them left them out
@@ -1105,11 +1311,9 @@ def _main(opts):
                        f"{what}.")
             print(_fill(cs_line, '', '   '))
         names, not_compared = [], []
-        g.write_list(f"step2_rules_characters.{slug}.tsv",
-                     characters_rows({}, []))
+        g.write_list(f"step2_rules_characters.{slug}.tsv", drawn.characters)
         write_rules_by_name(slug, noun, (old_name, new_name), machine,
                             charmaps, (old_side, new_side), nothing, what)
-        write_rules(slug, {'state': 'not compared', 'why': what})
         # The sentence printed once, kept once: in the character set
         # check's record, which it is printed for, and not in CHARMAPS,
         # which step2_rules_by_name writes as the check's state and
@@ -1140,55 +1344,40 @@ def _main(opts):
             for sd, al, t in ((old_side, aliases[0], old),
                               (new_side, aliases[1], new)))
         got = glibc_tree.compare_rules(old_tree, new_tree, aliases)
-        differs, added, removed, listed = sort_out(got, old_tree, new_tree)
-        # An entry of a machine's sources that node_entries skipped (a link, a
-        # folder, a dotfile, a name it does not read) was not read
-        # (glibc_locale_data.machine_side): neither added nor removed,
-        # whatever the other side holds, but not compared, and listed.
-        unread = {}
-        for sd, which in ((old_side, 'old'), (new_side, 'new')):
-            if g.is_machine(sd):
-                for e, why in sd.prov['skipped']:
-                    if not e.startswith('charmaps/'):
-                        unread.setdefault(e, []).append(
-                            f"{why} on the {which} machine")
-        added = [n for n in added if n not in unread]
-        removed = [n for n in removed if n not in unread]
-        removed_rows = [r for r in removed_rows if r[0] not in unread]
-        n_same = sum(1 for r in got.values() if r.state == glibc_tree.SAME)
+        # compare_rules' answer as step 2 keeps it, with the names the new
+        # side builds each file only it has under (SUPPORTED's, or those
+        # measured on the new machine), stored before anything of it is
+        # printed: the text below, the characters file and the Removed list
+        # are what rules_drawn draws of it.
+        import run_store as rs
+        rows = rule_rows(got, old_tree, new_tree, renamed_to)
+        for n in sort_out(rows, unread)[1]:
+            if supported[1].get(n):
+                rows[n] = rows[n]._replace(spellings=list(supported[1][n]))
+        drawn = stored(lambda p: rs.write_rules(p, rows),
+                       lambda: rules_drawn(rows, None, facts, unread),
+                       during=True)
+        differs, added, listed = drawn.differs, drawn.added, drawn.listed
+        rec = drawn.record
 
         print(_fill(f"The sort rules localedef builds for each locale at "
                     f"{old_name} and at {new_name}, every `copy` followed, "
                     f"compared statement by statement:", ''))
-        totals = {'names': len(got), 'same': n_same,
-                  'differ': len(differs),
-                  'not_compared': len(got) - n_same - len(differs)}
-        print(_fill(TOTALS_WORDS.format(**totals), '  '))
+        print(_fill(TOTALS_WORDS.format(**rec['totals']), '  '))
         print(_fill(NOT_COMPARED_HERE, '  '))
-        groups = differ_groups(got, differs)
-        print_differs(groups, tsv)
-        g.write_list(f"step2_rules_characters.{slug}.tsv",
-                     [g.named(x) for x in characters_rows(got, differs)])
+        print_differs(rec['differ'], tsv)
+        g.write_list(f"step2_rules_characters.{slug}.tsv", drawn.characters)
         unresolved = new_tree.unresolved()
-        added_rec = print_added(
-                    added, renamed_from, supported[1], old_side, old_name,
-                    '(not measured on that machine)' if machine
-                    else '(not in SUPPORTED)',
+        print_added(drawn, old_name,
                     {n: unresolved[n] for n in added if n in unresolved},
-                    new_name, g.side_class(repo, old_side))
-        removed_rec = print_removed(removed, renamed_to, new_side,
-                                    new_name, g.side_class(repo, new_side))
+                    new_name)
+        print_removed(drawn, new_name)
         print_listed(got, listed)
-        # counted: whether the totals count it among the names not
-        # compared (compare_rules has it: the other side's tree holds it).
-        unread_rec = [{'name': shown_name(n), 'why': list(w),
-                       'counted': n in got}
-                      for n, w in sorted(unread.items())]
-        if unread_rec:
+        if rec['unread']:
             print()
-            print(_fill(f"{UNREAD_WORDS} ({len(unread_rec)}): "
+            print(_fill(f"{UNREAD_WORDS} ({len(rec['unread'])}): "
                         + ', '.join(f"{x['name']} ({'; '.join(x['why'])})"
-                                    for x in unread_rec),
+                                    for x in rec['unread']),
                         '', '  '))
         print_c_utf8(((old_side, old_tree, old_name),
                       (new_side, new_tree, new_name)), differs)
@@ -1284,35 +1473,35 @@ def _main(opts):
                     + (', '.join(shown_name(n) for n in names) or 'none'),
                     '', '  '))
         # SUPPORTED's note: a machine's file holds no SUPPORTED, and what a
-        # machine builds is what was measured on it (step 11).
-        unbuilt = [] if machine else [
-            shown_name(n) for n in names if n in sources
+        # machine builds is what was measured on it (step 11). The two notes
+        # are stored last: they say step 2 got there.
+        unbuilt = None if machine else [
+            n for n in names if n in sources
             and n not in supported[0] and n not in supported[1]]
-        if unbuilt:
+        drawn = stored(lambda p: rs.write_rules_notes(p, None, unbuilt,
+                                                      not_ascii),
+                       lambda: rules_drawn(rows, rs.RulesNotes(
+                           None, unbuilt, not_ascii), facts, unread),
+                       during=False)
+        ub = drawn.record['unbuilt']
+        if ub['state'] == 'listed' and ub['names']:
             print(_fill("Not listed in localedata/SUPPORTED (not built by "
                         "default, so normally absent from `locale -a`): "
-                        + ', '.join(unbuilt), '  '))
-        shown_ascii = [g.shown(n) for n in not_ascii]
-        if shown_ascii:
+                        + ', '.join(ub['names']), '  '))
+        if drawn.record['not_ascii']:
             print(_fill("Not listed: alias(es) whose name is not ASCII; "
                         "PostgreSQL never imports such a name as a "
-                        "collation: " + ', '.join(shown_ascii), '  '))
-        write_rules(slug, {
-            'state': 'compared', 'totals': totals, 'differ': groups,
-            'added': added_rec, 'removed': removed_rec, 'unread': unread_rec,
-            'unbuilt': ({'state': 'not applicable',
-                         'why': "a machine's file holds no SUPPORTED"}
-                        if machine else {'state': 'listed',
-                                         'names': unbuilt}),
-            'not_ascii': shown_ascii})
+                        "collation: " + ', '.join(drawn.record['not_ascii']),
+                        '  '))
 
     # Written whether or not they are empty, and named after the pair: an
     # empty file for THIS pair is a different fact from a leftover one.
     g.write_list(f"step2_changed_collate.{slug}.txt", names)
     g.write_list(f"step2_not_compared.{slug}.txt", not_compared)
     g.write_list(f"step2_removed_locales.{slug}.txt",
-                 [f"# locale files at {old_name} and not at {new_name}"]
-                 + [f"{name} ({how})" for name, how in removed_rows])
+                 [f"# locale files at {drawn.facts.old} and not at "
+                  f"{drawn.facts.new}"]
+                 + [removed_line(*r) for r in drawn.removed_rows])
     return 0
 
 

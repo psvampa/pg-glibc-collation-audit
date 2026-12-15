@@ -3248,7 +3248,6 @@ class AStepReadsABuild(_StepsOnBuilds, unittest.TestCase):
                 'step2_not_compared', 'step2_removed_locales')]
             + ['step2_rules_characters.%s..%s.tsv' % (B275, B283),
                'step2_rules_by_name.%s..%s.json' % (B275, B283),
-               'step2_rules.%s..%s.json' % (B275, B283),
                'step2_character_sets.%s..%s.json' % (B275, B283),
                'step2_transliteration.%s..%s.json' % (B275, B283)]))
         # An added file: the old build's own sources are the answer.

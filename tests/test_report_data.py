@@ -40,17 +40,17 @@ def write(d, name, text):
         f.write(text)
 
 
-def step2_files(d, removed='en_US@ampm (deleted)\nxx (renamed to yy)\n',
+def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
                 **by_name):
-    """The files step 2 writes; by_name replaces fields of its
-    step2_rules_by_name (tags, something compared, check compared), and
-    step2_rules follows them: compared nothing where by_name says so, else
-    or_IN's group, the removed rows, and SUPPORTED not applicable on two
-    machines."""
+    """The files step 2 writes, and its rows of the run's database
+    (step2_rows); by_name replaces fields of its step2_rules_by_name
+    (tags, something compared, check compared), and the rules' rows follow
+    them: compared nothing where by_name says so, else ten names the same,
+    or_IN's rules differing (two characters, every rule can change) and
+    REMOVED, the files only the old side has ((name, renamed to or None)),
+    and no SUPPORTED on two machines."""
     write(d, f'step2_changed_collate.{PAIR}.txt', 'C\nor_IN\nsv_SE\n')
     write(d, f'step2_not_compared.{PAIR}.txt', 'sv_SE\n')
-    write(d, f'step2_removed_locales.{PAIR}.txt',
-          '# locale files at glibc-2.28 and not at glibc-2.34\n' + removed)
     data = {
         'step': 2, 'compared': 'tags', 'names': ['glibc-2.28', 'glibc-2.34'],
         'machines': False, 'nothing': None, 'what': None,
@@ -58,26 +58,14 @@ def step2_files(d, removed='en_US@ampm (deleted)\nxx (renamed to yy)\n',
         'locales': None}
     data.update(by_name)
     write(d, f'step2_rules_by_name.{PAIR}.json', json.dumps(data) + '\n')
-    write(d, f'step2_rules_characters.{PAIR}.tsv',
-          '# name\tstate\tevery rule can change\tcharacters\n'
-          'or_IN\tdiffers\tyes\tU+0000 U+0001\n')
-    rows = [{'name': m[1], 'renamed_to': m[3] or '-'} for m in (
-        rd.REMOVED_ROW.fullmatch(x) for x in removed.split('\n') if x)]
-    write(d, f'step2_rules.{PAIR}.json', json.dumps(
-        {'step': 2, 'state': 'not compared', 'why': data['what']}
-        if data['nothing'] else
-        {'step': 2, 'state': 'compared',
-         'totals': {'names': 11 + len(rows), 'same': 10, 'differ': 1,
-                    'not_compared': len(rows)},
-         'differ': [{'names': ['or_IN'], 'every_rule': True,
-                     'characters': {'state': 'counted', 'count': 2}}],
-         'added': {'state': 'none', 'rows': []}, 'removed': rows,
-         'unread': [],
-         'unbuilt': ({'state': 'not applicable',
-                      'why': "a machine's file holds no SUPPORTED"}
-                     if data['machines'] else
-                     {'state': 'listed', 'names': []}),
-         'not_ascii': []}) + '\n')
+    if data['nothing']:
+        step2_rows(d, {}, (data['nothing'], None, None))
+    else:
+        rules = {f'same{i}': rule('both') for i in range(10)}
+        rules['or_IN'] = rule('both', 'differs', chars=[0, 1], every=True)
+        for name, to in removed:
+            rules[name] = rule('old', 'not compared', renamed_to=to)
+        step2_rows(d, rules, (None, None if data['machines'] else [], []))
     cm = data['charmaps']
     write(d, f'step2_character_sets.{PAIR}.json', json.dumps(
         worded({'step': 2, 'state': 'compared',
@@ -98,6 +86,38 @@ def step2_files(d, removed='en_US@ampm (deleted)\nxx (renamed to yy)\n',
         if cm['state'] == 'compared' else
         dict({k: v for k, v in cm.items() if v is not None}, step=2))
         + '\n')
+
+
+# Step 2's rules of the run in a folder, as step2_rows records them:
+# {folder: (rules, notes)}.
+_STEP2_ROWS = {}
+
+
+def rule(trees, state='same', why=None, chars=None, every=False,
+         renamed_to=None, spellings=None):
+    """A row of step 2's rules (run_store.Rule) as compare_rules answers:
+    the same with no characters, a name not compared with its reason (one
+    side's file missing where TREES says so), rules that differ with CHARS
+    or WHY."""
+    if state == 'same':
+        chars = []
+    if state == 'not compared' and why is None:
+        why = ('an alias in the new side\'s locale.alias only'
+               if trees == 'neither' else 'old side: x' if trees == 'both'
+               else f"no file on the {'new' if trees == 'old' else 'old'} "
+               'side')
+    return rs.Rule(trees, state, why, chars, every, renamed_to, spellings)
+
+
+def step2_rows(d, rules, notes):
+    """Step 2's rules of the run in the folder D, which run_db writes into
+    each database it creates for D from now on (run_store.write_rules and
+    write_rules_notes, as step 2 writes them): RULES {name: Rule}, NOTES
+    (nothing, unbuilt, not_ascii) or None (step 2 did not get there: no
+    row).
+    report_data draws step2.rules, rules_characters and removed from them
+    (filter_lc_collate_changes.rules_drawn)."""
+    _STEP2_ROWS[d] = (dict(rules), notes)
 
 
 def worded(rec):
@@ -123,14 +143,14 @@ MACHINES = dict(
 
 
 def nothing_files(d, nothing='commit'):
-    """What step 2 writes when it compares nothing: empty lists."""
-    what = 'the two tags are one commit'
-    step2_files(d, removed='', nothing=nothing, what=what,
+    """What step 2 writes when it compares nothing: empty lists, and why,
+    in its words for two tags (filter_lc_collate_changes.nothing_what)."""
+    what = ('the two tags are one commit' if nothing == 'commit' else
+            'the two tags are two commits of one source tree')
+    step2_files(d, removed=(), nothing=nothing, what=what,
                 charmaps={'state': 'one ' + nothing, 'why': None})
     write(d, f'step2_changed_collate.{PAIR}.txt', '')
     write(d, f'step2_not_compared.{PAIR}.txt', '')
-    write(d, f'step2_rules_characters.{PAIR}.tsv',
-          '# name\tstate\tevery rule can change\tcharacters\n')
     return what
 
 
@@ -762,6 +782,11 @@ def run_db(a):
         rs.write_warning(db, 1, kind, stored)
     if versions is not None:
         rs.write_tag_versions(db, versions)
+    rules, notes = _STEP2_ROWS.get(a.out_dir, ({}, None))
+    if rules:
+        rs.write_rules(db, rules)
+    if notes is not None:
+        rs.write_rules_notes(db, *notes)
     drawn = vars(rd.run_args(db))
     if drawn != vars(a):
         raise AssertionError(f'the run stored draws {drawn!r}, the test '
@@ -991,10 +1016,12 @@ class Warnings(_Folder):
         names builds it compared, and added_not_at_old and
         added_rules_unknown name different files only the new side has.
         So those three records are not written, 'not reported', which
-        none of these `!!` is held to; the rest of step 2's files are."""
+        none of these `!!` is held to (the rules' rows not written either:
+        their characters and Removed, drawn with them, are 'not reported'
+        too); the rest of step 2's files are."""
         step2_files(self.d)
-        for name in ('step2_rules', 'step2_character_sets',
-                     'step2_transliteration'):
+        step2_rows(self.d, {}, None)
+        for name in ('step2_character_sets', 'step2_transliteration'):
             os.remove(os.path.join(self.d, f'{name}.{PAIR}.json'))
         warnings_file(self.d, 2, list(SAMPLES))
 
@@ -1668,18 +1695,30 @@ class AFileNotWritten(_Folder):
     def test_each_step2_file(self):
         for name, part in (('step2_changed_collate', 'listed'),
                            ('step2_not_compared', 'listed'),
-                           ('step2_removed_locales', 'removed'),
-                           ('step2_rules_by_name', 'rules_by_name'),
-                           ('step2_rules_characters', 'rules_characters'),
-                           ('step2_rules', 'rules')):
+                           ('step2_rules_by_name', 'rules_by_name')):
             with self.subTest(name=name):
                 step2_files(self.d)
-                ext = ('.json' if name.endswith(('by_name', 'rules')) else
-                       '.tsv' if name.endswith('characters') else '.txt')
+                ext = '.json' if name.endswith('by_name') else '.txt'
                 os.remove(os.path.join(self.d, f'{name}.{PAIR}{ext}'))
                 got = self.written()['step2'][part]
                 self.assertEqual(got['state'], 'not reported')
                 self.assertIn(name, got['why'])
+
+    def test_step2_rules_not_written(self):
+        """Step 2 stopped before its notes (none of its rules' rows, or
+        its rows and no notes): its rules, their characters and Removed,
+        drawn together, are each 'not reported', naming the database."""
+        for rows in ({}, {'or_IN': rule('both', 'differs', chars=[0],
+                                        every=True)}):
+            with self.subTest(rows=sorted(rows)):
+                step2_files(self.d)
+                step2_rows(self.d, rows, None)
+                s2 = self.written()['step2']
+                for part in ('rules', 'rules_characters', 'removed'):
+                    self.assertEqual(s2[part], {
+                        'state': 'not reported',
+                        'why': f'step 2 did not get to the end of its rules in '
+                               f'run.{PAIR}.sqlite'})
 
     def test_each_step11_file(self):
         for name, ext, part in (
@@ -1721,11 +1760,11 @@ class AFileNotWritten(_Folder):
 
 
 class AFileCutShort(_Folder):
-    """Files cut short or that do not agree (a list without its last
-    newline, a name not compared that step 2 does not list, a row of
-    another width, the characters file without its count or with a count
-    its rows do not make, a list of names where step 2 compared nothing):
-    refused, and nothing written under the report's name."""
+    """Files cut short or that do not agree (a name not compared that
+    step 2 does not list, a row of another width, the characters file
+    without its count or with a count its rows do not make, a list of
+    names or rules where step 2 compared nothing): refused, and nothing
+    written under the report's name."""
 
     def refused(self, **over):
         a = args(self.d, **over)
@@ -1741,19 +1780,15 @@ class AFileCutShort(_Folder):
         self.refused()
 
     def test_names_where_nothing_was_compared(self):
-        for name, text in (
-                (f'step2_changed_collate.{PAIR}.txt', 'de_DE\n'),
-                (f'step2_rules_characters.{PAIR}.tsv',
-                 '# name\tstate\tevery rule can change\tcharacters\n'
-                 'de_DE\tdiffers\tno\tU+0041\n')):
-            with self.subTest(name=name):
-                nothing_files(self.d)
-                write(self.d, name, text)
-                self.refused(order_words='same commit tag tag tags')
-
-    def test_a_list_without_its_last_newline(self):
-        step2_files(self.d, removed='en_US@ampm (deleted)\nxx (renamed to yy)')
-        self.refused()
+        """A name in the list, or a rule step 2 compared, where it
+        compared nothing (filter_lc_collate_changes.rules_drawn)."""
+        nothing_files(self.d)
+        write(self.d, f'step2_changed_collate.{PAIR}.txt', 'de_DE\n')
+        self.refused(order_words='same commit tag tag tags')
+        nothing_files(self.d)
+        step2_rows(self.d, {'de_DE': rule('both', 'differs', chars=[0x41])},
+                   ('commit', None, None))
+        self.refused(order_words='same commit tag tag tags')
 
     def test_the_characters_file(self):
         for cut in ('# end: 2 locale group(s), 3 row(s)\n',
@@ -3287,6 +3322,34 @@ class TheReaderIsStrict(_Folder):
         self.refuses(lambda r: r['step2']['listed'].pop('not_compared'))
         self.refuses(lambda r: r['step2']['removed']['rows'][0].pop('to'))
         self.refuses(lambda r: r['step11'].pop('rules_beside'))
+
+    def test_step_2s_rules_not_reported_in_part(self):
+        """Step 2's rules, their characters and Removed are one drawing
+        of its rows: one or two of them not reported is refused; the three
+        together are read (step 2 did not get to its notes)."""
+        nr = {'state': 'not reported', 'why': 'no rules'}
+        three = ('rules', 'rules_characters', 'removed')
+        for parts in ([('rules',), ('rules_characters',), ('removed',)]
+                      + [tuple(p for p in three if p != q) for q in three]):
+            with self.subTest(parts=parts):
+                r = copy.deepcopy(self.good)
+                for p in parts:
+                    r['step2'][p] = dict(nr)
+                path = os.path.join(self.d, 'changed.json')
+                with open(path, 'w', encoding='utf-8') as f:
+                    json.dump(r, f)
+                with self.assertRaisesRegex(rd.ReportError,
+                                            r'only \[.*\] of the rules, '
+                                            'their characters and Removed '
+                                            'are not reported'):
+                    rd.load(path)
+        r = copy.deepcopy(self.good)
+        for p in three:
+            r['step2'][p] = dict(nr)
+        path = os.path.join(self.d, 'changed.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        self.assertEqual(rd.load(path)['step2']['rules'], nr)
 
     def test_a_state_outside_its_list(self):
         for path in (('step2', 'listed'), ('step2', 'removed'),
@@ -4999,7 +5062,7 @@ class StepElevensWarningsNameTheVerdicts(unittest.TestCase):
 
 
 class StepTwosRulesHangTogether(_Folder):
-    """step2.rules (step 2's step2_rules), each fact written wrong alone,
+    """step2.rules (drawn from step 2's rows), each fact written wrong alone,
     refused by load() for the reason named, on two machines and on two
     tags; and the controls that a right change is read."""
 
@@ -5070,52 +5133,30 @@ class StepTwosRulesHangTogether(_Folder):
         def group(r, **k):
             R(r)['differ'][0].update(k)
 
-        def skipped(r, why, other=None):
-            # de_IT skipped on both machines, as step 1 says it.
-            items = r['warnings']['step1']['items']
-            for machine in ('glibc-2.28', other or 'glibc-2.34'):
-                items.append(rd.warning_item(
-                    'x', 'machine_entries_skipped',
-                    {'machine': machine,
-                     'entries': [{'entry': 'de_IT', 'why': 'symlink'}]},
-                    '!! machine_entries_skipped'))
-            R(r)['unread'].append({'name': 'de_IT', 'why': why,
-                                   'counted': False})
-
-        def unsafe_and_bare(r):
-            entries = [{'entry': 'aa_DJ', 'why': 'symlink'},
-                       {'entry': ascii('de_DE~'), 'why': 'unsafe name'}]
-            r['warnings']['step1']['items'].append(rd.warning_item(
-                'x', 'machine_entries_skipped',
-                {'machine': 'glibc-2.28', 'entries': entries},
-                '!! machine_entries_skipped'))
-            R(r)['unread'] += [
-                {'name': 'aa_DJ', 'counted': False,
-                 'why': ['symlink on the old machine']},
-                {'name': ascii('de_DE~'), 'counted': False,
-                 'why': ['unsafe name on the old machine']}]
+        def CH(r):
+            return r['step2']['rules_characters']['rows']
 
         cases = [
             ('totals do not add up',
              lambda r: R(r)['totals'].update(names=99)),
             ('names in its groups', lambda r: more(r, differ=1)),
-            ('the characters file',
-             lambda r: group(r, names=['zz_ZZ'])),
-            ('its row', lambda r: group(
-                r, characters={'state': 'counted', 'count': 3})),
-            ('its row', lambda r: group(
-                r, every_rule=False,
-                characters={'state': 'listed', 'codepoints': [0, 1]})),
             (r'differ\[0\]: ', lambda r: group(
                 r, characters={'state': 'listed', 'codepoints': [0, 1]})),
             (r'differ\[0\]: ', lambda r: group(
                 r, every_rule=False)),
             ('names one locale twice', lambda r: R(r)['differ'].append(
                 copy.deepcopy(R(r)['differ'][0]))),
-            ('the Removed file', lambda r: (R(r)['removed'].pop(),
-                                            more(r, not_compared=-1))),
-            ('the Removed file',
-             lambda r: R(r)['removed'][1].update(renamed_to='zz')),
+            # The characters file's rows: a name twice, a row of rules not
+            # said to differ, characters of no known form.
+            (r'rules_characters\.rows\[1\]', lambda r: CH(r).append(
+                list(CH(r)[0]))),
+            (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
+                1, 'same')),
+            (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
+                3, 'U+41')),
+            (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
+                2, 'maybe')),
+
             ('which Removed gives', lambda r: added(
                 r, {'state': 'not measured on that machine'}, 'qq')),
             ('added.state is', lambda r: (
@@ -5124,9 +5165,6 @@ class StepTwosRulesHangTogether(_Folder):
             ('is no measured name of', lambda r: added(r, ['zz_ZZ'])),
             ('with machines=True', lambda r: added(
                 r, {'state': 'not in SUPPORTED'})),
-            ('step 1', lambda r: (R(r)['unread'].append(
-                {'name': 'zz_U', 'why': ['symlink on the new machine'],
-                 'counted': False}))),
             ('counted, yet not read on both machines',
              lambda r: R(r)['unread'].append(
                  {'name': 'zz_U', 'counted': True,
@@ -5140,11 +5178,6 @@ class StepTwosRulesHangTogether(_Folder):
                 rules={'state': 'not compared', 'why': 'x'})),
             ('added files give as from', lambda r: added(
                 r, {'state': 'not measured on that machine'}, '-')),
-            ('step 1', lambda r: skipped(r, ['symlink on the new machine',
-                                             'symlink on the old machine'])),
-            ('skipped entries of', lambda r: skipped(
-                r, ['symlink on the old machine',
-                    'symlink on the new machine'], other='zz_machine')),
             # sv_SE is measured, and step 11 calls it on the new machine.
             ('measured on the new machine under it', lambda r: added(
                 r, {'state': 'not measured on that machine'}, '-', 'sv_SE')),
@@ -5162,26 +5195,13 @@ class StepTwosRulesHangTogether(_Folder):
             lambda r: added(r, {'state': 'not measured on that machine'}),
             # The names measured on the new machine under the file.
             lambda r: added(r, ['sv_SE'], '-', 'sv_SE'),
-            # An entry skipped on both machines: its reasons old first.
-            lambda r: skipped(r, ['symlink on the old machine',
-                                  'symlink on the new machine']),
-            # A link and an editor's backup on the old machine: step 2
-            # sorts them by their own names, step 1 quotes the backup's.
-            lambda r: unsafe_and_bare(r),
         ])
 
     def test_on_two_tags(self):
         step2_files(self.d)
         step1_rows(self.d, STEP1_EVERY_RUN)
-        with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
-                  encoding='utf-8') as f:
-            rules = json.load(f)
-        rules['added'] = {'state': 'notice', 'rows': [
-            {'name': 'zz_NEW', 'spellings': {'state': 'not in SUPPORTED'},
-             'renamed_from': '-'}]}
-        rules['totals']['not_compared'] += 1
-        rules['totals']['names'] += 1
-        write(self.d, f'step2_rules.{PAIR}.json', json.dumps(rules) + '\n')
+        # A file only the new side has, in no SUPPORTED.
+        _STEP2_ROWS[self.d][0]['zz_NEW'] = rule('new', 'not compared')
         write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
             {'kind': 'added_not_at_old', 'text': '!! added_not_at_old',
              'data': {'at': 'glibc-2.28', 'named': 'tag',
@@ -5861,16 +5881,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
                 listed=[], anyway=[anyway], unsettled=[])
         write(self.d, f'step2.{PAIR}.warnings.jsonl', '')
         # sv_SE's rules differ: the rules' record names it.
-        with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
-                  encoding='utf-8') as f:
-            rules = json.load(f)
-        rules['differ'][0]['names'].append('sv_SE')
-        rules['totals']['differ'] += 1
-        rules['totals']['names'] += 1
-        write(self.d, f'step2_rules.{PAIR}.json', json.dumps(rules) + '\n')
-        with open(os.path.join(self.d, f'step2_rules_characters.{PAIR}.tsv'),
-                  'a', encoding='utf-8') as f:
-            f.write('sv_SE\tdiffers\tyes\tU+0000 U+0001\n')
+        _STEP2_ROWS[self.d][0]['sv_SE'] = rule('both', 'differs',
+                                               chars=[0, 1], every=True)
         good = self.written(**ON_MACHINES)
         C = self.C
         rb = lambda r: r['step2']['rules_by_name']['locales']['by_name']  # noqa: E731
@@ -6160,16 +6172,8 @@ class StepTwosSentences(_Folder):
             anyway=[{'entry': x, 'source': x, 'old': 'UTF-8',
                      'new': 'UTF-8', 'state': 'named', 'count': 2,
                      'via': [x]} for x in ('or_IN', 'ta_IN')])
-        with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
-                  encoding='utf-8') as f:
-            rules = json.load(f)
-        rules['differ'][0]['names'] += ['ta_IN']
-        rules['totals']['differ'] += 1
-        rules['totals']['names'] += 1
-        write(self.d, f'step2_rules.{PAIR}.json', json.dumps(rules) + '\n')
-        with open(os.path.join(self.d, f'step2_rules_characters.{PAIR}.tsv'),
-                  'a', encoding='utf-8') as f:
-            f.write('ta_IN\tdiffers\tyes\tU+0000 U+0001\n')
+        _STEP2_ROWS[self.d][0]['ta_IN'] = rule('both', 'differs',
+                                               chars=[0, 1], every=True)
         write(self.d, f'step2_changed_collate.{PAIR}.txt',
               'C\nde_DE\nor_IN\nsv_SE\nta_IN\n')
         write(self.d, f'step2_not_compared.{PAIR}.txt', 'de_DE\nsv_SE\n')
@@ -7093,12 +7097,13 @@ class TheSummaryPage(_Folder):
 
     def fresh(self):
         """The folder emptied of the files of the case before, and what
-        steps 0 and 1 recorded for the folder forgotten (step0_rows,
-        step1_rows)."""
+        steps 0, 1 and 2 recorded for the folder forgotten (step0_rows,
+        step1_rows, step2_rows)."""
         for name in os.listdir(self.d):
             os.remove(os.path.join(self.d, name))
         _STEP0_ROWS.pop(self.d, None)
         _STEP1_ROWS.pop(self.d, None)
+        _STEP2_ROWS.pop(self.d, None)
 
     def on_machines(self):
         """Two machines' files, each machine on its build, and what the
@@ -7305,12 +7310,13 @@ class TheSummaryPage(_Folder):
             ('on_tags', lambda r: r.__setitem__('compared', {
                 'state': 'not reported', 'why': 'no record'}),
              ['NOT REPORTED - no record']),
-            ('on_tags', lambda r: r['step2'].__setitem__('removed', {
-                'state': 'not reported', 'why': 'no list'}),
-             ['Gone at glibc-2.34 NOT REPORTED - no list']),
-            ('on_tags', lambda r: r['step2'].__setitem__('rules', {
-                'state': 'not reported', 'why': 'no rules'}),
-             ['New at glibc-2.34 NOT REPORTED - no rules']),
+            # Step 2's rules, their characters and Removed: not reported
+            # together (report_data.load).
+            ('on_tags', lambda r: [r['step2'].__setitem__(p, {
+                'state': 'not reported', 'why': 'no rules'})
+                for p in ('rules', 'rules_characters', 'removed')],
+             ['Gone at glibc-2.34 NOT REPORTED - no rules',
+              'New at glibc-2.34 NOT REPORTED - no rules']),
             ('on_tags', lambda r: r['compared'].__setitem__(
                 'collation_version', {'state': 'unknown',
                                       'sides': ['glibc-2.34']}),
@@ -7775,11 +7781,15 @@ class TheSummaryPage(_Folder):
             ['sv_SE', 'differs', 'yes', '']])
 
     def on_rules_unlisted(self):
-        """Two tags, and step 2's characters file not reported."""
+        """Two tags, and step 2's rules, their characters and Removed not
+        reported, together: step 2 did not get to the end of its
+        rules."""
         r = self.on_tags()
-        r['step2']['rules_characters'] = {
-            'state': 'not reported',
-            'why': f'the step wrote no step2_rules_characters.{PAIR}.tsv'}
+        for part in ('rules', 'rules_characters', 'removed'):
+            r['step2'][part] = {
+                'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules '
+                       f'in run.{PAIR}.sqlite'}
         return self.loaded(r)
 
     def on_cv_unknown(self):
@@ -7829,12 +7839,19 @@ class TheSummaryPage(_Folder):
             'sv_SE', 'differs', 'no', 'not known: a copy names no file']
         self.assertIn('sv_SE which characters is not known: a copy names no '
                       'file Other changes the run found', self.page(r))
-        r['step2']['rules_characters'] = {
-            'state': 'not reported',
-            'why': f'the step wrote no step2_rules_characters.{PAIR}.tsv'}
-        self.assertIn('C.UTF-8, or_IN 1,234 character(s) named by the lines '
-                      'that changed or are read otherwise a changed line',
-                      self.page(r))
+        # Step 2 did not get to the end of its rules: the three parts not
+        # reported together, and no group drawn.
+        for part in ('rules', 'rules_characters', 'removed'):
+            r['step2'][part] = {
+                'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules '
+                       f'in run.{PAIR}.sqlite'}
+        text = self.page(r)
+        self.assertIn("Sort rule changes in glibc's locale files (likely "
+                      'cause, not measured) NOT REPORTED - step 2 did not get '
+                      f'to the end of its rules in run.{PAIR}.sqlite Other '
+                      'changes the run found', text)
+        self.assertNotIn('1,234 character(s)', text)
         r = self.on_tags()
         self.with_rules(r, [], [])
         self.assertIn('are on this page. Rules differ: none. Other changes '
@@ -7850,8 +7867,9 @@ class TheSummaryPage(_Folder):
         """A group whose characters step 2 lists: each drawn with its code
         and name, a mark over a dotted circle, a code point past Unicode
         and past six hex digits as its code alone; past 60, a sample of
-        the first 60 that draw, how many more and the file; the file not
-        reported, its state and reason, and no row names it."""
+        the first 60 that draw, how many more and the file; step 2's
+        rules not reported, their state and reason, and no character
+        drawn."""
         cps = [0x0300, 0x0041, 0x0001, 0x110000, 0x12345678]
         r = self.with_rules(self.on_tags(), [
             {'names': ['or_IN'], 'every_rule': False,
@@ -7879,14 +7897,18 @@ class TheSummaryPage(_Folder):
                       f'step2_rules_characters.{PAIR}.tsv Other changes the '
                       'run found', text)
         self.assertNotIn('U+013C', text)
-        r['step2']['rules_characters'] = {
-            'state': 'not reported',
-            'why': f'the step wrote no step2_rules_characters.{PAIR}.tsv'}
+        for part in ('rules', 'rules_characters', 'removed'):
+            r['step2'][part] = {
+                'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules '
+                       f'in run.{PAIR}.sqlite'}
         text = self.page(r)
-        self.assertIn('Every character of the changed rules: NOT REPORTED - '
-                      'the step wrote no step2_rules_characters.', text)
-        self.assertIn('character. and 13 more Other changes the run found',
-                      text)
+        self.assertIn("Sort rule changes in glibc's locale files (likely "
+                      'cause, not measured) NOT REPORTED - step 2 did not get '
+                      f'to the end of its rules in run.{PAIR}.sqlite Other '
+                      'changes the run found', text)
+        self.assertNotIn('U+0100', text)
+        self.assertNotIn('Every character of the changed rules', text)
 
     def on_unread(self):
         """Two machines, and two entries of a machine's sources step 2 did
@@ -8462,7 +8484,7 @@ class TheSummaryPage(_Folder):
              r'<div class="secb">)<div class="nd">'
              r'.*?</div>', lambda m: m.group(1), 'not shown once'),
             ('on_rules_unlisted', r'<div class="nd"><b data-p="step2/'
-             r'rules_characters/state">.*?</div>', lambda m: '',
+             r'rules/state">NOT REPORTED.*?</div>', lambda m: '',
              'not shown once'),
             ('on_tags', r'(<details class="sec" open><summary><h2>Locales '
              r'that sort differently.*?</details>)(<details class="sec" '
@@ -8537,9 +8559,9 @@ class TheSummaryPage(_Folder):
              r'<b data-p="step2/rules/state">NOT COMPARED</b>) &mdash; '
              r'<span data-p="step2/rules/why">[^<]*</span>',
              lambda m: m.group(1), 'step2/rules/why not shown once'),
-            ('on_rules_unlisted', r' &mdash; <span data-p="step2/rules_'
-             r'characters/why">[^<]*</span>', lambda m: '',
-             'rules_characters/why not shown once'),
+            ('on_rules_unlisted', r' &mdash; <span data-p="step2/rules/'
+             r'why">[^<]*</span>', lambda m: '',
+             'rules/why not shown once'),
             ('on_rules', r'(<tr data-f="step2 heads">.*?</tr>)(.*?)'
              r'(</table>)', lambda m: m.group(2) + m.group(1) + m.group(3),
              'first row'),
@@ -9712,12 +9734,13 @@ class TheSummaryPage(_Folder):
             lambda r: r['step11']['sql'].__setitem__('files', []))
         for what, path in (('step 2 warnings', ['warnings', 'step2']),
                            ('compared', ['compared']),
-                           ('removed', ['step2', 'removed']),
-                           ('rules', ['step2', 'rules']),
-                           ('rules characters',
-                            ['step2', 'rules_characters']),
                            ('latest', ['compared', 'latest'])):
             add('tags, not reported: ' + what, 'on_tags', setp(path, nr))
+        # Step 2's rules, their characters and Removed: not reported
+        # together (report_data.load).
+        add("tags, not reported: step 2's rules", 'on_tags',
+            lambda r: [setp(['step2', p], nr)(r)
+                       for p in ('rules', 'rules_characters', 'removed')])
         add('builds, latest with no date', 'on_builds',
             lambda r: r['compared']['latest']['resolved'][0].__setitem__(
                 'when', {'state': 'no date'}))
@@ -10107,7 +10130,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2399))
+        self.assertEqual((len(kinds), len(seen), cases), (110, 490, 2373))
 
 
 
@@ -11831,6 +11854,340 @@ class TheRunsFacts(unittest.TestCase):
                          machines is not None,
                          '/a' if machines else '', '/b' if machines else '',
                          PAIR, self.d))
+
+
+class StepTwosRulesStored(unittest.TestCase):
+    """run_store's tables of step 2's rules (rule, rules_notes), and what
+    draws them (filter_lc_collate_changes.rules_drawn, rules_from_db,
+    unread_drawn; glibc_locale_data.unshown), on what no audit.sh run of
+    the suite reaches: each refusal of the writers, of the tables and of
+    the reader, with its message; the drawing's refusals; and the entries
+    of a machine's sources not read, drawn from step 1's rows, an editor's
+    backup quoted there and sorted by its own name."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step2_store_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def made(self, machines=None, classes=('tag', 'tag'),
+             old='glibc-2.28', new='glibc-2.34'):
+        db = os.path.join(self.d, f'run.{len(os.listdir(self.d))}.sqlite')
+        rs.create(db)
+        rs.write_run(db, old, new, os.fsencode(self.d), machines)
+        rs.write_order(db, 'forward', 'none', *classes)
+        return db
+
+    def refused(self, call, message, error=rs.StoreError):
+        with self.assertRaisesRegex(error, message):
+            call()
+
+    def test_the_writers_refuse(self):
+        db = self.made()
+        R = rs.Rule
+        for rules, message in (
+                ({}, 'no rule to write'),
+                ({'': R('both', 'same', None, [], False, None, None)},
+                 'is not a name'),
+                ({'a': R('here', 'same', None, [], False, None, None)},
+                 "trees 'here' is none of"),
+                ({'a': R('both', 'maybe', None, [], False, None, None)},
+                 "state 'maybe' is none of"),
+                ({'a': R('both', 'same', '', [], False, None, None)},
+                 'why .* is not a name'),
+                ({'a': R('both', 'same', None, [], 'yes', None, None)},
+                 "^a: every rule 'yes'$"),
+                ({'a': R('both', 'differs', None, [-1], False, None, None)},
+                 'characters'),
+                ({'a': R('both', 'same', 'w', [], False, None, None)},
+                 'same with why'),
+                ({'a': R('both', 'same', None, [1], False, None, None)},
+                 'same with why'),
+                ({'a': R('both', 'differs', 'w', [1], True, None, None)},
+                 'differs with why'),
+                ({'a': R('both', 'differs', None, None, True, None, None)},
+                 'differs with why'),
+                ({'a': R('old', 'not compared', None, None, False, None,
+                         None)}, 'not compared with why'),
+                ({'a': R('old', 'not compared', 'w', None, True, None,
+                         None)}, 'not compared with why'),
+                ({'a': R('new', 'not compared', 'w', None, False, 'b',
+                         None)}, "renamed to 'b', and its file is in 'new'"),
+                ({'a': R('both', 'not compared', 'w', None, False, None,
+                         ['a'])}, 'spellings, and it is not compared'),
+                ({'a': R('new', 'not compared', 'w', None, False, None,
+                         [''])}, 'spellings .* is not a name')):
+            with self.subTest(message=message):
+                self.refused(lambda: rs.write_rules(db, rules), message)
+        self.assertEqual(rs.rules(db), ({}, None))
+        for notes, message in (
+                (('one', None, None), "nothing compared 'one' is none of"),
+                (('commit', [], None), 'compared nothing .commit., with'),
+                (('tree', None, []), 'compared nothing .tree., with'),
+                ((None, [], None), 'compared, with no names not ASCII'),
+                ((None, [''], []), 'unbuilt .* is not a name'),
+                ((None, None, ['']), 'not ASCII .* is not a name'),
+                ((None, 'ab', []), "unbuilt 'ab' is not a list")):
+            with self.subTest(notes=notes):
+                self.refused(lambda: rs.write_rules_notes(db, *notes),
+                             message)
+        rs.write_rules_notes(db, None, [], [])
+        self.refused(lambda: rs.write_rules_notes(db, None, [], []),
+                     "cannot write step 2's notes")
+        rs.write_rules(db, {'a': R('both', 'same', None, [], False, None,
+                                   None)})
+        self.refused(lambda: rs.write_rules(db, {'a': R(
+            'both', 'same', None, [], False, None, None)}),
+            "cannot write step 2's rules")
+
+    def test_the_tables_refuse(self):
+        """A row the writers would refuse, put in by hand: each CHECK."""
+        import sqlite3
+        db = self.made()
+        rule = ("INSERT INTO rule (name, trees, state, why, chars, every_rule, "
+                "renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        notes = ("INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
+                 "not_ascii) VALUES (?, ?, ?, ?)")
+        for sql, row in (
+                (rule, ('', 'both', 'same', None, '[]', 0, None, None)),
+                (rule, ('a', 'x', 'same', None, '[]', 0, None, None)),
+                (rule, ('a', 'both', 'x', None, '[]', 0, None, None)),
+                (rule, ('a', 'both', 'same', '', '[]', 0, None, None)),
+                (rule, ('a', 'both', 'differs', None, '1', 0, None, None)),
+                (rule, ('a', 'both', 'same', None, '[]', 2, None, None)),
+                (rule, ('a', 'both', 'differs', None, '[1]', 2, None, None)),
+                (rule, ('a', 'old', 'not compared', '', None, 0, None,
+                        None)),
+                (rule, ('a', 'old', 'not compared', 'w', None, 0, '',
+                        None)),
+                (rule, ('a', 'new', 'not compared', 'w', None, 0, None,
+                        'x')),
+                (rule, ('a', 'both', 'same', 'w', '[]', 0, None, None)),
+                (rule, ('a', 'both', 'same', None, None, 0, None, None)),
+                (rule, ('a', 'both', 'same', None, '[]', 1, None, None)),
+                (rule, ('a', 'both', 'differs', 'w', '[1]', 0, None, None)),
+                (rule, ('a', 'both', 'differs', None, None, 0, None, None)),
+                (rule, ('a', 'old', 'not compared', None, None, 0, None,
+                        None)),
+                (rule, ('a', 'old', 'not compared', 'w', '[]', 0, None,
+                        None)),
+                (rule, ('a', 'old', 'not compared', 'w', None, 1, None,
+                        None)),
+                (rule, ('a', 'new', 'not compared', 'w', None, 0, 'b',
+                        None)),
+                (rule, ('a', 'old', 'not compared', 'w', None, 0, None,
+                        '[]')),
+                (rule, ('a', 'new', 'same', None, '[]', 0, None, '[]')),
+                (notes, (2, None, '[]', '[]')),
+                (notes, (1, 'one', None, None)),
+                (notes, (1, None, 'x', '[]')),
+                (notes, (1, None, None, 'x')),
+                (notes, (1, 'commit', '[]', None)),
+                (notes, (1, 'commit', None, '[]')),
+                (notes, (1, None, None, None))):
+            with self.subTest(row=row):
+                c = sqlite3.connect(db, isolation_level=None)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql, row)
+                finally:
+                    c.close()
+
+    def test_the_reader_refuses(self):
+        import sqlite3
+
+        def edited(*sql):
+            db = self.made()
+            c = sqlite3.connect(db)
+            for s in sql:
+                c.execute(s)
+            c.commit()
+            c.close()
+            return db
+        rule = ("INSERT INTO rule (name, trees, state, why, chars, every_rule, "
+                "renamed_to, spellings) VALUES ")
+        for sql, message in (
+                (['ALTER TABLE rule ADD COLUMN x TEXT'],
+                 'the table rule has the columns'),
+                (['ALTER TABLE rules_notes ADD COLUMN x TEXT'],
+                 'the table rules_notes has the columns'),
+                ([rule + "('a', 'both', 'differs', NULL, '[1,]', 1, NULL, "
+                  "NULL)"], 'characters .* are not JSON'),
+                ([rule + "('a', 'both', 'differs', NULL, '[\"x\"]', 1, NULL,"
+                  " NULL)"], 'characters'),
+                ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
+                  "'[1]')"], 'spellings .* is not a name'),
+                ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
+                  "'[x]')"], 'spellings .* is not JSON'),
+                # A notes list whose item is no name: the CHECK holds
+                # only the brackets, the reader each item.
+                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
+                  "not_ascii) VALUES (1, NULL, '[1]', '[]')"],
+                 'unbuilt .* is not a name'),
+                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
+                  "not_ascii) VALUES (1, NULL, '[]', '[\"\"]')"],
+                 'not ASCII .* is not a name')):
+            with self.subTest(message=message):
+                self.refused(lambda: rs.rules(edited(*sql)), message)
+        self.refused(lambda: rs.rules(os.path.join(self.d, 'none.sqlite')),
+                     'is not there')
+
+    def drawn(self, rules, notes, machine=False, nothing=None, unread=None):
+        import filter_lc_collate_changes as f
+        notes = None if notes is None else rs.RulesNotes(*notes)
+        return f.rules_drawn(rules, notes, f.RulesFacts(
+            'glibc-2.28', 'glibc-2.34', 'build' if machine else 'tag',
+            'build' if machine else 'tag', machine, nothing,
+            nothing and 'why'), unread or {})
+
+    def test_the_drawing_refuses(self):
+        same = {'a': rule('both')}
+        for call, message in (
+                (lambda: self.drawn(same, ('commit', None, None),
+                                    nothing='commit'), 'compared nothing'),
+                (lambda: self.drawn({}, ('tree', None, None),
+                                    nothing='commit'), 'compared nothing'),
+                (lambda: self.drawn({}, ('commit', None, None),
+                                    nothing='commit', unread={'x': ['w']}),
+                 'compared nothing'),
+                (lambda: self.drawn({}, (None, [], [])),
+                 'compared something, and holds no rule'),
+                (lambda: self.drawn(same, (None, [], [])), None),
+                (lambda: self.drawn(same, (None, [], []), machine=True),
+                 'with machines=True'),
+                (lambda: self.drawn(same, (None, None, []), machine=False),
+                 'with machines=False'),
+                (lambda: self.drawn(same, ('commit', None, None)),
+                 'with machines=False')):
+            with self.subTest(message=message):
+                if message is None:
+                    call()
+                    continue
+                with self.assertRaisesRegex(ValueError, message):
+                    call()
+
+    def test_what_is_drawn(self):
+        """Removed, the files only the new side has and the totals from
+        each row's side; an entry not read neither added nor removed,
+        counted where compare_rules answered for it; Removed's rows by
+        each file's own name; the characters file by the rows that
+        differ."""
+        rules = {'C': rule('new', 'not compared'),
+                 'gone': rule('old', 'not compared', renamed_to='came'),
+                 'came': rule('new', 'not compared', spellings=['came.UTF-8']),
+                 'skip': rule('old', 'not compared'),
+                 'or_IN': rule('both', 'differs', chars=[65], every=False),
+                 'same': rule('both')}
+        got = self.drawn(rules, (None, ['or_IN'], ['fran\xe7ais']),
+                         unread={'skip': ['symlink on the new machine'],
+                                 'zz': ['symlink on the old machine']})
+        r = got.record
+        self.assertEqual(r['totals'], {'names': 6, 'same': 1, 'differ': 1,
+                                       'not_compared': 4})
+        self.assertEqual(r['added']['state'], 'notice')
+        self.assertEqual(r['added']['rows'], [
+            {'name': 'C.UTF-8', 'spellings': {'state': 'in the C.UTF-8 '
+                                                       'notice'},
+             'renamed_from': '-'},
+            {'name': 'came', 'spellings': ['came.UTF-8'],
+             'renamed_from': 'gone'}])
+        self.assertEqual(r['removed'], [{'name': 'gone',
+                                         'renamed_to': 'came'}])
+        self.assertEqual(r['unread'], [
+            {'name': 'skip', 'why': ['symlink on the new machine'],
+             'counted': True},
+            {'name': 'zz', 'why': ['symlink on the old machine'],
+             'counted': False}])
+        self.assertEqual((r['unbuilt'], r['not_ascii']),
+                         ({'state': 'listed', 'names': ['or_IN']},
+                          [ascii('fran\xe7ais')]))
+        self.assertEqual(got.removed_rows, [('gone', 'came')])
+        self.assertEqual(got.characters[1:], ['or_IN\tdiffers\tno\tU+0041'])
+        self.assertEqual((got.added, got.listed), (['C', 'came'], []))
+
+    def test_unshown(self):
+        """shown()'s text read back: each name as it was, every name
+        shown() quotes included; text shown() does not print, refused."""
+        import glibc_locale_data as g
+        for name in ('de_DE', 'de_DE~', 'a b', '', 'x\n', 'ㅤ', 'a,b',
+                     '\udcff', "it's", 'a"b'):
+            with self.subTest(name=name):
+                self.assertEqual(g.unshown(g.shown(name)), name)
+        for text in ("'a", '"de_DE~"', "'a' ", "b'x'", "'\\x41'", 'de_DE~'):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    g.unshown(text)
+
+    def test_the_entries_not_read_are_step_1s(self):
+        """Step 1's `!!` of the entries of each machine's sources not
+        read: each entry as it is named (an editor's backup quoted there),
+        old machine first, sorted by its own name, each machine's reason
+        with the side; nothing but on two machines' files."""
+        import filter_lc_collate_changes as f
+        old, new = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
+        db = self.made(machines=(b'/a', b'/b'), classes=('build', 'build'),
+                       old=old, new=new)
+        rs.write_warning(db, 1, 'machine_entries_skipped', {
+            'machine': new, 'entries': [{'entry': ascii('de_DE~'),
+                                         'why': 'unsafe name'}]})
+        rs.write_warning(db, 1, 'machine_entries_skipped', {
+            'machine': old, 'entries': [
+                {'entry': 'zz_LINK', 'why': 'symlink'},
+                {'entry': ascii('de_DE~'), 'why': 'unsafe name'}]})
+        facts = f.rules_facts(db, None)
+        self.assertTrue(facts.machine)
+        got = f.unread_drawn(db, facts)
+        self.assertEqual(list(got), ['zz_LINK', 'de_DE~'])
+        self.assertEqual(sorted(got.items()), [
+            ('de_DE~', ['unsafe name on the old machine',
+                        'unsafe name on the new machine']),
+            ('zz_LINK', ['symlink on the old machine'])])
+        record = self.drawn({'a': rule('both')}, (None, None, []),
+                            machine=True, unread=got).record
+        self.assertEqual([x['name'] for x in record['unread']],
+                         [ascii('de_DE~'), 'zz_LINK'])
+        self.assertEqual(f.unread_drawn(self.made(), f.rules_facts(
+            self.made(), None)), {})
+        # Where step 2 compared nothing, step 1 names them all the same
+        # (one tree of two machines): not drawn, as step 2 reads none.
+        rs.write_rules_notes(db, 'commit', None, None)
+        self.assertEqual(f.rules_from_db(db).record, {
+            'state': 'not compared',
+            'why': 'the two builds are one commit'})
+
+    def test_its_why_is_step_2s(self):
+        """report_data draws the rules where step 2 compared nothing with
+        step 2's own why, held to what its rules by name say: another
+        why, or rules where it says it compared nothing, refused."""
+        def refused(**over):
+            a = args(self.d, **over)
+            self.assertEqual(rd.main(['--db', run_db(a)]), 1)
+        nothing_files(self.d)
+        write(self.d, f'step2_rules_by_name.{PAIR}.json', open(os.path.join(
+            self.d, f'step2_rules_by_name.{PAIR}.json')).read().replace(
+            'the two tags are one commit', 'the two tags are other'))
+        refused(order_words='same commit tag tag tags')
+        nothing_files(self.d)
+        step2_rows(self.d, {'a': rule('both')}, (None, [], []))
+        refused(order_words='same commit tag tag tags')
+
+    def test_a_name_not_utf8(self):
+        """A name a machine's file holds that is not UTF-8 (a lone
+        surrogate as Python reads it) kept among the names not ASCII:
+        written and read back as it was."""
+        db = self.made()
+        rs.write_rules(db, {'a': rule('both')})
+        rs.write_rules_notes(db, None, [], ['de\udcff'])
+        self.assertEqual(rs.rules(db)[1].not_ascii, ['de\udcff'])
+
+    def test_one_tree_of_two_machines_needs_their_rows(self):
+        """Whether both machines' files hold charmaps is drawn from their
+        rows: one source tree of two machines with none, refused."""
+        import filter_lc_collate_changes as f
+        db = self.made(machines=(b'/a', b'/b'), classes=('build', 'build'),
+                       old='glibc-2.34-1.el9', new='glibc-2.34-2.el9')
+        self.refused(lambda: f.rules_facts(db, 'tree'),
+                     'one source tree of two machines, and no machine row')
+        self.assertIsNone(f.rules_facts(db, None).what)
 
 
 if __name__ == '__main__':

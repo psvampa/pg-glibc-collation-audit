@@ -122,6 +122,22 @@ def shown(name):
     return name if SAFE_NAME.fullmatch(name) else ascii(name)
 
 
+def unshown(text):
+    """The name shown() printed as TEXT: TEXT itself when bare, else the
+    string ascii() wrote, read back; a ValueError for text shown() does
+    not print."""
+    import ast
+    if SAFE_NAME.fullmatch(text):
+        return text
+    try:
+        name = ast.literal_eval(text)
+    except (ValueError, SyntaxError) as e:
+        raise ValueError(f'{text!r} is no name as shown() prints it: {e}')
+    if not isinstance(name, str) or shown(name) != text:
+        raise ValueError(f'{text!r} is no name as shown() prints it')
+    return name
+
+
 def node_entries(root):
     """Depth-1 regular files with usable names, plus everything skipped.
 
@@ -1902,7 +1918,9 @@ def _need_tags(repo, tags):
 # was compared' says of the tags, the machines, the rebuilt builds and the
 # glibc versions, each side's class and each `!!` of step 1, and print them
 # from there (compared_record, step1_items), and last the order check's words
-# (write_order_words).
+# (write_order_words). Step 2 writes its rules there and prints them, its
+# characters file and its Removed list from them
+# (filter_lc_collate_changes.rules_from_db).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 

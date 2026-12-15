@@ -386,6 +386,9 @@ OLD_STEP0_NOTE="$OUT_DIR/step0.$PAIR.json"
 # Written by audit.sh until 29.4g: what latest-elN printed, as data, which
 # the run's database holds now; removed below like the files above.
 OLD_LATEST_NOTE="$OUT_DIR/latest.$PAIR.json"
+# Written by step 2 until 29.5a: what it printed of its rules, as data,
+# which the run's database holds now; removed below like the files above.
+OLD_STEP2_RULES="$OUT_DIR/step2_rules.$PAIR.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
@@ -430,8 +433,9 @@ ORDER_CM=()
 # database is there (below).
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
-# the run, and each build's commit and what 'What was compared' says,
-# which the sides write; the sides and the steps read it, and
+# the run, each build's commit and what 'What was compared' says, which
+# the sides write, and step 2's rules, which step 2 writes and prints
+# from; the sides and the steps read it, and
 # report_data.py at the end, which draws the rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
@@ -452,7 +456,8 @@ trap - TERM HUP
 # build's commit there, which the steps after them read back, what they
 # print under 'What was compared' (its `!!` included, drawn from what
 # it holds), and last the order check's words,
-# which this script reads back below; the folder
+# which this script reads back below; step 2 its rules, which it prints
+# from there; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
@@ -514,15 +519,15 @@ rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
       "$OLD_STEP4_LIST" "$OLD_STEP4_BYTE_ORDER" "$OLD_STEP1_LIST" \
       "$OLD_SIDES_FILE" "$OLD_MACHINES_FILE" "$RULES_FILE" \
       "$OUT_DIR/step2_rules_characters.$PAIR.tsv" \
-      "$OUT_DIR/step2_rules.$PAIR.json" \
+      "$OLD_STEP2_RULES" \
       "$OUT_DIR/step2_character_sets.$PAIR.json" \
       "$OUT_DIR/step2_transliteration.$PAIR.json" \
       "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
 # The run's data file (scripts/report_data.py), written at the end from the
-# files this run's steps write: one left by an earlier run is never this
-# run's.
+# files this run's steps write and the run's database: one left by an
+# earlier run is never this run's.
 REPORT_DATA="$OUT_DIR/report.$PAIR.json"
 rm -f "$REPORT_DATA" "$REPORT_DATA.partial"
 # And its summary page (scripts/report_html.py), made from it alone.
@@ -995,9 +1000,9 @@ if [ -n "$WARNINGS" ]; then
 fi
 
 # The run's data file, beside the text, from the files the steps wrote and
-# the run's facts this script and the sides stored (RUN_DB, above). Prints
-# nothing when it is written; when it cannot be, says why on stderr and the
-# run fails, so that a run never ends with no data file and exit 0.
+# the run's facts this script, the sides and step 2 stored (RUN_DB, above).
+# Prints nothing when it is written; when it cannot be, says why on stderr
+# and the run fails, so that a run never ends with no data file and exit 0.
 python3 "$SCRIPTS/report_data.py" --db "$RUN_DB"
 # The summary page, from the data file alone; prints nothing when it is
 # written, and the run fails when it cannot be.

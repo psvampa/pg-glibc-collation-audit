@@ -1860,7 +1860,7 @@ def page_rules_trees(r):
     ru = r['step2']['rules']
     if ru['state'] != 'reported':
         return []
-    reported = r['step2']['rules_characters']['state'] == 'reported'
+    # The characters file is reported with the rules (report_data.load).
     where = 'step2_rules_characters.' + r['pair']['slug'] + '.tsv'
     cap = 60
     t = ru['totals']
@@ -1901,13 +1901,11 @@ def page_rules_trees(r):
                                'draw as a character.', c='hint'))
             if len(cps) > len(shown):
                 what.append(_e('p', f'and {len(cps) - len(shown):,} more',
-                               ', all listed in' if reported else None,
-                               _e('code', where) if reported else None,
+                               ', all listed in', _e('code', where),
                                c='more'))
         elif c['state'] == 'counted':
-            what += [f'{c["count"]:,} {flc.COUNTED_WORDS}']
-            if reported:
-                what += ['; listed in', _e('code', where)]
+            what += [f'{c["count"]:,} {flc.COUNTED_WORDS}', '; listed in',
+                     _e('code', where)]
         elif c['state'] == 'none named':
             what.append(flc.NONE_NAMED_WORDS)
         else:
@@ -3077,9 +3075,10 @@ def parts_called_for(r):
             'the character sets, only its warnings are on this page.',
             c='hint'))
         if ru['differ']:
-            add('s2:rules file', sec, file_line(
-                'Every character of the changed rules:', 'rules file',
-                'step2/rules_characters', r['step2']['rules_characters']))
+            # Reported with the rules (report_data.load).
+            add('s2:rules file', sec, _e(
+                'p', _e('span', 'Every character of the changed rules:'),
+                _e('code', _e('span', d='rules file')), c='hint'))
             add('s2:heads', sec, _e('tr', _e('th', 'locales whose rules '
                                              'differ'),
                                     _e('th', flc.LISTED_WORDS)))
@@ -3984,8 +3983,7 @@ def report_page_held(path, r):
                             r'd:characters file$|step11/characters/'
                             r'(state|why)$'),
         'rules file': ('Every character of the changed rules:',
-                       r'd:rules file$|step2/rules_characters/'
-                       r'(state|why)$'),
+                       r'd:rules file$'),
         'cv old': ('old side:', r'compared/collation_version/old$'),
         'cv new': ('new side:', r'compared/collation_version/new$'),
         'cv same': ('both sides:', r'compared/collation_version/version$'),
@@ -4434,9 +4432,6 @@ def report_page_held(path, r):
             states.append((place + '/state', 'Locales added and removed'))
     if ru['state'] != 'reported':
         states.append(('step2/rules/state', STEP2_SECTION))
-    elif ru['differ'] and r['step2']['rules_characters']['state'] != \
-            'reported':
-        states.append(('step2/rules_characters/state', STEP2_SECTION))
     if c['state'] != 'reported':
         states.append(('compared/state', 'How this was compared'))
     else:
@@ -8840,27 +8835,18 @@ def assert_no_route_looks(case, out, r, label=None):
     case.assertEqual(flat(out).count(NO_ROUTE_LOOKS), 2, label)
 
 
-# What each run of step 2 the suite made wrote of its rules
-# (step2_rules.<pair>.json), by the text it printed: step2_ran fills it
-# right after the run, before another run can write the same folder, and
-# Step2Report holds what it read of that text to it.
-STEP2_DATA = {}
 # What the step 2 text of each audit.sh run was cut from (check_report),
-# with that run's record: a test that cuts the step's text out of the run
-# its own way reads a part of one of these.
+# with that run's step2.rules: a test that cuts the step's text out of
+# the run its own way reads a part of one of these.
 STEP2_RUNS = []
-# Step2Report(text, data=NO_RECORD): text made up in a test, of no run.
-NO_RECORD = object()
 
 
 def step2_ran(text, out_dir, args):
-    """Keep the record step 2 wrote to OUT_DIR for the run whose output is
-    TEXT and whose arguments are ARGS (its two sides the first two that
-    are not options or --repo's value); nothing when it wrote none (it
-    stopped first). And hold what TEXT says of the character set check
-    and of the transliterations to the record of each the same run wrote
-    (charmaps_held, translit_held), which must be there where TEXT prints
-    them."""
+    """Hold what TEXT, the output of a run of step 2 whose arguments are
+    ARGS (its two sides the first two that are not options or --repo's
+    value), says of the character set check and of the transliterations
+    to the record of each the same run wrote to OUT_DIR (charmaps_held,
+    translit_held), which must be there where TEXT prints them."""
     import glibc_locale_data as g
     sides = [a for a in args if not a.startswith('-')]
     if len(sides) < 2 or not out_dir:
@@ -8868,11 +8854,6 @@ def step2_ran(text, out_dir, args):
     if '--repo' in args:
         repo = args[args.index('--repo') + 1]
         sides = [a for a in sides if a != repo]
-    path = os.path.join(out_dir, 'step2_rules.%s.json'
-                        % g.pair_slug(sides[0], sides[1]))
-    if os.path.isfile(path):
-        with open(path, encoding='utf-8') as f:
-            STEP2_DATA[text] = json.load(f)
     path = os.path.join(out_dir, 'step2_character_sets.%s.json'
                         % g.pair_slug(sides[0], sides[1]))
     cs = None
@@ -9427,8 +9408,9 @@ MISSING_WORDS = {'not in SUPPORTED': '(not in SUPPORTED)',
 
 def step2_held(rep, d, where):
     """What Step2Report REP read of step 2's text against D, the record
-    the same run wrote (or the report's step2.rules): every line it
-    prints of its rules, field by field."""
+    a test passes (data=) or the report's step2.rules of the audit.sh run
+    that printed it (STEP2_RUNS): every line it prints of its rules,
+    field by field."""
     def no(what, a, b):
         raise AssertionError(f'{where}: step 2 printed {what} {a!r}, its '
                              f'record says {b!r}')
@@ -9510,10 +9492,9 @@ class Step2Report:
       in differs, or ('not known', why); unread: the paragraph of the
       entries of a machine's sources not read, flattened, or None.
 
-    Held to the record of the run that printed it (step2_held): DATA, or
-    what step2_ran kept for this text, or that of the audit.sh runs whose
-    output holds it, when they agree; a text with none fails, unless DATA is
-    NO_RECORD (a text made up in a test).
+    Held to the record of what printed it (step2_held): DATA, or the
+    step2.rules of the audit.sh runs whose output holds it, when they
+    agree; a run of step 2 by hand writes no record.
 
     Every count a heading prints must equal the names under it, every line
     of a block it reads must be one of the block's forms, and the totals
@@ -9620,12 +9601,18 @@ class Step2Report:
                                      f' named under "Rules differ"')
             named = len(self.added) + len(self.removed) + len(self.listed)
             # An entry of a machine's sources not read that the other side
-            # holds is counted, and named only on its own line: the record
-            # says which (step2_rules' unread, counted).
+            # holds is counted, and named only on its own line: the run's
+            # step2.rules says which (its unread, counted); a run by hand
+            # reads no machine's file (glibc_locale_data.machine_folders).
             d_ = self._record(data)
-            if d_ not in (None, NO_RECORD) and \
-                    d_.get('state') != 'not compared':
+            if d_ is not None and d_.get('state') != 'not compared':
                 named += sum(1 for x in d_['unread'] if x['counted'])
+            elif self.unread is not None:
+                raise AssertionError(
+                    'Step2Report read a step 2 text that names entries not '
+                    'read, and no record of the run that printed it says '
+                    'which of them the totals count: check_report keeps an '
+                    'audit.sh run\'s, or the test passes data=')
             if nc != named:
                 raise AssertionError(f'{nc} not compared and {named} named '
                                      f'under the not-compared headings')
@@ -9633,25 +9620,17 @@ class Step2Report:
                 raise AssertionError('step 2 compared and printed no '
                                      f'"{STEP2_LISTED}" line')
         d = self._record(data)
-        if d is None:
-            raise AssertionError(
-                'Step2Report read a step 2 text with no record of the run '
-                'that printed it: its runner calls step2_ran, check_report '
-                'keeps an audit.sh run\'s, or the test passes data= (or '
-                'NO_RECORD for text of no run)')
-        if d is not NO_RECORD:
+        if d is not None:
             step2_held(self, d, 'Step2Report')
 
     _once = None
 
     def _record(self, data):
-        """The record of the run this text came from: DATA, or the one
-        step2_ran kept for this text, or that of the audit.sh runs whose
-        output holds it, when they agree; None when there is none."""
+        """The record of what printed this text: DATA, or the step2.rules
+        of the audit.sh runs whose output holds it, when they agree; None
+        when there is none (a run of step 2 by hand)."""
         if data is not None:
             return data
-        if self.out in STEP2_DATA:
-            return STEP2_DATA[self.out]
         runs = [d for out, d in STEP2_RUNS if self.out in out]
         if runs and all(d == runs[0] for d in runs):
             return runs[0]

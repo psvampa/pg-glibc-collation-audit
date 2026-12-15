@@ -8,12 +8,13 @@ output folder under the pair's name once the pair is named, with what
 audit.sh alone knows of the run written first (place); then the commit
 made for each build, what 'What was compared' says, each side's class,
 step 1's `!!` and the order check's words, written by the sides
-(glibc_locale_data.compared_sides); read by step 0, latest-elN, the
-sides, audit.sh (the order check's words), the steps after them and
+(glibc_locale_data.compared_sides), then step 2's rules, written by step
+2 (filter_lc_collate_changes); read by step 0, latest-elN, the sides,
+audit.sh (the order check's words), the steps after them and
 report_data.py, which draws everything else from them. This file holds
 the schema and the only code that writes or reads it.
 
-Eleven tables. `run`, one row:
+Thirteen tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -76,6 +77,19 @@ a JSON object, what of its data no other table holds; the rest of its
 data and its text are drawn (glibc_locale_data.step1_items), never
 written.
 
+`rule`, a row for each name step 2's comparison answered for
+(glibc_tree.compare_rules): its answer (the same, differs with the
+characters the lines that count name or every rule, or not compared with
+why), which trees hold a file of that name, the file git found it renamed
+to and the names the new side builds a file only it holds under; and
+`rules_notes`, one row, the last of step 2's rows (after its rules' where
+it compared), which says step 2 got to the end of its rules: why it
+compared nothing, or the names of its list no SUPPORTED lists and those
+not ASCII. What step 2 prints of its rules, its characters file, its
+Removed list and report.json's three parts of them are drawn from these
+two, the run's row, the machines' rows and step 1's `!!` of the entries
+not read (filter_lc_collate_changes.rules_from_db), never written.
+
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
 classes or of the order words, order words whose classes are not those
@@ -99,7 +113,13 @@ second write; its reader (step0) refuses other columns and one side
 without the other. The writer of `latest` refuses no N, an N that is not
 a whole number, an empty folder or date, and an N written twice; its
 reader (latest) refuses other columns, an N that is not a whole number
-and an empty folder or date, and gives {} when no N was written.
+and an empty folder or date, and gives {} when no N was written. The
+writers of `rule` and `rules_notes` refuse an answer outside
+compare_rules' (_rule_row), no rule, notes that do not go with whether
+step 2 compared, a name written twice and the notes written twice; their
+reader (rules) refuses other
+columns, the same rows, and a list of names whose item is not a name, and
+gives no notes where step 2 did not get there.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
@@ -281,6 +301,67 @@ CREATE TABLE step0 (
 
 Step0 = collections.namedtuple('Step0', ['given', 'build', 'unread'])
 
+# Step 2's rules (filter_lc_collate_changes): compare_rules' answer for
+# each name it compared (glibc_tree.Rules), which trees hold a file of that
+# name, the file git found it renamed to, and the names the new side builds
+# a file only it holds under; and, once, why it compared nothing, or what
+# it adds under its list, which says it got to the end of its rules
+# (rules_notes). Its text, its characters file, its Removed list and
+# report.json's three parts of them are drawn from these, the run's row,
+# the machines' rows and step 1's `!!` of the entries not read
+# (filter_lc_collate_changes.rules_from_db).
+RULE_STATES = ('same', 'differs', 'not compared')
+RULE_TREES = ('both', 'old', 'new', 'neither')
+RULE_COLUMNS = ('name', 'trees', 'state', 'why', 'chars', 'every_rule',
+                'renamed_to', 'spellings')
+
+RULE_SCHEMA = f"""
+CREATE TABLE rule (
+  name TEXT PRIMARY KEY NOT NULL CHECK ({_name('name')}),
+  trees TEXT NOT NULL CHECK ({_in('trees', RULE_TREES)}),
+  state TEXT NOT NULL CHECK ({_in('state', RULE_STATES)}),
+  why TEXT CHECK (why IS NULL OR ({_name('why')})),
+  chars TEXT CHECK (chars IS NULL OR (typeof(chars) = 'text'
+                                      AND chars GLOB '[[]*]')),
+  every_rule INTEGER NOT NULL CHECK (typeof(every_rule) = 'integer'
+                                     AND every_rule IN (0, 1)),
+  renamed_to TEXT CHECK (renamed_to IS NULL OR ({_name('renamed_to')})),
+  spellings TEXT CHECK (spellings IS NULL OR (typeof(spellings) = 'text'
+                                              AND spellings GLOB '[[]*]')),
+  CHECK (state <> 'same' OR (why IS NULL AND chars IS '[]'
+                             AND every_rule = 0)),
+  CHECK (state <> 'differs' OR ((why IS NULL) <> (chars IS NULL))),
+  CHECK (state <> 'not compared' OR (why IS NOT NULL AND chars IS NULL
+                                     AND every_rule = 0)),
+  CHECK (renamed_to IS NULL OR trees = 'old'),
+  CHECK (spellings IS NULL OR (trees = 'new' AND state = 'not compared'))
+)"""
+
+RULES_NOTES_COLUMNS = ('id', 'nothing_compared', 'unbuilt', 'not_ascii')
+# Why step 2 compared nothing (its own order check: glibc_locale_data.
+# nothing_compared), NULL where it compared.
+RULES_NOTHING = ('commit', 'tree')
+
+RULES_NOTES_SCHEMA = f"""
+CREATE TABLE rules_notes (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  nothing_compared TEXT CHECK (nothing_compared IS NULL OR
+                              {_in('nothing_compared', RULES_NOTHING)}),
+  unbuilt TEXT CHECK (unbuilt IS NULL OR (typeof(unbuilt) = 'text'
+                                          AND unbuilt GLOB '[[]*]')),
+  not_ascii TEXT CHECK (not_ascii IS NULL OR (typeof(not_ascii) = 'text'
+                                              AND not_ascii GLOB '[[]*]')),
+  CHECK (nothing_compared IS NULL OR (unbuilt IS NULL
+                                      AND not_ascii IS NULL)),
+  CHECK (nothing_compared IS NOT NULL OR not_ascii IS NOT NULL)
+)"""
+
+Rule = collections.namedtuple('Rule', [
+    'trees', 'state', 'why', 'chars', 'every_rule', 'renamed_to',
+    'spellings'])
+RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt',
+                                                   'not_ascii'])
+
 LATEST_COLUMNS = ('major', 'folder', 'stamp')
 
 LATEST_SCHEMA = f"""
@@ -360,6 +441,8 @@ def create(path):
             c.execute(WARNING_SCHEMA)
             c.execute(STEP0_SCHEMA)
             c.execute(LATEST_SCHEMA)
+            c.execute(RULE_SCHEMA)
+            c.execute(RULES_NOTES_SCHEMA)
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot make the tables: {e}')
@@ -708,6 +791,170 @@ def latest(path):
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     return {n: _latest_row(f'{path}: ', n, (f, t)) for n, f, t in rows}
+
+
+def _named(what, value):
+    """VALUE, a name of a list step 2 keeps as JSON: any text but the
+    empty one, a name a machine's file holds that is not UTF-8 included
+    (JSON writes its lone surrogates as escapes)."""
+    if not isinstance(value, str) or value == '':
+        raise StoreError(f'{what} {value!r} is not a name')
+    return value
+
+
+def _names_json(what, value):
+    """VALUE, a list of names, as the tables of step 2's rules hold it:
+    JSON text; a StoreError for anything but a list of names."""
+    if not isinstance(value, list):
+        raise StoreError(f'{what} {value!r} is not a list')
+    for v in value:
+        _named(what, v)
+    return json.dumps(value)
+
+
+def _names_back(what, text):
+    try:
+        value = json.loads(text)
+    except ValueError as e:
+        raise StoreError(f'{what} {text!r} is not JSON: {e}')
+    if not isinstance(value, list):
+        raise StoreError(f'{what} {text!r} is not a list')
+    for v in value:
+        _named(what, v)
+    return value
+
+
+def _rule_row(where, name, r):
+    """R, a Rule, checked as the table holds it: compare_rules' answer
+    (glibc_tree.Rules' rules for each state), and the rename and the
+    spellings only where they can be."""
+    _text(f'{where}rule name', name)
+    _one_of(f'{where}{name}: trees', r.trees, RULE_TREES)
+    _one_of(f'{where}{name}: state', r.state, RULE_STATES)
+    if r.why is not None:
+        _text(f'{where}{name}: why', r.why)
+    if r.every_rule not in (True, False):
+        raise StoreError(f'{where}{name}: every rule {r.every_rule!r}')
+    chars = r.chars
+    if chars is not None:
+        if not isinstance(chars, (list, tuple)) or \
+                not all(_is_count(c) for c in chars):
+            raise StoreError(f'{where}{name}: characters {chars!r}')
+        chars = list(chars)
+    ok = {'same': r.why is None and chars == [] and not r.every_rule,
+          'differs': (r.why is None) != (chars is None),
+          'not compared': r.why is not None and chars is None
+          and not r.every_rule}[r.state]
+    if not ok:
+        raise StoreError(f'{where}{name}: {r.state} with why {r.why!r}, '
+                         f'characters {chars!r} and every rule '
+                         f'{r.every_rule!r}')
+    if r.renamed_to is not None:
+        _text(f'{where}{name}: renamed to', r.renamed_to)
+        if r.trees != 'old':
+            raise StoreError(f'{where}{name}: renamed to {r.renamed_to!r}, '
+                             f'and its file is in {r.trees!r}')
+    if r.spellings is not None:
+        if (r.trees, r.state) != ('new', 'not compared'):
+            raise StoreError(f'{where}{name}: spellings, and it is {r.state} '
+                             f'in {r.trees!r}')
+        _names_json(f'{where}{name}: spellings', list(r.spellings))
+    return r._replace(chars=chars, every_rule=bool(r.every_rule),
+                      spellings=None if r.spellings is None
+                      else list(r.spellings))
+
+
+def write_rules(path, rules):
+    """Step 2's rules, {name: Rule} for every name compare_rules answered
+    (at least one: a compared corpus holds files); a name already written
+    is refused."""
+    if not rules:
+        raise StoreError('no rule to write')
+    rows = []
+    for name, r in rules.items():
+        r = _rule_row('', name, r)
+        rows.append((name, r.trees, r.state, r.why,
+                     None if r.chars is None else json.dumps(r.chars),
+                     int(r.every_rule), r.renamed_to,
+                     None if r.spellings is None else json.dumps(r.spellings)))
+    _write(path, "step 2's rules", [(
+        'INSERT INTO rule (name, trees, state, why, chars, every_rule, '
+        'renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', rows)])
+
+
+def write_rules_notes(path, nothing, unbuilt, not_ascii):
+    """Once, after its rules' rows where it compared, what step 2 says
+    of its rules besides each name's:
+    NOTHING, why it compared nothing ('commit' or 'tree', as its order
+    check found), else None and what it adds under its list, the names of
+    it no SUPPORTED lists (UNBUILT; None where SUPPORTED is not read: two
+    machines' files) and its names that are not ASCII (NOT_ASCII), each a
+    list of names. Its row says step 2 got there."""
+    if nothing is not None:
+        _one_of('nothing compared', nothing, RULES_NOTHING)
+        if unbuilt is not None or not_ascii is not None:
+            raise StoreError(f'step 2 compared nothing ({nothing}), with the '
+                             f'notes {unbuilt!r} and {not_ascii!r}')
+    elif not_ascii is None:
+        raise StoreError('step 2 compared, with no names not ASCII')
+    u = None if unbuilt is None else _names_json('unbuilt', unbuilt)
+    a = None if not_ascii is None else _names_json('not ASCII', not_ascii)
+    _write(path, "step 2's notes", [(
+        'INSERT INTO rules_notes (id, nothing_compared, unbuilt, not_ascii) '
+        'VALUES (1, ?, ?, ?)', [(nothing, u, a)])])
+
+
+def rules(path):
+    """({name: Rule}, RulesNotes or None) of what step 2 wrote of its
+    rules into the run PATH holds, every row checked: no notes where step
+    2 did not get there; a StoreError otherwise."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            for table, want in (('rule', RULE_COLUMNS),
+                                ('rules_notes', RULES_NOTES_COLUMNS)):
+                cols = tuple(r[1] for r in
+                             c.execute(f'PRAGMA table_info({table})'))
+                if sorted(cols) != sorted(want):
+                    raise StoreError(f'{path}: the table {table} has the '
+                                     f'columns {cols}')
+            rows = c.execute(f'SELECT {", ".join(RULE_COLUMNS)} FROM rule '
+                             'ORDER BY name').fetchall()
+            notes = c.execute('SELECT id, nothing_compared, unbuilt, '
+                              'not_ascii FROM rules_notes').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    out = {}
+    for name, trees, state, why, chars, every, renamed, spellings in rows:
+        if every not in (0, 1):
+            raise StoreError(f'{path}: {name}: every rule {every!r}')
+        out[name] = _rule_row(f'{path}: ', name, Rule(
+            trees, state, why,
+            None if chars is None else _counts_back(f'{path}: {name}', chars),
+            bool(every), renamed,
+            None if spellings is None else
+            _names_back(f'{path}: {name}: spellings', spellings)))
+    if not notes:
+        return out, None
+    (_, n, u, a), = notes
+    if n is not None:
+        _one_of(f'{path}: nothing compared', n, RULES_NOTHING)
+    if (n is None) == (a is None) or (n is not None and u is not None):
+        raise StoreError(f'{path}: step 2\'s notes {(n, u, a)!r}')
+    return out, RulesNotes(
+        n, None if u is None else _names_back(f'{path}: unbuilt', u),
+        None if a is None else _names_back(f'{path}: not ASCII', a))
+
+
+def _counts_back(what, text):
+    try:
+        value = json.loads(text)
+    except ValueError as e:
+        raise StoreError(f'{what}: characters {text!r} are not JSON: {e}')
+    if not isinstance(value, list) or not all(_is_count(v) for v in value):
+        raise StoreError(f'{what}: characters {text!r}')
+    return value
 
 
 def _warning_data(what, data):
