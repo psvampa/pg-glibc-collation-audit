@@ -181,11 +181,10 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # A signal to the whole group (Ctrl-C, a closed terminal) ends the step too,
 # as before; one ignored when the run started (nohup) stays ignored.
 UNTOUCHED_OUT=1
-RESOLVED=""; NODE_TMP=""; ORDER_UNPRINTED=""; LATEST_RECORD=""; RUN_TMP=""
+RESOLVED=""; NODE_TMP=""; ORDER_UNPRINTED=""; RUN_TMP=""
 on_exit() {
   [ -z "$RESOLVED" ] || rm -f "$RESOLVED"
   [ -z "$RUN_TMP" ] || rm -rf "$RUN_TMP"
-  [ -z "$LATEST_RECORD" ] || rm -f "$LATEST_RECORD"
   [ -z "$NODE_TMP" ] || rm -rf "$NODE_TMP"
   if [ -n "$UNTOUCHED_OUT" ]; then
     echo "       This run left nothing in $OUT_DIR;" >&2
@@ -204,8 +203,9 @@ trap 'trap - HUP; kill -HUP $$' HUP
 # its `!!` there too.
 unset PG_GLIBC_AUDIT_WARNINGS
 # The sides as the user typed them, into the run's facts when one is
-# latest-elN (run_store.py's --old-asked and --new-asked).
-ASKED_OLD=$OLD; ASKED_NEW=$NEW
+# latest-elN (run_store.py's --old-asked and --new-asked; LATEST_ASKED,
+# below).
+ASKED_OLD=$OLD; ASKED_NEW=$NEW; LATEST_ASKED=""
 RESOLVED=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-resolve.XXXXXX")
 python3 "$SCRIPTS/glibc_locale_data.py" resolve --to "$RESOLVED" "$OLD" "$NEW"
 # A build typed as `rpm -q glibc` prints it, with the architecture, is read
@@ -252,9 +252,10 @@ fi
 
 # The run's database (scripts/run_store.py), made here with its tables and
 # no run yet, in a folder of its own under TMPDIR, which on_exit removes;
-# its run is written once the pair is named, and it is moved into $OUT_DIR
-# then (RUN_DB, below), so that a run refused before that leaves the folder
-# as it was (16.211).
+# step 0 writes there what it read of each side, and latest-elN what it
+# resolved of each N (below); its run is written once the pair is named,
+# and it is moved into $OUT_DIR then (RUN_DB, below), so that a run
+# refused before that leaves the folder as it was (16.211).
 RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-run.XXXXXX")
 python3 "$SCRIPTS/run_store.py" create --db="$RUN_TMP/run.sqlite"
 
@@ -324,10 +325,12 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   trap 'stop_latest HUP' HUP
   trap 'stop_latest INT' INT
   trap 'stop_latest QUIT' QUIT
-  # What latest prints, as data (glibc_locale_data.LATEST_RECORD_ENV), for
-  # the run's data file.
-  LATEST_RECORD=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-latest.XXXXXX")
-  PG_GLIBC_AUDIT_LATEST_RECORD="$LATEST_RECORD" \
+  # What it resolved of each N goes into the run's database (RUN_TMP,
+  # above; glibc_locale_data.RUN_DB_ENV), and the line it prints takes
+  # the folder and the date from there, through the function the run's
+  # data file draws it with (latest_draw).
+  LATEST_ASKED=1
+  PG_GLIBC_AUDIT_RUN_DB="$RUN_TMP/run.sqlite" \
     python3 "$SCRIPTS/glibc_locale_data.py" latest \
     --to "$RESOLVED" "$OLD" "$NEW" &
   LATEST=$!
@@ -380,6 +383,9 @@ OLD_COMPARED_FILE="$OUT_DIR/step1_compared.$PAIR.json"
 # database holds now; removed below like the files above (its `!!` file,
 # step0.$PAIR.warnings.jsonl, goes with every step's warnings file).
 OLD_STEP0_NOTE="$OUT_DIR/step0.$PAIR.json"
+# Written by audit.sh until 29.4g: what latest-elN printed, as data, which
+# the run's database holds now; removed below like the files above.
+OLD_LATEST_NOTE="$OUT_DIR/latest.$PAIR.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
@@ -427,7 +433,8 @@ UNTOUCHED_OUT=""
 # the run, and each build's commit and what 'What was compared' says,
 # which the sides write; the sides and the steps read it, and
 # report_data.py at the end, which draws the rest from it. Made above
-# (RUN_TMP); its run is written and it is moved here, at the first write
+# (RUN_TMP), where step 0 and latest-elN have written what they read and
+# resolved; its run is written and it is moved here, at the first write
 # under the pair's name. Never one an earlier run left, nor its journal.
 # The sides write the order check's words into it last, read back below;
 # before them, each side's class and every `!!` of step 1.
@@ -437,7 +444,7 @@ rm -f "$RUN_DB" "$RUN_DB-journal"
 python3 "$SCRIPTS/run_store.py" place --db="$RUN_TMP/run.sqlite" \
   --to="$RUN_DB" --old="$OLD" --new="$NEW" --out-dir="$OUT_DIR" \
   ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
-  ${LATEST_RECORD:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
+  ${LATEST_ASKED:+"--old-asked=$ASKED_OLD" "--new-asked=$ASKED_NEW"}
 rmdir "$RUN_TMP"
 RUN_TMP=""
 trap - TERM HUP
@@ -510,8 +517,7 @@ rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
       "$OUT_DIR/step2_rules.$PAIR.json" \
       "$OUT_DIR/step2_character_sets.$PAIR.json" \
       "$OUT_DIR/step2_transliteration.$PAIR.json" \
-      "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" \
-      "$OUT_DIR/latest.$PAIR.json"
+      "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
 # The run's data file (scripts/report_data.py), written at the end from the
@@ -525,8 +531,6 @@ rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
 # What the machines' files decided, for the warnings block below, which
 # repeats the `!!` blocks of every step*.$PAIR.log.
 [ -z "$NODE_NOTE" ] || printf '%s\n' "$NODE_NOTE" > "$OUT_DIR/step0.$PAIR.log"
-# And what latest printed as data, whenever a side was latest-elN.
-[ -z "$LATEST_RECORD" ] || cp "$LATEST_RECORD" "$OUT_DIR/latest.$PAIR.json"
 
 # Step 11 is worked out before the sides are read, so that a measurement the
 # comparison refuses -- measured by another copy of locale_order.py over other

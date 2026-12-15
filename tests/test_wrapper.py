@@ -2979,11 +2979,11 @@ class WrapperKilledAlone(unittest.TestCase):
                 if sig != signal.SIGQUIT:
                     self.assertEndsBy(p, sig, out, tmp)
                     continue
-                # SIGQUIT ends macOS's bash 3.2 by the signal without its
-                # EXIT trap: no sentence, and its TMPDIR files left (the
-                # sides resolved, latest's record and the run's database
-                # not yet moved). bash 5 (CI, Linux) exits 131 and runs
-                # the trap, which then says the sentence and removes them.
+                # SIGQUIT ends macOS's bash 3.2 by the signal without its EXIT
+                # trap: no sentence, and its TMPDIR files left (the sides
+                # resolved and the run's database not yet moved). bash 5 (CI,
+                # Linux) exits 131 and runs the trap, which then says the
+                # sentence and removes them.
                 got = self.assertEndsBy(p, sig, out, tmp, sentence=False,
                                         codes=(-sig, 128 + sig))
                 said = flat(got).count(LEFT_NOTHING.format(out))

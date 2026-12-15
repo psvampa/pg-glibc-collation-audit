@@ -2,17 +2,18 @@
 """The run's facts, run.<pair>.sqlite in the output folder: made by
 audit.sh before step 0, its tables and no run (create), in a folder
 audit.sh makes for it under TMPDIR, where step 0 writes what it read of
-each side (glibc_locale_data's `machines`), and moved into the output
-folder under the pair's name once the pair is named, with what audit.sh
-alone knows of the run written first (place); then the commit made for
-each build, what 'What was compared' says, each side's class, step 1's
-`!!` and the order check's words, written by the sides
-(glibc_locale_data.compared_sides); read by step 0, the sides, audit.sh
-(the order check's words), the steps after them and report_data.py,
-which draws everything else from them. This file holds the schema and
-the only code that writes or reads it.
+each side (glibc_locale_data's `machines`) and latest-elN what it
+resolved of each N (glibc_locale_data's `latest`), and moved into the
+output folder under the pair's name once the pair is named, with what
+audit.sh alone knows of the run written first (place); then the commit
+made for each build, what 'What was compared' says, each side's class,
+step 1's `!!` and the order check's words, written by the sides
+(glibc_locale_data.compared_sides); read by step 0, latest-elN, the
+sides, audit.sh (the order check's words), the steps after them and
+report_data.py, which draws everything else from them. This file holds
+the schema and the only code that writes or reads it.
 
-Ten tables. `run`, one row:
+Eleven tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -61,6 +62,14 @@ as given, the build its machine's file names, and why that build cannot
 be read (NULL when it can); its note and its `!!` are drawn from them
 (glibc_locale_data.step0_draw), never written.
 
+`latest`, a row for each N a side was typed as latest-elN, written by
+glibc_locale_data's `latest` before the run's row: the folder of the
+mirror whose metadata it read and that metadata's date as the metadata
+gives it (NULL when it gives none); the name typed and the build it
+resolved to are the run's (old_asked/new_asked, old/new). Its line is
+drawn from these rows and the two sides as typed and as resolved
+(glibc_locale_data.latest_draw), never written.
+
 `warning`, a row for each `!!` step 1 prints (compared_sides), written as
 it prints it: its step, its position among that step's, its kind and, as
 a JSON object, what of its data no other table holds; the rest of its
@@ -87,7 +96,10 @@ kind and data that is not a JSON object; its reader (warnings) refuses
 other columns, a position missing and data that is not an object. The
 writer of `step0` refuses anything but two sides, an empty value and a
 second write; its reader (step0) refuses other columns and one side
-without the other.
+without the other. The writer of `latest` refuses no N, an N that is not
+a whole number, an empty folder or date, and an N written twice; its
+reader (latest) refuses other columns, an N that is not a whole number
+and an empty folder or date, and gives {} when no N was written.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
@@ -269,6 +281,17 @@ CREATE TABLE step0 (
 
 Step0 = collections.namedtuple('Step0', ['given', 'build', 'unread'])
 
+LATEST_COLUMNS = ('major', 'folder', 'stamp')
+
+LATEST_SCHEMA = f"""
+CREATE TABLE latest (
+  major INTEGER PRIMARY KEY CHECK ({_count('major')}),
+  folder TEXT NOT NULL CHECK ({_name('folder')}),
+  stamp TEXT CHECK (stamp IS NULL OR ({_name('stamp')}))
+)"""
+
+Latest = collections.namedtuple('Latest', ['folder', 'stamp'])
+
 Machine = collections.namedtuple('Machine', [
     'word', 'measurement_sha256', 'locales', 'charmaps', 'charmaps_why'])
 Rebuilt = collections.namedtuple('Rebuilt', [
@@ -336,6 +359,7 @@ def create(path):
                 c.execute(table)
             c.execute(WARNING_SCHEMA)
             c.execute(STEP0_SCHEMA)
+            c.execute(LATEST_SCHEMA)
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot make the tables: {e}')
@@ -645,6 +669,45 @@ def step0(path):
         raise StoreError(f'{path}: step 0 wrote the sides '
                          f'{[r[0] for r in rows]}')
     return [_step0_row(f'{path}: ', s, by_side[s]) for s in ('old', 'new')]
+
+
+def _latest_row(where, major, row):
+    if not _is_count(major):
+        raise StoreError(f'{where}latest-el{major!r}: not a whole number')
+    r = Latest(*row)
+    _text(f'{where}latest-el{major} folder', r.folder)
+    if r.stamp is not None:
+        _text(f'{where}latest-el{major} date', r.stamp)
+    return r
+
+
+def write_latest(path, rows):
+    """What latest-elN resolved of each N, {N: (the folder of the mirror
+    it read, the date its metadata gives or None)}, at least one N; an N
+    already written is refused by the table's key."""
+    if not rows:
+        raise StoreError('latest-elN resolved nothing to write')
+    got = [(n,) + tuple(_latest_row('', n, r)) for n, r in rows.items()]
+    _write(path, 'what latest-elN resolved', [(
+        'INSERT INTO latest (major, folder, stamp) VALUES (?, ?, ?)', got)])
+
+
+def latest(path):
+    """{N: Latest} of what latest-elN wrote into the run PATH holds, every
+    row checked; {} when it wrote none; a StoreError otherwise."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(latest)'))
+            if sorted(cols) != sorted(LATEST_COLUMNS):
+                raise StoreError(f'{path}: the table latest has the columns '
+                                 f'{cols}')
+            rows = c.execute('SELECT major, folder, stamp FROM latest '
+                             'ORDER BY major').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    return {n: _latest_row(f'{path}: ', n, (f, t)) for n, f, t in rows}
 
 
 def _warning_data(what, data):

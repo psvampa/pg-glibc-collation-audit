@@ -11,9 +11,9 @@ and the glibc versions, and what is printed above it (step 0's note, or
 the line of each latest-elN), is data: what the sides wrote of it into
 run.<pair>.sqlite (glibc_locale_data.compared_record) and, when the
 machines' files are given, what step 0 wrote there (glibc_locale_data.
-step0_draw), or, when a side was typed as latest-elN,
-latest.<pair>.json, read into compared and tied to other facts of the
-run (_compared, _latest). What step 2 prints of its
+step0_draw), or, when a side was typed as latest-elN, what latest wrote
+there (glibc_locale_data.latest_draw), drawn into compared and tied to
+other facts of the run (_compared, _latest). What step 2 prints of its
 rules is data:
 step2_rules.<pair>.json, read into step2.rules and tied to the other
 facts of the run (_rules); and so is what it prints of its character
@@ -2891,7 +2891,10 @@ def compared_section(a):
     of it into the run's database (glibc_locale_data.compared_record;
     'not reported' when they wrote none of it), with step 0's note (or
     'not run' without the machines' files, 'not reported' without its
-    rows); each machine's measurement sha256 held to the file
+    rows) and what latest-elN resolved of each N (glibc_locale_data.
+    latest_drawn; 'not asked' when no side was typed as latest-elN,
+    'not reported' without its rows); each machine's measurement sha256
+    held to the file
     this run laid out for the side its build names: the old side's where
     both sides are one build, whose file the sides read for both."""
     import hashlib
@@ -2911,20 +2914,15 @@ def compared_section(a):
         out['note'] = {'state': 'not run',
                        'why': 'no --old-node and --new-node'}
     if a.old_asked:
-        pl = _file(a.out_dir, f'latest.{a.pair}.json')
-        if os.path.isfile(pl):
-            lines = _lines(pl)
-            if len(lines) != 1:
-                raise ReportError(f'{pl} is not one line')
-            got = json.loads(lines[0])
-            if not isinstance(got, dict) or got.get('step') != 'latest' or \
-                    sorted(got) != ['resolved', 'step']:
-                raise ReportError(f'{pl} is not what latest writes')
-            out['latest'] = {'state': 'reported',
-                             'asked': [a.old_asked, a.new_asked],
-                             'resolved': got['resolved']}
+        asked = [a.old_asked, a.new_asked]
+        if not rs.latest(path):
+            out['latest'] = {'state': 'not reported',
+                             'why': f'latest-elN wrote nothing in '
+                                    f'{os.path.basename(path)}'}
         else:
-            out['latest'] = not_reported(pl)
+            out['latest'] = {'state': 'reported', 'asked': asked,
+                             'resolved': _sorted(g.latest_drawn(
+                                 path, asked, [a.old, a.new]))}
     else:
         out['latest'] = {'state': 'not asked'}
     machines = out['machines'] if isinstance(out['machines'], list) else []

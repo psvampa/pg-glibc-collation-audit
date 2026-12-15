@@ -3464,7 +3464,9 @@ MEASURED = '-- Measured order: NOT RUN'
 class ResolvesTheLatestBuild(unittest.TestCase):
     """glibc_locale_data's `resolve` and `latest` subcommands on a mirror
     the test makes (FakeMirror, in place of build_sources._get), and the
-    refusal of latest-elN by every step run on its own. In one process: no
+    refusal of latest-elN by every step run on its own; `latest` as
+    audit.sh runs it, on a run's database run_store made, whose rows the
+    tests read back, and once by hand, without one. In one process: no
     git and no network is reached, and a mutant that reaches either fails
     on the stand-in that raises."""
 
@@ -3504,14 +3506,30 @@ class ResolvesTheLatestBuild(unittest.TestCase):
                 code = e.code
         return code, out.getvalue(), err.getvalue()
 
-    def latest(self, *names):
+    def latest(self, *names, by_hand=False):
+        """`latest` as audit.sh runs it: on a database run_store made
+        (RUN_DB_ENV), which self.rows reads back after; BY_HAND, without
+        one. (exit code, stdout, stderr, the lines of --to)."""
+        import run_store as rs
         to = os.path.join(self.tmp, 'latest.txt')
-        code, out, err = self.main('latest', '--to', to, *names)
+        self.db = os.path.join(self.tmp, f'run.{len(os.listdir(self.tmp))}'
+                               f'.sqlite')
+        env = {}
+        if not by_hand:
+            rs.create(self.db)
+            env = {g.RUN_DB_ENV: self.db}
+        with mock.patch.dict(os.environ, env):
+            code, out, err = self.main('latest', '--to', to, *names)
         lines = None
         if os.path.exists(to):
             with open(to) as fh:
                 lines = fh.read().split('\n')
         return code, out, err, lines
+
+    def rows(self):
+        """What `latest` wrote into the database, {N: (folder, date)}."""
+        import run_store as rs
+        return {n: tuple(r) for n, r in rs.latest(self.db).items()}
 
     def line(self, name, build, major, when='2025-11-01 12:26 UTC'):
         return ('%s is %s: the newest glibc build in %spub/rocky/%d, by its '
@@ -3537,6 +3555,18 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         self.assertEqual(flat(out), flat(
             self.line('latest-el8', B40, 8) + ' ' +
             self.line('latest-el9', B275, 9)))
+        self.assertEqual(self.rows(), {8: (M + 'pub/rocky/8', '1762000000'),
+                                       9: (M + 'pub/rocky/9', '1762000000')})
+
+    def test_by_hand_it_prints_what_it_resolved(self):
+        """With no run's database, the same lines, drawn from what it
+        resolved, and the same sides in --to."""
+        code, out, err, lines = self.latest('latest-el8', 'latest-el9',
+                                            by_hand=True)
+        self.assertEqual((code, err, lines), (0, '', [B40, B275, '']))
+        self.assertEqual(flat(out), flat(
+            self.line('latest-el8', B40, 8) + ' ' +
+            self.line('latest-el9', B275, 9)))
 
     def test_a_tag_on_the_other_side_is_kept(self):
         code, out, err, lines = self.latest('glibc-2.28', 'latest-el9')
@@ -3549,6 +3579,7 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         self.assertEqual(flat(out), flat(self.line('latest-el9', B275, 9)))
         self.assertEqual(len([u for u in self.mirror.asked
                               if u.endswith('repomd.xml')]), 1)
+        self.assertEqual(self.rows(), {9: (M + 'pub/rocky/9', '1762000000')})
 
     def test_metadata_with_no_date_says_so(self):
         base = M + 'pub/rocky/9/BaseOS/source/tree/repodata/'
@@ -3560,12 +3591,14 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         self.assertEqual(flat(out), flat(
             'latest-el9 is %s: the newest glibc build in %spub/rocky/9, and '
             'its metadata gives no date this reads.' % (B275, M)))
+        self.assertEqual(self.rows(), {9: (M + 'pub/rocky/9', None)})
 
     def test_a_release_the_mirror_does_not_publish_is_refused(self):
         """latest-el7: the mirror answers 404 for its metadata. Nothing is
         written, so audit.sh has no side to go on with."""
         code, out, err, lines = self.latest('latest-el7', 'latest-el9')
         self.assertEqual((code, out, lines), (2, '', None))
+        self.assertEqual(self.rows(), {})
         self.assertIn('error: cannot resolve latest-el7: %spub/rocky/7 has no '
                       'source metadata' % M, flat(err))
 

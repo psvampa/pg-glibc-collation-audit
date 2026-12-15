@@ -673,6 +673,16 @@ def step1_rows(d, rows, versions=None):
 # What step 0 read of each side of the run in a folder, as step0_rows
 # records it: {folder: facts}.
 _STEP0_ROWS = {}
+_LATEST_ROWS = {}
+
+
+def latest_rows(d, rows):
+    """What latest-elN resolved in the run of the folder D, {N: (folder,
+    date as the metadata gives it or None)}, which run_db writes into each
+    database it creates for D from now on (run_store.write_latest, as
+    audit.sh's `latest` writes it); its lines are drawn from them and the
+    run's sides (glibc_locale_data.latest_draw)."""
+    _LATEST_ROWS[d] = dict(rows)
 
 
 def step0_rows(d, facts):
@@ -744,6 +754,8 @@ def run_db(a):
                  if a.old_asked or a.new_asked else None)
     if a.out_dir in _STEP0_ROWS:
         rs.write_step0(db, _STEP0_ROWS[a.out_dir])
+    if a.out_dir in _LATEST_ROWS:
+        rs.write_latest(db, _LATEST_ROWS[a.out_dir])
     rs.write_order(db, order, nothing, old_class, new_class)
     rows, versions = _STEP1_ROWS.get(a.out_dir, ([], None))
     for kind, stored in rows:
@@ -6654,10 +6666,9 @@ class WhatWasComparedHangsTogether(unittest.TestCase):
     def test_latest(self):
         """Each latest-elN typed, once, resolved to its side's build; the
         date as latest_entry writes it from the metadata's timestamp."""
-        import build_sources as bs
         import glibc_locale_data as g
-        when = g.latest_entry('latest-el9', bs.Latest(
-            R9, ROCKY, 'pub/rocky/9', '1762000000'))['when']
+        when = g.latest_entry('latest-el9', R9, ROCKY + 'pub/rocky/9',
+                              '1762000000')['when']
         self.assertEqual(when['state'], 'dated')
         self.assertTrue(rd.LATEST_WHEN.fullmatch(when['utc']), when)
         for typed in (('latest-el8', 'latest-el9'), (R8, 'latest-el9'),
@@ -6939,35 +6950,48 @@ class WhatWasComparedRead(_Folder):
         step2_files(self.d)
         run = builds_run(latest=(R8, 'latest-el9') if latest else None)
         run['compared']['note']['why'] = 'no --old-node and --new-node'
+        self.addCleanup(_LATEST_ROWS.pop, self.d, None)
+        if latest:
+            # 2026-11-21 06:02 UTC, as builds_run gives it.
+            latest_rows(self.d, {9: (ROCKY + 'pub/rocky/9', '1795240920')})
+        else:
+            _LATEST_ROWS.pop(self.d, None)
         compared_stored(self.builds_args(
             (R8, 'latest-el9') if latest else None), run['compared'])
-        if latest:
-            write(self.d, f'latest.{PAIR}.json', json.dumps(
-                {'step': 'latest',
-                 'resolved': run['compared']['latest']['resolved']}) + '\n')
         return run
 
     def builds_section(self, asked=(R8, 'latest-el9')):
         return rd.compared_section(self.builds_args(asked))
 
     def test_the_builds_and_latest(self):
+        """compared.latest drawn from what latest-elN wrote into the run's
+        database and the run's sides; 'not reported' when it wrote
+        nothing; refused when what it wrote does not fit the sides typed."""
+        import sqlite3
         run = self.builds()
         self.assertEqual(self.builds_section(), run['compared'])
-        os.remove(os.path.join(self.d, f'latest.{PAIR}.json'))
-        self.assertEqual(self.builds_section()['latest']['state'],
-                         'not reported')
+        db = os.path.join(self.d, f'run.{PAIR}.sqlite')
+
+        def sql(statement):
+            c = sqlite3.connect(db)
+            c.execute(statement)
+            c.commit()
+            c.close()
+        sql('DELETE FROM latest')
+        self.assertEqual(self.builds_section()['latest'], {
+            'state': 'not reported',
+            'why': f'latest-elN wrote nothing in run.{PAIR}.sqlite'})
         run = self.builds(latest=False)
         self.assertEqual(self.builds_section(None), run['compared'])
-        good = json.dumps({'step': 'latest', 'resolved': []})
-        for text, message in (
-                ('{"step": 0, "resolved": []}\n', 'not what latest writes'),
-                ('{"step": "latest", "resolved": [], "x": 1}\n',
-                 'not what latest writes'),
-                (good + '\n{}\n', 'not one line')):
-            with self.subTest(text=text):
+        for statement, message in (
+                ("INSERT INTO latest VALUES (8, 'f', NULL)",
+                 r'written for N \[8, 9\]'),
+                ('UPDATE latest SET major = 8',
+                 'latest-el9 resolved to nothing written')):
+            with self.subTest(statement=statement):
                 self.builds()
-                write(self.d, f'latest.{PAIR}.json', text)
-                with self.assertRaisesRegex(rd.ReportError, message):
+                sql(statement)
+                with self.assertRaisesRegex(rs.StoreError, message):
                     self.builds_section()
 
     def test_no_note_beside_the_machines(self):
@@ -10459,7 +10483,12 @@ class WhatWasComparedStored(unittest.TestCase):
                 ('an empty line', "INSERT INTO rebuilt_line VALUES ('b', 0, "
                  "'')"),
                 ('an empty version', "INSERT INTO tag_version VALUES "
-                 "('t', '')")):
+                 "('t', '')"),
+                ('a negative N', "INSERT INTO latest VALUES (-1, 'f', NULL)"),
+                ('an empty folder', "INSERT INTO latest VALUES (9, '', NULL)"),
+                ('a folder as bytes', "INSERT INTO latest VALUES (9, x'66', "
+                 "NULL)"),
+                ('an empty date', "INSERT INTO latest VALUES (9, 'f', '')")):
             with self.subTest(what):
                 db = self.made(B8, self.TAG, ('build', 'tag'))
                 c = sqlite3.connect(db)
@@ -11133,6 +11162,121 @@ class TheRunsFacts(unittest.TestCase):
         self.assertEqual(os.listdir(self.d), ['made.sqlite'])
         with self.assertRaisesRegex(rs.StoreError, 'never created'):
             rs.move(os.path.join(self.d, 'none.sqlite'), self.db)
+
+    def test_latest_written_and_read_back(self):
+        """What latest-elN resolved of each N, once, read back as written;
+        none written reads as none; refused: no N, an N that is not a whole
+        number, an empty folder or date, an N twice, other columns."""
+        import sqlite3
+        rs.create(self.db)
+        self.assertEqual(rs.latest(self.db), {})
+        rows = {8: ('https://m/pub/rocky/8', '1763704920'),
+                9: ('https://m/pub/rocky/9', None)}
+        for bad, message in (
+                ({}, 'nothing to write'),
+                ({'9': ('f', None)}, 'not a whole number'),
+                ({-1: ('f', None)}, 'not a whole number'),
+                ({True: ('f', None)}, 'not a whole number'),
+                ({9: ('', None)}, 'not a name'),
+                ({9: ('f', '')}, 'not a name')):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    rs.write_latest(self.db, bad)
+                self.assertEqual(rs.latest(self.db), {})
+        rs.write_latest(self.db, rows)
+        self.assertEqual({n: tuple(r) for n, r in rs.latest(self.db).items()},
+                         rows)
+        with self.assertRaisesRegex(rs.StoreError,
+                                    'cannot write what latest-elN'):
+            rs.write_latest(self.db, {9: ('f', None)})
+        os.remove(self.db)
+        self.bare([], columns=rs.COLUMNS)
+        c = sqlite3.connect(self.db)
+        c.execute('CREATE TABLE latest (major, folder)')
+        c.commit()
+        c.close()
+        with self.assertRaisesRegex(rs.StoreError, 'the table latest has'):
+            rs.latest(self.db)
+        os.remove(self.db)
+        with self.assertRaisesRegex(rs.StoreError, 'is not there'):
+            rs.latest(self.db)
+        write(self.d, os.path.basename(self.db), 'not a database')
+        with self.assertRaisesRegex(rs.StoreError, 'cannot read'):
+            rs.latest(self.db)
+        os.remove(self.db)
+        # A table without its checks: what its reader refuses itself.
+        for row, message in (("'9', 'f', NULL", 'not a whole number'),
+                             ("-1, 'f', NULL", 'not a whole number'),
+                             ("9, '', NULL", 'not a name'),
+                             ("9, x'66', NULL", 'not a name'),
+                             ("9, 'f', ''", 'not a name'),
+                             ("9, 'f', 1762000000", 'not a name')):
+            with self.subTest(row=row):
+                self.bare([], columns=rs.COLUMNS)
+                c = sqlite3.connect(self.db)
+                c.execute('CREATE TABLE latest (major, folder, stamp)')
+                c.execute(f'INSERT INTO latest VALUES ({row})')
+                c.commit()
+                c.close()
+                with self.assertRaisesRegex(rs.StoreError, message):
+                    rs.latest(self.db)
+                os.remove(self.db)
+
+    def test_a_refusal_to_record_stops_latest(self):
+        """glibc_locale_data.py latest, under audit.sh, with no run's
+        database at the path RUN_DB_ENV names: stopped with its reason,
+        exit 2, before anything is printed."""
+        import build_sources as bs
+        import glibc_locale_data as g
+        got = bs.Latest('glibc-2.34-275.el9_8', 'https://m/', 'pub/rocky/9',
+                        '1763704920')
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}), \
+                mock.patch.object(bs, 'latest', lambda n: got), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as cm:
+            g._main(['latest', '--to', os.path.join(self.d, 'sides'),
+                     'glibc-2.28', 'latest-el9'])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('cannot record what latest-elN resolved',
+                      err.getvalue())
+        self.assertIn('the run was never created', err.getvalue())
+        self.assertEqual(out.getvalue(), '')
+
+    def test_latest_drawn_from_the_rows_and_the_sides(self):
+        """latest_draw: each N typed, once, in the order of the sides,
+        named as first typed, its build the side's; the folder and the
+        date of its row; refused: a row of an N no side names, an N typed
+        with no row."""
+        import glibc_locale_data as g
+        rows = {9: ('https://m/pub/rocky/9', '1763704920'),
+                10: ('https://m/pub/rocky/10', None)}
+        b9, b10 = 'glibc-2.34-1.el9', 'glibc-2.39-1.el10'
+        self.assertEqual(g.latest_draw(
+            ['latest-el9', 'latest-el10'], [b9, b10], rows), [
+            {'name': 'latest-el9', 'build': b9,
+             'folder': 'https://m/pub/rocky/9',
+             'when': {'state': 'dated', 'utc': '2025-11-21 06:02 UTC'}},
+            {'name': 'latest-el10', 'build': b10,
+             'folder': 'https://m/pub/rocky/10',
+             'when': {'state': 'no date'}}])
+        self.assertEqual([e['name'] for e in g.latest_draw(
+            ['latest-el9', 'latest-el09'], [b9, b9], {9: rows[9]})],
+            ['latest-el9'])
+        self.assertEqual([e['name'] for e in g.latest_draw(
+            ['latest-el09', 'latest-el9'], [b9, b9], {9: rows[9]})],
+            ['latest-el09'])
+        self.assertEqual([e['name'] for e in g.latest_draw(
+            ['glibc-2.28', 'latest-el10'], ['glibc-2.28', b10],
+            {10: rows[10]})], ['latest-el10'])
+        for asked, got, message in (
+                (['glibc-2.28', 'latest-el10'], rows, r'written for N'),
+                (['latest-el9', 'latest-el10'], {9: rows[9]},
+                 'latest-el10 resolved to nothing')):
+            with self.subTest(asked=asked):
+                with self.assertRaisesRegex(g.LatestUnfit, message):
+                    g.latest_draw(asked, [b9, b10], got)
 
     def test_step0_written_and_read_back(self):
         """What step 0 read of each side, once, read back as written;

@@ -54,8 +54,9 @@ hand run:
   python3 glibc_locale_data.py latest --to F <old> <new>
       for audit.sh, once: writes to F each side a line, latest-elN
       replaced by the newest build of RHEL N the mirror lists, and prints
-      which it took; and, when LATEST_RECORD_ENV names a file, what it
-      printed as data (latest_entry)
+      which it took; under audit.sh (RUN_DB_ENV) writes what it resolved
+      of each N into the run's database first and prints what that draws
+      (latest_draw)
 """
 import collections
 import contextlib
@@ -1770,12 +1771,13 @@ def refuse_latest(names):
                 f"give the build's name it prints.")
 
 
-def latest_entry(name, got):
-    """What audit.sh prints for `name` (latest-elN) resolved to `got`
-    (build_sources.Latest), as data: the name, the build, the folder it
-    is the newest of, and the date of the metadata as printed (when), or
-    that none is read ('no date')."""
-    stamp = got.timestamp or ''
+def latest_entry(name, build, folder, stamp):
+    """What audit.sh prints for `name` (latest-elN) resolved to `build`,
+    the newest build in `folder`, by metadata whose date is `stamp` (as
+    the metadata gives it, or None), as data: the name, the build, the
+    folder, and the date as printed (when), or that none is read ('no
+    date')."""
+    stamp = stamp or ''
     if stamp.isdigit():
         import datetime
         when = {'state': 'dated', 'utc': datetime.datetime.fromtimestamp(
@@ -1783,8 +1785,45 @@ def latest_entry(name, got):
                 '%Y-%m-%d %H:%M UTC')}
     else:
         when = {'state': 'no date'}
-    return {'name': name, 'build': got.build,
-            'folder': got.mirror + got.tree, 'when': when}
+    return {'name': name, 'build': build, 'folder': folder, 'when': when}
+
+
+class LatestUnfit(ValueError):
+    """What latest-elN wrote does not fit the sides typed (latest_draw)."""
+
+
+def latest_draw(asked, sides, rows):
+    """The entries (latest_entry) of each N a side of ASKED (the two sides
+    as typed) names as latest-elN, once, in the order of the sides: named
+    as first typed, resolved to the build of SIDES (the two sides as the
+    run reads them), the folder and the date of ROWS {N: (folder, stamp)}
+    (run_store.latest): the one function the console and the report
+    (report_data) draw them with. LatestUnfit where ROWS hold an N no
+    side names or lack one a side names."""
+    out, seen = [], set()
+    for typed, side in zip(asked, sides):
+        n = latest_major(typed)
+        if n is None or n in seen:
+            continue
+        seen.add(n)
+        if n not in rows:
+            raise LatestUnfit(f'{typed} resolved to nothing written')
+        folder, stamp = rows[n]
+        out.append(latest_entry(typed, side, folder, stamp))
+    if set(rows) != seen:
+        raise LatestUnfit(f'latest-elN written for N {sorted(rows)}, the '
+                          f'sides typed {list(asked)}')
+    return out
+
+
+def latest_drawn(path, asked, sides):
+    """latest_draw of what latest-elN wrote into the run's database PATH;
+    a StoreError when it cannot be read or does not fit the sides."""
+    import run_store as rs
+    try:
+        return latest_draw(asked, sides, rs.latest(path))
+    except LatestUnfit as e:
+        raise rs.StoreError(f'{path}: {e}')
 
 
 def latest_lines(e):
@@ -1805,14 +1844,10 @@ def latest_lines(e):
 
 
 def latest_line(name, got):
-    """latest_lines of latest_entry, as one text."""
-    return '\n'.join(latest_lines(latest_entry(name, got)))
-
-
-# Where audit.sh has `latest` write what it printed as data (latest_entry,
-# each N once, in the order of the sides), for report_data.py. Unset,
-# nothing is written.
-LATEST_RECORD_ENV = 'PG_GLIBC_AUDIT_LATEST_RECORD'
+    """latest_lines of latest_entry of `got` (build_sources.Latest), as
+    one text."""
+    return '\n'.join(latest_lines(latest_entry(
+        name, got.build, got.mirror + got.tree, got.timestamp)))
 
 
 def _asked(build):
@@ -1855,18 +1890,19 @@ def _need_tags(repo, tags):
             sys.exit(2)
 
 
-# Under audit.sh, the run's database (scripts/run_store.py): given to step
-# 0 (`machines`) while it is still under TMPDIR, where step 0 writes what
-# it read of each side (run_store.write_step0), and exported to the steps
-# once it is in the output folder: compared_sides records
-# there the commit it made for each build of the run (its table build), and
-# the steps after it take the commit from there instead of making it
-# again; the folder each machine's file is laid out in is drawn from its
-# run (machine_folders). A step run on its own makes the commit. The sides
-# also write there what 'What was compared' says of the tags, the
-# machines, the rebuilt builds and the glibc versions, each side's class
-# and each `!!` of step 1, and print them from there (compared_record,
-# step1_items), and last the order check's words (write_order_words).
+# Under audit.sh, the run's database (scripts/run_store.py): given to step 0
+# (`machines`) and to `latest` while it is still under TMPDIR, where step 0
+# writes what it read of each side (run_store.write_step0) and `latest` what
+# it resolved of each N (run_store.write_latest), and exported to the steps
+# once it is in the output folder: compared_sides records there the commit it
+# made for each build of the run (its table build), and the steps after it
+# take the commit from there instead of making it again; the folder each
+# machine's file is laid out in is drawn from its run (machine_folders). A
+# step run on its own makes the commit. The sides also write there what 'What
+# was compared' says of the tags, the machines, the rebuilt builds and the
+# glibc versions, each side's class and each `!!` of step 1, and print them
+# from there (compared_record, step1_items), and last the order check's words
+# (write_order_words).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -3613,20 +3649,27 @@ def _main(argv):
                 continue
             import build_sources as bs
             try:
-                found[major] = (name, bs.latest(major))
+                found[major] = bs.latest(major)
             except bs.Refused as e:
                 die(f"cannot resolve {name}: {e}")
+        sides = [found[latest_major(name)].build
+                 if latest_major(name) is not None else name
+                 for name in argv[3:]]
         with open(argv[2], 'w', encoding='utf-8') as fh:
-            for name in argv[3:]:
-                major = latest_major(name)
-                fh.write((found[major][1].build if major is not None
-                          else name) + '\n')
-        entries = [latest_entry(name, got) for name, got in found.values()]
-        record = os.environ.get(LATEST_RECORD_ENV)
-        if record:
-            with open(record, 'w', encoding='utf-8') as fh:
-                fh.write(json.dumps({'step': 'latest', 'resolved': entries},
-                                    sort_keys=True) + '\n')
+            for side in sides:
+                fh.write(side + '\n')
+        rows = {n: (got.mirror + got.tree, got.timestamp)
+                for n, got in found.items()}
+        path = os.environ.get(RUN_DB_ENV)
+        if path:
+            import run_store as rs
+            try:
+                rs.write_latest(path, rows)
+                entries = latest_drawn(path, argv[3:], sides)
+            except rs.StoreError as e:
+                die(f"cannot record what latest-elN resolved: {e}", 2)
+        else:
+            entries = latest_draw(argv[3:], sides, rows)
         for e in entries:
             for line in latest_lines(e):
                 print(line, flush=True)
