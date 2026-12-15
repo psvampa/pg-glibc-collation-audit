@@ -5104,6 +5104,9 @@ class StepTwosRulesHangTogether(_Folder):
         def group(r, **k):
             R(r)['differ'][0].update(k)
 
+        def CH(r):
+            return r['step2']['rules_characters']['rows']
+
         cases = [
             ('totals do not add up',
              lambda r: R(r)['totals'].update(names=99)),
@@ -5114,6 +5117,14 @@ class StepTwosRulesHangTogether(_Folder):
                 r, every_rule=False)),
             ('names one locale twice', lambda r: R(r)['differ'].append(
                 copy.deepcopy(R(r)['differ'][0]))),
+            # The characters file's rows: a name twice, a row of rules not
+            # said to differ, characters of no known form.
+            (r'rules_characters\.rows\[1\]', lambda r: CH(r).append(
+                list(CH(r)[0]))),
+            (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
+                1, 'same')),
+            (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
+                3, 'U+41')),
             ('which Removed gives', lambda r: added(
                 r, {'state': 'not measured on that machine'}, 'qq')),
             ('added.state is', lambda r: (

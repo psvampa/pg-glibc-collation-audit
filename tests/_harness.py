@@ -9615,6 +9615,12 @@ class Step2Report:
             d_ = self._record(data)
             if d_ is not None and d_.get('state') != 'not compared':
                 named += sum(1 for x in d_['unread'] if x['counted'])
+            elif self.unread is not None:
+                raise AssertionError(
+                    'Step2Report read a step 2 text that names entries not '
+                    'read, and no record of the run that printed it says '
+                    'which of them the totals count: check_report keeps an '
+                    'audit.sh run\'s, or the test passes data=')
             if nc != named:
                 raise AssertionError(f'{nc} not compared and {named} named '
                                      f'under the not-compared headings')

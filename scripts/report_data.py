@@ -257,14 +257,11 @@ def nothing_compared(run, by_name):
             f"the two {run['word']} are two commits of one source tree")
 
 
-# What step2_rules says (filter_lc_collate_changes.write_rules).
-RULES_STATES = ('compared', 'not compared')
+# What step2.rules says (filter_lc_collate_changes.rules_drawn).
 CHARACTER_STATES = ('listed', 'counted', 'none named', 'not known')
 ADDED_STATES = ('none', 'plain', 'notice')
 MISSING_STATES = ('not in SUPPORTED', 'not measured on that machine',
                   'in the C.UTF-8 notice')
-RULES_KEYS = ['added', 'differ', 'not_ascii', 'removed', 'state', 'step',
-              'totals', 'unbuilt', 'unread']
 TOTALS_KEYS = ['names', 'same', 'differ', 'not_compared']
 
 
@@ -3074,6 +3071,24 @@ def _rules(where, s2, some, run, pair, w, step11):
     if t['differ'] != len(names):
         raise ReportError(f'{where}.totals.differ {t["differ"]} and '
                           f'{len(names)} names in its groups')
+    # The characters file's rows: a name once, each of rules that differ,
+    # its characters not known (with why), none, or code points.
+    rc = s2['rules_characters']
+    if rc['state'] == 'reported':
+        seen = set()
+        for i, row in enumerate(rc['rows']):
+            if not (isinstance(row, list) and len(row) == 4 and
+                    all(isinstance(x, str) for x in row)):
+                raise ReportError(f'step2.rules_characters.rows[{i}] is '
+                                  f'{row!r}')
+            n, state, every, chars = row
+            if n in seen or state != 'differs' or every not in ('yes', 'no') \
+                    or not (chars.startswith('not known: ') or all(
+                        re.fullmatch(r'U\+[0-9A-F]{4,}', v)
+                        for v in chars.split(' ') if chars)):
+                raise ReportError(f'step2.rules_characters.rows[{i}] is '
+                                  f'{row!r}')
+            seen.add(n)
     # The files only the new side has.
     a = o['added']
     _keys(f'{where}.added', a, ['state', 'rows'])

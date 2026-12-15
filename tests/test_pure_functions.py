@@ -352,6 +352,25 @@ class StepTwoPrintsWhatCompareRulesAnswered(unittest.TestCase):
         self.assertNotIn('0 character(s)', text)
         self.assertNotIn('(0)', text)
 
+    def test_a_text_with_no_record(self):
+        """A step 2 text whose run kept no record (a run by hand) is read
+        strictly all the same; one that names entries not read is refused
+        without one, which alone says which of them the totals count."""
+        text = ('The sort rules localedef builds for each locale at a and '
+                'at b:\n  0 name(s), locale files and locale.alias '
+                'aliases: 0 the same, 0 differ, 0 not compared.\n\n'
+                'Rules differ: none.\n\n' + _harness.STEP2_LISTED
+                + ' (0): none\n')
+        self.assertEqual(_harness.Step2Report(text).totals, (0, 0, 0, 0))
+        unread = text.replace(
+            '0 not compared.', '1 not compared.').replace(
+            '\n\n' + _harness.STEP2_LISTED,
+            "\n\nNot compared, not read among a machine's locale sources "
+            "(1): zz (symlink on the old machine)\n\n"
+            + _harness.STEP2_LISTED).replace('0 name(s)', '1 name(s)')
+        with self.assertRaisesRegex(AssertionError, 'no record of the run'):
+            _harness.Step2Report(unread)
+
     def test_names_with_one_answer_are_one_group_and_two_answers_two(self):
         got = {n: self.R(glibc_tree.DIFFERS, None, (0x57, 0x77), False)
                for n in ('sv_FI', 'sv_SE')}
