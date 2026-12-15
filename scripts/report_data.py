@@ -3073,11 +3073,8 @@ def _rules(where, s2, some, run, pair, w, step11):
     rc = s2['rules_characters']
     if rc['state'] == 'reported':
         seen = set()
+        # Each a row of four strings (load, before this).
         for i, row in enumerate(rc['rows']):
-            if not (isinstance(row, list) and len(row) == 4 and
-                    all(isinstance(x, str) for x in row)):
-                raise ReportError(f'step2.rules_characters.rows[{i}] is '
-                                  f'{row!r}')
             n, state, every, chars = row
             if n in seen or state != 'differs' or every not in ('yes', 'no') \
                     or not (chars.startswith('not known: ') or all(

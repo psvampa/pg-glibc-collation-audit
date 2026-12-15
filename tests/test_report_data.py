@@ -5125,6 +5125,9 @@ class StepTwosRulesHangTogether(_Folder):
                 1, 'same')),
             (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
                 3, 'U+41')),
+            (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
+                2, 'maybe')),
+
             ('which Removed gives', lambda r: added(
                 r, {'state': 'not measured on that machine'}, 'qq')),
             ('added.state is', lambda r: (
@@ -11844,8 +11847,8 @@ class StepTwosRulesStored(unittest.TestCase):
                  "state 'maybe' is none of"),
                 ({'a': R('both', 'same', '', [], False, None, None)},
                  'why .* is not a name'),
-                ({'a': R('both', 'same', None, [], 1, None, None)},
-                 'every rule 1'),
+                ({'a': R('both', 'same', None, [], 'yes', None, None)},
+                 "^a: every rule 'yes'$"),
                 ({'a': R('both', 'differs', None, [-1], False, None, None)},
                  'characters'),
                 ({'a': R('both', 'same', 'w', [], False, None, None)},
@@ -11904,6 +11907,9 @@ class StepTwosRulesStored(unittest.TestCase):
                 (rule, ('a', 'both', 'same', '', '[]', 0, None, None)),
                 (rule, ('a', 'both', 'differs', None, '1', 0, None, None)),
                 (rule, ('a', 'both', 'same', None, '[]', 2, None, None)),
+                (rule, ('a', 'both', 'differs', None, '[1]', 2, None, None)),
+                (rule, ('a', 'old', 'not compared', '', None, 0, None,
+                        None)),
                 (rule, ('a', 'old', 'not compared', 'w', None, 0, '',
                         None)),
                 (rule, ('a', 'new', 'not compared', 'w', None, 0, None,
@@ -12092,6 +12098,22 @@ class StepTwosRulesStored(unittest.TestCase):
         self.assertEqual(f.rules_from_db(db).record, {
             'state': 'not compared',
             'why': 'the two builds are one commit'})
+
+    def test_its_why_is_step_2s(self):
+        """report_data draws the rules where step 2 compared nothing with
+        step 2's own why, held to what its rules by name say: another
+        why, or rules where it says it compared nothing, refused."""
+        def refused(**over):
+            a = args(self.d, **over)
+            self.assertEqual(rd.main(['--db', run_db(a)]), 1)
+        nothing_files(self.d)
+        write(self.d, f'step2_rules_by_name.{PAIR}.json', open(os.path.join(
+            self.d, f'step2_rules_by_name.{PAIR}.json')).read().replace(
+            'the two tags are one commit', 'the two tags are other'))
+        refused(order_words='same commit tag tag tags')
+        nothing_files(self.d)
+        step2_rows(self.d, {'a': rule('both')}, (None, [], []))
+        refused(order_words='same commit tag tag tags')
 
     def test_a_name_not_utf8(self):
         """A name a machine's file holds that is not UTF-8 (a lone
