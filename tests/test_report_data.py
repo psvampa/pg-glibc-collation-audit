@@ -7840,8 +7840,7 @@ class TheSummaryPage(_Folder):
         self.assertIn('sv_SE which characters is not known: a copy names no '
                       'file Other changes the run found', self.page(r))
         # Step 2 did not get to the end of its rules: the three parts not
-        # reported
-        # together, and no group drawn.
+        # reported together, and no group drawn.
         for part in ('rules', 'rules_characters', 'removed'):
             r['step2'][part] = {
                 'state': 'not reported',

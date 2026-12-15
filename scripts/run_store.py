@@ -87,8 +87,8 @@ it compared), which says step 2 got to the end of its rules: why it
 compared nothing, or the names of its list no SUPPORTED lists and those
 not ASCII. What step 2 prints of its rules, its characters file, its
 Removed list and report.json's three parts of them are drawn from these
-two, the run's row and step 1's `!!` of the entries not read
-(filter_lc_collate_changes.rules_from_db), never written.
+two, the run's row, the machines' rows and step 1's `!!` of the entries
+not read (filter_lc_collate_changes.rules_from_db), never written.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -304,11 +304,12 @@ Step0 = collections.namedtuple('Step0', ['given', 'build', 'unread'])
 # Step 2's rules (filter_lc_collate_changes): compare_rules' answer for
 # each name it compared (glibc_tree.Rules), which trees hold a file of that
 # name, the file git found it renamed to, and the names the new side builds
-# a file only it holds under; and, once, what step 2 adds under its list
-# when it gets there, which says it got there (rules_notes). Its text, its
-# characters file, its Removed list and report.json's three parts of them
-# are drawn from these, the run's row and step 1's `!!` of the entries not
-# read (filter_lc_collate_changes.rules_from_db).
+# a file only it holds under; and, once, why it compared nothing, or what
+# it adds under its list, which says it got to the end of its rules
+# (rules_notes). Its text, its characters file, its Removed list and
+# report.json's three parts of them are drawn from these, the run's row,
+# the machines' rows and step 1's `!!` of the entries not read
+# (filter_lc_collate_changes.rules_from_db).
 RULE_STATES = ('same', 'differs', 'not compared')
 RULE_TREES = ('both', 'old', 'new', 'neither')
 RULE_COLUMNS = ('name', 'trees', 'state', 'why', 'chars', 'every_rule',
