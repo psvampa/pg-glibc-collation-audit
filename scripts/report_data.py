@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The run's data file, report.<pair>.json, assembled at the end of audit.sh
-from the files the steps already wrote, beside the text, which it does not
-change.
+from what the steps already wrote (their files and run.<pair>.sqlite),
+beside the text, which it does not change.
 
 Every section is always there. What a run did not do is a state with its
 reason, never an absent key or a null, so that a reader cannot take "this
@@ -14,9 +14,10 @@ machines' files are given, what step 0 wrote there (glibc_locale_data.
 step0_draw), or, when a side was typed as latest-elN, what latest wrote
 there (glibc_locale_data.latest_draw), drawn into compared and tied to
 other facts of the run (_compared, _latest). What step 2 prints of its
-rules is data:
-step2_rules.<pair>.json, read into step2.rules and tied to the other
-facts of the run (_rules); and so is what it prints of its character
+rules is data: what it wrote of them into run.<pair>.sqlite, drawn into
+step2.rules, step2.rules_characters and step2.removed by the function
+step 2 prints them with (filter_lc_collate_changes.rules_from_db), and
+tied to the other facts of the run (_rules); and so is what it prints of its character
 set check: step2_character_sets.<pair>.json, read into
 step2.character_sets (_character_sets), and of the collating elements
 built out of transliterations: step2_transliteration.<pair>.json, read
@@ -278,21 +279,14 @@ def rules_drawn(a):
         raise ReportError(f"step 2's rules: {e}")
 
 
-def step2_rules(drawn, nothing):
+def step2_rules(drawn):
     """Step 2's record of what it prints of its rules (DRAWN's), its state
-    'compared' given as 'reported'; load() checks it. 'not compared' only
-    where step 2 compared nothing, with the same reason."""
+    'compared' given as 'reported'. load() (_rules) holds it to step 2's
+    own record: 'not compared' only where step 2 compared nothing, with
+    the same reason."""
     out = _sorted(drawn.record)
-    if out['state'] == 'not compared':
-        if nothing is None or out['why'] != nothing:
-            raise ReportError(f"step 2's rules: not compared, "
-                              f"{out['why']!r}, where step 2 says "
-                              f"{nothing!r}")
-        return out
-    if nothing is not None:
-        raise ReportError(f"step 2's rules: compared, yet step 2 compared "
-                          f"nothing: {nothing}")
-    out['state'] = 'reported'
+    if out['state'] == 'compared':
+        out['state'] = 'reported'
     return out
 
 
@@ -415,7 +409,7 @@ def step2_section(a, run):
                        f'run.{a.pair}.sqlite'}
         rules_s, chars_s, removed_s = none, dict(none), dict(none)
     else:
-        rules_s = step2_rules(drawn, nothing)
+        rules_s = step2_rules(drawn)
         removed_s = removed_section(a, run, drawn)
         if rules_s['state'] == 'not compared':
             chars_s = {'state': 'not compared', 'why': rules_s['why']}
@@ -3010,12 +3004,14 @@ def _warnings_of(w, step, kind):
 
 def _rules(where, s2, some, run, pair, w, step11):
     """step2.rules: its shape, then each fact tied to the others of the
-    same run: the totals add up and count the groups, the characters
-    file's rows and the not-compared files and names; each group is its
-    rows; the files only the new side has are the `!!` of an old tag or
-    commit side or a plain block, their renames are the Removed rows';
-    the printed Removed is the Removed file; the entries not read are
-    step 1's `!!`; the two notes go with the list."""
+    same run: the totals add up and count the groups and the not-compared
+    files and names; step2.rules_characters' rows name each name once,
+    with its characters; the files only the new side has are the `!!` of
+    an old tag or commit side or a plain block, their renames are the
+    removed files', both ways; the entries not read only on two
+    machines; the two notes go with the list. The three parts are drawn
+    from step 2's rows by the function step 2 printed them with
+    (rules_drawn)."""
     o = s2['rules']
     _stated(where, o, ('reported', 'not compared', 'not reported'),
             {'reported': ['totals', 'differ', 'added', 'removed', 'unread',
@@ -3068,8 +3064,8 @@ def _rules(where, s2, some, run, pair, w, step11):
     if t['differ'] != len(names):
         raise ReportError(f'{where}.totals.differ {t["differ"]} and '
                           f'{len(names)} names in its groups')
-    # The characters file's rows: a name once, each of rules that differ,
-    # its characters not known (with why), none, or code points.
+    # step2.rules_characters' rows: a name once, each of rules that
+    # differ, its characters not known (with why), none, or code points.
     rc = s2['rules_characters']
     if rc['state'] == 'reported':
         seen = set()

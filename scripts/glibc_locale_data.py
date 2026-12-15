@@ -1918,7 +1918,9 @@ def _need_tags(repo, tags):
 # was compared' says of the tags, the machines, the rebuilt builds and the
 # glibc versions, each side's class and each `!!` of step 1, and print them
 # from there (compared_record, step1_items), and last the order check's words
-# (write_order_words).
+# (write_order_words). Step 2 writes its rules there and prints them, its
+# characters file and its Removed list from them
+# (filter_lc_collate_changes.rules_from_db).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 

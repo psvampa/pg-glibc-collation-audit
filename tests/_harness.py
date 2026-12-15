@@ -9413,8 +9413,9 @@ MISSING_WORDS = {'not in SUPPORTED': '(not in SUPPORTED)',
 
 def step2_held(rep, d, where):
     """What Step2Report REP read of step 2's text against D, the record
-    the same run wrote (or the report's step2.rules): every line it
-    prints of its rules, field by field."""
+    a test passes (data=) or the report's step2.rules of the audit.sh run
+    that printed it (STEP2_RUNS): every line it prints of its rules,
+    field by field."""
     def no(what, a, b):
         raise AssertionError(f'{where}: step 2 printed {what} {a!r}, its '
                              f'record says {b!r}')

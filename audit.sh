@@ -433,8 +433,9 @@ ORDER_CM=()
 # database is there (below).
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
-# the run, and each build's commit and what 'What was compared' says,
-# which the sides write; the sides and the steps read it, and
+# the run, each build's commit and what 'What was compared' says, which
+# the sides write, and step 2's rules, which step 2 writes and prints
+# from; the sides and the steps read it, and
 # report_data.py at the end, which draws the rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
@@ -455,7 +456,8 @@ trap - TERM HUP
 # build's commit there, which the steps after them read back, what they
 # print under 'What was compared' (its `!!` included, drawn from what
 # it holds), and last the order check's words,
-# which this script reads back below; the folder
+# which this script reads back below; step 2 its rules, which it prints
+# from there; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
@@ -998,9 +1000,9 @@ if [ -n "$WARNINGS" ]; then
 fi
 
 # The run's data file, beside the text, from the files the steps wrote and
-# the run's facts this script and the sides stored (RUN_DB, above). Prints
-# nothing when it is written; when it cannot be, says why on stderr and the
-# run fails, so that a run never ends with no data file and exit 0.
+# the run's facts this script, the sides and step 2 stored (RUN_DB, above).
+# Prints nothing when it is written; when it cannot be, says why on stderr
+# and the run fails, so that a run never ends with no data file and exit 0.
 python3 "$SCRIPTS/report_data.py" --db "$RUN_DB"
 # The summary page, from the data file alone; prints nothing when it is
 # written, and the run fails when it cannot be.

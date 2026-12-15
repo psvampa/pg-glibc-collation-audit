@@ -5033,7 +5033,7 @@ class StepElevensWarningsNameTheVerdicts(unittest.TestCase):
 
 
 class StepTwosRulesHangTogether(_Folder):
-    """step2.rules (step 2's step2_rules), each fact written wrong alone,
+    """step2.rules (drawn from step 2's rows), each fact written wrong alone,
     refused by load() for the reason named, on two machines and on two
     tags; and the controls that a right change is read."""
 
@@ -7068,8 +7068,8 @@ class TheSummaryPage(_Folder):
 
     def fresh(self):
         """The folder emptied of the files of the case before, and what
-        steps 0 and 1 recorded for the folder forgotten (step0_rows,
-        step1_rows)."""
+        steps 0, 1 and 2 recorded for the folder forgotten (step0_rows,
+        step1_rows, step2_rows)."""
         for name in os.listdir(self.d):
             os.remove(os.path.join(self.d, name))
         _STEP0_ROWS.pop(self.d, None)
@@ -7751,11 +7751,13 @@ class TheSummaryPage(_Folder):
             ['sv_SE', 'differs', 'yes', '']])
 
     def on_rules_unlisted(self):
-        """Two tags, and step 2's characters file not reported."""
+        """Two tags, and step 2's rules, their characters and Removed not
+        reported, together: step 2 wrote none of its rules."""
         r = self.on_tags()
-        r['step2']['rules_characters'] = {
-            'state': 'not reported',
-            'why': f'the step wrote no step2_rules_characters.{PAIR}.tsv'}
+        for part in ('rules', 'rules_characters', 'removed'):
+            r['step2'][part] = {
+                'state': 'not reported',
+                'why': f'step 2 wrote none of its rules in run.{PAIR}.sqlite'}
         return self.loaded(r)
 
     def on_cv_unknown(self):
@@ -7805,12 +7807,18 @@ class TheSummaryPage(_Folder):
             'sv_SE', 'differs', 'no', 'not known: a copy names no file']
         self.assertIn('sv_SE which characters is not known: a copy names no '
                       'file Other changes the run found', self.page(r))
-        r['step2']['rules_characters'] = {
-            'state': 'not reported',
-            'why': f'the step wrote no step2_rules_characters.{PAIR}.tsv'}
-        self.assertIn('C.UTF-8, or_IN 1,234 character(s) named by the lines '
-                      'that changed or are read otherwise a changed line',
-                      self.page(r))
+        # Step 2 wrote none of its rules: the three parts not reported
+        # together, and no group drawn.
+        for part in ('rules', 'rules_characters', 'removed'):
+            r['step2'][part] = {
+                'state': 'not reported',
+                'why': f'step 2 wrote none of its rules in run.{PAIR}.sqlite'}
+        text = self.page(r)
+        self.assertIn("Sort rule changes in glibc's locale files (likely "
+                      'cause, not measured) NOT REPORTED - step 2 wrote none '
+                      f'of its rules in run.{PAIR}.sqlite Other changes the '
+                      'run found', text)
+        self.assertNotIn('1,234 character(s)', text)
         r = self.on_tags()
         self.with_rules(r, [], [])
         self.assertIn('are on this page. Rules differ: none. Other changes '
@@ -7826,8 +7834,9 @@ class TheSummaryPage(_Folder):
         """A group whose characters step 2 lists: each drawn with its code
         and name, a mark over a dotted circle, a code point past Unicode
         and past six hex digits as its code alone; past 60, a sample of
-        the first 60 that draw, how many more and the file; the file not
-        reported, its state and reason, and no row names it."""
+        the first 60 that draw, how many more and the file; step 2's
+        rules not reported, their state and reason, and no character
+        drawn."""
         cps = [0x0300, 0x0041, 0x0001, 0x110000, 0x12345678]
         r = self.with_rules(self.on_tags(), [
             {'names': ['or_IN'], 'every_rule': False,
@@ -7855,14 +7864,17 @@ class TheSummaryPage(_Folder):
                       f'step2_rules_characters.{PAIR}.tsv Other changes the '
                       'run found', text)
         self.assertNotIn('U+013C', text)
-        r['step2']['rules_characters'] = {
-            'state': 'not reported',
-            'why': f'the step wrote no step2_rules_characters.{PAIR}.tsv'}
+        for part in ('rules', 'rules_characters', 'removed'):
+            r['step2'][part] = {
+                'state': 'not reported',
+                'why': f'step 2 wrote none of its rules in run.{PAIR}.sqlite'}
         text = self.page(r)
-        self.assertIn('Every character of the changed rules: NOT REPORTED - '
-                      'the step wrote no step2_rules_characters.', text)
-        self.assertIn('character. and 13 more Other changes the run found',
-                      text)
+        self.assertIn("Sort rule changes in glibc's locale files (likely "
+                      'cause, not measured) NOT REPORTED - step 2 wrote none '
+                      f'of its rules in run.{PAIR}.sqlite Other changes the '
+                      'run found', text)
+        self.assertNotIn('U+0100', text)
+        self.assertNotIn('Every character of the changed rules', text)
 
     def on_unread(self):
         """Two machines, and two entries of a machine's sources step 2 did
@@ -8438,7 +8450,7 @@ class TheSummaryPage(_Folder):
              r'<div class="secb">)<div class="nd">'
              r'.*?</div>', lambda m: m.group(1), 'not shown once'),
             ('on_rules_unlisted', r'<div class="nd"><b data-p="step2/'
-             r'rules_characters/state">.*?</div>', lambda m: '',
+             r'rules/state">NOT REPORTED.*?</div>', lambda m: '',
              'not shown once'),
             ('on_tags', r'(<details class="sec" open><summary><h2>Locales '
              r'that sort differently.*?</details>)(<details class="sec" '
@@ -8513,9 +8525,9 @@ class TheSummaryPage(_Folder):
              r'<b data-p="step2/rules/state">NOT COMPARED</b>) &mdash; '
              r'<span data-p="step2/rules/why">[^<]*</span>',
              lambda m: m.group(1), 'step2/rules/why not shown once'),
-            ('on_rules_unlisted', r' &mdash; <span data-p="step2/rules_'
-             r'characters/why">[^<]*</span>', lambda m: '',
-             'rules_characters/why not shown once'),
+            ('on_rules_unlisted', r' &mdash; <span data-p="step2/rules/'
+             r'why">[^<]*</span>', lambda m: '',
+             'rules/why not shown once'),
             ('on_rules', r'(<tr data-f="step2 heads">.*?</tr>)(.*?)'
              r'(</table>)', lambda m: m.group(2) + m.group(1) + m.group(3),
              'first row'),
@@ -11970,7 +11982,15 @@ class StepTwosRulesStored(unittest.TestCase):
                 ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
                   "'[1]')"], 'spellings .* is not a name'),
                 ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
-                  "'[x]')"], 'spellings .* is not JSON')):
+                  "'[x]')"], 'spellings .* is not JSON'),
+                # A notes list whose item is no name: the CHECK holds
+                # only the brackets, the reader each item.
+                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
+                  "not_ascii) VALUES (1, NULL, '[1]', '[]')"],
+                 'unbuilt .* is not a name'),
+                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
+                  "not_ascii) VALUES (1, NULL, '[]', '[\"\"]')"],
+                 'not ASCII .* is not a name')):
             with self.subTest(message=message):
                 self.refused(lambda: rs.rules(edited(*sql)), message)
         self.refused(lambda: rs.rules(os.path.join(self.d, 'none.sqlite')),

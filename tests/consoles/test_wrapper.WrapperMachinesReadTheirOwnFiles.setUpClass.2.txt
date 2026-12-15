@@ -28,16 +28,20 @@ pointer):
 Machine provenance (each machine's own locale sources and charmaps, from its
 file, on its upstream tag above, as one commit of the clone; nothing
 downloaded):
-  glibc-2.34-275.el9_8 = add2b71f5a39, one parent: glibc-2.34
+  glibc-2.34-275.el9_8 = aa241301c5c2, one parent: glibc-2.34
     rpm -q glibc   glibc-2.34-275.el9_8.x86_64
     measurement    sha256 34b8e3ddc6768fcd30e6c61fa54827e555b74d0fbf2718950264e092ad8d76ec
-    locale sources 355 file(s)
+    locale sources 354 file(s)
     charmaps       233 file(s)
-  glibc-2.34-275.el9_8 = add2b71f5a39, one parent: glibc-2.34
+  glibc-2.34-275.el9_8 = aa241301c5c2, one parent: glibc-2.34
     rpm -q glibc   glibc-2.34-275.el9_8.x86_64
     measurement    sha256 34b8e3ddc6768fcd30e6c61fa54827e555b74d0fbf2718950264e092ad8d76ec
-    locale sources 355 file(s)
+    locale sources 354 file(s)
     charmaps       233 file(s)
+!! glibc-2.34-275.el9_8: 1 entry of the machine's files was not read, so a
+   locale that is, or copies, one of them is not compared: de_IT (symlink).
+!! glibc-2.34-275.el9_8: 1 entry of the machine's files was not read, so a
+   locale that is, or copies, one of them is not compared: de_IT (symlink).
 !! Not checked for these machines: their locale sources and charmaps are read
    as each machine's file holds them, with no check against the
    glibc-locale-source package they came from; localedata/SUPPORTED and
@@ -214,6 +218,8 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    provenance', in 'What was compared'). The commit ids printed there are what
    was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
+!! glibc-2.34-275.el9_8: 1 entry of the machine's files was not read, so a
+   locale that is, or copies, one of them is not compared: de_IT (symlink).
 !! Not checked for these machines: their locale sources and charmaps are read
    as each machine's file holds them, with no check against the
    glibc-locale-source package they came from; localedata/SUPPORTED and

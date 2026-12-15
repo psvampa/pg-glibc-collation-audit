@@ -32,10 +32,7 @@ the characters named), step2_rules_by_name.<pair>.json (what was
 compared, what became of the character set check, and, for two machines'
 files whose sources it compared, the rules of every locale name measured
 on either machine, which audit.sh sets beside step 11's verdict:
-rules_by_name), and step2_rules.<pair>.json (what it prints of its
-rules: the totals, the groups whose rules differ, the files only one side
-has, the entries of a machine's sources not read and the notes under its
-list, which it prints from that record: write_rules), and
+rules_by_name), and
 step2_character_sets.<pair>.json (what it prints of the character sets,
 each sentence kept as printed, printed from that record where the check
 ran: node_charmaps.charmap_record, write_character_sets; where it
@@ -47,7 +44,12 @@ printed from that record where the check ran:
 node_charmaps.translit_record, write_transliteration). Under audit.sh,
 each `!!` it prints is also written as
 data to the file PG_GLIBC_AUDIT_WARNINGS names
-(glibc_locale_data.record_warning).
+(glibc_locale_data.record_warning), and what it prints of its rules, the
+characters file and the Removed list are drawn from what it writes into
+the run's database: compare_rules' answer for each name
+(run_store.write_rules), then its notes (run_store.write_rules_notes),
+which say it got there; by hand, from what it computed, by the same
+function (rules_drawn).
 
 Usage:
   python3 filter_lc_collate_changes.py <old_tag> <new_tag> [--repo <path>]
@@ -1208,8 +1210,9 @@ def _main(opts):
             listed_ids[tag], ids[tag] = g.list_tree_ids(
                 repo, tag, [ck.CHARMAPS_DIR + '/', g.SUPPORTED])
 
-    # git's list of the files that differ: what is gone, and where a file
-    # was renamed to, for Removed; and the files whose content changed, whose
+    # git's list of the files that differ: where a file was renamed to,
+    # which Removed gives beside it (what is gone it takes from
+    # compare_rules' answer); and the files whose content changed, whose
     # two texts the transliteration check compares (collation_keys: an
     # LC_CTYPE that changed builds a collating element otherwise). Through
     # git_diff, so the reader's git config cannot change it.

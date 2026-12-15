@@ -1382,8 +1382,8 @@ class WrapperRefusesBadInput(unittest.TestCase):
         Since step 9.2 no step writes it and the summary does not read it;
         audit.sh still removes it up front, so a list an earlier version
         left there is gone after the run. The same for changed_locales.txt
-        since step 9.5, and for step2_keyed_locales.<pair>.txt since step
-        12.4.
+        since step 9.5, for step2_keyed_locales.<pair>.txt since step
+        12.4, and for step2_rules.<pair>.json since 29.5a.
         """
         os.makedirs(self.out_dir, exist_ok=True)
         stale = os.path.join(self.out_dir, 'step3_affected_locales.txt')
@@ -1396,6 +1396,10 @@ class WrapperRefusesBadInput(unittest.TestCase):
                              + pair_slug(NEW, NEW) + '.txt')
         with open(keyed, 'w', encoding='utf-8') as fh:
             fh.write('no_SUCH_locale\n')
+        rules = os.path.join(self.out_dir, 'step2_rules.'
+                             + pair_slug(NEW, NEW) + '.json')
+        with open(rules, 'w', encoding='utf-8') as fh:
+            fh.write('{"state": "no_SUCH_locale"}\n')
         # And step 11's list of characters, which a run given no measurements
         # never writes: only audit.sh's removal up front clears it, since
         # locale_order.py, which removes it too, does not run.
@@ -1429,6 +1433,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(stale))
         self.assertFalse(os.path.exists(changed))
         self.assertFalse(os.path.exists(keyed))
+        self.assertFalse(os.path.exists(rules))
         self.assertFalse(os.path.exists(listed))
         self.assertFalse(os.path.exists(counts))
         self.assertFalse(os.path.exists(counts + '.partial'))
@@ -2105,7 +2110,9 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
                    sources: ordered by rpm, forward, and said to hold the
                    same sources, never "nothing was compared".
     one_build:     two machines of one build: one commit, said as such,
-                   and step 11's `!!` that this compares two machines."""
+                   and step 11's `!!` that this compares two machines.
+                   Each machine's de_IT is a link to de_DE: where
+                   nothing is compared, no entry is said not read."""
 
     @classmethod
     def machine_file(cls, name, text, tag, links=(), charmaps=True):
@@ -2163,9 +2170,11 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
             'same_sources': (cls.machine_file('old.tar', few9, MID),
                              cls.machine_file('new.tar', cls.measurement(
                                  cut_few(RHEL9), later9), MID)),
-            'one_build': (cls.machine_file('old.tar', few9, MID),
+            'one_build': (cls.machine_file('old.tar', few9, MID,
+                                           links=(('de_IT', 'de_DE'),)),
                           cls.machine_file('new.tar', cls.measurement(
-                              cut_to_pair(RHEL9)), MID)),
+                              cut_to_pair(RHEL9)), MID,
+                              links=(('de_IT', 'de_DE'),))),
             # The same sources and neither file with charmaps: one tree,
             # no charmap read.
             'same_no_charmaps': (
@@ -2367,6 +2376,9 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         r = run_report(out_dir)
         self.assertEqual((r['step2']['listed']['state'], r['run']['word']),
                          ('not compared', 'builds'))
+        # The link step 0 skips (29.5a): the run finishes (out()), and
+        # step 2's rules are not compared, with no entry not read.
+        self.assertEqual(r['step2']['rules']['state'], 'not compared')
         self.assertTrue(early_warns(r, 'step1', 'same_commit'))
         self.assertTrue(step11_warns(step11_kept(out_dir, r['pair']['slug']),
                                      'same_build'))
