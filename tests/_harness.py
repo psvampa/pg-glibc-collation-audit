@@ -992,8 +992,8 @@ def check_report(returncode, out, out_dir):
         raise AssertionError(f'{path}: step 2 banner {len(at)} times')
     end = next(j for j in range(at[0] + 2, len(lines))
                if lines[j].startswith('== '))
+    Step2Report('\n'.join(lines[at[0] + 2:end - 1]), data=rules)
     STEP2_RUNS.append((out, rules))
-    Step2Report('\n'.join(lines[at[0] + 2:end - 1]))
     # What it printed of its character set check against the report's
     # step2.character_sets.
     cs = s2['character_sets']
@@ -8841,10 +8841,8 @@ def assert_no_route_looks(case, out, r, label=None):
 
 
 # What the step 2 text of each audit.sh run was cut from (check_report),
-# with that run's step2.rules (drawn from the run's database by the
-# function step 2 printed it with): a test that cuts the step's text out
-# of the run its own way reads a part of one of these, and Step2Report
-# takes from it which entries not read the totals count.
+# with that run's step2.rules: a test that cuts the step's text out of
+# the run its own way reads a part of one of these.
 STEP2_RUNS = []
 
 
@@ -9498,11 +9496,9 @@ class Step2Report:
       in differs, or ('not known', why); unread: the paragraph of the
       entries of a machine's sources not read, flattened, or None.
 
-    Held to DATA, a record a test made in memory as step 2 makes it
-    (step2_held), when it gives one: an audit.sh run's text and its
-    report's step2.rules are drawn by one function from the run's
-    database (filter_lc_collate_changes.rules_drawn), and a run of step 2
-    by hand writes no record.
+    Held to the record of what printed it (step2_held): DATA, or the
+    step2.rules of the audit.sh runs whose output holds it, when they
+    agree; a run of step 2 by hand writes no record.
 
     Every count a heading prints must equal the names under it, every line
     of a block it reads must be one of the block's forms, and the totals
@@ -9627,8 +9623,9 @@ class Step2Report:
             if not self.reindex_line:
                 raise AssertionError('step 2 compared and printed no '
                                      f'"{STEP2_LISTED}" line')
-        if data is not None:
-            step2_held(self, data, 'Step2Report')
+        d = self._record(data)
+        if d is not None:
+            step2_held(self, d, 'Step2Report')
 
     _once = None
 
