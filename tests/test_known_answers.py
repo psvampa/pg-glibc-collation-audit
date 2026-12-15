@@ -269,7 +269,6 @@ class Step2Compare(StepRun):
                                                'removed_locales')]
             + [f'step2_rules_characters.{slug}.tsv',
                f'step2_rules_by_name.{slug}.json',
-               f'step2_rules.{slug}.json',
                f'step2_character_sets.{slug}.json',
                f'step2_transliteration.{slug}.json']))
 

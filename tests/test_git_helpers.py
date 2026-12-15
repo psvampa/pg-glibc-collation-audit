@@ -2183,10 +2183,7 @@ class StepTwoReadsTheDiffGitWouldPrintByDefault(unittest.TestCase):
         rc, text = run_script('filter_lc_collate_changes.py', OLD, MID, *extra,
                               env_extra=dict(env_extra,
                                              PG_GLIBC_AUDIT_OUT=out))
-        shown = text.replace(out, '<out>')
-        if text in _harness.STEP2_DATA:
-            _harness.STEP2_DATA[shown] = _harness.STEP2_DATA[text]
-        return rc, shown
+        return rc, text.replace(out, '<out>')
 
     def test_step_2_is_identical_under_each_config(self):
         pad = os.path.join(self.tmp, 'pad.sh')

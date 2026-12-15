@@ -1044,15 +1044,23 @@ def removed_line(name, renamed_to):
 
 def rules_facts(path):
     """RulesFacts of the run PATH holds (run_store): the sides and their
-    classes the sides wrote, whether both are machines' files (both in
-    its machines' rows) and, where the order check found nothing to
-    compare, why, drawn as step 2 says it (nothing_what)."""
+    classes the sides wrote; whether both are machines' files (the
+    machines' files given and both sides builds: machine_sides makes both
+    sides machines or neither); and, where the order check found nothing
+    to compare, why, drawn as step 2 says it (nothing_what), with whether
+    both machines' files hold charmaps from their rows."""
     import run_store as rs
     run = rs.read(path)
-    cm = g._drawn_charmaps(path, run)
-    machine = cm is not None
+    machine = (run.machine_old is not None
+               and run.old_class == run.new_class == 'build')
     nothing = (None if run.nothing_compared == 'none'
                else run.nothing_compared)
+    cm = None
+    if machine and nothing == 'tree':
+        cm = g._drawn_charmaps(path, run)
+        if cm is None:
+            raise rs.StoreError(f'{path}: one source tree of two machines, '
+                                f'and no machine row of each side')
     what = None if nothing is None else nothing_what(
         nothing, g.class_word(run.old_class, run.new_class), machine, cm)
     return RulesFacts(run.old, run.new, run.old_class, run.new_class,

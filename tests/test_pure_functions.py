@@ -352,19 +352,6 @@ class StepTwoPrintsWhatCompareRulesAnswered(unittest.TestCase):
         self.assertNotIn('0 character(s)', text)
         self.assertNotIn('(0)', text)
 
-    def test_a_text_with_no_record_is_refused(self):
-        """A step 2 text whose run left no record (step2_ran) is not read
-        as held: Step2Report fails, unless told the text is of no run."""
-        text = ('The sort rules localedef builds for each locale at a and '
-                'at b:\n  0 name(s), locale files and locale.alias '
-                'aliases: 0 the same, 0 differ, 0 not compared.\n\n'
-                'Rules differ: none.\n\n' + _harness.STEP2_LISTED
-                + ' (0): none\n')
-        with self.assertRaisesRegex(AssertionError, 'no record'):
-            _harness.Step2Report(text)
-        self.assertEqual(_harness.Step2Report(
-            text, data=_harness.NO_RECORD).totals, (0, 0, 0, 0))
-
     def test_names_with_one_answer_are_one_group_and_two_answers_two(self):
         got = {n: self.R(glibc_tree.DIFFERS, None, (0x57, 0x77), False)
                for n in ('sv_FI', 'sv_SE')}
@@ -403,14 +390,24 @@ class StepTwoPrintsWhatCompareRulesAnswered(unittest.TestCase):
                'diff': self.R(glibc_tree.DIFFERS, None, (0x41,), False)}
         old = self.Tree('old_only', 'doubt', 'same', 'diff')
         new = self.Tree('new_only', 'doubt', 'same', 'diff')
-        self.assertEqual(f.sort_out(got, old, new),
+        rows = f.rule_rows(got, old, new, {})
+        self.assertEqual({n: r.at for n, r in rows.items()}, {
+            'new_only': 'new', 'old_only': 'old', 'doubt': 'both',
+            'alias': 'neither', 'same': 'both', 'diff': 'both'})
+        self.assertEqual(f.sort_out(rows, {}),
                          (['diff'], ['new_only'], ['old_only'],
                           ['alias', 'doubt']))
+        # An entry of a machine's sources not read is neither added nor
+        # removed; one the other side's tree holds stays listed.
+        self.assertEqual(f.sort_out(rows, {'new_only': [], 'old_only': [],
+                                           'doubt': []}),
+                         (['diff'], [], [], ['alias', 'doubt']))
 
     def test_sort_out_refuses_a_state_it_does_not_know(self):
-        got = {'x': self.R('maybe', None, (), False)}
+        import run_store as rs
+        got = {'x': rs.Rule('both', 'maybe', None, [], False, None, None)}
         with self.assertRaises(ValueError):
-            f.sort_out(got, self.Tree('x'), self.Tree('x'))
+            f.sort_out(got, {})
 
     def test_the_listed_block_joins_both_sides_only_when_they_agree(self):
         nc = glibc_tree.NOT_COMPARED
@@ -1395,23 +1392,30 @@ class StepTwoWarningsAsData(unittest.TestCase):
         """An upstream tag on the old side: the files it lacks but C, and
         those whose rules are not known at the new side, C among them,
         each with its reason. A build on the old side: the second only."""
-        added = ['C', 'ab_CD', 'ef_GH']
+        import run_store as rs
+        nc = glibc_tree.NOT_COMPARED
+        rows = {n: rs.Rule('new', nc, f'no file {n} on the old side', None,
+                           False, None, sp)
+                for n, sp in (('C', None), ('ab_CD', ['ab_CD.UTF-8']),
+                              ('ef_GH', None))}
+        rows['ef_OLD'] = rs.Rule('old', nc, 'no file ef_OLD on the new side',
+                                 None, False, 'ef_GH', None)
         unread = {'C': 'why c', 'ef_GH': 'why ef'}
         rules = ('added_rules_unknown', {
             'old': 'glibc-2.28', 'new': 'glibc-2.34',
             'locales': [{'name': 'C.UTF-8', 'why': 'why c'},
                         {'name': 'ef_GH', 'why': 'why ef'}]})
-        for old_side, named, want in (
-                ('glibc-2.28', 'tag', [
-                    ('added_not_at_old', {
-                        'at': 'glibc-2.28', 'named': 'tag',
-                        'locales': ['ab_CD', 'ef_GH']}), rules]),
-                (mock.Mock(kind='build'), 'build', [rules])):
+        for named, want in (
+                ('tag', [('added_not_at_old', {
+                    'at': 'glibc-2.28', 'named': 'tag',
+                    'locales': ['ab_CD', 'ef_GH']}), rules]),
+                ('build', [rules])):
             with self.subTest(named=named):
+                drawn = f.rules_drawn(rows, None, f.RulesFacts(
+                    'glibc-2.28', 'glibc-2.34', named, 'tag', False, None,
+                    None), {})
                 _, recs = _harness.held_warnings(lambda: f.print_added(
-                    added, {'ef_GH': 'ef_OLD'}, {'ab_CD': ['ab_CD.UTF-8']},
-                    old_side, 'glibc-2.28', '(not in SUPPORTED)', unread,
-                    'glibc-2.34', named))
+                    drawn, 'glibc-2.28', unread, 'glibc-2.34'))
                 self.assertEqual([(w['kind'], w['data']) for w in recs],
                                  want)
 

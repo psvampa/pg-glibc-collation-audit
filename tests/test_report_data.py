@@ -40,17 +40,17 @@ def write(d, name, text):
         f.write(text)
 
 
-def step2_files(d, removed='en_US@ampm (deleted)\nxx (renamed to yy)\n',
+def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
                 **by_name):
-    """The files step 2 writes; by_name replaces fields of its
-    step2_rules_by_name (tags, something compared, check compared), and
-    step2_rules follows them: compared nothing where by_name says so, else
-    or_IN's group, the removed rows, and SUPPORTED not applicable on two
-    machines."""
+    """The files step 2 writes, and its rows of the run's database
+    (step2_rows); by_name replaces fields of its step2_rules_by_name
+    (tags, something compared, check compared), and the rules' rows follow
+    them: compared nothing where by_name says so, else ten names the same,
+    or_IN's rules differing (two characters, every rule can change) and
+    REMOVED, the files only the old side has ((name, renamed to or None)),
+    and no SUPPORTED on two machines."""
     write(d, f'step2_changed_collate.{PAIR}.txt', 'C\nor_IN\nsv_SE\n')
     write(d, f'step2_not_compared.{PAIR}.txt', 'sv_SE\n')
-    write(d, f'step2_removed_locales.{PAIR}.txt',
-          '# locale files at glibc-2.28 and not at glibc-2.34\n' + removed)
     data = {
         'step': 2, 'compared': 'tags', 'names': ['glibc-2.28', 'glibc-2.34'],
         'machines': False, 'nothing': None, 'what': None,
@@ -58,26 +58,14 @@ def step2_files(d, removed='en_US@ampm (deleted)\nxx (renamed to yy)\n',
         'locales': None}
     data.update(by_name)
     write(d, f'step2_rules_by_name.{PAIR}.json', json.dumps(data) + '\n')
-    write(d, f'step2_rules_characters.{PAIR}.tsv',
-          '# name\tstate\tevery rule can change\tcharacters\n'
-          'or_IN\tdiffers\tyes\tU+0000 U+0001\n')
-    rows = [{'name': m[1], 'renamed_to': m[3] or '-'} for m in (
-        rd.REMOVED_ROW.fullmatch(x) for x in removed.split('\n') if x)]
-    write(d, f'step2_rules.{PAIR}.json', json.dumps(
-        {'step': 2, 'state': 'not compared', 'why': data['what']}
-        if data['nothing'] else
-        {'step': 2, 'state': 'compared',
-         'totals': {'names': 11 + len(rows), 'same': 10, 'differ': 1,
-                    'not_compared': len(rows)},
-         'differ': [{'names': ['or_IN'], 'every_rule': True,
-                     'characters': {'state': 'counted', 'count': 2}}],
-         'added': {'state': 'none', 'rows': []}, 'removed': rows,
-         'unread': [],
-         'unbuilt': ({'state': 'not applicable',
-                      'why': "a machine's file holds no SUPPORTED"}
-                     if data['machines'] else
-                     {'state': 'listed', 'names': []}),
-         'not_ascii': []}) + '\n')
+    if data['nothing']:
+        step2_rows(d, {}, (None, None))
+    else:
+        rules = {f'same{i}': rule('both') for i in range(10)}
+        rules['or_IN'] = rule('both', 'differs', chars=[0, 1], every=True)
+        for name, to in removed:
+            rules[name] = rule('old', 'not compared', renamed_to=to)
+        step2_rows(d, rules, (None if data['machines'] else [], []))
     cm = data['charmaps']
     write(d, f'step2_character_sets.{PAIR}.json', json.dumps(
         worded({'step': 2, 'state': 'compared',
@@ -98,6 +86,36 @@ def step2_files(d, removed='en_US@ampm (deleted)\nxx (renamed to yy)\n',
         if cm['state'] == 'compared' else
         dict({k: v for k, v in cm.items() if v is not None}, step=2))
         + '\n')
+
+
+# Step 2's rules of the run in a folder, as step2_rows records them:
+# {folder: (rules, notes)}.
+_STEP2_ROWS = {}
+
+
+def rule(at, state='same', why=None, chars=None, every=False,
+         renamed_to=None, spellings=None):
+    """A row of step 2's rules (run_store.Rule) as compare_rules answers:
+    the same with no characters, a name not compared with its reason (one
+    side's file missing where AT says so), rules that differ with CHARS
+    or WHY."""
+    if state == 'same':
+        chars = []
+    if state == 'not compared' and why is None:
+        why = ('an alias in the new side\'s locale.alias only'
+               if at == 'neither' else 'old side: x' if at == 'both' else
+               f"no file on the {'new' if at == 'old' else 'old'} side")
+    return rs.Rule(at, state, why, chars, every, renamed_to, spellings)
+
+
+def step2_rows(d, rules, notes):
+    """Step 2's rules of the run in the folder D, which run_db writes into
+    each database it creates for D from now on (run_store.write_rules and
+    write_rules_notes, as step 2 writes them): RULES {name: Rule}, NOTES
+    (unbuilt, not_ascii) or None (step 2 did not get there: no row).
+    report_data draws step2.rules, rules_characters and removed from them
+    (filter_lc_collate_changes.rules_drawn)."""
+    _STEP2_ROWS[d] = (dict(rules), notes)
 
 
 def worded(rec):
@@ -123,14 +141,14 @@ MACHINES = dict(
 
 
 def nothing_files(d, nothing='commit'):
-    """What step 2 writes when it compares nothing: empty lists."""
-    what = 'the two tags are one commit'
-    step2_files(d, removed='', nothing=nothing, what=what,
+    """What step 2 writes when it compares nothing: empty lists, and why,
+    in its words for two tags (filter_lc_collate_changes.nothing_what)."""
+    what = ('the two tags are one commit' if nothing == 'commit' else
+            'the two tags are two commits of one source tree')
+    step2_files(d, removed=(), nothing=nothing, what=what,
                 charmaps={'state': 'one ' + nothing, 'why': None})
     write(d, f'step2_changed_collate.{PAIR}.txt', '')
     write(d, f'step2_not_compared.{PAIR}.txt', '')
-    write(d, f'step2_rules_characters.{PAIR}.tsv',
-          '# name\tstate\tevery rule can change\tcharacters\n')
     return what
 
 
@@ -762,6 +780,11 @@ def run_db(a):
         rs.write_warning(db, 1, kind, stored)
     if versions is not None:
         rs.write_tag_versions(db, versions)
+    rules, notes = _STEP2_ROWS.get(a.out_dir, ({}, None))
+    if rules:
+        rs.write_rules(db, rules)
+    if notes is not None:
+        rs.write_rules_notes(db, *notes)
     drawn = vars(rd.run_args(db))
     if drawn != vars(a):
         raise AssertionError(f'the run stored draws {drawn!r}, the test '
@@ -991,10 +1014,12 @@ class Warnings(_Folder):
         names builds it compared, and added_not_at_old and
         added_rules_unknown name different files only the new side has.
         So those three records are not written, 'not reported', which
-        none of these `!!` is held to; the rest of step 2's files are."""
+        none of these `!!` is held to (the rules' rows not written either:
+        their characters and Removed, drawn with them, are 'not reported'
+        too); the rest of step 2's files are."""
         step2_files(self.d)
-        for name in ('step2_rules', 'step2_character_sets',
-                     'step2_transliteration'):
+        step2_rows(self.d, {}, None)
+        for name in ('step2_character_sets', 'step2_transliteration'):
             os.remove(os.path.join(self.d, f'{name}.{PAIR}.json'))
         warnings_file(self.d, 2, list(SAMPLES))
 
@@ -1668,18 +1693,30 @@ class AFileNotWritten(_Folder):
     def test_each_step2_file(self):
         for name, part in (('step2_changed_collate', 'listed'),
                            ('step2_not_compared', 'listed'),
-                           ('step2_removed_locales', 'removed'),
-                           ('step2_rules_by_name', 'rules_by_name'),
-                           ('step2_rules_characters', 'rules_characters'),
-                           ('step2_rules', 'rules')):
+                           ('step2_rules_by_name', 'rules_by_name')):
             with self.subTest(name=name):
                 step2_files(self.d)
-                ext = ('.json' if name.endswith(('by_name', 'rules')) else
-                       '.tsv' if name.endswith('characters') else '.txt')
+                ext = '.json' if name.endswith('by_name') else '.txt'
                 os.remove(os.path.join(self.d, f'{name}.{PAIR}{ext}'))
                 got = self.written()['step2'][part]
                 self.assertEqual(got['state'], 'not reported')
                 self.assertIn(name, got['why'])
+
+    def test_step2_rules_not_written(self):
+        """Step 2 stopped before its notes (none of its rules' rows, or
+        its rows and no notes): its rules, their characters and Removed,
+        drawn together, are each 'not reported', naming the database."""
+        for rows in ({}, {'or_IN': rule('both', 'differs', chars=[0],
+                                        every=True)}):
+            with self.subTest(rows=sorted(rows)):
+                step2_files(self.d)
+                step2_rows(self.d, rows, None)
+                s2 = self.written()['step2']
+                for part in ('rules', 'rules_characters', 'removed'):
+                    self.assertEqual(s2[part], {
+                        'state': 'not reported',
+                        'why': f'step 2 wrote none of its rules in '
+                               f'run.{PAIR}.sqlite'})
 
     def test_each_step11_file(self):
         for name, ext, part in (
@@ -1721,11 +1758,11 @@ class AFileNotWritten(_Folder):
 
 
 class AFileCutShort(_Folder):
-    """Files cut short or that do not agree (a list without its last
-    newline, a name not compared that step 2 does not list, a row of
-    another width, the characters file without its count or with a count
-    its rows do not make, a list of names where step 2 compared nothing):
-    refused, and nothing written under the report's name."""
+    """Files cut short or that do not agree (a name not compared that
+    step 2 does not list, a row of another width, the characters file
+    without its count or with a count its rows do not make, a list of
+    names or rules where step 2 compared nothing): refused, and nothing
+    written under the report's name."""
 
     def refused(self, **over):
         a = args(self.d, **over)
@@ -1741,19 +1778,15 @@ class AFileCutShort(_Folder):
         self.refused()
 
     def test_names_where_nothing_was_compared(self):
-        for name, text in (
-                (f'step2_changed_collate.{PAIR}.txt', 'de_DE\n'),
-                (f'step2_rules_characters.{PAIR}.tsv',
-                 '# name\tstate\tevery rule can change\tcharacters\n'
-                 'de_DE\tdiffers\tno\tU+0041\n')):
-            with self.subTest(name=name):
-                nothing_files(self.d)
-                write(self.d, name, text)
-                self.refused(order_words='same commit tag tag tags')
-
-    def test_a_list_without_its_last_newline(self):
-        step2_files(self.d, removed='en_US@ampm (deleted)\nxx (renamed to yy)')
-        self.refused()
+        """A name in the list, or a rule step 2 compared, where it
+        compared nothing (filter_lc_collate_changes.rules_drawn)."""
+        nothing_files(self.d)
+        write(self.d, f'step2_changed_collate.{PAIR}.txt', 'de_DE\n')
+        self.refused(order_words='same commit tag tag tags')
+        nothing_files(self.d)
+        step2_rows(self.d, {'de_DE': rule('both', 'differs', chars=[0x41])},
+                   (None, None))
+        self.refused(order_words='same commit tag tag tags')
 
     def test_the_characters_file(self):
         for cut in ('# end: 2 locale group(s), 3 row(s)\n',
@@ -5070,52 +5103,16 @@ class StepTwosRulesHangTogether(_Folder):
         def group(r, **k):
             R(r)['differ'][0].update(k)
 
-        def skipped(r, why, other=None):
-            # de_IT skipped on both machines, as step 1 says it.
-            items = r['warnings']['step1']['items']
-            for machine in ('glibc-2.28', other or 'glibc-2.34'):
-                items.append(rd.warning_item(
-                    'x', 'machine_entries_skipped',
-                    {'machine': machine,
-                     'entries': [{'entry': 'de_IT', 'why': 'symlink'}]},
-                    '!! machine_entries_skipped'))
-            R(r)['unread'].append({'name': 'de_IT', 'why': why,
-                                   'counted': False})
-
-        def unsafe_and_bare(r):
-            entries = [{'entry': 'aa_DJ', 'why': 'symlink'},
-                       {'entry': ascii('de_DE~'), 'why': 'unsafe name'}]
-            r['warnings']['step1']['items'].append(rd.warning_item(
-                'x', 'machine_entries_skipped',
-                {'machine': 'glibc-2.28', 'entries': entries},
-                '!! machine_entries_skipped'))
-            R(r)['unread'] += [
-                {'name': 'aa_DJ', 'counted': False,
-                 'why': ['symlink on the old machine']},
-                {'name': ascii('de_DE~'), 'counted': False,
-                 'why': ['unsafe name on the old machine']}]
-
         cases = [
             ('totals do not add up',
              lambda r: R(r)['totals'].update(names=99)),
             ('names in its groups', lambda r: more(r, differ=1)),
-            ('the characters file',
-             lambda r: group(r, names=['zz_ZZ'])),
-            ('its row', lambda r: group(
-                r, characters={'state': 'counted', 'count': 3})),
-            ('its row', lambda r: group(
-                r, every_rule=False,
-                characters={'state': 'listed', 'codepoints': [0, 1]})),
             (r'differ\[0\]: ', lambda r: group(
                 r, characters={'state': 'listed', 'codepoints': [0, 1]})),
             (r'differ\[0\]: ', lambda r: group(
                 r, every_rule=False)),
             ('names one locale twice', lambda r: R(r)['differ'].append(
                 copy.deepcopy(R(r)['differ'][0]))),
-            ('the Removed file', lambda r: (R(r)['removed'].pop(),
-                                            more(r, not_compared=-1))),
-            ('the Removed file',
-             lambda r: R(r)['removed'][1].update(renamed_to='zz')),
             ('which Removed gives', lambda r: added(
                 r, {'state': 'not measured on that machine'}, 'qq')),
             ('added.state is', lambda r: (
@@ -5124,9 +5121,6 @@ class StepTwosRulesHangTogether(_Folder):
             ('is no measured name of', lambda r: added(r, ['zz_ZZ'])),
             ('with machines=True', lambda r: added(
                 r, {'state': 'not in SUPPORTED'})),
-            ('step 1', lambda r: (R(r)['unread'].append(
-                {'name': 'zz_U', 'why': ['symlink on the new machine'],
-                 'counted': False}))),
             ('counted, yet not read on both machines',
              lambda r: R(r)['unread'].append(
                  {'name': 'zz_U', 'counted': True,
@@ -5140,11 +5134,6 @@ class StepTwosRulesHangTogether(_Folder):
                 rules={'state': 'not compared', 'why': 'x'})),
             ('added files give as from', lambda r: added(
                 r, {'state': 'not measured on that machine'}, '-')),
-            ('step 1', lambda r: skipped(r, ['symlink on the new machine',
-                                             'symlink on the old machine'])),
-            ('skipped entries of', lambda r: skipped(
-                r, ['symlink on the old machine',
-                    'symlink on the new machine'], other='zz_machine')),
             # sv_SE is measured, and step 11 calls it on the new machine.
             ('measured on the new machine under it', lambda r: added(
                 r, {'state': 'not measured on that machine'}, '-', 'sv_SE')),
@@ -5162,26 +5151,13 @@ class StepTwosRulesHangTogether(_Folder):
             lambda r: added(r, {'state': 'not measured on that machine'}),
             # The names measured on the new machine under the file.
             lambda r: added(r, ['sv_SE'], '-', 'sv_SE'),
-            # An entry skipped on both machines: its reasons old first.
-            lambda r: skipped(r, ['symlink on the old machine',
-                                  'symlink on the new machine']),
-            # A link and an editor's backup on the old machine: step 2
-            # sorts them by their own names, step 1 quotes the backup's.
-            lambda r: unsafe_and_bare(r),
         ])
 
     def test_on_two_tags(self):
         step2_files(self.d)
         step1_rows(self.d, STEP1_EVERY_RUN)
-        with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
-                  encoding='utf-8') as f:
-            rules = json.load(f)
-        rules['added'] = {'state': 'notice', 'rows': [
-            {'name': 'zz_NEW', 'spellings': {'state': 'not in SUPPORTED'},
-             'renamed_from': '-'}]}
-        rules['totals']['not_compared'] += 1
-        rules['totals']['names'] += 1
-        write(self.d, f'step2_rules.{PAIR}.json', json.dumps(rules) + '\n')
+        # A file only the new side has, in no SUPPORTED.
+        _STEP2_ROWS[self.d][0]['zz_NEW'] = rule('new', 'not compared')
         write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
             {'kind': 'added_not_at_old', 'text': '!! added_not_at_old',
              'data': {'at': 'glibc-2.28', 'named': 'tag',
@@ -5258,7 +5234,7 @@ class StepTwosRulesHangTogether(_Folder):
 
     def test_where_nothing_was_compared(self):
         what = nothing_files(self.d)
-        good = self.written()
+        good = self.written(order_words='same commit tag tag tags')
         self.assertEqual(good['step2']['rules'],
                          {'state': 'not compared', 'why': what})
         self.check(good, [
@@ -5861,16 +5837,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
                 listed=[], anyway=[anyway], unsettled=[])
         write(self.d, f'step2.{PAIR}.warnings.jsonl', '')
         # sv_SE's rules differ: the rules' record names it.
-        with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
-                  encoding='utf-8') as f:
-            rules = json.load(f)
-        rules['differ'][0]['names'].append('sv_SE')
-        rules['totals']['differ'] += 1
-        rules['totals']['names'] += 1
-        write(self.d, f'step2_rules.{PAIR}.json', json.dumps(rules) + '\n')
-        with open(os.path.join(self.d, f'step2_rules_characters.{PAIR}.tsv'),
-                  'a', encoding='utf-8') as f:
-            f.write('sv_SE\tdiffers\tyes\tU+0000 U+0001\n')
+        _STEP2_ROWS[self.d][0]['sv_SE'] = rule('both', 'differs',
+                                               chars=[0, 1], every=True)
         good = self.written(**ON_MACHINES)
         C = self.C
         rb = lambda r: r['step2']['rules_by_name']['locales']['by_name']  # noqa: E731
@@ -6160,16 +6128,8 @@ class StepTwosSentences(_Folder):
             anyway=[{'entry': x, 'source': x, 'old': 'UTF-8',
                      'new': 'UTF-8', 'state': 'named', 'count': 2,
                      'via': [x]} for x in ('or_IN', 'ta_IN')])
-        with open(os.path.join(self.d, f'step2_rules.{PAIR}.json'),
-                  encoding='utf-8') as f:
-            rules = json.load(f)
-        rules['differ'][0]['names'] += ['ta_IN']
-        rules['totals']['differ'] += 1
-        rules['totals']['names'] += 1
-        write(self.d, f'step2_rules.{PAIR}.json', json.dumps(rules) + '\n')
-        with open(os.path.join(self.d, f'step2_rules_characters.{PAIR}.tsv'),
-                  'a', encoding='utf-8') as f:
-            f.write('ta_IN\tdiffers\tyes\tU+0000 U+0001\n')
+        _STEP2_ROWS[self.d][0]['ta_IN'] = rule('both', 'differs',
+                                               chars=[0, 1], every=True)
         write(self.d, f'step2_changed_collate.{PAIR}.txt',
               'C\nde_DE\nor_IN\nsv_SE\nta_IN\n')
         write(self.d, f'step2_not_compared.{PAIR}.txt', 'de_DE\nsv_SE\n')
@@ -7099,6 +7059,7 @@ class TheSummaryPage(_Folder):
             os.remove(os.path.join(self.d, name))
         _STEP0_ROWS.pop(self.d, None)
         _STEP1_ROWS.pop(self.d, None)
+        _STEP2_ROWS.pop(self.d, None)
 
     def on_machines(self):
         """Two machines' files, each machine on its build, and what the

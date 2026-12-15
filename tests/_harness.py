@@ -992,8 +992,8 @@ def check_report(returncode, out, out_dir):
         raise AssertionError(f'{path}: step 2 banner {len(at)} times')
     end = next(j for j in range(at[0] + 2, len(lines))
                if lines[j].startswith('== '))
-    Step2Report('\n'.join(lines[at[0] + 2:end - 1]), data=rules)
     STEP2_RUNS.append((out, rules))
+    Step2Report('\n'.join(lines[at[0] + 2:end - 1]))
     # What it printed of its character set check against the report's
     # step2.character_sets.
     cs = s2['character_sets']
@@ -8840,27 +8840,20 @@ def assert_no_route_looks(case, out, r, label=None):
     case.assertEqual(flat(out).count(NO_ROUTE_LOOKS), 2, label)
 
 
-# What each run of step 2 the suite made wrote of its rules
-# (step2_rules.<pair>.json), by the text it printed: step2_ran fills it
-# right after the run, before another run can write the same folder, and
-# Step2Report holds what it read of that text to it.
-STEP2_DATA = {}
 # What the step 2 text of each audit.sh run was cut from (check_report),
-# with that run's record: a test that cuts the step's text out of the run
-# its own way reads a part of one of these.
+# with that run's step2.rules (drawn from the run's database by the
+# function step 2 printed it with): a test that cuts the step's text out
+# of the run its own way reads a part of one of these, and Step2Report
+# takes from it which entries not read the totals count.
 STEP2_RUNS = []
-# Step2Report(text, data=NO_RECORD): text made up in a test, of no run.
-NO_RECORD = object()
 
 
 def step2_ran(text, out_dir, args):
-    """Keep the record step 2 wrote to OUT_DIR for the run whose output is
-    TEXT and whose arguments are ARGS (its two sides the first two that
-    are not options or --repo's value); nothing when it wrote none (it
-    stopped first). And hold what TEXT says of the character set check
-    and of the transliterations to the record of each the same run wrote
-    (charmaps_held, translit_held), which must be there where TEXT prints
-    them."""
+    """Hold what TEXT, the output of a run of step 2 whose arguments are
+    ARGS (its two sides the first two that are not options or --repo's
+    value), says of the character set check and of the transliterations
+    to the record of each the same run wrote to OUT_DIR (charmaps_held,
+    translit_held), which must be there where TEXT prints them."""
     import glibc_locale_data as g
     sides = [a for a in args if not a.startswith('-')]
     if len(sides) < 2 or not out_dir:
@@ -8868,11 +8861,6 @@ def step2_ran(text, out_dir, args):
     if '--repo' in args:
         repo = args[args.index('--repo') + 1]
         sides = [a for a in sides if a != repo]
-    path = os.path.join(out_dir, 'step2_rules.%s.json'
-                        % g.pair_slug(sides[0], sides[1]))
-    if os.path.isfile(path):
-        with open(path, encoding='utf-8') as f:
-            STEP2_DATA[text] = json.load(f)
     path = os.path.join(out_dir, 'step2_character_sets.%s.json'
                         % g.pair_slug(sides[0], sides[1]))
     cs = None
@@ -9510,10 +9498,11 @@ class Step2Report:
       in differs, or ('not known', why); unread: the paragraph of the
       entries of a machine's sources not read, flattened, or None.
 
-    Held to the record of the run that printed it (step2_held): DATA, or
-    what step2_ran kept for this text, or that of the audit.sh runs whose
-    output holds it, when they agree; a text with none fails, unless DATA is
-    NO_RECORD (a text made up in a test).
+    Held to DATA, a record a test made in memory as step 2 makes it
+    (step2_held), when it gives one: an audit.sh run's text and its
+    report's step2.rules are drawn by one function from the run's
+    database (filter_lc_collate_changes.rules_drawn), and a run of step 2
+    by hand writes no record.
 
     Every count a heading prints must equal the names under it, every line
     of a block it reads must be one of the block's forms, and the totals
@@ -9620,11 +9609,11 @@ class Step2Report:
                                      f' named under "Rules differ"')
             named = len(self.added) + len(self.removed) + len(self.listed)
             # An entry of a machine's sources not read that the other side
-            # holds is counted, and named only on its own line: the record
-            # says which (step2_rules' unread, counted).
+            # holds is counted, and named only on its own line: the run's
+            # step2.rules says which (its unread, counted); a run by hand
+            # reads no machine's file (glibc_locale_data.machine_folders).
             d_ = self._record(data)
-            if d_ not in (None, NO_RECORD) and \
-                    d_.get('state') != 'not compared':
+            if d_ is not None and d_.get('state') != 'not compared':
                 named += sum(1 for x in d_['unread'] if x['counted'])
             if nc != named:
                 raise AssertionError(f'{nc} not compared and {named} named '
@@ -9632,26 +9621,17 @@ class Step2Report:
             if not self.reindex_line:
                 raise AssertionError('step 2 compared and printed no '
                                      f'"{STEP2_LISTED}" line')
-        d = self._record(data)
-        if d is None:
-            raise AssertionError(
-                'Step2Report read a step 2 text with no record of the run '
-                'that printed it: its runner calls step2_ran, check_report '
-                'keeps an audit.sh run\'s, or the test passes data= (or '
-                'NO_RECORD for text of no run)')
-        if d is not NO_RECORD:
-            step2_held(self, d, 'Step2Report')
+        if data is not None:
+            step2_held(self, data, 'Step2Report')
 
     _once = None
 
     def _record(self, data):
-        """The record of the run this text came from: DATA, or the one
-        step2_ran kept for this text, or that of the audit.sh runs whose
-        output holds it, when they agree; None when there is none."""
+        """The record of what printed this text: DATA, or the step2.rules
+        of the audit.sh runs whose output holds it, when they agree; None
+        when there is none (a run of step 2 by hand)."""
         if data is not None:
             return data
-        if self.out in STEP2_DATA:
-            return STEP2_DATA[self.out]
         runs = [d for out, d in STEP2_RUNS if self.out in out]
         if runs and all(d == runs[0] for d in runs):
             return runs[0]
