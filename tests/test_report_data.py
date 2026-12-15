@@ -93,19 +93,20 @@ def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
 _STEP2_ROWS = {}
 
 
-def rule(at, state='same', why=None, chars=None, every=False,
+def rule(trees, state='same', why=None, chars=None, every=False,
          renamed_to=None, spellings=None):
     """A row of step 2's rules (run_store.Rule) as compare_rules answers:
     the same with no characters, a name not compared with its reason (one
-    side's file missing where AT says so), rules that differ with CHARS
+    side's file missing where TREES says so), rules that differ with CHARS
     or WHY."""
     if state == 'same':
         chars = []
     if state == 'not compared' and why is None:
         why = ('an alias in the new side\'s locale.alias only'
-               if at == 'neither' else 'old side: x' if at == 'both' else
-               f"no file on the {'new' if at == 'old' else 'old'} side")
-    return rs.Rule(at, state, why, chars, every, renamed_to, spellings)
+               if trees == 'neither' else 'old side: x' if trees == 'both'
+               else f"no file on the {'new' if trees == 'old' else 'old'} "
+               'side')
+    return rs.Rule(trees, state, why, chars, every, renamed_to, spellings)
 
 
 def step2_rows(d, rules, notes):
@@ -1716,7 +1717,7 @@ class AFileNotWritten(_Folder):
                 for part in ('rules', 'rules_characters', 'removed'):
                     self.assertEqual(s2[part], {
                         'state': 'not reported',
-                        'why': f'step 2 wrote none of its rules in '
+                        'why': f'step 2 did not get to the end of its rules in '
                                f'run.{PAIR}.sqlite'})
 
     def test_each_step11_file(self):
@@ -7781,12 +7782,14 @@ class TheSummaryPage(_Folder):
 
     def on_rules_unlisted(self):
         """Two tags, and step 2's rules, their characters and Removed not
-        reported, together: step 2 wrote none of its rules."""
+        reported, together: step 2 did not get to the end of its
+        rules."""
         r = self.on_tags()
         for part in ('rules', 'rules_characters', 'removed'):
             r['step2'][part] = {
                 'state': 'not reported',
-                'why': f'step 2 wrote none of its rules in run.{PAIR}.sqlite'}
+                'why': f'step 2 did not get to the end of its rules '
+                       f'in run.{PAIR}.sqlite'}
         return self.loaded(r)
 
     def on_cv_unknown(self):
@@ -7836,17 +7839,19 @@ class TheSummaryPage(_Folder):
             'sv_SE', 'differs', 'no', 'not known: a copy names no file']
         self.assertIn('sv_SE which characters is not known: a copy names no '
                       'file Other changes the run found', self.page(r))
-        # Step 2 wrote none of its rules: the three parts not reported
+        # Step 2 did not get to the end of its rules: the three parts not
+        # reported
         # together, and no group drawn.
         for part in ('rules', 'rules_characters', 'removed'):
             r['step2'][part] = {
                 'state': 'not reported',
-                'why': f'step 2 wrote none of its rules in run.{PAIR}.sqlite'}
+                'why': f'step 2 did not get to the end of its rules '
+                       f'in run.{PAIR}.sqlite'}
         text = self.page(r)
         self.assertIn("Sort rule changes in glibc's locale files (likely "
-                      'cause, not measured) NOT REPORTED - step 2 wrote none '
-                      f'of its rules in run.{PAIR}.sqlite Other changes the '
-                      'run found', text)
+                      'cause, not measured) NOT REPORTED - step 2 did not get '
+                      f'to the end of its rules in run.{PAIR}.sqlite Other '
+                      'changes the run found', text)
         self.assertNotIn('1,234 character(s)', text)
         r = self.on_tags()
         self.with_rules(r, [], [])
@@ -7896,12 +7901,13 @@ class TheSummaryPage(_Folder):
         for part in ('rules', 'rules_characters', 'removed'):
             r['step2'][part] = {
                 'state': 'not reported',
-                'why': f'step 2 wrote none of its rules in run.{PAIR}.sqlite'}
+                'why': f'step 2 did not get to the end of its rules '
+                       f'in run.{PAIR}.sqlite'}
         text = self.page(r)
         self.assertIn("Sort rule changes in glibc's locale files (likely "
-                      'cause, not measured) NOT REPORTED - step 2 wrote none '
-                      f'of its rules in run.{PAIR}.sqlite Other changes the '
-                      'run found', text)
+                      'cause, not measured) NOT REPORTED - step 2 did not get '
+                      f'to the end of its rules in run.{PAIR}.sqlite Other '
+                      'changes the run found', text)
         self.assertNotIn('U+0100', text)
         self.assertNotIn('Every character of the changed rules', text)
 
@@ -11884,7 +11890,7 @@ class StepTwosRulesStored(unittest.TestCase):
                 ({'': R('both', 'same', None, [], False, None, None)},
                  'is not a name'),
                 ({'a': R('here', 'same', None, [], False, None, None)},
-                 "at 'here' is none of"),
+                 "trees 'here' is none of"),
                 ({'a': R('both', 'maybe', None, [], False, None, None)},
                  "state 'maybe' is none of"),
                 ({'a': R('both', 'same', '', [], False, None, None)},
@@ -11906,7 +11912,7 @@ class StepTwosRulesStored(unittest.TestCase):
                 ({'a': R('old', 'not compared', 'w', None, True, None,
                          None)}, 'not compared with why'),
                 ({'a': R('new', 'not compared', 'w', None, False, 'b',
-                         None)}, "renamed to 'b', and its file is at 'new'"),
+                         None)}, "renamed to 'b', and its file is in 'new'"),
                 ({'a': R('both', 'not compared', 'w', None, False, None,
                          ['a'])}, 'spellings, and it is not compared'),
                 ({'a': R('new', 'not compared', 'w', None, False, None,
@@ -11938,7 +11944,7 @@ class StepTwosRulesStored(unittest.TestCase):
         """A row the writers would refuse, put in by hand: each CHECK."""
         import sqlite3
         db = self.made()
-        rule = ("INSERT INTO rule (name, at, state, why, chars, every_rule, "
+        rule = ("INSERT INTO rule (name, trees, state, why, chars, every_rule, "
                 "renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         notes = ("INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
                  "not_ascii) VALUES (?, ?, ?, ?)")
@@ -11998,7 +12004,7 @@ class StepTwosRulesStored(unittest.TestCase):
             c.commit()
             c.close()
             return db
-        rule = ("INSERT INTO rule (name, at, state, why, chars, every_rule, "
+        rule = ("INSERT INTO rule (name, trees, state, why, chars, every_rule, "
                 "renamed_to, spellings) VALUES ")
         for sql, message in (
                 (['ALTER TABLE rule ADD COLUMN x TEXT'],

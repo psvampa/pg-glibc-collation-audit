@@ -526,8 +526,8 @@ rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
 # The run's data file (scripts/report_data.py), written at the end from the
-# files this run's steps write: one left by an earlier run is never this
-# run's.
+# files this run's steps write and the run's database: one left by an
+# earlier run is never this run's.
 REPORT_DATA="$OUT_DIR/report.$PAIR.json"
 rm -f "$REPORT_DATA" "$REPORT_DATA.partial"
 # And its summary page (scripts/report_html.py), made from it alone.

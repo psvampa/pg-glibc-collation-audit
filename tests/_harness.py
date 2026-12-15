@@ -3075,9 +3075,10 @@ def parts_called_for(r):
             'the character sets, only its warnings are on this page.',
             c='hint'))
         if ru['differ']:
-            add('s2:rules file', sec, file_line(
-                'Every character of the changed rules:', 'rules file',
-                'step2/rules_characters', r['step2']['rules_characters']))
+            # Reported with the rules (report_data.load).
+            add('s2:rules file', sec, _e(
+                'p', _e('span', 'Every character of the changed rules:'),
+                _e('code', _e('span', d='rules file')), c='hint'))
             add('s2:heads', sec, _e('tr', _e('th', 'locales whose rules '
                                              'differ'),
                                     _e('th', flc.LISTED_WORDS)))

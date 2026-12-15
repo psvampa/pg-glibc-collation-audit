@@ -82,11 +82,13 @@ written.
 characters the lines that count name or every rule, or not compared with
 why), which trees hold a file of that name, the file git found it renamed
 to and the names the new side builds a file only it holds under; and
-`rules_notes`, one row written last, which says step 2 got there: why it
+`rules_notes`, one row, the last of step 2's rows (after its rules' where
+it compared), which says step 2 got to the end of its rules: why it
 compared nothing, or the names of its list no SUPPORTED lists and those
 not ASCII. What step 2 prints of its rules, its characters file, its
 Removed list and report.json's three parts of them are drawn from these
-two (filter_lc_collate_changes.rules_drawn), never written.
+two, the run's row and step 1's `!!` of the entries not read
+(filter_lc_collate_changes.rules_from_db), never written.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -114,7 +116,8 @@ reader (latest) refuses other columns, an N that is not a whole number
 and an empty folder or date, and gives {} when no N was written. The
 writers of `rule` and `rules_notes` refuse an answer outside
 compare_rules' (_rule_row), no rule, notes that do not go with whether
-step 2 compared, and a second write; their reader (rules) refuses other
+step 2 compared, a name written twice and the notes written twice; their
+reader (rules) refuses other
 columns, the same rows, and a list of names whose item is not a name, and
 gives no notes where step 2 did not get there.
 
@@ -304,16 +307,17 @@ Step0 = collections.namedtuple('Step0', ['given', 'build', 'unread'])
 # a file only it holds under; and, once, what step 2 adds under its list
 # when it gets there, which says it got there (rules_notes). Its text, its
 # characters file, its Removed list and report.json's three parts of them
-# are drawn from these (filter_lc_collate_changes.rules_drawn).
+# are drawn from these, the run's row and step 1's `!!` of the entries not
+# read (filter_lc_collate_changes.rules_from_db).
 RULE_STATES = ('same', 'differs', 'not compared')
-RULE_AT = ('both', 'old', 'new', 'neither')
-RULE_COLUMNS = ('name', 'at', 'state', 'why', 'chars', 'every_rule',
+RULE_TREES = ('both', 'old', 'new', 'neither')
+RULE_COLUMNS = ('name', 'trees', 'state', 'why', 'chars', 'every_rule',
                 'renamed_to', 'spellings')
 
 RULE_SCHEMA = f"""
 CREATE TABLE rule (
   name TEXT PRIMARY KEY NOT NULL CHECK ({_name('name')}),
-  at TEXT NOT NULL CHECK ({_in('at', RULE_AT)}),
+  trees TEXT NOT NULL CHECK ({_in('trees', RULE_TREES)}),
   state TEXT NOT NULL CHECK ({_in('state', RULE_STATES)}),
   why TEXT CHECK (why IS NULL OR ({_name('why')})),
   chars TEXT CHECK (chars IS NULL OR (typeof(chars) = 'text'
@@ -328,8 +332,8 @@ CREATE TABLE rule (
   CHECK (state <> 'differs' OR ((why IS NULL) <> (chars IS NULL))),
   CHECK (state <> 'not compared' OR (why IS NOT NULL AND chars IS NULL
                                      AND every_rule = 0)),
-  CHECK (renamed_to IS NULL OR at = 'old'),
-  CHECK (spellings IS NULL OR (at = 'new' AND state = 'not compared'))
+  CHECK (renamed_to IS NULL OR trees = 'old'),
+  CHECK (spellings IS NULL OR (trees = 'new' AND state = 'not compared'))
 )"""
 
 RULES_NOTES_COLUMNS = ('id', 'nothing_compared', 'unbuilt', 'not_ascii')
@@ -352,7 +356,8 @@ CREATE TABLE rules_notes (
 )"""
 
 Rule = collections.namedtuple('Rule', [
-    'at', 'state', 'why', 'chars', 'every_rule', 'renamed_to', 'spellings'])
+    'trees', 'state', 'why', 'chars', 'every_rule', 'renamed_to',
+    'spellings'])
 RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt',
                                                    'not_ascii'])
 
@@ -823,7 +828,7 @@ def _rule_row(where, name, r):
     (glibc_tree.Rules' rules for each state), and the rename and the
     spellings only where they can be."""
     _text(f'{where}rule name', name)
-    _one_of(f'{where}{name}: at', r.at, RULE_AT)
+    _one_of(f'{where}{name}: trees', r.trees, RULE_TREES)
     _one_of(f'{where}{name}: state', r.state, RULE_STATES)
     if r.why is not None:
         _text(f'{where}{name}: why', r.why)
@@ -845,13 +850,13 @@ def _rule_row(where, name, r):
                          f'{r.every_rule!r}')
     if r.renamed_to is not None:
         _text(f'{where}{name}: renamed to', r.renamed_to)
-        if r.at != 'old':
+        if r.trees != 'old':
             raise StoreError(f'{where}{name}: renamed to {r.renamed_to!r}, '
-                             f'and its file is at {r.at!r}')
+                             f'and its file is in {r.trees!r}')
     if r.spellings is not None:
-        if (r.at, r.state) != ('new', 'not compared'):
+        if (r.trees, r.state) != ('new', 'not compared'):
             raise StoreError(f'{where}{name}: spellings, and it is {r.state} '
-                             f'at {r.at!r}')
+                             f'in {r.trees!r}')
         _names_json(f'{where}{name}: spellings', list(r.spellings))
     return r._replace(chars=chars, every_rule=bool(r.every_rule),
                       spellings=None if r.spellings is None
@@ -860,23 +865,25 @@ def _rule_row(where, name, r):
 
 def write_rules(path, rules):
     """Step 2's rules, {name: Rule} for every name compare_rules answered
-    (at least one: a compared corpus holds files); once."""
+    (at least one: a compared corpus holds files); a name already written
+    is refused."""
     if not rules:
         raise StoreError('no rule to write')
     rows = []
     for name, r in rules.items():
         r = _rule_row('', name, r)
-        rows.append((name, r.at, r.state, r.why,
+        rows.append((name, r.trees, r.state, r.why,
                      None if r.chars is None else json.dumps(r.chars),
                      int(r.every_rule), r.renamed_to,
                      None if r.spellings is None else json.dumps(r.spellings)))
     _write(path, "step 2's rules", [(
-        'INSERT INTO rule (name, at, state, why, chars, every_rule, '
+        'INSERT INTO rule (name, trees, state, why, chars, every_rule, '
         'renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', rows)])
 
 
 def write_rules_notes(path, nothing, unbuilt, not_ascii):
-    """Once, last, what step 2 says of its rules besides each name's:
+    """Once, after its rules' rows where it compared, what step 2 says
+    of its rules besides each name's:
     NOTHING, why it compared nothing ('commit' or 'tree', as its order
     check found), else None and what it adds under its list, the names of
     it no SUPPORTED lists (UNBUILT; None where SUPPORTED is not read: two
@@ -918,11 +925,11 @@ def rules(path):
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     out = {}
-    for name, at, state, why, chars, every, renamed, spellings in rows:
+    for name, trees, state, why, chars, every, renamed, spellings in rows:
         if every not in (0, 1):
             raise StoreError(f'{path}: {name}: every rule {every!r}')
         out[name] = _rule_row(f'{path}: ', name, Rule(
-            at, state, why,
+            trees, state, why,
             None if chars is None else _counts_back(f'{path}: {name}', chars),
             bool(every), renamed,
             None if spellings is None else

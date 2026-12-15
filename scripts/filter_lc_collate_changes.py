@@ -44,12 +44,13 @@ printed from that record where the check ran:
 node_charmaps.translit_record, write_transliteration). Under audit.sh,
 each `!!` it prints is also written as
 data to the file PG_GLIBC_AUDIT_WARNINGS names
-(glibc_locale_data.record_warning), and what it prints of its rules, the
-characters file and the Removed list are drawn from what it writes into
-the run's database: compare_rules' answer for each name
-(run_store.write_rules), then its notes (run_store.write_rules_notes),
-which say it got there; by hand, from what it computed, by the same
-function (rules_drawn).
+(glibc_locale_data.record_warning), and what it prints of its rules
+(its `!!` aside), the characters file and the Removed list are drawn from
+what it writes into the run's database, compare_rules' answer for each
+name (run_store.write_rules) and then its notes
+(run_store.write_rules_notes), which say it got to the end of its rules,
+and from what the sides and step 1 wrote there; by hand, from what it
+computed, by the same function (rules_drawn).
 
 Usage:
   python3 filter_lc_collate_changes.py <old_tag> <new_tag> [--repo <path>]
@@ -704,10 +705,10 @@ def sort_out(got, unread):
         if r.state == glibc_tree.DIFFERS:
             differs.append(name)
         elif r.state == glibc_tree.NOT_COMPARED:
-            if r.at == 'new':
+            if r.trees == 'new':
                 if name not in unread:
                     added.append(name)
-            elif r.at == 'old':
+            elif r.trees == 'old':
                 if name not in unread:
                     removed.append(name)
             else:
@@ -955,11 +956,11 @@ def rule_rows(got, old_tree, new_tree, renamed_to):
     old_files, new_files = set(old_tree.names), set(new_tree.names)
     out = {}
     for name, r in got.items():
-        at = ('both' if name in old_files and name in new_files else
-              'old' if name in old_files else
-              'new' if name in new_files else 'neither')
+        trees = ('both' if name in old_files and name in new_files else
+                 'old' if name in old_files else
+                 'new' if name in new_files else 'neither')
         out[name] = rs.Rule(
-            at, r.state, None if r.why is None else g.named(r.why),
+            trees, r.state, None if r.why is None else g.named(r.why),
             None if r.chars is None else list(r.chars), bool(r.every_rule),
             renamed_to.get(name), None)
     return out

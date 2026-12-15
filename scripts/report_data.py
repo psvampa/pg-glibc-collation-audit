@@ -405,7 +405,7 @@ def step2_section(a, run):
     drawn = rules_drawn(a)
     if drawn is None:
         none = {'state': 'not reported',
-                'why': f'step 2 wrote none of its rules in '
+                'why': f'step 2 did not get to the end of its rules in '
                        f'run.{a.pair}.sqlite'}
         rules_s, chars_s, removed_s = none, dict(none), dict(none)
     else:

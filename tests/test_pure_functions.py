@@ -410,7 +410,7 @@ class StepTwoPrintsWhatCompareRulesAnswered(unittest.TestCase):
         old = self.Tree('old_only', 'doubt', 'same', 'diff')
         new = self.Tree('new_only', 'doubt', 'same', 'diff')
         rows = f.rule_rows(got, old, new, {})
-        self.assertEqual({n: r.at for n, r in rows.items()}, {
+        self.assertEqual({n: r.trees for n, r in rows.items()}, {
             'new_only': 'new', 'old_only': 'old', 'doubt': 'both',
             'alias': 'neither', 'same': 'both', 'diff': 'both'})
         self.assertEqual(f.sort_out(rows, {}),
