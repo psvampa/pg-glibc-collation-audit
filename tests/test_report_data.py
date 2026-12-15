@@ -3322,6 +3322,34 @@ class TheReaderIsStrict(_Folder):
         self.refuses(lambda r: r['step2']['removed']['rows'][0].pop('to'))
         self.refuses(lambda r: r['step11'].pop('rules_beside'))
 
+    def test_step_2s_rules_not_reported_in_part(self):
+        """Step 2's rules, their characters and Removed are one drawing
+        of its rows: one or two of them not reported is refused; the three
+        together are read (step 2 did not get to its notes)."""
+        nr = {'state': 'not reported', 'why': 'no rules'}
+        three = ('rules', 'rules_characters', 'removed')
+        for parts in ([('rules',), ('rules_characters',), ('removed',)]
+                      + [tuple(p for p in three if p != q) for q in three]):
+            with self.subTest(parts=parts):
+                r = copy.deepcopy(self.good)
+                for p in parts:
+                    r['step2'][p] = dict(nr)
+                path = os.path.join(self.d, 'changed.json')
+                with open(path, 'w', encoding='utf-8') as f:
+                    json.dump(r, f)
+                with self.assertRaisesRegex(rd.ReportError,
+                                            r'only \[.*\] of the rules, '
+                                            'their characters and Removed '
+                                            'are not reported'):
+                    rd.load(path)
+        r = copy.deepcopy(self.good)
+        for p in three:
+            r['step2'][p] = dict(nr)
+        path = os.path.join(self.d, 'changed.json')
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        self.assertEqual(rd.load(path)['step2']['rules'], nr)
+
     def test_a_state_outside_its_list(self):
         for path in (('step2', 'listed'), ('step2', 'removed'),
                      ('step2', 'rules_by_name'), ('step11',),
@@ -7281,12 +7309,13 @@ class TheSummaryPage(_Folder):
             ('on_tags', lambda r: r.__setitem__('compared', {
                 'state': 'not reported', 'why': 'no record'}),
              ['NOT REPORTED - no record']),
-            ('on_tags', lambda r: r['step2'].__setitem__('removed', {
-                'state': 'not reported', 'why': 'no list'}),
-             ['Gone at glibc-2.34 NOT REPORTED - no list']),
-            ('on_tags', lambda r: r['step2'].__setitem__('rules', {
-                'state': 'not reported', 'why': 'no rules'}),
-             ['New at glibc-2.34 NOT REPORTED - no rules']),
+            # Step 2's rules, their characters and Removed: not reported
+            # together (report_data.load).
+            ('on_tags', lambda r: [r['step2'].__setitem__(p, {
+                'state': 'not reported', 'why': 'no rules'})
+                for p in ('rules', 'rules_characters', 'removed')],
+             ['Gone at glibc-2.34 NOT REPORTED - no rules',
+              'New at glibc-2.34 NOT REPORTED - no rules']),
             ('on_tags', lambda r: r['compared'].__setitem__(
                 'collation_version', {'state': 'unknown',
                                       'sides': ['glibc-2.34']}),
@@ -9700,12 +9729,13 @@ class TheSummaryPage(_Folder):
             lambda r: r['step11']['sql'].__setitem__('files', []))
         for what, path in (('step 2 warnings', ['warnings', 'step2']),
                            ('compared', ['compared']),
-                           ('removed', ['step2', 'removed']),
-                           ('rules', ['step2', 'rules']),
-                           ('rules characters',
-                            ['step2', 'rules_characters']),
                            ('latest', ['compared', 'latest'])):
             add('tags, not reported: ' + what, 'on_tags', setp(path, nr))
+        # Step 2's rules, their characters and Removed: not reported
+        # together (report_data.load).
+        add("tags, not reported: step 2's rules", 'on_tags',
+            lambda r: [setp(['step2', p], nr)(r)
+                       for p in ('rules', 'rules_characters', 'removed')])
         add('builds, latest with no date', 'on_builds',
             lambda r: r['compared']['latest']['resolved'][0].__setitem__(
                 'when', {'state': 'no date'}))
@@ -10095,7 +10125,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (110, 495, 2399))
+        self.assertEqual((len(kinds), len(seen), cases), (110, 490, 2373))
 
 
 

@@ -1853,10 +1853,8 @@ def rules_row(r, i, d):
     (past SAMPLE, a sample of the first that draw, then how many more);
     their count where every rule can change; or the words for none named
     or not known, with the reason; then, where every rule can change,
-    step 2's sentence saying so. Where the characters file is not
-    reported, the row does not name it: the label above says its state."""
+    step 2's sentence saying so."""
     c = d['characters']
-    listed = r['step2']['rules_characters']['state'] == 'reported'
     if c['state'] == 'listed':
         cps = c['codepoints']
         sample = len(cps) > SAMPLE
@@ -1869,13 +1867,11 @@ def rules_row(r, i, d):
             what += (f'<p class="hint">A sample: the first {len(shown)} that '
                      'draw as a character.</p>')
         if len(cps) > len(shown):
-            what += (f'<p class="more">and {len(cps) - len(shown):,} more'
-                     + (f', all listed in <code>{esc(rules_file(r))}</code>'
-                        if listed else '') + '</p>')
+            what += (f'<p class="more">and {len(cps) - len(shown):,} more, '
+                     f'all listed in <code>{esc(rules_file(r))}</code></p>')
     elif c['state'] == 'counted':
-        what = (f'{c["count"]:,} {esc(flc.COUNTED_WORDS)}'
-                + (f'; listed in <code>{esc(rules_file(r))}</code>'
-                   if listed else ''))
+        what = (f'{c["count"]:,} {esc(flc.COUNTED_WORDS)}; listed in '
+                f'<code>{esc(rules_file(r))}</code>')
     elif c['state'] == 'none named':
         what = esc(flc.NONE_NAMED_WORDS)
     else:
@@ -1921,14 +1917,12 @@ def sources(r):
                      'only its warnings are on this page.', 'p',
                      'hint')))
     if ru['differ']:
-        rc = r['step2']['rules_characters']
+        # Reported with the rules (report_data.load: the two are one
+        # drawing of step 2's rows).
         out.append(part('s2:rules file', label(
             'rules file', 'Every character of the changed rules:',
-            ' <code>' + made('rules file', rules_file(r)) + '</code>'
-            if rc['state'] == 'reported' else ' '
-            + not_done(rc['state'], 'step2/rules_characters',
-                       why_of('step2/rules_characters', rc)),
-            tag='p' if rc['state'] == 'reported' else 'div', cls='hint')))
+            ' <code>' + made('rules file', rules_file(r)) + '</code>',
+            tag='p', cls='hint')))
         out.append('<table>'
                    + part('s2:heads', fixed(
                        'step2 heads', '<th>locales whose rules differ'

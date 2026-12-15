@@ -1860,7 +1860,7 @@ def page_rules_trees(r):
     ru = r['step2']['rules']
     if ru['state'] != 'reported':
         return []
-    reported = r['step2']['rules_characters']['state'] == 'reported'
+    # The characters file is reported with the rules (report_data.load).
     where = 'step2_rules_characters.' + r['pair']['slug'] + '.tsv'
     cap = 60
     t = ru['totals']
@@ -1901,13 +1901,11 @@ def page_rules_trees(r):
                                'draw as a character.', c='hint'))
             if len(cps) > len(shown):
                 what.append(_e('p', f'and {len(cps) - len(shown):,} more',
-                               ', all listed in' if reported else None,
-                               _e('code', where) if reported else None,
+                               ', all listed in', _e('code', where),
                                c='more'))
         elif c['state'] == 'counted':
-            what += [f'{c["count"]:,} {flc.COUNTED_WORDS}']
-            if reported:
-                what += ['; listed in', _e('code', where)]
+            what += [f'{c["count"]:,} {flc.COUNTED_WORDS}', '; listed in',
+                     _e('code', where)]
         elif c['state'] == 'none named':
             what.append(flc.NONE_NAMED_WORDS)
         else:
@@ -3984,8 +3982,7 @@ def report_page_held(path, r):
                             r'd:characters file$|step11/characters/'
                             r'(state|why)$'),
         'rules file': ('Every character of the changed rules:',
-                       r'd:rules file$|step2/rules_characters/'
-                       r'(state|why)$'),
+                       r'd:rules file$'),
         'cv old': ('old side:', r'compared/collation_version/old$'),
         'cv new': ('new side:', r'compared/collation_version/new$'),
         'cv same': ('both sides:', r'compared/collation_version/version$'),
@@ -4434,9 +4431,6 @@ def report_page_held(path, r):
             states.append((place + '/state', 'Locales added and removed'))
     if ru['state'] != 'reported':
         states.append(('step2/rules/state', STEP2_SECTION))
-    elif ru['differ'] and r['step2']['rules_characters']['state'] != \
-            'reported':
-        states.append(('step2/rules_characters/state', STEP2_SECTION))
     if c['state'] != 'reported':
         states.append(('compared/state', 'How this was compared'))
     else:

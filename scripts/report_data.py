@@ -5231,6 +5231,14 @@ def load(path):
         if s2[part]['state'] == 'not compared' and some:
             raise ReportError(f'step2.{part} is not compared, yet step 2 '
                               'compared something')
+    # The rules, their characters and Removed are one drawing of step 2's
+    # rows (rules_drawn): not reported all three, where step 2 did not get
+    # to its notes, or none.
+    unreported = [p for p in ('rules', 'rules_characters', 'removed')
+                  if s2[p].get('state') == 'not reported']
+    if unreported and len(unreported) != 3:
+        raise ReportError(f'step2: only {unreported} of the rules, their '
+                          f'characters and Removed are not reported')
 
     def removed(where, o):
         _keys(where, o, ['state', 'between', 'source', 'distro_files',
