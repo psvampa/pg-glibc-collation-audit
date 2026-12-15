@@ -59,13 +59,13 @@ def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
     data.update(by_name)
     write(d, f'step2_rules_by_name.{PAIR}.json', json.dumps(data) + '\n')
     if data['nothing']:
-        step2_rows(d, {}, (None, None))
+        step2_rows(d, {}, (data['nothing'], None, None))
     else:
         rules = {f'same{i}': rule('both') for i in range(10)}
         rules['or_IN'] = rule('both', 'differs', chars=[0, 1], every=True)
         for name, to in removed:
             rules[name] = rule('old', 'not compared', renamed_to=to)
-        step2_rows(d, rules, (None if data['machines'] else [], []))
+        step2_rows(d, rules, (None, None if data['machines'] else [], []))
     cm = data['charmaps']
     write(d, f'step2_character_sets.{PAIR}.json', json.dumps(
         worded({'step': 2, 'state': 'compared',
@@ -112,7 +112,8 @@ def step2_rows(d, rules, notes):
     """Step 2's rules of the run in the folder D, which run_db writes into
     each database it creates for D from now on (run_store.write_rules and
     write_rules_notes, as step 2 writes them): RULES {name: Rule}, NOTES
-    (unbuilt, not_ascii) or None (step 2 did not get there: no row).
+    (nothing, unbuilt, not_ascii) or None (step 2 did not get there: no
+    row).
     report_data draws step2.rules, rules_characters and removed from them
     (filter_lc_collate_changes.rules_drawn)."""
     _STEP2_ROWS[d] = (dict(rules), notes)
@@ -1785,7 +1786,7 @@ class AFileCutShort(_Folder):
         self.refused(order_words='same commit tag tag tags')
         nothing_files(self.d)
         step2_rows(self.d, {'de_DE': rule('both', 'differs', chars=[0x41])},
-                   (None, None))
+                   ('commit', None, None))
         self.refused(order_words='same commit tag tag tags')
 
     def test_the_characters_file(self):
@@ -5234,7 +5235,7 @@ class StepTwosRulesHangTogether(_Folder):
 
     def test_where_nothing_was_compared(self):
         what = nothing_files(self.d)
-        good = self.written(order_words='same commit tag tag tags')
+        good = self.written()
         self.assertEqual(good['step2']['rules'],
                          {'state': 'not compared', 'why': what})
         self.check(good, [
@@ -11792,6 +11793,289 @@ class TheRunsFacts(unittest.TestCase):
                          machines is not None,
                          '/a' if machines else '', '/b' if machines else '',
                          PAIR, self.d))
+
+
+class StepTwosRulesStored(unittest.TestCase):
+    """run_store's tables of step 2's rules (rule, rules_notes), and what
+    draws them (filter_lc_collate_changes.rules_drawn, rules_from_db,
+    unread_drawn; glibc_locale_data.unshown), on what no audit.sh run of
+    the suite reaches: each refusal of the writers, of the tables and of
+    the reader, with its message; the drawing's refusals; and the entries
+    of a machine's sources not read, drawn from step 1's rows, an editor's
+    backup quoted there and sorted by its own name."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step2_store_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def made(self, machines=None, classes=('tag', 'tag'),
+             old='glibc-2.28', new='glibc-2.34'):
+        db = os.path.join(self.d, f'run.{len(os.listdir(self.d))}.sqlite')
+        rs.create(db)
+        rs.write_run(db, old, new, os.fsencode(self.d), machines)
+        rs.write_order(db, 'forward', 'none', *classes)
+        return db
+
+    def refused(self, call, message, error=rs.StoreError):
+        with self.assertRaisesRegex(error, message):
+            call()
+
+    def test_the_writers_refuse(self):
+        db = self.made()
+        R = rs.Rule
+        for rules, message in (
+                ({}, 'no rule to write'),
+                ({'': R('both', 'same', None, [], False, None, None)},
+                 'is not a name'),
+                ({'a': R('here', 'same', None, [], False, None, None)},
+                 "at 'here' is none of"),
+                ({'a': R('both', 'maybe', None, [], False, None, None)},
+                 "state 'maybe' is none of"),
+                ({'a': R('both', 'same', '', [], False, None, None)},
+                 'why .* is not a name'),
+                ({'a': R('both', 'same', None, [], 1, None, None)},
+                 'every rule 1'),
+                ({'a': R('both', 'differs', None, [-1], False, None, None)},
+                 'characters'),
+                ({'a': R('both', 'same', 'w', [], False, None, None)},
+                 'same with why'),
+                ({'a': R('both', 'same', None, [1], False, None, None)},
+                 'same with why'),
+                ({'a': R('both', 'differs', 'w', [1], True, None, None)},
+                 'differs with why'),
+                ({'a': R('both', 'differs', None, None, True, None, None)},
+                 'differs with why'),
+                ({'a': R('old', 'not compared', None, None, False, None,
+                         None)}, 'not compared with why'),
+                ({'a': R('old', 'not compared', 'w', None, True, None,
+                         None)}, 'not compared with why'),
+                ({'a': R('new', 'not compared', 'w', None, False, 'b',
+                         None)}, "renamed to 'b', and its file is at 'new'"),
+                ({'a': R('both', 'not compared', 'w', None, False, None,
+                         ['a'])}, 'spellings, and it is not compared'),
+                ({'a': R('new', 'not compared', 'w', None, False, None,
+                         [''])}, 'spellings .* is not a name')):
+            with self.subTest(message=message):
+                self.refused(lambda: rs.write_rules(db, rules), message)
+        self.assertEqual(rs.rules(db), ({}, None))
+        for notes, message in (
+                (('one', None, None), "nothing compared 'one' is none of"),
+                (('commit', [], None), 'compared nothing .commit., with'),
+                (('tree', None, []), 'compared nothing .tree., with'),
+                ((None, [], None), 'compared, with no names not ASCII'),
+                ((None, [''], []), 'unbuilt .* is not a name'),
+                ((None, None, ['']), 'not ASCII .* is not a name'),
+                ((None, 'ab', []), "unbuilt 'ab' is not a list")):
+            with self.subTest(notes=notes):
+                self.refused(lambda: rs.write_rules_notes(db, *notes),
+                             message)
+        rs.write_rules_notes(db, None, [], [])
+        self.refused(lambda: rs.write_rules_notes(db, None, [], []),
+                     "cannot write step 2's notes")
+        rs.write_rules(db, {'a': R('both', 'same', None, [], False, None,
+                                   None)})
+        self.refused(lambda: rs.write_rules(db, {'a': R(
+            'both', 'same', None, [], False, None, None)}),
+            "cannot write step 2's rules")
+
+    def test_the_tables_refuse(self):
+        """A row the writers would refuse, put in by hand: each CHECK."""
+        import sqlite3
+        db = self.made()
+        rule = ("INSERT INTO rule (name, at, state, why, chars, every_rule, "
+                "renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        notes = ("INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
+                 "not_ascii) VALUES (?, ?, ?, ?)")
+        for sql, row in (
+                (rule, ('', 'both', 'same', None, '[]', 0, None, None)),
+                (rule, ('a', 'x', 'same', None, '[]', 0, None, None)),
+                (rule, ('a', 'both', 'x', None, '[]', 0, None, None)),
+                (rule, ('a', 'both', 'same', '', '[]', 0, None, None)),
+                (rule, ('a', 'both', 'differs', None, '1', 0, None, None)),
+                (rule, ('a', 'both', 'same', None, '[]', 2, None, None)),
+                (rule, ('a', 'old', 'not compared', 'w', None, 0, '',
+                        None)),
+                (rule, ('a', 'new', 'not compared', 'w', None, 0, None,
+                        'x')),
+                (rule, ('a', 'both', 'same', 'w', '[]', 0, None, None)),
+                (rule, ('a', 'both', 'same', None, None, 0, None, None)),
+                (rule, ('a', 'both', 'same', None, '[]', 1, None, None)),
+                (rule, ('a', 'both', 'differs', 'w', '[1]', 0, None, None)),
+                (rule, ('a', 'both', 'differs', None, None, 0, None, None)),
+                (rule, ('a', 'old', 'not compared', None, None, 0, None,
+                        None)),
+                (rule, ('a', 'old', 'not compared', 'w', '[]', 0, None,
+                        None)),
+                (rule, ('a', 'old', 'not compared', 'w', None, 1, None,
+                        None)),
+                (rule, ('a', 'new', 'not compared', 'w', None, 0, 'b',
+                        None)),
+                (rule, ('a', 'old', 'not compared', 'w', None, 0, None,
+                        '[]')),
+                (rule, ('a', 'new', 'same', None, '[]', 0, None, '[]')),
+                (notes, (2, None, '[]', '[]')),
+                (notes, (1, 'one', None, None)),
+                (notes, (1, None, 'x', '[]')),
+                (notes, (1, None, None, 'x')),
+                (notes, (1, 'commit', '[]', None)),
+                (notes, (1, 'commit', None, '[]')),
+                (notes, (1, None, None, None))):
+            with self.subTest(row=row):
+                c = sqlite3.connect(db, isolation_level=None)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql, row)
+                finally:
+                    c.close()
+
+    def test_the_reader_refuses(self):
+        import sqlite3
+
+        def edited(*sql):
+            db = self.made()
+            c = sqlite3.connect(db)
+            for s in sql:
+                c.execute(s)
+            c.commit()
+            c.close()
+            return db
+        rule = ("INSERT INTO rule (name, at, state, why, chars, every_rule, "
+                "renamed_to, spellings) VALUES ")
+        for sql, message in (
+                (['ALTER TABLE rule ADD COLUMN x TEXT'],
+                 'the table rule has the columns'),
+                (['ALTER TABLE rules_notes ADD COLUMN x TEXT'],
+                 'the table rules_notes has the columns'),
+                ([rule + "('a', 'both', 'differs', NULL, '[1,]', 1, NULL, "
+                  "NULL)"], 'characters .* are not JSON'),
+                ([rule + "('a', 'both', 'differs', NULL, '[\"x\"]', 1, NULL,"
+                  " NULL)"], 'characters'),
+                ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
+                  "'[1]')"], 'spellings .* is not a name'),
+                ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
+                  "'[x]')"], 'spellings .* is not JSON')):
+            with self.subTest(message=message):
+                self.refused(lambda: rs.rules(edited(*sql)), message)
+        self.refused(lambda: rs.rules(os.path.join(self.d, 'none.sqlite')),
+                     'is not there')
+
+    def drawn(self, rules, notes, machine=False, nothing=None, unread=None):
+        import filter_lc_collate_changes as f
+        notes = None if notes is None else rs.RulesNotes(*notes)
+        return f.rules_drawn(rules, notes, f.RulesFacts(
+            'glibc-2.28', 'glibc-2.34', 'build' if machine else 'tag',
+            'build' if machine else 'tag', machine, nothing,
+            nothing and 'why'), unread or {})
+
+    def test_the_drawing_refuses(self):
+        same = {'a': rule('both')}
+        for call, message in (
+                (lambda: self.drawn(same, ('commit', None, None),
+                                    nothing='commit'), 'compared nothing'),
+                (lambda: self.drawn({}, ('tree', None, None),
+                                    nothing='commit'), 'compared nothing'),
+                (lambda: self.drawn({}, ('commit', None, None),
+                                    nothing='commit', unread={'x': ['w']}),
+                 'compared nothing'),
+                (lambda: self.drawn({}, (None, [], [])),
+                 'compared something, and holds no rule'),
+                (lambda: self.drawn(same, (None, [], [])), None),
+                (lambda: self.drawn(same, (None, [], []), machine=True),
+                 'with machines=True'),
+                (lambda: self.drawn(same, (None, None, []), machine=False),
+                 'with machines=False'),
+                (lambda: self.drawn(same, ('commit', None, None)),
+                 'with machines=False')):
+            with self.subTest(message=message):
+                if message is None:
+                    call()
+                    continue
+                with self.assertRaisesRegex(ValueError, message):
+                    call()
+
+    def test_what_is_drawn(self):
+        """Removed, the files only the new side has and the totals from
+        each row's side; an entry not read neither added nor removed,
+        counted where compare_rules answered for it; Removed's rows by
+        each file's own name; the characters file by the rows that
+        differ."""
+        rules = {'C': rule('new', 'not compared'),
+                 'gone': rule('old', 'not compared', renamed_to='came'),
+                 'came': rule('new', 'not compared', spellings=['came.UTF-8']),
+                 'skip': rule('old', 'not compared'),
+                 'or_IN': rule('both', 'differs', chars=[65], every=False),
+                 'same': rule('both')}
+        got = self.drawn(rules, (None, ['or_IN'], ['fran\xe7ais']),
+                         unread={'skip': ['symlink on the new machine'],
+                                 'zz': ['symlink on the old machine']})
+        r = got.record
+        self.assertEqual(r['totals'], {'names': 6, 'same': 1, 'differ': 1,
+                                       'not_compared': 4})
+        self.assertEqual(r['added']['state'], 'notice')
+        self.assertEqual(r['added']['rows'], [
+            {'name': 'C.UTF-8', 'spellings': {'state': 'in the C.UTF-8 '
+                                                       'notice'},
+             'renamed_from': '-'},
+            {'name': 'came', 'spellings': ['came.UTF-8'],
+             'renamed_from': 'gone'}])
+        self.assertEqual(r['removed'], [{'name': 'gone',
+                                         'renamed_to': 'came'}])
+        self.assertEqual(r['unread'], [
+            {'name': 'skip', 'why': ['symlink on the new machine'],
+             'counted': True},
+            {'name': 'zz', 'why': ['symlink on the old machine'],
+             'counted': False}])
+        self.assertEqual((r['unbuilt'], r['not_ascii']),
+                         ({'state': 'listed', 'names': ['or_IN']},
+                          [ascii('fran\xe7ais')]))
+        self.assertEqual(got.removed_rows, [('gone', 'came')])
+        self.assertEqual(got.characters[1:], ['or_IN\tdiffers\tno\tU+0041'])
+        self.assertEqual((got.added, got.removed, got.listed),
+                         (['C', 'came'], ['gone'], []))
+
+    def test_unshown(self):
+        """shown()'s text read back: each name as it was, every name
+        shown() quotes included; text shown() does not print, refused."""
+        import glibc_locale_data as g
+        for name in ('de_DE', 'de_DE~', 'a b', '', 'x\n', 'ㅤ', 'a,b',
+                     '\udcff', "it's", 'a"b'):
+            with self.subTest(name=name):
+                self.assertEqual(g.unshown(g.shown(name)), name)
+        for text in ("'a", '"de_DE~"', "'a' ", "b'x'", "'\\x41'", 'de_DE~'):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    g.unshown(text)
+
+    def test_the_entries_not_read_are_step_1s(self):
+        """Step 1's `!!` of the entries of each machine's sources not
+        read: each entry as it is named (an editor's backup quoted there),
+        old machine first, sorted by its own name, each machine's reason
+        with the side; nothing but on two machines' files."""
+        import filter_lc_collate_changes as f
+        old, new = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
+        db = self.made(machines=(b'/a', b'/b'), classes=('build', 'build'),
+                       old=old, new=new)
+        rs.write_warning(db, 1, 'machine_entries_skipped', {
+            'machine': new, 'entries': [{'entry': ascii('de_DE~'),
+                                         'why': 'unsafe name'}]})
+        rs.write_warning(db, 1, 'machine_entries_skipped', {
+            'machine': old, 'entries': [
+                {'entry': 'zz_LINK', 'why': 'symlink'},
+                {'entry': ascii('de_DE~'), 'why': 'unsafe name'}]})
+        facts = f.rules_facts(db, None)
+        self.assertTrue(facts.machine)
+        got = f.unread_drawn(db, facts)
+        self.assertEqual(list(got), ['zz_LINK', 'de_DE~'])
+        self.assertEqual(sorted(got.items()), [
+            ('de_DE~', ['unsafe name on the old machine',
+                        'unsafe name on the new machine']),
+            ('zz_LINK', ['symlink on the old machine'])])
+        record = self.drawn({'a': rule('both')}, (None, None, []),
+                            machine=True, unread=got).record
+        self.assertEqual([x['name'] for x in record['unread']],
+                         [ascii('de_DE~'), 'zz_LINK'])
+        self.assertEqual(f.unread_drawn(self.made(), f.rules_facts(
+            self.made(), None)), {})
 
 
 if __name__ == '__main__':

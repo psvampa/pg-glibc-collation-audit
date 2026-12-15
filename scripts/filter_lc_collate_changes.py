@@ -976,7 +976,9 @@ def rules_drawn(rules, notes, facts, unread):
     where compare_rules answered for it. A ValueError when the rows do not
     go with the facts."""
     if facts.nothing:
-        if rules or notes not in (None, (None, None)) or unread:
+        if rules or (notes is not None and (notes.nothing != facts.nothing
+                                            or notes[1:] != (None, None))) \
+                or unread:
             raise ValueError(f"step 2 compared nothing ({facts.what}), and "
                              f"holds {len(rules)} rule(s), the notes "
                              f"{notes!r} and the entries not read "
@@ -1020,8 +1022,8 @@ def rules_drawn(rules, notes, facts, unread):
         'unread': [{'name': shown_name(n), 'why': list(w),
                     'counted': n in rules} for n, w in sorted(unread.items())]}
     if notes is not None:
-        if notes.not_ascii is None or (notes.unbuilt is None) != \
-                facts.machine:
+        if notes.nothing is not None or notes.not_ascii is None or \
+                (notes.unbuilt is None) != facts.machine:
             raise ValueError(f"step 2's notes {notes!r} with "
                              f"machines={facts.machine}")
         record['unbuilt'] = (
@@ -1042,19 +1044,18 @@ def removed_line(name, renamed_to):
             else f"{name} (renamed to {renamed_to})")
 
 
-def rules_facts(path):
+def rules_facts(path, nothing):
     """RulesFacts of the run PATH holds (run_store): the sides and their
     classes the sides wrote; whether both are machines' files (the
     machines' files given and both sides builds: machine_sides makes both
-    sides machines or neither); and, where the order check found nothing
-    to compare, why, drawn as step 2 says it (nothing_what), with whether
+    sides machines or neither); and, where step 2 compared nothing
+    (NOTHING, 'commit' or 'tree' as its own order check found, which its
+    notes keep), why, drawn as step 2 says it (nothing_what), with whether
     both machines' files hold charmaps from their rows."""
     import run_store as rs
     run = rs.read(path)
     machine = (run.machine_old is not None
                and run.old_class == run.new_class == 'build')
-    nothing = (None if run.nothing_compared == 'none'
-               else run.nothing_compared)
     cm = None
     if machine and nothing == 'tree':
         cm = g._drawn_charmaps(path, run)
@@ -1099,7 +1100,7 @@ def rules_from_db(path, during=False):
     rules, notes = rs.rules(path)
     if notes is None and not during:
         return None
-    facts = rules_facts(path)
+    facts = rules_facts(path, None if notes is None else notes.nothing)
     return rules_drawn(rules, notes, facts, unread_drawn(path, facts))
 
 
@@ -1256,7 +1257,7 @@ def _main(opts):
     if db:
         import run_store as rs
         try:
-            facts = rules_facts(db)
+            facts = rules_facts(db, nothing or None)
             unread = unread_drawn(db, facts)
         except (rs.StoreError, ValueError) as e:
             g.die(f"cannot read back what the run holds for step 2's "
@@ -1277,9 +1278,9 @@ def _main(opts):
         # A commit given as a side is no tag (16.155): the pair is then two
         # sides, as pair_check says it (nothing_what).
         import run_store as rs
-        drawn = stored(lambda p: rs.write_rules_notes(p, None, None),
-                       lambda: rules_drawn({}, rs.RulesNotes(None, None),
-                                           facts, unread), during=False)
+        drawn = stored(lambda p: rs.write_rules_notes(p, nothing, None, None),
+                       lambda: rules_drawn({}, rs.RulesNotes(
+                           nothing, None, None), facts, unread), during=False)
         what = drawn.record['why']
         cm = machine and g.machines_charmaps(old_side, new_side)
         print(_fill(f"Rules: not compared, {what}.", '', '   '))
@@ -1471,9 +1472,11 @@ def _main(opts):
         unbuilt = None if machine else [
             n for n in names if n in sources
             and n not in supported[0] and n not in supported[1]]
-        drawn = stored(lambda p: rs.write_rules_notes(p, unbuilt, not_ascii),
+        drawn = stored(lambda p: rs.write_rules_notes(p, None, unbuilt,
+                                                      not_ascii),
                        lambda: rules_drawn(rows, rs.RulesNotes(
-                           unbuilt, not_ascii), facts, unread), during=False)
+                           None, unbuilt, not_ascii), facts, unread),
+                       during=False)
         ub = drawn.record['unbuilt']
         if ub['state'] == 'listed' and ub['names']:
             print(_fill("Not listed in localedata/SUPPORTED (not built by "

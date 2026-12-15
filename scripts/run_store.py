@@ -306,7 +306,7 @@ CREATE TABLE rule (
   renamed_to TEXT CHECK (renamed_to IS NULL OR ({_name('renamed_to')})),
   spellings TEXT CHECK (spellings IS NULL OR (typeof(spellings) = 'text'
                                               AND spellings GLOB '[[]*]')),
-  CHECK (state <> 'same' OR (why IS NULL AND chars = '[]'
+  CHECK (state <> 'same' OR (why IS NULL AND chars IS '[]'
                              AND every_rule = 0)),
   CHECK (state <> 'differs' OR ((why IS NULL) <> (chars IS NULL))),
   CHECK (state <> 'not compared' OR (why IS NOT NULL AND chars IS NULL
@@ -315,20 +315,29 @@ CREATE TABLE rule (
   CHECK (spellings IS NULL OR (at = 'new' AND state = 'not compared'))
 )"""
 
-RULES_NOTES_COLUMNS = ('id', 'unbuilt', 'not_ascii')
+RULES_NOTES_COLUMNS = ('id', 'nothing_compared', 'unbuilt', 'not_ascii')
+# Why step 2 compared nothing (its own order check: glibc_locale_data.
+# nothing_compared), NULL where it compared.
+RULES_NOTHING = ('commit', 'tree')
 
-RULES_NOTES_SCHEMA = """
+RULES_NOTES_SCHEMA = f"""
 CREATE TABLE rules_notes (
   id INTEGER PRIMARY KEY CHECK (id = 1),
+  nothing_compared TEXT CHECK (nothing_compared IS NULL OR
+                              {_in('nothing_compared', RULES_NOTHING)}),
   unbuilt TEXT CHECK (unbuilt IS NULL OR (typeof(unbuilt) = 'text'
                                           AND unbuilt GLOB '[[]*]')),
   not_ascii TEXT CHECK (not_ascii IS NULL OR (typeof(not_ascii) = 'text'
-                                              AND not_ascii GLOB '[[]*]'))
+                                              AND not_ascii GLOB '[[]*]')),
+  CHECK (nothing_compared IS NULL OR (unbuilt IS NULL
+                                      AND not_ascii IS NULL)),
+  CHECK (nothing_compared IS NOT NULL OR not_ascii IS NOT NULL)
 )"""
 
 Rule = collections.namedtuple('Rule', [
     'at', 'state', 'why', 'chars', 'every_rule', 'renamed_to', 'spellings'])
-RulesNotes = collections.namedtuple('RulesNotes', ['unbuilt', 'not_ascii'])
+RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt',
+                                                   'not_ascii'])
 
 LATEST_COLUMNS = ('major', 'folder', 'stamp')
 
@@ -840,19 +849,25 @@ def write_rules(path, rules):
         'renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', rows)])
 
 
-def write_rules_notes(path, unbuilt, not_ascii):
-    """What step 2 adds under its list, once, last: the names of it no
-    SUPPORTED lists (None where SUPPORTED is not read: two machines'
-    files) and its names that are not ASCII, each a list of names; both
-    None where it compared nothing. Its row says step 2 got there."""
+def write_rules_notes(path, nothing, unbuilt, not_ascii):
+    """Once, last, what step 2 says of its rules besides each name's:
+    NOTHING, why it compared nothing ('commit' or 'tree', as its order
+    check found), else None and what it adds under its list, the names of
+    it no SUPPORTED lists (UNBUILT; None where SUPPORTED is not read: two
+    machines' files) and its names that are not ASCII (NOT_ASCII), each a
+    list of names. Its row says step 2 got there."""
+    if nothing is not None:
+        _one_of('nothing compared', nothing, RULES_NOTHING)
+        if unbuilt is not None or not_ascii is not None:
+            raise StoreError(f'step 2 compared nothing ({nothing}), with the '
+                             f'notes {unbuilt!r} and {not_ascii!r}')
+    elif not_ascii is None:
+        raise StoreError('step 2 compared, with no names not ASCII')
     u = None if unbuilt is None else _names_json('unbuilt', unbuilt)
     a = None if not_ascii is None else _names_json('not ASCII', not_ascii)
-    if not_ascii is None and unbuilt is not None:
-        raise StoreError(f'names not in SUPPORTED {unbuilt!r} with no '
-                         f'names not ASCII')
     _write(path, "step 2's notes", [(
-        'INSERT INTO rules_notes (id, unbuilt, not_ascii) VALUES (1, ?, ?)',
-        [(u, a)])])
+        'INSERT INTO rules_notes (id, nothing_compared, unbuilt, not_ascii) '
+        'VALUES (1, ?, ?, ?)', [(nothing, u, a)])])
 
 
 def rules(path):
@@ -872,8 +887,8 @@ def rules(path):
                                      f'columns {cols}')
             rows = c.execute(f'SELECT {", ".join(RULE_COLUMNS)} FROM rule '
                              'ORDER BY name').fetchall()
-            notes = c.execute('SELECT id, unbuilt, not_ascii FROM '
-                              'rules_notes').fetchall()
+            notes = c.execute('SELECT id, nothing_compared, unbuilt, '
+                              'not_ascii FROM rules_notes').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     out = {}
@@ -888,12 +903,13 @@ def rules(path):
             _names_back(f'{path}: {name}: spellings', spellings)))
     if not notes:
         return out, None
-    (_, u, a), = notes
-    if a is None and u is not None:
-        raise StoreError(f'{path}: names not in SUPPORTED with no names not '
-                         f'ASCII')
+    (_, n, u, a), = notes
+    if n is not None:
+        _one_of(f'{path}: nothing compared', n, RULES_NOTHING)
+    if (n is None) == (a is None) or (n is not None and u is not None):
+        raise StoreError(f'{path}: step 2\'s notes {(n, u, a)!r}')
     return out, RulesNotes(
-        None if u is None else _names_back(f'{path}: unbuilt', u),
+        n, None if u is None else _names_back(f'{path}: unbuilt', u),
         None if a is None else _names_back(f'{path}: not ASCII', a))
 
 
