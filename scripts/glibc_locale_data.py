@@ -122,6 +122,22 @@ def shown(name):
     return name if SAFE_NAME.fullmatch(name) else ascii(name)
 
 
+def unshown(text):
+    """The name shown() printed as TEXT: TEXT itself when bare, else the
+    string ascii() wrote, read back; a ValueError for text shown() does
+    not print."""
+    import ast
+    if SAFE_NAME.fullmatch(text):
+        return text
+    try:
+        name = ast.literal_eval(text)
+    except (ValueError, SyntaxError) as e:
+        raise ValueError(f'{text!r} is no name as shown() prints it: {e}')
+    if not isinstance(name, str) or shown(name) != text:
+        raise ValueError(f'{text!r} is no name as shown() prints it')
+    return name
+
+
 def node_entries(root):
     """Depth-1 regular files with usable names, plus everything skipped.
 

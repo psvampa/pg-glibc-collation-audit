@@ -154,28 +154,16 @@ def removed_source(a, run):
     return "tags, because of a machine's file" if a.old_node else 'tags'
 
 
-REMOVED_ROW = re.compile(r'(.+) \((deleted|renamed to (.+))\)')
-
-
-def removed_section(a, run, path):
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if not lines or not lines[0].startswith('# '):
-        raise ReportError(f'{path} has no "# " header line')
-    rows = []
-    for line in lines[1:]:
-        if not line:
-            raise ReportError(f'{path} has an empty line')
-        m = REMOVED_ROW.fullmatch(line)
-        if not m:
-            raise ReportError(f'{path}: a line of no known shape: {line!r}')
-        rows.append({'name': m[1],
-                     'how': 'deleted' if m[2] == 'deleted' else 'renamed',
-                     'to': m[3] if m[3] is not None else '-'})
+def removed_section(a, run, drawn):
+    """Removed, as step 2 lists it (DRAWN, filter_lc_collate_changes.
+    rules_drawn: its rows, each file as it is named), and where the files
+    it compares come from."""
     source = removed_source(a, run)
     return {'state': 'reported', 'between': run['word'], 'source': source,
-            'distro_files': REMOVED_SOURCES[source], 'rows': rows}
+            'distro_files': REMOVED_SOURCES[source],
+            'rows': [{'name': n, 'how': 'deleted' if to is None
+                      else 'renamed', 'to': '-' if to is None else to}
+                     for n, to in drawn.removed_rows]}
 
 
 def rules_by_name(path):
@@ -280,33 +268,33 @@ RULES_KEYS = ['added', 'differ', 'not_ascii', 'removed', 'state', 'step',
 TOTALS_KEYS = ['names', 'same', 'differ', 'not_compared']
 
 
-def step2_rules(path, nothing):
-    """Step 2's record of what it prints of its rules, read as written,
-    its state 'compared' given as 'reported';
-    load() checks it. 'not compared' only where step 2 compared nothing,
-    with the same reason."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != 2 or \
-            data.get('state') not in RULES_STATES:
-        raise ReportError(f'{path} is not what step 2 writes')
-    if data['state'] == 'not compared':
-        if set(data) != {'step', 'state', 'why'}:
-            raise ReportError(f'{path} has the keys {sorted(data)}')
-        if nothing is None or data['why'] != nothing:
-            raise ReportError(f'{path}: not compared, {data["why"]!r}, '
-                              f'where step 2 says {nothing!r}')
-        return {'state': 'not compared', 'why': data['why']}
-    if sorted(data) != RULES_KEYS:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
+def rules_drawn(a):
+    """What step 2 wrote of its rules into the run's database, drawn by
+    the function its text and its two files are drawn with
+    (filter_lc_collate_changes.rules_drawn); None where step 2 did not get
+    to its notes."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    try:
+        return flc.rules_from_db(_file(a.out_dir, f'run.{a.pair}.sqlite'))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's rules: {e}")
+
+
+def step2_rules(drawn, nothing):
+    """Step 2's record of what it prints of its rules (DRAWN's), its state
+    'compared' given as 'reported'; load() checks it. 'not compared' only
+    where step 2 compared nothing, with the same reason."""
+    out = _sorted(drawn.record)
+    if out['state'] == 'not compared':
+        if nothing is None or out['why'] != nothing:
+            raise ReportError(f"step 2's rules: not compared, "
+                              f"{out['why']!r}, where step 2 says "
+                              f"{nothing!r}")
+        return out
     if nothing is not None:
-        raise ReportError(f'{path}: compared, yet step 2 compared nothing: '
-                          f'{nothing}')
-    out = {k: v for k, v in data.items() if k != 'step'}
+        raise ReportError(f"step 2's rules: compared, yet step 2 compared "
+                          f"nothing: {nothing}")
     out['state'] = 'reported'
     return out
 
@@ -421,29 +409,34 @@ def step2_section(a, run):
     else:
         listed_s = not_reported(listed if not os.path.isfile(listed)
                                 else uncompared)
-    chars = _file(d, f'step2_rules_characters.{a.pair}.tsv')
-    if os.path.isfile(chars):
-        _, rows, tail = tsv_rows(chars, RULES_CHARACTER_COLUMNS, '# ')
-        if tail:
-            raise ReportError(f'{chars}: notes after the rows')
-        if nothing is not None:
-            if rows:
-                raise ReportError(f'{chars} has rows, yet step 2 compared '
-                                  f'nothing: {nothing}')
-            chars_s = {'state': 'not compared', 'why': nothing}
+    # The rules, their characters and Removed: one drawing of step 2's
+    # rows, 'not reported' all three where step 2 did not get to its notes.
+    drawn = rules_drawn(a)
+    if drawn is None:
+        none = {'state': 'not reported',
+                'why': f'step 2 wrote none of its rules in '
+                       f'run.{a.pair}.sqlite'}
+        rules_s, chars_s, removed_s = none, dict(none), dict(none)
+    else:
+        rules_s = step2_rules(drawn, nothing)
+        removed_s = removed_section(a, run, drawn)
+        if rules_s['state'] == 'not compared':
+            chars_s = {'state': 'not compared', 'why': rules_s['why']}
         else:
+            rows = [line.split('\t') for line in drawn.characters[1:]]
+            if drawn.characters[0] != '# ' + '\t'.join(
+                    RULES_CHARACTER_COLUMNS) or any(
+                    len(r) != len(RULES_CHARACTER_COLUMNS) for r in rows):
+                raise ReportError(f"step 2's characters file is drawn "
+                                  f"{drawn.characters[:2]!r}")
             chars_s = {'state': 'reported',
                        'columns': RULES_CHARACTER_COLUMNS, 'rows': rows}
-    else:
-        chars_s = not_reported(chars)
     return {
         'listed': listed_s,
-        'removed': removed_section(
-            a, run, _file(d, f'step2_removed_locales.{a.pair}.txt')),
+        'removed': removed_s,
         'rules_by_name': by_name,
         'rules_characters': chars_s,
-        'rules': step2_rules(_file(d, f'step2_rules.{a.pair}.json'),
-                             nothing),
+        'rules': rules_s,
         'character_sets': step2_character_sets(
             _file(d, f'step2_character_sets.{a.pair}.json')),
         'transliteration': step2_transliteration(
@@ -3081,34 +3074,6 @@ def _rules(where, s2, some, run, pair, w, step11):
     if t['differ'] != len(names):
         raise ReportError(f'{where}.totals.differ {t["differ"]} and '
                           f'{len(names)} names in its groups')
-    rc = s2['rules_characters']
-    if rc['state'] == 'reported':
-        rows = {r_[0]: r_ for r_ in rc['rows']}
-        if len(rows) != len(rc['rows']) or set(rows) != set(names):
-            raise ReportError(f'{where}.differ names {sorted(names)!r}, the '
-                              f'characters file {sorted(rows)!r}')
-        for x in o['differ']:
-            c = x['characters']
-            for n in x['names']:
-                _, state, every, chars = rows[n]
-                if state != 'differs' or every != ('yes' if x['every_rule']
-                                                   else 'no'):
-                    raise ReportError(f'{where}: {n} is {x!r}, its row '
-                                      f'{rows[n]!r}')
-                if c['state'] == 'not known':
-                    ok = chars == f'not known: {c["why"]}'
-                elif c['state'] == 'none named':
-                    ok = chars == ''
-                else:
-                    cps = chars.split(' ') if chars else []
-                    ok = all(re.fullmatch(r'U\+[0-9A-F]{4,}', v) for v in cps)
-                    ok = ok and (len(cps) == c['count']
-                                 if c['state'] == 'counted' else
-                                 [int(v[2:], 16) for v in cps]
-                                 == c['codepoints'])
-                if not ok:
-                    raise ReportError(f'{where}: {n} is {x!r}, its row '
-                                      f'{rows[n]!r}')
     # The files only the new side has.
     a = o['added']
     _keys(f'{where}.added', a, ['state', 'rows'])
@@ -3186,7 +3151,7 @@ def _rules(where, s2, some, run, pair, w, step11):
         if stray:
             raise ReportError(f'{where}: the `!!` of rules not known names '
                               f'{stray!r}, no file only the new side has')
-    # The files only the old side has, as printed: the Removed file's rows.
+    # The files only the old side has, as printed.
     rm = o['removed']
     if not isinstance(rm, list):
         raise ReportError(f'{where}.removed is not a list')
@@ -3194,13 +3159,6 @@ def _rules(where, s2, some, run, pair, w, step11):
         _keys(f'{where}.removed[{i}]', x, ['name', 'renamed_to'])
         if not (_is_str(x['name']) and _is_str(x['renamed_to'])):
             raise ReportError(f'{where}.removed[{i}] is {x!r}')
-    if s2['removed']['state'] == 'reported':
-        rows = [{'name': x['name'] if x['name'] != 'C' else 'C.UTF-8',
-                 'renamed_to': x['to'] if x['to'] != 'C' else 'C.UTF-8'}
-                for x in s2['removed']['rows']]
-        if rm != rows:
-            raise ReportError(f'{where}.removed {rm!r}, the Removed file '
-                              f'{rows!r}')
     # The C.UTF-8 `!!` of one tag side without the file C: C.UTF-8 is a
     # file only the other side has, unless that side is a build, which
     # can lack it too.
@@ -3239,28 +3197,8 @@ def _rules(where, s2, some, run, pair, w, step11):
         if x['counted'] and len(x['why']) != 1:
             raise ReportError(f'{where}.unread[{i}]: counted, yet not read '
                               f'on both machines: {x!r}')
-    skipped = _warnings_of(w, 'step1', 'machine_entries_skipped')
     if not machines and un:
         raise ReportError(f'{where}.unread {un!r} with no machines')
-    if machines and skipped is not None:
-        which = {pair['old']: 'old', pair['new']: 'new'}
-        want = {}
-        for d in sorted(skipped, key=lambda d: d['machine'] != pair['old']):
-            if d['machine'] not in which:
-                raise ReportError(f'{where}: a `!!` of skipped entries of '
-                                  f'{d["machine"]!r}')
-            for e in d['entries']:
-                if not e['entry'].startswith('charmaps/'):
-                    want.setdefault(e['entry'], []).append(
-                        f"{e['why']} on the {which[d['machine']]} machine")
-        # Without order: both steps name an entry through shown() (step
-        # 2's C as C.UTF-8, mapped below), which quotes a name it cannot
-        # print bare (de_DE~), but step 2 sorts by the entry's own name,
-        # and a quoted name sorts apart.
-        want = sorted([n if n != 'C' else 'C.UTF-8', v]
-                      for n, v in want.items())
-        if sorted([x['name'], x['why']] for x in un) != want:
-            raise ReportError(f'{where}.unread {un!r}, step 1 {want!r}')
     # The not-compared count: the files only one side has and the names
     # of the `!!` of names not compared.
     listed_w = _warnings_of(w, 'step2', 'rules_not_compared')
