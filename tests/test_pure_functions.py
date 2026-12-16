@@ -3505,9 +3505,10 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
     def test_its_own_not_run_is_kept(self):
         """The same two NOT RUN give step 2's DRAW the check's facts once:
         not run, with the reason (filter_lc_collate_changes.charmap_check),
-        which the run's database keeps; kept before the `!!` is printed,
-        which says the reason as DRAW gives it back (not_run_kept), and a
-        DRAW that cannot keep it stops step 2 before the `!!`."""
+        which the run's database keeps under audit.sh; kept before the
+        `!!` is printed, which says the reason as DRAW gives it back
+        (not_run_kept), and a DRAW that cannot keep it stops step 2
+        before the `!!`."""
         side = lambda tag: mock.Mock(tag=tag)
         for sup, why in (
                 ({'o': None, 'n': None},

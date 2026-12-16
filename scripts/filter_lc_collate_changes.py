@@ -339,7 +339,8 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
     route (run_store.Charmaps: node_charmaps.charmap_facts, or
     charmap_check where it stopped before compare()), and gives back what
     is printed of them (charmaps_drawn); by itself, draws them where it
-    prints them (print_charmap_report)."""
+    prints a report (print_charmap_report), and prints a NOT RUN found
+    before compare() as found (not_run_kept)."""
     old, new = side_old.tag, side_new.tag
     # The charmaps read ahead of time (CharmapReads.prefetch) are back by
     # now: the verdicts above took far longer than one `git cat-file`.
@@ -1118,9 +1119,9 @@ def charmap_check(state, why=None):
 
 def not_run_kept(draw, why):
     """The NOT RUN of a character set check that stops before
-    collation_keys.compare, for WHY: given to DRAW first (step 2's: the
-    run's database keeps it) and printed as DRAW gives it back; with no
-    DRAW, printed as found."""
+    collation_keys.compare, for WHY: given to DRAW first (step 2's: under
+    audit.sh the run's database keeps it, by hand it is drawn in memory)
+    and printed as DRAW gives it back; with no DRAW, printed as found."""
     if draw is not None:
         why = draw(charmap_check('not run', why))[0]['why']
     _charmaps_not_run(why)
