@@ -3468,8 +3468,8 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
 
     def test_the_reports_own(self):
         P = ('UTF-8', 'UTF-8')
-        report = ck.Report('a charmap is missing', 3, ['UTF-8'], [P], {P: None},
-                           [], [], [], [], None, [])
+        report = ck.Report('a charmap is missing', 3, ['UTF-8'], [P],
+                           {P: None}, [], [], [], [], None, [])
         self.assertEqual(self.run_check(report),
                          ({}, 'a charmap is missing', {}))
 
@@ -3551,10 +3551,11 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
 
     def test_each_source_with_what_was_settled_of_it(self):
         """The report's own findings, through the facts the check keeps
-        (collation_keys.listed_sources): a build the check could not settle is 'not compared',
-        never 'changed' (16.147). What it left out because step 2 lists
-        it already is in the third value only, which step 11's cross
-        reads, never in what the check lists (16.322): C, whose rules
+        (collation_keys.listed_sources): a build the check could not
+        settle is 'not compared', never 'changed' (16.147). What it left
+        out because step 2 lists it already is in the third value only,
+        which step 11's cross reads, never in what the check lists
+        (16.322): C, whose rules
         name a character a charmap changed, as on RHEL 8 -> 9; dd_XX, not
         compared; and a transliteration of ee_XX."""
         P = ('UTF-8', 'UTF-8')
@@ -3686,7 +3687,7 @@ class StepTwoSetsApartWhatItCouldNotCompare(unittest.TestCase):
 
 
 class CharmapCheckNamesWhatItSettled(unittest.TestCase):
-    """collation_keys.listed_sources: each source the report lists, with
+    """collation_keys.listed_sources: each source the check lists, with
     what the check settled of it (16.147, 16.316). A charmap that changed
     a character its rules name, a collating element built differently out
     of a transliteration, and each of the two not compared, are four
@@ -3732,6 +3733,15 @@ class CharmapCheckNamesWhatItSettled(unittest.TestCase):
     def test_no_transliteration_report(self):
         self.assertEqual(listed_of(self.report(
             [self.found('aa', 'why')], None)), {'aa': 'not compared'})
+
+    def test_no_check_is_refused(self):
+        """No facts at all is refused, never read as a check that listed
+        nothing."""
+        for skipped in (False, True):
+            with self.subTest(skipped=skipped):
+                with self.assertRaisesRegex(ValueError,
+                                            'no character set check'):
+                    ck.listed_sources(None, skipped=skipped)
 
 
 class StepTwoRulesByMeasuredName(unittest.TestCase):

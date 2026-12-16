@@ -80,7 +80,7 @@ import glibc_tree
 # tests use these names.
 from node_charmaps import (
     print_characters, _named_under, reads_utf8, STEP2_WORDS,
-    _said, _charmaps_not_run, _warn_block, print_charmap_report,
+    _charmaps_not_run, _warn_block, print_charmap_report,
     print_translit_report)
 
 WIDTH = 78

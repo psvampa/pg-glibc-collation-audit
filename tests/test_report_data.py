@@ -6,7 +6,7 @@ What each audit.sh run of the suite that reaches its summary is checked
 against is in _harness.check_report. This module holds the files of each
 kind of run read back, and what no run reaches: a file a step did not
 write (each one said as 'not reported', never as an empty list), a file
-cut short or two files that do not agree, and a report that load() must
+cut short, and a report that load() must
 refuse (a key missing or added, a state outside its list, a null, another
 format, facts that do not hang together). The `!!` of steps 2 and 11,
 read from their files: one of every kind with its title, and the lines
@@ -252,7 +252,7 @@ MACHINES = dict(
 
 
 def nothing_files(d, nothing='commit'):
-    """What step 2 writes when it compares nothing: empty lists, and why,
+    """What step 2 stores when it compares nothing: no rules, and why,
     in its words for two tags (filter_lc_collate_changes.nothing_what)."""
     what = ('the two tags are one commit' if nothing == 'commit' else
             'the two tags are two commits of one source tree')
@@ -1135,7 +1135,7 @@ class Warnings(_Folder):
     (StepOnesWarningsStored)."""
 
     def every_kind(self):
-        """Step 2's files, and one `!!` of every kind (SAMPLES) in its
+        """Step 2's rows, and one `!!` of every kind (SAMPLES) in its
         warnings file. report_data holds step 2's `!!` to step 2's records
         of the same run (_rules, _character_sets,
         _transliteration), and SAMPLES' are no one run's: charmaps_not_run
@@ -1143,9 +1143,9 @@ class Warnings(_Folder):
         names builds it compared, and added_not_at_old and
         added_rules_unknown name different files only the new side has.
         So those three records are not written, 'not reported', which
-        none of these `!!` is held to (the rules' rows not written either:
-        their characters and Removed, drawn with them, are 'not reported'
-        too); the rest of step 2's files are."""
+        none of these `!!` is held to (no notes either: its list, its
+        rules by name, characters and Removed, drawn with them, are 'not
+        reported' too)."""
         step2_files(self.d)
         step2_rows(self.d, {}, None)
         del _STEP2_CHARMAPS[self.d]
@@ -1815,8 +1815,8 @@ class AWarningRefused(_Folder):
 
 
 class AFileNotWritten(_Folder):
-    """A file the step did not write is 'not reported', with its name;
-    never an empty list, which would read as nothing found."""
+    """A file or the rows a step did not write are 'not reported', with
+    where; never an empty list, which would read as nothing found."""
 
     def test_rules_beside_where_step2_did_not_get_there(self):
         """Step 2 did not get to the end of its rules and step 11 set its
@@ -1916,10 +1916,9 @@ class AFileNotWritten(_Folder):
 
 
 class AFileCutShort(_Folder):
-    """Files cut short or that do not agree (a name not compared that
-    step 2 does not list, a row of another width, the characters file
-    without its count or with a count its rows do not make, a list of
-    names or rules where step 2 compared nothing): refused, and nothing
+    """Files cut short or that do not agree (a row of another width, the
+    characters file without its count or with a count its rows do not
+    make, a rule where step 2 compared nothing): refused, and nothing
     written under the report's name."""
 
     def refused(self, **over):
@@ -1929,7 +1928,8 @@ class AFileCutShort(_Folder):
                           if n.startswith('report.')], [])
 
     def test_names_where_nothing_was_compared(self):
-        """A rule step 2 compared, where it compared nothing (filter_lc_collate_changes.rules_drawn)."""
+        """A rule step 2 compared, where it compared nothing
+        (filter_lc_collate_changes.rules_drawn)."""
         nothing_files(self.d)
         step2_rows(self.d, {'de_DE': rule('both', 'differs', chars=[0x41])},
                    ('commit', None))
@@ -12294,7 +12294,8 @@ class StepTwosNamesStored(unittest.TestCase):
         left out of the list, said under it; none where the list holds
         none; and rules_drawn refuses notes with no such names given."""
         import filter_lc_collate_changes as f
-        al = ({'b\u00f8k': 'sv_SE.ISO-8859-1'}, {'b\u00f8k': 'sv_SE.ISO-8859-1'})
+        al = ({'b\u00f8k': 'sv_SE.ISO-8859-1'},
+              {'b\u00f8k': 'sv_SE.ISO-8859-1'})
         db = self.compared(cm=self.check(listed=['sv_SE']), aliases=al)
         self.assertEqual(f.listed_from_db(db).not_ascii, ['b\u00f8k'])
         self.assertEqual(f.rules_from_db(db).record['not_ascii'],

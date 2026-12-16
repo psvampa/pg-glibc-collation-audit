@@ -745,9 +745,10 @@ esac
 banner "STEP 2  Which locales' sort rules changed"
 run_step 2 python3 "$SCRIPTS/filter_lc_collate_changes.py" \
   --repo "$SCRIPTS/glibc" "$OLD" "$NEW"
-# Absent is not empty. Step 2 writes its list whether or not it found
-# anything, so a missing file means step 2 did not get that far -- an error to
-# report, never an empty result to pass on as a clean audit.
+# Absent is not empty. Step 2 writes its list file whether or not it found
+# anything, and the summary names it as the full list, so a missing file means
+# step 2 did not get that far -- an error to report, never a run that points
+# to a list that is not there.
 #
 # Unreachable today: under `set -e` a failing step 2 has already ended this
 # script. Kept because it is the difference between a wrong answer and an
@@ -755,8 +756,7 @@ run_step 2 python3 "$SCRIPTS/filter_lc_collate_changes.py" \
 # that -- so treat it as untested defence, not as a checked guarantee.
 if [ ! -f "$STEP2_LIST" ]; then
   echo "error: step 2 did not write $STEP2_LIST." >&2
-  echo "       Not continuing: an empty locale list would read as 'nothing" >&2
-  echo "       changed'." >&2
+  echo "       Not continuing: the summary names it as the full list." >&2
   exit 1
 fi
 

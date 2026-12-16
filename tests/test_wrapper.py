@@ -694,7 +694,7 @@ class WrapperTakesTheKeyedListToReindex(_PrintedHeldRefuses,
             fh.write(f"import sys\n"
                      f"sys.path.insert(0, {SCRIPTS_DIR!r})\n"
                      f"import collation_keys as ck\n"
-                     f"ck.listed_sources = lambda report, skipped=False: "
+                     f"ck.listed_sources = lambda facts, skipped=False: "
                      f"{{'sv_SE': 'changed'}}\n"
                      f"del sys.path[0]\n")
         cls.rc, cls.out = run_wrapper(MID, NEW, out_dir=cls.out_dir,
@@ -1344,17 +1344,19 @@ class WrapperRefusesBadInput(unittest.TestCase):
 
 
     def test_step_2_rewrites_the_list_so_a_seed_cannot_survive(self):
-        """The protection on the list the summary reads from step 2.
+        """The protection on the list file step 2 writes, which the
+        summary names as the full list.
 
         audit.sh removes step2_changed_collate.<pair>.txt before step 2
         runs, and step 2 writes it unconditionally for the pair being
         audited, so nothing a previous run or another process left there
-        reaches the summary. Revert the write and this fails: the run
-        stops at audit.sh's check after step 2. Revert the removal too and
-        the seeded line survives into the file and into the run. (Until
-        step 9.2 these names became step 3's argv, and audit.sh also
-        refused anything that was not a locale file name; it now only
-        prints them.)
+        stays in it. Revert the write and this fails: the run stops at
+        audit.sh's check after step 2. Revert the removal too and the
+        seeded line survives into the file. The run's text does not show
+        it either, though since 29.5c the summary draws the list from the
+        run's database and never reads the file. (Until step 9.2 these
+        names became step 3's argv, and audit.sh also refused anything
+        that was not a locale file name.)
         """
         import glibc_locale_data as g
         os.makedirs(self.out_dir, exist_ok=True)

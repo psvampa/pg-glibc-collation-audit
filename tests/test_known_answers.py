@@ -104,7 +104,8 @@ class Step2Compare(StepRun):
 
     def test_the_written_list_is_the_printed_one(self):
         """Two representations of one list must not drift: what step 2
-        prints as "Listed in the summary" and what the summary reads."""
+        prints as "Listed in the summary" and the list file it writes,
+        which the summary names."""
         for old, new in self.EXPECTED:
             with self.subTest(pair=f'{old}..{new}'):
                 r = self.report(old, new)

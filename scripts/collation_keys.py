@@ -2924,14 +2924,17 @@ def listed_sources(facts, skipped=False):
     """{source name: one of LISTED_STATES}, every source the check lists
     for the summary, with what it settled of it, from FACTS, what it found
     as the run's database keeps it (run_store.Charmaps: node_charmaps.
-    charmap_facts, or none where step 2 compared nothing); with SKIPPED,
-    also what it left out because step 2 lists the source already or,
-    for a transliteration, because it lists the build already (left_out:
-    its anyway and skipped rows), each source taking its strongest state.
-    Empty where the check did not run: its facts hold no build then
-    (run_store refuses one)."""
+    charmap_facts, or filter_lc_collate_changes.charmap_check where it
+    did not run or step 2 compared nothing); with SKIPPED, also what it
+    left out because step 2 lists the source already or, for a
+    transliteration, because it lists the build already (left_out: its
+    anyway and skipped rows), each source taking its strongest state.
+    Empty where the check did not run or compared nothing: its facts hold
+    no build then (run_store refuses one). No facts at all (None) is a
+    ValueError, never an empty answer: no check is not a check that
+    listed nothing."""
     if facts is None:
-        return {}
+        raise ValueError('no character set check to list the sources of')
     out = {}
     for part, plain, unsure in LISTED_PARTS + (LEFT_OUT_PARTS if skipped
                                                else ()):
