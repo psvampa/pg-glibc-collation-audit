@@ -8848,10 +8848,11 @@ def step2_ran(text, out_dir, args):
     read strictly (charmaps_read, translit_read and, where it compared
     nothing, nothing_said: a line of no shape they read, a paragraph
     printed twice, is refused), to the sides it names: those of ARGS.
-    Run alone, step 2 keeps no record of them: it draws what it prints
-    from what it computed by the function audit.sh's runs draw it with
-    from the run's database (filter_lc_collate_changes.charmaps_drawn),
-    and check_report holds those runs' lines to report.json."""
+    Given no run's database, step 2 keeps no record of them: it draws
+    what it prints from what it computed by the function audit.sh's runs
+    draw it with from the run's database
+    (filter_lc_collate_changes.charmaps_drawn), and check_report holds
+    those runs' lines to report.json."""
     sides = [a for a in args if not a.startswith('-')]
     if len(sides) < 2 or not out_dir:
         return

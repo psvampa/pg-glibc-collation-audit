@@ -43,12 +43,12 @@ def write(d, name, text):
 def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
                 **by_name):
     """The files step 2 writes, and its rows of the run's database
-    (step2_rows); by_name replaces fields of its step2_rules_by_name
-    (tags, something compared, check compared), and the rules' rows follow
-    them: compared nothing where by_name says so, else ten names the same,
-    or_IN's rules differing (two characters, every rule can change) and
-    REMOVED, the files only the old side has ((name, renamed to or None)),
-    and no SUPPORTED on two machines."""
+    (step2_rows, charmap_rows); by_name replaces fields of its
+    step2_rules_by_name (tags, something compared, check compared), and
+    the rules' rows follow them: compared nothing where by_name says so,
+    else ten names the same, or_IN's rules differing (two characters,
+    every rule can change) and REMOVED, the files only the old side has
+    ((name, renamed to or None)), and no SUPPORTED on two machines."""
     write(d, f'step2_changed_collate.{PAIR}.txt', 'C\nor_IN\nsv_SE\n')
     write(d, f'step2_not_compared.{PAIR}.txt', 'sv_SE\n')
     data = {
@@ -112,9 +112,9 @@ def step2_rows(d, rules, notes):
 
 def worded(rec):
     """A record of step 2's character set check (it has 'charmaps') or of
-    its transliterations, with the sentences step 2 keeps of it worded as
-    step 2 words them (node_charmaps), the sides' words left as their
-    field names; a text it had is worded again."""
+    its transliterations, with the sentences report.json holds of it
+    worded as step 2 words them (node_charmaps), the sides' words left as
+    their field names; a text it had is worded again."""
     import node_charmaps as nc
     rec = {k: ([{j: w for j, w in x.items() if j != 'text'} for x in v]
                if isinstance(v, list) and v and isinstance(v[0], dict)
@@ -5162,10 +5162,10 @@ class StepTwosRulesHangTogether(_Folder):
 
     @staticmethod
     def reworded(r):
-        """The sentences step 2 keeps of its character set check and of
-        its transliterations worded again from the records as a case left
-        them (worded), so that each case is refused for the fact it
-        changes; the sentences' own rule has cases of its own
+        """The sentences report.json holds of step 2's character set
+        check and of its transliterations worded again from the records
+        as a case left them (worded), so that each case is refused for
+        the fact it changes; the sentences' own rule has cases of its own
         (StepTwosSentences)."""
         s2 = r['step2']
         for k in ('character_sets', 'transliteration'):
@@ -6013,8 +6013,9 @@ class StepTwosCharacterSetsHangTogether(_Folder):
 
     def test_a_reason_that_names_a_build(self):
         """A NOT RUN whose reason names a build side by its commit (step
-        2 reads a build by its commit) is stored by the build's name, as
-        the screen prints it, and written so in the rules by name, and the
+        2 reads a build by its commit) is drawn by the build's name
+        (named_facts), as the screen prints it, and written so in the
+        rules by name, and the
         two agree (false-negative-reviewer, final review of 24.3b-1)."""
         import filter_lc_collate_changes as f
         import glibc_locale_data as g
@@ -6214,8 +6215,9 @@ def builds_run(old=R8, new=R9, latest=None):
 
 
 class StepTwosSentences(_Folder):
-    """The sentences step 2 keeps of its character set check and of its
-    transliterations (node_charmaps: text, and each printed row's text),
+    """The sentences report.json holds of step 2's character set check
+    and of its transliterations (node_charmaps: text, and each printed
+    row's text),
     against the rule load() holds them to by their state and lists
     (report_data._step2_said): each part and each row's line missing,
     empty, of another part or more than printed, refused, on both

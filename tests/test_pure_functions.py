@@ -3505,7 +3505,9 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
     def test_its_own_not_run_is_kept(self):
         """The same two NOT RUN give step 2's DRAW the check's facts once:
         not run, with the reason (filter_lc_collate_changes.charmap_check),
-        which the run's database keeps."""
+        which the run's database keeps; kept before the `!!` is printed,
+        which says the reason as DRAW gives it back (not_run_kept), and a
+        DRAW that cannot keep it stops step 2 before the `!!`."""
         side = lambda tag: mock.Mock(tag=tag)
         for sup, why in (
                 ({'o': None, 'n': None},
@@ -3514,11 +3516,23 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                  f"a line of {g.SUPPORTED} at o this tool does not read: "
                  "'text'")):
             with self.subTest(why=why), \
-                    mock.patch.object(f, '_charmaps_not_run'):
-                draw = mock.Mock()
-                f.check_charmaps(mock.Mock(), None, side('o'), side('n'),
-                                 sup, set(), draw=draw)
-                draw.assert_called_once_with(f.charmap_check('not run', why))
+                    mock.patch.object(f, '_charmaps_not_run') as said:
+                done = []
+                said.side_effect = lambda w: done.append(('printed', w))
+                draw = mock.Mock(side_effect=lambda cm: done.append(
+                    ('kept', cm)) or ({'why': 'drawn back'}, {}))
+                got = f.check_charmaps(mock.Mock(), None, side('o'),
+                                       side('n'), sup, set(), draw=draw)
+                self.assertEqual(got, ({}, why, {}))
+                self.assertEqual(done, [
+                    ('kept', f.charmap_check('not run', why)),
+                    ('printed', 'drawn back')])
+                said.reset_mock()
+                with self.assertRaises(SystemExit):
+                    f.check_charmaps(mock.Mock(), None, side('o'),
+                                     side('n'), sup, set(),
+                                     draw=mock.Mock(side_effect=SystemExit(2)))
+                said.assert_not_called()
 
     def test_its_own_not_run_is_written_as_data(self):
         """The same two NOT RUN, unpatched: printed and written with the

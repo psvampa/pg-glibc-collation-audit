@@ -41,12 +41,12 @@ name (run_store.write_rules) and then its notes
 (run_store.write_rules_notes), which say it got to the end of its rules,
 and from what the sides and step 1 wrote there; by hand, from what it
 computed, by the same function (rules_drawn). So is what it prints of
-its character set check and of the transliterations, but the NOT RUN of
-a check that stops before collation_keys.compare: drawn from what the
-check found, written there once wherever step 2 gets to the check, where
-it compared nothing too (run_store.write_charmaps), by the one function
-report_data draws them with (charmaps_drawn); by hand, nothing written,
-from what the check found, by the same function.
+its character set check and of the transliterations: drawn from what the
+check found, written there once wherever step 2 gets to the check,
+before it prints the check's lines, where it compared nothing too
+(run_store.write_charmaps), by the one function report_data draws them
+with (charmaps_drawn); by hand, nothing written, from what the check
+found, by the same function.
 
 Usage:
   python3 filter_lc_collate_changes.py <old_tag> <new_tag> [--repo <path>]
@@ -355,16 +355,12 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
             builds_new = (ck.supported_builds(sup[new], new)
                           if sup[new] is not None else None)
         except ck.Unsettled as e:
-            _charmaps_not_run(str(e))
-            if draw is not None:
-                draw(charmap_check('not run', str(e)))
+            not_run_kept(draw, str(e))
             return {}, str(e), {}
     if builds_old is None or builds_new is None:
         where = ' and '.join(t for t in (old, new) if sup[t] is None)
         why = f"{g.SUPPORTED} does not exist at {where}"
-        _charmaps_not_run(why)
-        if draw is not None:
-            draw(charmap_check('not run', why))
+        not_run_kept(draw, why)
         return {}, why, {}
     by_entry = {b.entry: b.charmap for b in builds_old}
     cross = {(by_entry[b.entry], b.charmap) for b in builds_new
@@ -1120,6 +1116,16 @@ def charmap_check(state, why=None):
                                    + rs.TRANSLIT_PARTS}, [])
 
 
+def not_run_kept(draw, why):
+    """The NOT RUN of a character set check that stops before
+    collation_keys.compare, for WHY: given to DRAW first (step 2's: the
+    run's database keeps it) and printed as DRAW gives it back; with no
+    DRAW, printed as found."""
+    if draw is not None:
+        why = draw(charmap_check('not run', why))[0]['why']
+    _charmaps_not_run(why)
+
+
 def named_facts(cm, names):
     """CM (run_store.Charmaps) with each reason's build commits named
     as NAMES ({commit: name}) gives them (glibc_locale_data.named): what
@@ -1506,8 +1512,7 @@ def _main(opts):
                              'names': [{'name': n, 'why': w}
                                        for n, w in names_]})
             if why:
-                _charmaps_not_run(why)
-                charmaps_stored(charmap_check('not run', why))
+                not_run_kept(charmaps_stored, why)
                 keyed, cm_why, settled = {}, why, {}
             else:
                 keyed, cm_why, settled = check_charmaps(

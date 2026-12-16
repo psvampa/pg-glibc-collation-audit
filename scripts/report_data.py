@@ -296,7 +296,7 @@ def step2_rules(drawn):
 # (filter_lc_collate_changes.charmaps_drawn), its 'compared' given as
 # 'reported'.
 CS_STATES = ('reported', 'not run', 'one commit', 'one tree', 'not read')
-# The keys of each state that keeps a record of the check (charmap_drawn).
+# The keys of each state charmap_drawn draws of the check.
 CS_KEYS = {'reported': ['anyway', 'basis', 'builds', 'changed', 'charmaps',
                         'distro', 'listed', 'not_compared', 'state', 'text',
                         'unsearched', 'unsettled'],

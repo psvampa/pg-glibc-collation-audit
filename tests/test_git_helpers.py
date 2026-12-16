@@ -3322,10 +3322,10 @@ class OneFloorForEverySide(unittest.TestCase):
 
 @needs_clone
 class StepTwoRecordsItsRules(unittest.TestCase):
-    """Under audit.sh (PG_GLIBC_AUDIT_RUN_DB) step 2 stores its rules in
-    the run's database before it prints them, and prints what that
-    draws: a database it cannot write stops it, with what it could not
-    do, before any line of its rules."""
+    """Under audit.sh (PG_GLIBC_AUDIT_RUN_DB) step 2 stores its rules and
+    its character set check in the run's database before it prints them,
+    and prints what that draws: a database it cannot write stops it, with
+    what it could not do, before any line of what it could not store."""
 
     def test_a_database_it_cannot_write_stops_it(self):
         import run_store as rs
