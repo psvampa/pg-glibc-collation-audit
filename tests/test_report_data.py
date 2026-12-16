@@ -1816,7 +1816,8 @@ class AWarningRefused(_Folder):
 
 class AFileNotWritten(_Folder):
     """A file or the rows a step did not write are 'not reported', with
-    where; never an empty list, which would read as nothing found."""
+    where, or refused where another part was drawn from them; never an
+    empty list, which would read as nothing found."""
 
     def test_rules_beside_where_step2_did_not_get_there(self):
         """Step 2 did not get to the end of its rules and step 11 set its

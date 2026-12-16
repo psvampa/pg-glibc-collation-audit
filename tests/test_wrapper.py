@@ -1344,8 +1344,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
 
 
     def test_step_2_rewrites_the_list_so_a_seed_cannot_survive(self):
-        """The protection on the list file step 2 writes, which the
-        summary names as the full list.
+        """The protection on the list file step 2 writes for the pair.
 
         audit.sh removes step2_changed_collate.<pair>.txt before step 2
         runs, and step 2 writes it unconditionally for the pair being
@@ -1353,7 +1352,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
         stays in it. Revert the write and this fails: the run stops at
         audit.sh's check after step 2. Revert the removal too and the
         seeded line survives into the file. The run's text does not show
-        it either, though since 29.5c the summary draws the list from the
+        it, and cannot: since 29.5c the summary draws the list from the
         run's database and never reads the file. (Until step 9.2 these
         names became step 3's argv, and audit.sh also refused anything
         that was not a locale file name.)
