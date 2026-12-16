@@ -32,17 +32,7 @@ the characters named), step2_rules_by_name.<pair>.json (what was
 compared, what became of the character set check, and, for two machines'
 files whose sources it compared, the rules of every locale name measured
 on either machine, which audit.sh sets beside step 11's verdict:
-rules_by_name), and
-step2_character_sets.<pair>.json (what it prints of the character sets,
-each sentence kept as printed, printed from that record where the check
-ran: node_charmaps.charmap_record, write_character_sets; where it
-compared nothing, what became of the check and the line it printed of
-it), and
-step2_transliteration.<pair>.json (what it prints of the collating
-elements built out of transliterations, each sentence kept as printed,
-printed from that record where the check ran:
-node_charmaps.translit_record, write_transliteration). Under audit.sh,
-each `!!` it prints is also written as
+rules_by_name). Under audit.sh, each `!!` it prints is also written as
 data to the file PG_GLIBC_AUDIT_WARNINGS names
 (glibc_locale_data.record_warning), and what it prints of its rules
 (its `!!` aside), the characters file and the Removed list are drawn from
@@ -50,7 +40,13 @@ what it writes into the run's database, compare_rules' answer for each
 name (run_store.write_rules) and then its notes
 (run_store.write_rules_notes), which say it got to the end of its rules,
 and from what the sides and step 1 wrote there; by hand, from what it
-computed, by the same function (rules_drawn).
+computed, by the same function (rules_drawn). So is what it prints of
+its character set check and of the transliterations: drawn from what the
+check found, written there once wherever step 2 gets to the check,
+before it prints the check's lines, where it compared nothing too
+(run_store.write_charmaps), by the one function report_data draws them
+with (charmaps_drawn); by hand, nothing written, from what the check
+found, by the same function.
 
 Usage:
   python3 filter_lc_collate_changes.py <old_tag> <new_tag> [--repo <path>]
@@ -320,7 +316,7 @@ class CharmapReads:
 
 
 def check_charmaps(reads, repo, side_old, side_new, sup, already,
-                   words=None, builds=None, record=None, translit=None):
+                   words=None, builds=None, draw=None):
     """Run collation_keys.compare over the two sides, print what it found,
     and return the source names it lists for the summary, each with what it
     settled of it (collation_keys.listed_sources: a charmap or a
@@ -339,12 +335,12 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
     the build already (listed_sources(skipped=True), each source in its
     strongest state); step 11's cross says it beside each locale
     (rules_by_name, 16.322). The first stays what the check lists.
-    RECORD, a dict, is given what the check printed, as data
-    (node_charmaps.charmap_record), and TRANSLIT what it printed of the
-    transliterations (node_charmaps.translit_record), where it got that
-    far."""
-    record = {} if record is None else record
-    translit = {} if translit is None else translit
+    DRAW, step 2's (_main), is given the check's facts once, on every
+    route (run_store.Charmaps: node_charmaps.charmap_facts, or
+    charmap_check where it stopped before compare()), and gives back what
+    is printed of them (charmaps_drawn); by itself, draws them where it
+    prints a report (print_charmap_report), and prints a NOT RUN found
+    before compare() as found (not_run_kept)."""
     old, new = side_old.tag, side_new.tag
     # The charmaps read ahead of time (CharmapReads.prefetch) are back by
     # now: the verdicts above took far longer than one `git cat-file`.
@@ -360,14 +356,12 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
             builds_new = (ck.supported_builds(sup[new], new)
                           if sup[new] is not None else None)
         except ck.Unsettled as e:
-            _charmaps_not_run(str(e))
-            record.update(state='not run', why=str(e), not_compared=[])
+            not_run_kept(draw, str(e))
             return {}, str(e), {}
     if builds_old is None or builds_new is None:
         where = ' and '.join(t for t in (old, new) if sup[t] is None)
         why = f"{g.SUPPORTED} does not exist at {where}"
-        _charmaps_not_run(why)
-        record.update(state='not run', why=why, not_compared=[])
+        not_run_kept(draw, why)
         return {}, why, {}
     by_entry = {b.entry: b.charmap for b in builds_old}
     cross = {(by_entry[b.entry], b.charmap) for b in builds_new
@@ -405,8 +399,7 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
                         already_listed, read_more, fresh=False,
                         search_unbuilt=builds is None)
     words = words or STEP2_WORDS
-    record.update(print_charmap_report(report, old, new, words,
-                                       translit))
+    print_charmap_report(report, old, new, words, draw=draw)
     # The two NOT RUN print_charmap_report says of the report itself.
     why = (report.not_run if report.not_run
            else _said(words, 'none_compared', old, new)
@@ -526,7 +519,8 @@ def write_rules_by_name(slug, noun, names, machine, charmaps, sides=(),
     no charmaps this reads; why: each file's reason). A state outside the
     set, or a why that does not go with it, is refused here. Written
     through named(), as the screen: a reason that names a build side
-    names it as step2_character_sets does."""
+    names it by its name, as report_data's step2.character_sets does
+    (named_facts)."""
     import json
     import locale_order as lo
     state, why = charmaps.get('state'), charmaps.get('why')
@@ -1109,35 +1103,134 @@ def rules_from_db(path, during=False):
                        else unread_drawn(path, facts))
 
 
-def write_character_sets(slug, record):
-    """Write step2_character_sets.<pair>.json, what step 2 prints of its
-    character set check (node_charmaps.charmap_record, or a NOT RUN in its
-    shape where the check stopped before compare()), or, where it
-    compared nothing, what became of the check (its state, with its
-    reason where it has one, as step2_rules_by_name says it, and the
-    sentence it printed of it as text.line). Written on every route,
-    through named(), as the screen."""
-    import json
-    g.write_list(f"step2_character_sets.{slug}.json",
-                 [g.named(json.dumps(dict(record, step=2), sort_keys=True))])
+def charmap_check(state, why=None):
+    """run_store.Charmaps of a character set check that compared no build
+    of a report: STATE 'not run' with WHY (a reason found before
+    collation_keys.compare: the machines' charmaps, SUPPORTED), kept as
+    found (node_charmaps.charmap_facts), or 'nothing' (step 2 compared
+    nothing)."""
+    import run_store as rs
+    check = dict.fromkeys(c for c in rs.CHARMAP_CHECK_COLUMNS if c != 'id')
+    check.update(state=state, why=why,
+                 not_compared=[] if state == 'not run' else None)
+    return rs.Charmaps(check, [], {p: [] for p in rs.CHARMAP_PARTS
+                                   + rs.TRANSLIT_PARTS}, [])
 
 
-def write_transliteration(slug, record, charmaps):
-    """Write step2_transliteration.<pair>.json, what step 2 prints of the
-    collating elements built out of transliterations
-    (node_charmaps.translit_record), or, where the character set check
-    stopped before it or compared nothing, what became of that check
-    (CHARMAPS, step2_character_sets' record: its state, and its reason
-    where it has one), which covers the transliterations too. Written on
-    every route, through named(), as the screen."""
-    import json
-    if not record:
-        if charmaps.get('state') == 'compared':
-            g.die("step 2's character set check compared builds and gave "
-                  "no record of their transliterations")
-        record = {k: charmaps[k] for k in ('state', 'why') if k in charmaps}
-    g.write_list(f"step2_transliteration.{slug}.json",
-                 [g.named(json.dumps(dict(record, step=2), sort_keys=True))])
+def not_run_kept(draw, why):
+    """The NOT RUN of a character set check that stops before
+    collation_keys.compare, for WHY: given to DRAW first (step 2's: under
+    audit.sh the run's database keeps it, by hand it is drawn in memory)
+    and printed as DRAW gives it back; with no DRAW, printed as found."""
+    if draw is not None:
+        why = draw(charmap_check('not run', why))[0]['why']
+    _charmaps_not_run(why)
+
+
+def named_facts(cm, names):
+    """CM (run_store.Charmaps) with each reason's build commits named
+    as NAMES ({commit: name}) gives them (glibc_locale_data.named): what
+    step 2's stream prints of a reason, which report_data keeps."""
+    n = lambda v: None if v is None else g.named(v, names)
+    return cm._replace(
+        check=dict(cm.check, why=n(cm.check['why'])),
+        builds={p: [dict(b, why=n(b['why'])) for b in rows]
+                for p, rows in cm.builds.items()},
+        unsearched=[(c, n(w)) for c, w in cm.unsearched])
+
+
+def charmap_words(facts):
+    """The Words the character set check says the two sides with, from
+    FACTS (RulesFacts): for two machines' own files, the builds measured
+    on them; else the pair's word (glibc_locale_data.class_word)."""
+    return (step2_words(None, machines=True) if facts.machine else
+            step2_words(g.class_word(facts.old_class, facts.new_class)))
+
+
+NOT_READ_LINE = ("Character sets and transliterations: not compared, a "
+                 "machine's file holds no charmaps this reads.")
+
+
+def charmaps_drawn(cm, facts, no_charmaps, old, new):
+    """(step2.character_sets, step2.transliteration) drawn: what step 2
+    prints of its character set check and of its transliterations, from
+    CM (run_store.Charmaps), FACTS (RulesFacts), NO_CHARMAPS ([(machine,
+    why)], each machine whose file holds no charmaps this reads, once, the
+    old one first) and OLD and NEW, the names of the two sides: the one
+    function the screen and report_data draw them with. Where the check
+    ran or stopped, node_charmaps.charmap_drawn; where step 2 compared
+    nothing, what became of the check: one commit or one tree, with the
+    line it printed of it ('nothing compared' as the rules say it), or,
+    for one source tree of two machines' files one of which holds no
+    charmaps, not read, with each file's reason. A ValueError where the
+    check and the facts do not go together."""
+    import node_charmaps as nc
+    state = cm.check['state']
+    if (state == 'nothing') != bool(facts.nothing):
+        raise ValueError(f"the character set check is {state!r}, and step "
+                         f"2 compared "
+                         f"{'nothing' if facts.nothing else 'something'}")
+    if state != 'nothing':
+        return nc.charmap_drawn(cm, charmap_words(facts), old, new)
+    if facts.machine and facts.nothing == 'tree' and no_charmaps:
+        whys = [f"The file of the machine that runs {name} holds none, "
+                f"because {why}." for name, why in no_charmaps]
+        return ({'state': 'not read', 'why': whys,
+                 'text': {'line': NOT_READ_LINE}},
+                {'state': 'not read', 'why': list(whys)})
+    state = 'one commit' if facts.nothing == 'commit' else 'one tree'
+    return ({'state': state, 'text': {'line': (
+        f"Character sets and transliterations: not compared, "
+        f"{facts.what}.")}}, {'state': state})
+
+
+def no_charmaps_drawn(path, facts):
+    """[(machine, why)] for charmaps_drawn: each machine of the two sides
+    whose file holds no charmaps this reads, once, the old one first,
+    with the reason its row gives (the run PATH holds); [] unless both
+    sides are machines' files of one source tree (rules_facts reads
+    their rows there too)."""
+    import run_store as rs
+    if not (facts.machine and facts.nothing == 'tree'):
+        return []
+    rows = rs.compared(path).machines
+    out = []
+    for name in (facts.old, facts.new):
+        if name not in rows:
+            raise rs.StoreError(f'{path}: no machine row of {name}')
+        if rows[name].charmaps is None and name not in dict(out):
+            out.append((name, rows[name].charmaps_why))
+    return out
+
+
+def charmaps_from_db(path, commits=False):
+    """charmaps_drawn of what the run PATH holds: step 2's character set
+    check (run_store.charmaps), the run's facts (rules_facts, with why
+    step 2 compared nothing from its notes where it compared nothing) and
+    the machines' rows (no_charmaps_drawn); None where step 2 did not get
+    to its character set check. A build is named by its name in the
+    sides and in each reason (named_facts), or, with COMMITS, by its
+    commit (run_store.builds), as the check gives it and step 2 wraps its
+    lines before its stream prints the name (glibc_locale_data.named). A
+    run_store.StoreError or a ValueError when the rows cannot be read or
+    do not hold together."""
+    import run_store as rs
+    cm = rs.charmaps(path)
+    if cm is None:
+        return None
+    _, notes = rs.rules(path)
+    facts = rules_facts(path, None if notes is None else notes.nothing)
+    old, new = facts.old, facts.new
+    built = rs.builds(path)
+    if commits:
+        for name, cls in ((old, facts.old_class), (new, facts.new_class)):
+            if cls == 'build' and name not in built:
+                raise rs.StoreError(f'{path}: no commit of the build {name}')
+        old, new = built.get(old, old), built.get(new, new)
+    else:
+        cm = named_facts(cm, {c: n for n, c in built.items()})
+    return charmaps_drawn(cm, facts, no_charmaps_drawn(path, facts),
+                          old, new)
 
 
 def print_listed(got, listed):
@@ -1276,11 +1369,27 @@ def _main(opts):
                          machine and g.machines_charmaps(old_side, new_side))
             if nothing else None)
         unread = {}
+
+    def charmaps_stored(cm):
+        # What step 2 prints of its character set check and of its
+        # transliterations: under audit.sh (RUN_DB_ENV), drawn from the
+        # run's database (charmaps_from_db) once CM, the check's facts, is
+        # written there; by hand, nothing written, drawn from CM by the
+        # same function (charmaps_drawn); a build named by its commit,
+        # sides and reasons, which the stream prints by name
+        # (glibc_locale_data.named).
+        if not db:
+            return charmaps_drawn(cm, facts, [], old, new)
+        import run_store as rs
+        try:
+            rs.write_charmaps(db, cm)
+            return charmaps_from_db(db, commits=True)
+        except (rs.StoreError, ValueError) as e:
+            g.die(f"cannot record step 2's character set check: {e}", 2)
+
     if nothing:
         # A tree compared with itself answers "the same" for every locale
         # the reader settles: nothing was compared, and that is said first.
-        charmaps = {'state': 'one commit' if nothing == 'commit'
-                    else 'one tree', 'why': None}
         # A commit given as a side is no tag (16.155): the pair is then two
         # sides, as pair_check says it (nothing_what).
         import run_store as rs
@@ -1288,40 +1397,22 @@ def _main(opts):
                        lambda: rules_drawn({}, rs.RulesNotes(
                            nothing, None, None), facts, unread), during=False)
         what = drawn.record['why']
-        cm = machine and g.machines_charmaps(old_side, new_side)
         print(_fill(f"Rules: not compared, {what}.", '', '   '))
-        if machine and not cm and nothing != 'commit':
-            # Never "the same charmaps": a file without them left them out
-            # of its commit, and none was read. Each file's own reason,
-            # which no other line of the run carries for one tree.
-            cs_line = ("Character sets and transliterations: not compared, "
-                       "a machine's file holds no charmaps this reads.")
-            print(_fill(cs_line, '', '   '))
-            said, whys = set(), []
-            for sd in (old_side, new_side):
-                if sd.prov.get('charmaps') is None and g.label(sd) not in said:
-                    said.add(g.label(sd))
-                    whys.append(f"The file of the machine that runs "
-                                f"{g.label(sd)} holds none, because "
-                                f"{sd.prov['charmaps_why']}.")
-                    print(_fill(whys[-1], '  '))
-            charmaps = {'state': 'not read', 'why': whys}
-        else:
-            cs_line = (f"Character sets and transliterations: not compared, "
-                       f"{what}.")
-            print(_fill(cs_line, '', '   '))
+        # Nor the character sets: one commit, one tree, or, for one source
+        # tree of two machines' files one of which holds no charmaps
+        # (never "the same charmaps": a file without them left them out of
+        # its commit, and none was read), not read, with each file's own
+        # reason, which no other line of the run carries for one tree
+        # (charmaps_drawn).
+        cs, _ = charmaps_stored(charmap_check('nothing'))
+        print(_fill(cs['text']['line'], '', '   '))
+        for why in cs.get('why', []):
+            print(_fill(why, '  '))
+        charmaps = {'state': cs['state'], 'why': cs.get('why')}
         names, not_compared = [], []
         g.write_list(f"step2_rules_characters.{slug}.tsv", drawn.characters)
         write_rules_by_name(slug, noun, (old_name, new_name), machine,
                             charmaps, (old_side, new_side), nothing, what)
-        # The sentence printed once, kept once: in the character set
-        # check's record, which it is printed for, and not in CHARMAPS,
-        # which step2_rules_by_name writes as the check's state and
-        # reason alone.
-        cs = dict({k: v for k, v in charmaps.items() if v is not None},
-                  text={'line': cs_line})
-        write_character_sets(slug, cs)
-        write_transliteration(slug, {}, cs)
     else:
         early = (predates_lr_getc_fix(repo, old),
                  predates_lr_getc_fix(repo, new))
@@ -1422,24 +1513,17 @@ def _main(opts):
                              'names': [{'name': n, 'why': w}
                                        for n, w in names_]})
             if why:
-                _charmaps_not_run(why)
+                not_run_kept(charmaps_stored, why)
                 keyed, cm_why, settled = {}, why, {}
-                cs = {'state': 'not run', 'why': why, 'not_compared': []}
-                tr = {}
             else:
-                cs, tr = {}, {}
                 keyed, cm_why, settled = check_charmaps(
                     charmap_reads, repo, side_old, side_new, sup, already,
-                    step2_words(noun, machines=True), builds=measured,
-                    record=cs, translit=tr)
+                    charmap_words(facts), builds=measured,
+                    draw=charmaps_stored)
         else:
-            cs, tr = {}, {}
             keyed, cm_why, settled = check_charmaps(
                 charmap_reads, repo, side_old, side_new, sup, already,
-                step2_words(g.pair_word(repo, old_side, new_side)),
-                record=cs, translit=tr)
-        write_character_sets(slug, cs)
-        write_transliteration(slug, tr, cs)
+                charmap_words(facts), draw=charmaps_stored)
         # Untested at this call site: on two machines' files the check's
         # own two NOT RUN (the report's, no build in common) were reached by
         # no file here; check_charmaps' test holds each reason, and
