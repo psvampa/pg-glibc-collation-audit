@@ -14149,14 +14149,6 @@ def remove_sql(prefix):
 # Step 11's verdict for each locale, as its report states it: the states
 # verdicts_by_name gives, and the one that names no locale by name (a
 # locale its table or its bytes leave unchanged for any text is counted).
-# What became of step 2's character set check, as step 2's rules by name
-# say it (filter_lc_collate_changes.by_name_drawn): the check ran, it did
-# not run (why), or there was nothing to compare, one commit or one tree,
-# whose charmaps one tree holds once, or one tree of two machines' files
-# that hold none this reads (why: each file's reason).
-CHARMAPS_STATES = ('compared', 'not run', 'one commit', 'one tree',
-                   'not read')
-
 VERDICTS = ('changed', 'firm', 'far', 'unmeasured', 'refused', 'only old',
             'only new')
 
@@ -14385,7 +14377,6 @@ def rules_beside(verdicts_path, db_path, out_path):
     # on a machine with this file alone, never needs it.
     import filter_lc_collate_changes as flc
     import run_store as rs
-    rules_path = db_path
     try:
         rules = flc.by_name_from_db(db_path)
     except (rs.StoreError, ValueError) as e:
@@ -14395,7 +14386,7 @@ def rules_beside(verdicts_path, db_path, out_path):
     cm = rules['charmaps']
     # Its own name: the loop over the verdicts below has a `state` of its
     # own, which once overwrote this one and lost the NOT RUN line. A
-    # state of CHARMAPS_STATES that goes with the route, as
+    # state of report_data.CHARMAPS_STATES that goes with the route, as
     # filter_lc_collate_changes.charmaps_drawn draws it.
     cm_state = cm['state']
     lines = []
@@ -14409,7 +14400,7 @@ def rules_beside(verdicts_path, db_path, out_path):
                           + ' '.join(cm['why'])))
     else:
         if rules['measurements'] != verdicts['measurements']:
-            die(f'{rules_path} and {verdicts_path} are of different '
+            die(f'{db_path} and {verdicts_path} are of different '
                 'measurements, so step 2\'s rules cannot be set beside step '
                 '11\'s verdict')
         said = {}
@@ -14970,9 +14961,10 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
     if verdicts_to:
-        # Each measurement's sha256, as step 2 records it for a machine's
-        # file (glibc_locale_data.machine_side), so that rules_beside never
-        # sets one run's rules beside another run's verdicts.
+        # Each measurement's sha256, as the sides record it for a
+        # machine's file in the run's database (glibc_locale_data.
+        # machine_row), so that rules_beside never sets one run's rules
+        # beside another run's verdicts.
         try:
             with open(verdicts_to, 'w', encoding='utf-8') as f:
                 json.dump({'step': 11, 'measurements': [

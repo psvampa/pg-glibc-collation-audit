@@ -955,7 +955,7 @@ def check_report(returncode, out, out_dir):
     r = report_data.load(path)
     s2 = r['step2']
     # What step 2 printed of what it compared, and of its character set
-    # check, against step2_rules_by_name as the data file holds it.
+    # check, against step2.rules_by_name as the data file holds it.
     rb = s2['rules_by_name']
     if rb['state'] != 'reported':
         raise AssertionError(f'{path}: step 2 rules by name {rb!r}')

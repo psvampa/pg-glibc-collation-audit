@@ -24,23 +24,27 @@ the collating elements they build out of transliterations
 (collation_keys.py); what that check lists goes to that list too.
 
 Writes, each named for the pair: step2_changed_collate.<pair>.txt (the
-names listed, which the summary prints), step2_not_compared.<pair>.txt
-(those of them it could not compare, which the summary sets apart),
+names listed, one a line, which the summary points to),
 step2_removed_locales.<pair>.txt (files of the old side not on the new
 one), step2_rules_characters.<pair>.tsv (each name whose rules differ, and
-the characters named), step2_rules_by_name.<pair>.json (what was
-compared, what became of the character set check, and, for two machines'
-files whose sources it compared, the rules of every locale name measured
-on either machine, which audit.sh sets beside step 11's verdict:
-rules_by_name). Under audit.sh, each `!!` it prints is also written as
-data to the file PG_GLIBC_AUDIT_WARNINGS names
+the characters named). Under audit.sh, each `!!` it prints is also
+written as data to the file PG_GLIBC_AUDIT_WARNINGS names
 (glibc_locale_data.record_warning), and what it prints of its rules
 (its `!!` aside), the characters file and the Removed list are drawn from
-what it writes into the run's database, compare_rules' answer for each
-name (run_store.write_rules) and then its notes
+what it writes into the run's database, each side's locale.alias
+(run_store.write_aliases) and compare_rules' answer for each name
+(run_store.write_rules), and then its notes
 (run_store.write_rules_notes), which say it got to the end of its rules,
 and from what the sides and step 1 wrote there; by hand, from what it
-computed, by the same function (rules_drawn). So is what it prints of
+computed, by the same function (rules_drawn). Its list, the
+"Listed in the summary" line and the list file, is drawn the same way,
+by one function (listed_drawn), which audit.sh's summary
+(summary_from_db) and report_data draw it with too; so are, for step 11
+(locale_order --rules-beside) and report_data, what it compared and, for
+two machines' files whose sources it compared, the rules of every locale
+name measured on either machine (by_name_from_db), from the names
+measured on each machine, written there too (run_store.write_measured).
+So is what it prints of
 its character set check and of the transliterations: drawn from what the
 check found, written there once wherever step 2 gets to the check,
 before it prints the check's lines, where it compared nothing too
@@ -328,8 +332,9 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
     every route (run_store.Charmaps: node_charmaps.charmap_facts, or
     charmap_check where it stopped before compare()): what the check
     lists, and what it settled of every source, are drawn from those
-    facts (collation_keys.listed_sources), never from the report. DRAW gives back what is
-    printed of them (charmaps_drawn); by itself, the check draws them
+    facts (collation_keys.listed_sources), never from the report. DRAW
+    gives back what is printed of them (charmaps_drawn); by itself, the
+    check draws them
     where it prints a report (print_charmap_report), and prints a NOT RUN
     found before compare() as found (not_run_kept)."""
     old, new = side_old.tag, side_new.tag
@@ -1259,8 +1264,9 @@ def listed_from_db(path, during=False):
     aliases = rs.aliases(path)
     cm = rs.charmaps(path)
     if aliases is None or cm is None:
+        missing = 'aliases' if aliases is None else 'character set check'
         raise rs.StoreError(f'{path}: step 2 compared, and holds no '
-                            f'{"aliases" if aliases is None else "character set check"}')
+                            f'{missing}')
     return listed_drawn(rules, facts, unread_drawn(path, facts),
                         ck.listed_sources(cm), aliases)
 
@@ -1272,7 +1278,7 @@ def by_name_drawn(facts, charmaps, measurements, locales):
     whether both are machines' files, why it compared nothing and what it
     says of it (FACTS, RulesFacts), each machine's measurement's sha256
     (MEASUREMENTS, or None without two machines' files), what became of
-    the character set check (CHARMAPS: one of locale_order.
+    the character set check (CHARMAPS: one of report_data.
     CHARMAPS_STATES and its reason, as charmaps_drawn draws it) and, for
     two machines' files it compared, its rules for every measured name
     (LOCALES, rules_by_name; else None)."""
@@ -1290,8 +1296,9 @@ def by_name_from_db(path):
     and, for two machines' files step 2 compared, its rules for every
     name measured on either machine (rules_by_name) from its rules, its
     aliases, the names measured, the check's facts (collation_keys.
-    listed_sources) and step 1's entries not read; None where step 2 did not get to its notes or,
-    where it compared nothing, to its character set check. A
+    listed_sources) and step 1's entries not read; None where step 2 did
+    not get to its notes or, where it compared nothing, to its character
+    set check. A
     run_store.StoreError or a ValueError when the rows cannot be read or
     do not hold together."""
     import run_store as rs
@@ -1319,9 +1326,9 @@ def by_name_from_db(path):
         got = rs.measured(path)
         aliases = rs.aliases(path)
         if got is None or aliases is None:
+            missing = 'names measured' if got is None else 'aliases'
             raise rs.StoreError(f'{path}: step 2 compared two machines\' '
-                                f'files, and holds no '
-                                f'{"names measured" if got is None else "aliases"}')
+                                f'files, and holds no {missing}')
         (names, untraced) = got
         locales = rules_by_name(
             names, aliases, rules, unread_drawn(path, facts),
@@ -1560,8 +1567,9 @@ def _main(opts):
         # run's database (charmaps_from_db) once CM, the check's facts, is
         # written there; by hand, nothing written, drawn from CM by the
         # same function (charmaps_drawn), and CM kept for the list
-        # (collation_keys.listed_sources); a build named by its commit, sides and reasons,
-        # which the stream prints by name (glibc_locale_data.named).
+        # (collation_keys.listed_sources); a build named by its commit,
+        # sides and reasons, which the stream prints by name
+        # (glibc_locale_data.named).
         found.append(cm)
         if not db:
             return charmaps_drawn(cm, facts, [], old, new)

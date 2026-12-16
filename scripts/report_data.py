@@ -23,7 +23,13 @@ transliterations: what it wrote of that check into run.<pair>.sqlite,
 drawn into step2.character_sets and step2.transliteration by the
 function step 2 prints them with (filter_lc_collate_changes.
 charmaps_from_db), and tied to the other facts of the run
-(_character_sets, _transliteration).
+(_character_sets, _transliteration). So are step 2's list, drawn into
+step2.listed by the function its "Listed in the summary" line, its list
+file and audit.sh's summary are drawn with (filter_lc_collate_changes.
+listed_from_db), and what it compared, with its rules for every name
+measured on two machines, drawn into step2.rules_by_name by the
+function step 11's cross reads them with (filter_lc_collate_changes.
+by_name_from_db).
 The `!!` notices of steps 2 and 11
 are data: a file beside each step's log holds them (step 11's
 step11.<pair>.warnings.jsonl); step 0's and step 1's are drawn from the
@@ -75,10 +81,14 @@ REMOVED_SOURCES = {
     "tags, because of a machine's file": 'not checked',
 }
 DISTRO_FILES = ('checked', 'checked against no package', 'not checked')
-# Step 2's character set check, as step 2 writes it (locale_order).
+# What became of step 2's character set check, as step 2's rules by name
+# give it (filter_lc_collate_changes.charmaps_drawn, by_name_drawn): the
+# check ran, it did not run (why), or there was nothing to compare, one
+# commit or one tree, whose charmaps one tree holds once, or one tree of
+# two machines' files that hold none this reads (why: each file's reason).
 CHARMAPS_STATES = ('compared', 'not run', 'one commit', 'one tree',
                    'not read')
-# The states step 2 writes with no reason (write_rules_by_name).
+# The states drawn with no reason.
 NO_WHY = ('compared', 'one commit', 'one tree')
 VERDICTS = ('changed', 'firm', 'far', 'unmeasured', 'refused', 'only old',
             'only new')
@@ -3267,7 +3277,7 @@ def _said(where, o, parts, rows=()):
 
 def _character_sets(where, s2, some, w):
     """step2.character_sets: its shape, then each fact tied to the others
-    of the same run: its state and reason are step2_rules_by_name's; NOT
+    of the same run: its state and reason are step2.rules_by_name's; NOT
     RUN is the `!!` that says so; every build it names is of a pair that
     changed, and a pair not compared names no character; the builds it
     could not settle, those a distro can build, the charmaps the search
@@ -5173,8 +5183,9 @@ def load(path):
     _stated('step2.listed', s2['listed'],
             ('reported', 'not compared', 'not reported'),
             {'reported': listed, 'not compared': ['why'], **nr})
-    # Nothing compared is never a list read as nothing found: step 2's
-    # own record of it decides, the order check's where step 2 wrote none.
+    # Nothing compared is never a list read as nothing found: what step
+    # 2's rows say of it decides (step2.rules_by_name), the order check's
+    # where that is not reported.
     rb = s2['rules_by_name']
     some = (rb['nothing']['state'] == 'something compared'
             if rb['state'] == 'reported' else
@@ -5250,8 +5261,9 @@ def load(path):
             ('reported', 'not compared', 'not reported'),
             {'reported': rchars, 'not compared': ['why'], **nr})
     if rb['state'] == 'reported':
-        # Step 2's own rule (write_rules_by_name, rules_beside): one commit,
-        # one tree or not read only where it compared nothing.
+        # As step 2 draws the check (filter_lc_collate_changes.
+        # charmaps_drawn): one commit, one tree or not read only where it
+        # compared nothing.
         if (rb['charmaps']['state'] in ('one commit', 'one tree',
                                         'not read')) == some:
             raise ReportError(f"step2.rules_by_name.charmaps is "

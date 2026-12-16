@@ -5757,9 +5757,8 @@ class StepTwosTransliterationHangsTogether(_Folder):
         one it draws (each of its five lines, a build left to the list
         built differently and one not compared, nothing changed, the
         check not run for its two reasons), and, where the check compared
-        nothing, step 2's own states of it (locale_order.CHARMAPS_STATES)."""
+        nothing, step 2's own states of it (CHARMAPS_STATES)."""
         import collation_keys as ck
-        import locale_order as lo
         import node_charmaps as nc
         P = ('UTF-8', 'UTF-8')
         TR_COMPARED = ['line', 'listed', 'skipped', 'state', 'text',
@@ -5801,7 +5800,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
         self.assertEqual(
             set(rd.TR_STATES),
             {'reported' if s == 'compared' else s
-             for s in lo.CHARMAPS_STATES} | {'no change'})
+             for s in rd.CHARMAPS_STATES} | {'no change'})
 
 
 class StepTwosCharacterSetsHangTogether(_Folder):
@@ -6115,9 +6114,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
         it draws (a pair compared and one not, a build listed anyway with
         its characters and one not compared, the check run and not run,
         for its two reasons), and, where nothing was compared, step 2's
-        own states of the check (locale_order.CHARMAPS_STATES)."""
+        own states of the check (CHARMAPS_STATES)."""
         import collation_keys as ck
-        import locale_order as lo
         import node_charmaps as nc
         P, Q = ('UTF-8', 'UTF-8'), ('GB18030', 'GB18030')
         report = ck.Report(
@@ -6142,7 +6140,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
             self.assertEqual(got['state'], 'not run')
         self.assertEqual(
             tuple('reported' if s == 'compared' else s
-                  for s in lo.CHARMAPS_STATES), rd.CS_STATES)
+                  for s in rd.CHARMAPS_STATES), rd.CS_STATES)
 
 
 B8, B9 = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'

@@ -437,9 +437,10 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
-# the sides write, and step 2's rules and character set check, which step
-# 2 writes and prints from; the sides and the steps read it, and
-# report_data.py at the end, which draws the rest from it. Made above
+# the sides write, and step 2's aliases, rules, names measured and
+# character set check, which step 2 writes and prints from; the sides,
+# the steps and this script's summary read it, and report_data.py at the
+# end, which draws the rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
 # under the pair's name. Never one an earlier run left, nor its journal.
@@ -459,8 +460,9 @@ trap - TERM HUP
 # build's commit there, which the steps after them read back, what they
 # print under 'What was compared' (its `!!` included, drawn from what
 # it holds), and last the order check's words,
-# which this script reads back below; step 2 its rules and its character
-# set check, which it prints from there; the folder
+# which this script reads back below; step 2 its aliases, its rules, the
+# names measured on each machine and its character set check, which it
+# prints and draws its list from there; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
@@ -780,8 +782,8 @@ rules_beside() {
 }
 
 # Step 2's list is the summary's first block, drawn from the run's
-# database by the function step 2 drew it with, and printed, never passed
-# on as an argument.
+# database by the function step 2 drew it with (glibc_locale_data.py
+# step2-list, below), and printed, never passed on as an argument.
 
 # Optional, and not part of the source audit: step 2 reads the clone and the
 # builds, or each machine's own locale sources from its file, while step 11
