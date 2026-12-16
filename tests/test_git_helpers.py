@@ -3347,6 +3347,30 @@ class StepTwoRecordsItsRules(unittest.TestCase):
         self.assertNotIn('The sort rules localedef builds', text)
         self.assertEqual(os.listdir(out), [])
 
+    def test_a_check_it_cannot_store_stops_it(self):
+        """Its character set check stored before any line of it: a
+        database that holds one already stops it there."""
+        import filter_lc_collate_changes as f
+        import run_store as rs
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-step2-db-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db = os.path.join(tmp, 'run.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(tmp))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        rs.write_charmaps(db, f.charmap_check('not run', 'earlier'))
+        out = os.path.join(tmp, 'out')
+        os.mkdir(out)
+        rc, text = run_script('filter_lc_collate_changes.py', 'glibc-2.28',
+                              'glibc-2.34', env_extra={
+                                  'PG_GLIBC_AUDIT_RUN_DB': db,
+                                  'PG_GLIBC_AUDIT_OUT': out})
+        self.assertEqual(rc, 2, text)
+        self.assertIn("error: cannot record step 2's character set check:",
+                      text)
+        self.assertIn('The sort rules localedef builds', text)
+        self.assertNotIn('Character sets (', text)
+
 
 if __name__ == '__main__':
     unittest.main()

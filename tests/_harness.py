@@ -8844,35 +8844,31 @@ STEP2_RUNS = []
 def step2_ran(text, out_dir, args):
     """Hold what TEXT, the output of a run of step 2 whose arguments are
     ARGS (its two sides the first two that are not options or --repo's
-    value), says of the character set check and of the transliterations
-    to the record of each the same run wrote to OUT_DIR (charmaps_held,
-    translit_held), which must be there where TEXT prints them."""
-    import glibc_locale_data as g
+    value), says of the character set check and of the transliterations,
+    read strictly (charmaps_read, translit_read and, where it compared
+    nothing, nothing_said: a line of no shape they read, a paragraph
+    printed twice, is refused), to the sides it names: those of ARGS.
+    Run alone, step 2 keeps no record of them: it draws what it prints
+    from what it computed by the function audit.sh's runs draw it with
+    from the run's database (filter_lc_collate_changes.charmaps_drawn),
+    and check_report holds those runs' lines to report.json."""
     sides = [a for a in args if not a.startswith('-')]
     if len(sides) < 2 or not out_dir:
         return
     if '--repo' in args:
         repo = args[args.index('--repo') + 1]
         sides = [a for a in sides if a != repo]
-    path = os.path.join(out_dir, 'step2_character_sets.%s.json'
-                        % g.pair_slug(sides[0], sides[1]))
-    cs = None
-    if os.path.isfile(path):
-        with open(path, encoding='utf-8') as f:
-            cs = json.load(f)
-        charmaps_held(text, cs, 'step2_ran', sides[:2])
-    elif _cs_block(text) is not None:
-        raise AssertionError(f'step 2 printed its character set check and '
-                             f'wrote no {path}')
-    path = os.path.join(out_dir, 'step2_transliteration.%s.json'
-                        % g.pair_slug(sides[0], sides[1]))
-    if os.path.isfile(path):
-        with open(path, encoding='utf-8') as f:
-            translit_held(text, json.load(f), 'step2_ran', sides[:2],
-                          machines=bool(cs) and cs.get('basis') == 'measured')
-    elif _tr_block(text) is not None:
-        raise AssertionError(f'step 2 printed its transliterations and '
-                             f'wrote no {path}')
+    got = charmaps_read(text)
+    if got is not None and got['sides'] != tuple(sides[:2]):
+        raise AssertionError(f'step2_ran: step 2 printed the sides '
+                             f'{got["sides"]!r}, run with {sides[:2]!r}')
+    if NOTHING_LINE in text:
+        nothing_said(text)
+    tr = translit_read(text)
+    if tr is not None and tr['line'] == 'elements' and \
+            tr['at'] != sides[1]:
+        raise AssertionError(f'step2_ran: step 2 printed the new side '
+                             f'{tr["at"]!r}, run with {sides[1]!r}')
 
 
 CS_HEAD = re.compile(

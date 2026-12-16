@@ -3502,6 +3502,24 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                 self.assertEqual(got, ({}, why, {}))
                 said.assert_called_once_with(why)
 
+    def test_its_own_not_run_is_kept(self):
+        """The same two NOT RUN give step 2's DRAW the check's facts once:
+        not run, with the reason (filter_lc_collate_changes.charmap_check),
+        which the run's database keeps."""
+        side = lambda tag: mock.Mock(tag=tag)
+        for sup, why in (
+                ({'o': None, 'n': None},
+                 f"{g.SUPPORTED} does not exist at o and n"),
+                ({'o': 'text', 'n': None},
+                 f"a line of {g.SUPPORTED} at o this tool does not read: "
+                 "'text'")):
+            with self.subTest(why=why), \
+                    mock.patch.object(f, '_charmaps_not_run'):
+                draw = mock.Mock()
+                f.check_charmaps(mock.Mock(), None, side('o'), side('n'),
+                                 sup, set(), draw=draw)
+                draw.assert_called_once_with(f.charmap_check('not run', why))
+
     def test_its_own_not_run_is_written_as_data(self):
         """The same two NOT RUN, unpatched: printed and written with the
         reason (SUPPORTED missing is refused by step 2 before it gets

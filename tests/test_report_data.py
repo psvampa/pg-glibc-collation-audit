@@ -67,25 +67,15 @@ def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
             rules[name] = rule('old', 'not compared', renamed_to=to)
         step2_rows(d, rules, (None, None if data['machines'] else [], []))
     cm = data['charmaps']
-    write(d, f'step2_character_sets.{PAIR}.json', json.dumps(
-        worded({'step': 2, 'state': 'compared',
-              'basis': 'measured' if data['machines'] else 'SUPPORTED',
-              'builds': 1, 'charmaps': ['UTF-8'], 'changed': [],
-              'listed': [],
-              'anyway': [], 'unsettled': [], 'distro': [],
-              'unsearched': [], 'not_compared': []})
-        if cm['state'] == 'compared' else
-        dict({k: v for k, v in cm.items() if v is not None}, step=2,
-             **({'not_compared': []} if cm['state'] == 'not run'
-                else {'text': {'line': 'Character sets and '
-                                       'transliterations: not compared.'}}
-                ))) + '\n')
-    write(d, f'step2_transliteration.{PAIR}.json', json.dumps(
-        worded({'step': 2, 'state': 'compared', 'line': 'none', 'listed': [],
-              'unsettled': [], 'skipped': []})
-        if cm['state'] == 'compared' else
-        dict({k: v for k, v in cm.items() if v is not None}, step=2))
-        + '\n')
+    charmap_rows(d, {'state': 'compared', 'builds': 1,
+                     'charmaps': ['UTF-8'], 'changed': [], 'listed': [],
+                     'anyway': [], 'unsettled': [], 'distro': [],
+                     'unsearched': [], 'not_compared': []}
+                 if cm['state'] == 'compared' else
+                 dict(cm, not_compared=[]) if cm['state'] == 'not run'
+                 else {'state': cm['state']},
+                 {'state': 'compared', 'line': 'none', 'listed': [],
+                  'unsettled': [], 'skipped': []})
 
 
 # Step 2's rules of the run in a folder, as step2_rows records them:
@@ -133,6 +123,74 @@ def worded(rec):
     (nc._charmap_said if 'charmaps' in rec else nc._translit_said)(
         rec, lambda field: field)
     return rec
+
+
+# Step 2's character set check of the run in a folder, as charmap_rows
+# records it: {folder: run_store.Charmaps}.
+_STEP2_CHARMAPS = {}
+
+
+def charmap_rows(d, cs, tr=None):
+    """Step 2's character set check and its transliterations of the run
+    in the folder D, CS and TR as report.json's step2.character_sets and
+    step2.transliteration hold them (their text aside), TR read only
+    where CS compared: their facts (run_store.Charmaps), which run_db
+    writes into each database it creates for D from now on
+    (run_store.write_charmaps), as step 2 writes them; one commit, one
+    tree and not read are step 2's nothing compared, which its notes and
+    the machines' rows say. report_data draws the two parts from them
+    (filter_lc_collate_changes.charmaps_drawn)."""
+    check = dict.fromkeys(c for c in rs.CHARMAP_CHECK_COLUMNS if c != 'id')
+    parts = {p: [] for p in rs.CHARMAP_PARTS + rs.TRANSLIT_PARTS}
+    state = cs['state']
+    if state in ('one commit', 'one tree', 'not read'):
+        check['state'] = 'nothing'
+        _STEP2_CHARMAPS[d] = rs.Charmaps(check, [], parts, [])
+        return
+    if state == 'not run':
+        check.update(state='not run', why=cs['why'],
+                     not_compared=list(cs['not_compared']))
+        _STEP2_CHARMAPS[d] = rs.Charmaps(check, [], parts, [])
+        return
+
+    def row(x, **more):
+        b = dict.fromkeys(rs.BUILD_KEYS)
+        b.update(entry=None if x['entry'] == '-' else x['entry'],
+                 source=x['source'], old=x['old'], new=x['new'], **more)
+        return b
+    for p in ('listed', 'distro'):
+        parts[p] = [row(x, codepoints=x['codepoints'], via=x['via'])
+                    for x in cs[p]]
+    parts['unsettled'] = [row(x, why=x['why']) for x in cs['unsettled']]
+    parts['anyway'] = [row(x, why=x['why']) if x['state'] == 'not compared'
+                       else row(x, count=x['count'], via=x['via'])
+                       for x in cs['anyway']]
+    check.update(state='compared', builds=cs['builds'],
+                 charmaps=list(cs['charmaps']),
+                 not_compared=list(cs['not_compared']))
+    if tr['state'] == 'no change':
+        check['translit'] = 'no change'
+    else:
+        check['translit'] = 'compared'
+        parts['translit listed'] = [
+            row(x, count=x['count'], codepoints=x['codepoints'],
+                via=x['via']) for x in tr['listed']]
+        parts['translit unsettled'] = [row(x, why=x['why'])
+                                       for x in tr['unsettled']]
+        parts['translit skipped'] = [
+            row(x, why=x['why']) if x['state'] == 'not compared'
+            else row(x, count=x['count']) for x in tr['skipped']]
+        if tr['line'] == 'elements':
+            check.update(elements=tr['elements'],
+                         translit_builds=tr['builds'], changed=tr['changed'])
+        elif tr['line'] == 'unmoved':
+            check.update(unmoved=tr['unmoved'])
+    _STEP2_CHARMAPS[d] = rs.Charmaps(
+        check, [(x['old'], x['new'])
+                + ((x['added'], x['removed'], x['other'])
+                   if x['state'] == 'compared' else (None,) * 3)
+                for x in cs['changed']], parts,
+        [(x['charmap'], x['why']) for x in cs['unsearched']])
 
 
 MACHINES = dict(
@@ -787,6 +845,8 @@ def run_db(a):
         rs.write_rules(db, rules)
     if notes is not None:
         rs.write_rules_notes(db, *notes)
+    if a.out_dir in _STEP2_CHARMAPS:
+        rs.write_charmaps(db, _STEP2_CHARMAPS[a.out_dir])
     drawn = vars(rd.run_args(db))
     if drawn != vars(a):
         raise AssertionError(f'the run stored draws {drawn!r}, the test '
@@ -1021,8 +1081,7 @@ class Warnings(_Folder):
         too); the rest of step 2's files are."""
         step2_files(self.d)
         step2_rows(self.d, {}, None)
-        for name in ('step2_character_sets', 'step2_transliteration'):
-            os.remove(os.path.join(self.d, f'{name}.{PAIR}.json'))
+        del _STEP2_CHARMAPS[self.d]
         warnings_file(self.d, 2, list(SAMPLES))
 
     def test_every_kind_and_its_title(self):
@@ -1703,6 +1762,19 @@ class AFileNotWritten(_Folder):
                 got = self.written()['step2'][part]
                 self.assertEqual(got['state'], 'not reported')
                 self.assertIn(name, got['why'])
+
+    def test_step2_charmaps_not_written(self):
+        """Step 2 stopped before its character set check: the check and the
+        transliterations, drawn together, are each 'not reported', naming
+        the database."""
+        step2_files(self.d)
+        del _STEP2_CHARMAPS[self.d]
+        s2 = self.written()['step2']
+        for part in ('character_sets', 'transliteration'):
+            self.assertEqual(s2[part], {
+                'state': 'not reported',
+                'why': f'step 2 did not get to its character set check in '
+                       f'run.{PAIR}.sqlite'})
 
     def test_step2_rules_not_written(self):
         """Step 2 stopped before its notes (none of its rules' rows, or
@@ -5314,25 +5386,22 @@ class StepTwosTransliterationHangsTogether(_Folder):
         built differently, C not compared, and its `!!`."""
         step2_files(self.d, **by_name)
         machines = by_name.get('machines')
-        write(self.d, f'step2_character_sets.{PAIR}.json', json.dumps(worded(
-            {'step': 2, 'state': 'compared',
-             'basis': 'measured' if machines else 'SUPPORTED', 'builds': 3,
-             'charmaps': ['GB18030', 'UTF-8'],
-             'changed': [{'old': 'UTF-8', 'new': 'UTF-8',
-                          'state': 'compared', 'added': 2, 'removed': 0,
-                          'other': 0}],
-             'listed': [], 'anyway': [], 'unsettled': [], 'distro': [],
-             'unsearched': [], 'not_compared': []})) + '\n')
         sv, c = (('sv_SE', 'C.utf8') if machines
                  else ('sv_SE.UTF-8', 'C.UTF-8'))
-        write(self.d, f'step2_transliteration.{PAIR}.json', json.dumps(worded(
-            {'step': 2, 'state': 'compared', 'line': 'elements',
-             'elements': 5, 'builds': 2, 'changed': 3, 'skipped': [],
-             'listed': [{'entry': sv, 'source': 'sv_SE', 'old': 'UTF-8',
-                         'new': 'UTF-8', 'count': 3, 'codepoints': [699],
-                         'via': ['sv_SE']}],
-             'unsettled': [{'entry': c, 'source': 'C', 'old': 'UTF-8',
-                            'new': 'UTF-8', 'why': 'bad'}]})) + '\n')
+        charmap_rows(self.d, {
+            'state': 'compared', 'builds': 3,
+            'charmaps': ['GB18030', 'UTF-8'],
+            'changed': [{'old': 'UTF-8', 'new': 'UTF-8', 'state': 'compared',
+                         'added': 2, 'removed': 0, 'other': 0}],
+            'listed': [], 'anyway': [], 'unsettled': [], 'distro': [],
+            'unsearched': [], 'not_compared': []}, {
+            'state': 'compared', 'line': 'elements',
+            'elements': 5, 'builds': 2, 'changed': 3, 'skipped': [],
+            'listed': [{'entry': sv, 'source': 'sv_SE', 'old': 'UTF-8',
+                        'new': 'UTF-8', 'count': 3, 'codepoints': [699],
+                        'via': ['sv_SE']}],
+            'unsettled': [{'entry': c, 'source': 'C', 'old': 'UTF-8',
+                           'new': 'UTF-8', 'why': 'bad'}]})
         write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
             {'kind': 'translit_unsettled', 'text': '!! translit_unsettled',
              'data': {'builds': [{'build': c, 'charmap': 'UTF-8',
@@ -5618,16 +5687,23 @@ class StepTwosTransliterationHangsTogether(_Folder):
         self.check(good, cases)
 
     def test_the_states_are_the_records(self):
-        """The states, lines and keys the reader takes are those
-        translit_record writes, for every one it writes (each of its five
-        lines, a build left to the list built differently and one not
-        compared, nothing changed, the check not run for its two
-        reasons), and, where the check compared nothing, step 2's own
-        states of it (locale_order.CHARMAPS_STATES)."""
+        """The states, lines and keys report_data takes are those step 2
+        draws (node_charmaps.charmap_drawn of charmap_facts), for every
+        one it draws (each of its five lines, a build left to the list
+        built differently and one not compared, nothing changed, the
+        check not run for its two reasons), and, where the check compared
+        nothing, step 2's own states of it (locale_order.CHARMAPS_STATES)."""
         import collation_keys as ck
         import locale_order as lo
         import node_charmaps as nc
         P = ('UTF-8', 'UTF-8')
+        TR_COMPARED = ['line', 'listed', 'skipped', 'state', 'text',
+                       'unsettled']
+
+        def drawn(r):
+            return nc.charmap_drawn(nc.charmap_facts(r, nc.STEP2_WORDS, 't1',
+                                                     't2'),
+                                    nc.STEP2_WORDS, 't1', 't2')[1]
         a = ck.Translit('aa', 'aa.UTF-8', P, 2, {65}, ['aa'], None)
         u = ck.Translit('bb', 'bb.UTF-8', P, 0, set(), [], 'w')
         report = ck.Report(None, 3, ['UTF-8'], [P], {P: (1, 1, 0)}, [], [],
@@ -5639,31 +5715,28 @@ class StepTwosTransliterationHangsTogether(_Folder):
                   ck.TranslitReport(0, 0, 0, [], 0),
                   ck.TranslitReport(0, 0, 0, [u], 0)):
             for skipped in ([], [a, u]):
-                rec = nc.translit_record(report._replace(
-                    translit=t, translit_skipped=skipped), 't1', 't2')
+                rec = drawn(report._replace(
+                    translit=t, translit_skipped=skipped))
                 seen.add(rec['line'])
                 self.assertEqual(
-                    sorted(list(rec) + ['step']),
-                    sorted(rd.TR_KEYS['compared'] + rd.TR_LINES[rec['line']]))
+                    sorted(rec),
+                    sorted(TR_COMPARED + rd.TR_LINES[rec['line']]))
                 if skipped:
                     self.assertEqual(
                         [x['state'] for x in rec['skipped']],
                         list(rd.TR_SKIPPED_STATES))
         self.assertEqual(seen, set(nc.TRANSLIT_LINES))
         self.assertEqual(tuple(rd.TR_LINES), nc.TRANSLIT_LINES)
-        rec = nc.translit_record(report._replace(translit=None), 't1', 't2')
-        self.assertEqual(sorted(list(rec) + ['step']),
-                         sorted(rd.TR_KEYS['no change']))
+        rec = drawn(report._replace(translit=None))
+        self.assertEqual(sorted(rec), ['state', 'text'])
         for r in (report._replace(not_run='w'), report._replace(builds=0)):
-            got = nc.translit_record(r, 't1', 't2')
-            self.assertEqual(sorted(list(got) + ['step']),
-                             sorted(rd.TR_KEYS['not run']))
+            got = drawn(r)
+            self.assertEqual(sorted(got), ['state', 'why'])
             self.assertEqual(got['state'], 'not run')
-        self.assertEqual(set(rd.TR_KEYS) - {'no change'},
-                         set(lo.CHARMAPS_STATES))
         self.assertEqual(
             set(rd.TR_STATES),
-            {'reported' if s == 'compared' else s for s in rd.TR_KEYS})
+            {'reported' if s == 'compared' else s
+             for s in lo.CHARMAPS_STATES} | {'no change'})
 
 
 class StepTwosCharacterSetsHangTogether(_Folder):
@@ -5705,8 +5778,9 @@ class StepTwosCharacterSetsHangTogether(_Folder):
                               'why': 'bad gb'}],
                'distro': [], 'unsearched': [], 'not_compared': []}
         rec.update(over)
-        write(self.d, f'step2_character_sets.{PAIR}.json',
-              json.dumps(worded(rec)) + '\n')
+        charmap_rows(self.d, rec, {'state': 'compared', 'line': 'none',
+                                   'listed': [], 'unsettled': [],
+                                   'skipped': []})
         write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
             {'kind': 'charmap_builds_unsettled',
              'text': '!! charmap_builds_unsettled',
@@ -5741,6 +5815,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
         cases = [
             ("rules by name", lambda r: C(r).update(
                 state='not run', why='x', not_compared=[])),
+            ('has the keys', lambda r: C(r).update(extra=1)),
+            ('has the keys', lambda r: C(r).pop('distro')),
             ('basis is', lambda r: C(r).update(basis='measured')),
             ('the charmaps', lambda r: C(r).update(
                 charmaps=['UTF-8', 'GB18030'])),
@@ -5915,9 +5991,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
     def test_where_the_check_did_not_run(self):
         step2_files(self.d, charmaps={'state': 'not run', 'why': 'no builds'})
         step1_rows(self.d, STEP1_EVERY_RUN)
-        write(self.d, f'step2_character_sets.{PAIR}.json', json.dumps(
-            {'step': 2, 'state': 'not run', 'why': 'no builds',
-             'not_compared': ['zz.UTF-8']}) + '\n')
+        charmap_rows(self.d, {'state': 'not run', 'why': 'no builds',
+                              'not_compared': ['zz.UTF-8']})
         write(self.d, f'step2.{PAIR}.warnings.jsonl', ''.join(
             json.dumps({'kind': k, 'text': f'!! {k}', 'data': d}) + '\n'
             for k, d in (('charmaps_not_run', {'why': 'no builds'}),
@@ -5936,23 +6011,23 @@ class StepTwosCharacterSetsHangTogether(_Folder):
 
     def test_a_reason_that_names_a_build(self):
         """A NOT RUN whose reason names a build side by its commit (step
-        2 reads a build by its commit) is written by the build's name in
-        both records, as the screen prints it, and the two agree
-        (false-negative-reviewer, final review of 24.3b-1)."""
+        2 reads a build by its commit) is stored by the build's name, as
+        the screen prints it, and written so in the rules by name, and the
+        two agree (false-negative-reviewer, final review of 24.3b-1)."""
         import filter_lc_collate_changes as f
         import glibc_locale_data as g
+        import node_charmaps as nc
         sha, name = 'a' * 40, 'glibc-2.34-100.el9'
         why = f"{g.SUPPORTED} does not exist at {sha}"
         with mock.patch.dict(g._NAMES, {sha: name}), \
                 mock.patch.object(g, 'OUT_DIR', self.d):
             f.write_rules_by_name('p', 'builds', ('o', 'n'), False,
                                   {'state': 'not run', 'why': why})
-            f.write_character_sets('p', {'state': 'not run', 'why': why,
-                                         'not_compared': []})
         rb = rd.rules_by_name(os.path.join(self.d,
                                            'step2_rules_by_name.p.json'))
-        cs = rd.step2_character_sets(
-            os.path.join(self.d, 'step2_character_sets.p.json'))
+        cs = nc.charmap_drawn(f.named_facts(f.charmap_check('not run', why),
+                                            {sha: name}),
+                              nc.STEP2_WORDS, 'o', 'n')[0]
         named = why.replace(sha, name)
         self.assertEqual((rb['charmaps']['why'], cs['why']), (named, named))
         rd._character_sets('x', {'character_sets': cs, 'rules_by_name': rb},
@@ -5963,12 +6038,12 @@ class StepTwosCharacterSetsHangTogether(_Folder):
                                                                 named}}]}})
 
     def test_the_states_are_the_records(self):
-        """The states and keys the reader takes are those charmap_record
-        writes, for every state it writes (a pair compared and one not, a
-        build listed anyway with its characters and one not compared, the
-        check run and not run, for its two reasons), and, where nothing
-        was compared, step 2's own states of the check
-        (locale_order.CHARMAPS_STATES)."""
+        """The states and keys report_data takes are those step 2 draws
+        (node_charmaps.charmap_drawn of charmap_facts), for every state
+        it draws (a pair compared and one not, a build listed anyway with
+        its characters and one not compared, the check run and not run,
+        for its two reasons), and, where nothing was compared, step 2's
+        own states of the check (locale_order.CHARMAPS_STATES)."""
         import collation_keys as ck
         import locale_order as lo
         import node_charmaps as nc
@@ -5978,23 +6053,24 @@ class StepTwosCharacterSetsHangTogether(_Folder):
             [], [ck.Found('aa', 'aa.UTF-8', P, {65}, ['aa'], None),
                  ck.Found('bb', 'bb.GB18030', Q, set(), [], 'w')],
             [], [], None, [])
-        rec = nc.charmap_record(report, 't1', 't2')
+        def drawn(r):
+            return nc.charmap_drawn(nc.charmap_facts(r, nc.STEP2_WORDS, 't1',
+                                                     't2'),
+                                    nc.STEP2_WORDS, 't1', 't2')[0]
+        rec = drawn(report)
         self.assertEqual(sorted(x['state'] for x in rec['changed']),
                          sorted(rd.CS_PAIR_STATES))
         self.assertEqual(sorted(x['state'] for x in rec['anyway']),
                          sorted(rd.CS_ANYWAY_STATES))
-        self.assertEqual(sorted(list(rec) + ['step']),
-                         sorted(rd.CS_KEYS['compared']))
+        self.assertEqual(sorted(rec), rd.CS_KEYS['reported'])
         self.assertIn(rec['basis'], rd.CS_BASES)
         for r in (report._replace(not_run='w'), report._replace(builds=0)):
-            got = nc.charmap_record(r, 't1', 't2')
-            self.assertEqual(sorted(list(got) + ['step']),
-                             sorted(rd.CS_KEYS['not run']))
+            got = drawn(r)
+            self.assertEqual(sorted(got), rd.CS_KEYS['not run'])
             self.assertEqual(got['state'], 'not run')
         self.assertEqual(
             tuple('reported' if s == 'compared' else s
                   for s in lo.CHARMAPS_STATES), rd.CS_STATES)
-        self.assertEqual(set(rd.CS_KEYS), set(lo.CHARMAPS_STATES))
 
 
 B8, B9 = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
@@ -6217,7 +6293,7 @@ class StepTwosSentences(_Folder):
             ('has the keys', row('anyway', 1, None)),
             ('has the keys', lambda r: C(r)['unsettled'][0].update(
                 text='C.GB18030 (GB18030): bad gb')),
-            (said, lambda r: C(r).pop('text')),
+            ('has the keys', lambda r: C(r).pop('text')),
         ])
 
     def test_the_parts_a_record_calls_for(self):
@@ -11854,6 +11930,552 @@ class TheRunsFacts(unittest.TestCase):
                          machines is not None,
                          '/a' if machines else '', '/b' if machines else '',
                          PAIR, self.d))
+
+
+class StepTwosCharmapsStored(unittest.TestCase):
+    """run_store's tables of step 2's character set check (charmap_check,
+    charmap_pair, charmap_build, charmap_unsearched), and what draws them
+    (node_charmaps.charmap_facts, charmap_drawn;
+    filter_lc_collate_changes.charmap_check, charmaps_drawn,
+    no_charmaps_drawn, charmaps_from_db), on what no audit.sh run of the
+    suite reaches: each refusal of the writer, of the tables and of the
+    reader, with its message; the drawing's refusals; and what is drawn
+    back, the same as what was computed."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step2_charmaps_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def made(self, machines=None, classes=('tag', 'tag'),
+             old='glibc-2.28', new='glibc-2.34'):
+        db = os.path.join(self.d, f'run.{len(os.listdir(self.d))}.sqlite')
+        rs.create(db)
+        rs.write_run(db, old, new, os.fsencode(self.d), machines)
+        rs.write_order(db, 'forward', 'none', *classes)
+        return db
+
+    def refused(self, call, message, error=rs.StoreError):
+        with self.assertRaisesRegex(error, message):
+            call()
+
+    @staticmethod
+    def report(**over):
+        """A check that compared: UTF-8 changed and compared, GB18030
+        changed and not; a build listed, one listed anyway of each kind,
+        one not settled, one a distro can build, a charmap unsearched, an
+        entry not compared; the transliterations: 5 elements of 2 builds,
+        one listed, one not compared, one left to the list of each
+        kind."""
+        import collation_keys as ck
+        P, Q = ('UTF-8', 'UTF-8'), ('GB18030', 'GB18030')
+        t = ck.Translit
+        fields = dict(
+            not_run=None, builds=3, charmaps=['GB18030', 'UTF-8'],
+            changed=[P, Q], sizes={P: (4, 2, 1), Q: None},
+            found=[ck.Found('sv_SE', 'sv_SE.UTF-8', P, {65, 66}, ['sv_SE'],
+                            None),
+                   ck.Found('C', 'C.GB18030', Q, set(), [], 'bad gb'),
+                   ck.Found('de_DE', None, P, {67}, ['de_DE'], None)],
+            skipped=[ck.Found('or_IN', 'or_IN', P, {65}, ['or_IN'], None),
+                     ck.Found('hi_IN', 'hi_IN', Q, set(), [], 'bad gb')],
+            not_compared=['zz.UTF-8'], unsearched=[('GB18030', 'bad gb')],
+            translit=ck.TranslitReport(5, 2, 0, [
+                t('fi_FI', 'fi_FI.UTF-8', P, 3, {699}, ['fi_FI'], None),
+                t('ee_XX', 'ee_XX.UTF-8', P, 0, set(), [], 'w')], 4),
+            translit_skipped=[
+                t('aa', 'aa.UTF-8', P, 2, {65}, ['aa'], None),
+                t('bb', 'bb.UTF-8', P, 0, set(), [], 'v')])
+        fields.update(over)
+        return ck.Report(**fields)
+
+    def facts(self, **over):
+        import node_charmaps as nc
+        return nc.charmap_facts(self.report(**over), nc.STEP2_WORDS,
+                                't1', 't2')
+
+    def test_what_is_drawn_back(self):
+        """Stored and read back, the facts draw what they draw unstored,
+        on every state the check reaches and each line of the
+        transliterations."""
+        import collation_keys as ck
+        import node_charmaps as nc
+        t = ck.Translit
+        P = ('UTF-8', 'UTF-8')
+        a = t('aa', 'aa.UTF-8', P, 2, {65}, ['aa'], None)
+        u = t('bb', 'bb.UTF-8', P, 0, set(), [], 'w')
+        for over in ({}, {'translit': None},
+                     {'translit': ck.TranslitReport(0, 0, 1, [], 0)},
+                     {'translit': ck.TranslitReport(0, 0, 0, [], 0),
+                      'translit_skipped': []},
+                     {'translit': ck.TranslitReport(0, 0, 0, [], 0),
+                      'translit_skipped': [a]},
+                     {'translit': ck.TranslitReport(0, 0, 0, [u], 0)},
+                     {'not_run': 'a charmap is missing'},
+                     {'builds': 0}):
+            with self.subTest(over=sorted(over)):
+                cm = self.facts(**over)
+                db = self.made()
+                rs.write_charmaps(db, cm)
+                got = rs.charmaps(db)
+                self.assertEqual(got, cm)
+                self.assertEqual(
+                    nc.charmap_drawn(got, nc.STEP2_WORDS, 't1', 't2'),
+                    nc.charmap_drawn(cm, nc.STEP2_WORDS, 't1', 't2'))
+        self.assertIsNone(rs.charmaps(self.made()))
+
+    def test_a_reason_names_a_build_by_its_commit_until_drawn(self):
+        """Kept as the check gives it, a build by its commit, which step 2
+        wraps as it does today and its stream names; drawn for the report
+        by the build's name, in every reason (the check's, each build's,
+        each charmap unsearched)."""
+        import filter_lc_collate_changes as f
+        sha, name = 'a' * 40, 'glibc-2.34-100.el9'
+        cm = self.facts(found=[], skipped=[], unsearched=[], translit=None,
+                        translit_skipped=[], not_run=f'no SUPPORTED at {sha}')
+        self.assertEqual(cm.check['why'], f'no SUPPORTED at {sha}')
+        self.assertEqual(f.charmap_check('not run', sha).check['why'], sha)
+        cm = self.facts()
+        cm.builds['unsettled'][0]['why'] = f'bad at {sha}'
+        cm.builds['translit skipped'][1]['why'] = f'w {sha}'
+        cm = cm._replace(unsearched=[('GB18030', f'bad at {sha}')])
+        got = f.named_facts(cm, {sha: name})
+        self.assertEqual(got.builds['unsettled'][0]['why'],
+                         f'bad at {name}')
+        self.assertEqual(got.builds['translit skipped'][1]['why'],
+                         f'w {name}')
+        self.assertEqual(got.unsearched, [('GB18030', f'bad at {name}')])
+        self.assertEqual(cm.builds['unsettled'][0]['why'], f'bad at {sha}')
+
+    def good(self):
+        return self.facts()
+
+    def test_the_writer_refuses(self):
+        db = self.made()
+        G = self.good
+
+        def check(**k):
+            cm = G()
+            cm.check.update(k)
+            return cm
+
+        def build(part, i=0, **k):
+            cm = G()
+            cm.builds[part][i].update(k)
+            return cm
+
+        def not_run(**k):
+            cm = self.facts(not_run='w')
+            cm.check.update(k)
+            return cm
+
+        def nothing(**k):
+            import filter_lc_collate_changes as f
+            cm = f.charmap_check('nothing')
+            cm.check.update(k)
+            return cm
+        cases = [
+            ('x', 'is not the character set check'),
+            (G()._replace(check={'state': 'nothing'}), 'the check'),
+            (check(state='maybe'), "the check 'maybe' is none of"),
+            (check(why=''), 'why .* is not a name'),
+            (check(builds=0), 'builds 0'),
+            (check(builds='1'), "builds '1'"),
+            (check(charmaps=[''], ), 'charmaps .* is not a name'),
+            (check(not_compared='x'), "entries not compared 'x' is not "
+                                      "a list"),
+            (check(translit='both'), "transliterations 'both' is none of"),
+            (check(elements=-1), 'elements -1'),
+            (check(unmoved=0), 'unmoved 0'),
+            (check(elements=0), 'elements 0'),
+            (check(why='w'), 'the check'),
+            (check(translit=None), 'the check'),
+            (check(state='not run'), 'the check'),
+            (check(state='nothing', builds=None, charmaps=None,
+                   not_compared=None, translit=None, elements=None,
+                   translit_builds=None, changed=None),
+             'with pairs, builds or charmaps unsearched'),
+            (check(translit_builds=None), 'the check'),
+            (check(unmoved=1), 'the check'),
+            (check(translit='no change'), 'the check'),
+            (G()._replace(pairs='x'), "pairs 'x'"),
+            (G()._replace(pairs=[('a', 'b')]), 'pair '),
+            (G()._replace(pairs=[('', 'b', 1, 1, 1)]), 'pair old'),
+            (G()._replace(pairs=[('a', '', 1, 1, 1)]), 'pair new'),
+            (G()._replace(pairs=[('a', 'b', 1, None, 1)]), 'pair '),
+            (G()._replace(pairs=[('a', 'b', 1, 1, -1)]), 'pair '),
+            (G()._replace(pairs=[('a', 'b', 1, 1, 1), ('a', 'b', 1, 1, 1)]),
+             'twice'),
+            (G()._replace(builds={}), 'builds'),
+            (G()._replace(builds=dict(G().builds, listed='x')),
+             "listed 'x'"),
+            (G()._replace(builds=dict(G().builds, listed=['x'])),
+             'is not a build'),
+            (G()._replace(builds=dict(G().builds, listed=[{'entry': 'e'}])),
+             'is not a build'),
+            (not_run(builds=1), r'^the check \{'),
+            (not_run(translit='compared'), r'^the check \{'),
+            (nothing(why='w'), r'^the check \{'),
+            (nothing(not_compared=[]), r'^the check \{'),
+            (check(why='w'), r'^the check \{'),
+            (self.facts(not_run='w')._replace(unsearched=[('a', 'w')]),
+             'with pairs, builds or charmaps unsearched'),
+            (self.facts(not_run='w')._replace(builds=dict(
+                G().builds, **{p: [] for p in G().builds
+                               if p != 'listed'})),
+             'with pairs, builds or charmaps unsearched'),
+            (build('listed', entry=''), 'entry .* is not a name'),
+            (build('listed', source=''), 'source .* is not a name'),
+            (build('listed', old=''), 'old .* is not a name'),
+            (build('listed', new=''), 'new .* is not a name'),
+            (build('unsettled', why=''), 'why .* is not a name'),
+            (build('anyway', count=-1), 'count -1'),
+            (build('listed', codepoints=[-1]), 'code points'),
+            (build('listed', via=['']), 'via .* is not a name'),
+            (build('listed', why='w'), 'listed: '),
+            (build('listed', count=1), 'listed: '),
+            (build('listed', entry=None), 'listed: '),
+            (build('distro', entry='x'), 'distro: '),
+            (build('distro', via=None), 'distro: '),
+            (build('unsettled', via=['x']), 'unsettled: '),
+            (build('anyway', why='w'), 'anyway: '),
+            (build('anyway', via=None), 'anyway: '),
+            (build('anyway', codepoints=[1]), 'anyway: '),
+            (build('translit listed', count=None), 'translit listed: '),
+            (build('translit listed', entry=None), 'translit listed: '),
+            (build('translit unsettled', count=1), 'translit unsettled: '),
+            (build('translit skipped', via=['x']), 'translit skipped: '),
+            (build('translit skipped', why='w'), 'translit skipped: '),
+            (G()._replace(unsearched='x'), "unsearched 'x'"),
+            (G()._replace(unsearched=[('a',)]), 'unsearched '),
+            (G()._replace(unsearched=[('', 'w')]), 'unsearched charmap'),
+            (G()._replace(unsearched=[('a', '')]), 'unsearched why'),
+            (self.facts(not_run='w')._replace(pairs=[('a', 'b', 1, 1, 1)]),
+             'with pairs, builds or charmaps unsearched'),
+            (check(translit='no change', elements=None,
+                   translit_builds=None, changed=None),
+             "transliterations 'no change', with builds")]
+        for cm, message in cases:
+            with self.subTest(message=message):
+                self.refused(lambda: rs.write_charmaps(db, cm), message)
+        self.assertIsNone(rs.charmaps(db))
+        rs.write_charmaps(db, G())
+        self.refused(lambda: rs.write_charmaps(db, G()),
+                     "cannot write step 2's character set check")
+
+    def test_the_tables_refuse(self):
+        """A row the writer would refuse, put in by hand: each CHECK, a row
+        each refuses alone."""
+        import sqlite3
+        check = ('INSERT INTO charmap_check (id, state, why, builds, '
+                 'charmaps, not_compared, translit, elements, '
+                 'translit_builds, changed, unmoved) VALUES '
+                 '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        pair = ('INSERT INTO charmap_pair (pos, old, new, added, removed, '
+                'other) VALUES (?, ?, ?, ?, ?, ?)')
+        build = ('INSERT INTO charmap_build (part, pos, entry, source, old, '
+                 'new, codepoints, via, count, why) VALUES '
+                 '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        unsearched = ('INSERT INTO charmap_unsearched (pos, charmap, why) '
+                      'VALUES (?, ?, ?)')
+        C = (1, 'compared', None, 1, '[]', '[]', 'compared', 1, 1, 0, None)
+        C0 = (1, 'compared', None, 1, '[]', '[]', 'no change', None, None,
+              None, None)
+        N = (1, 'not run', 'w', None, None, '[]', None, None, None, None,
+             None)
+        L = ('listed', 0, 'e', 's', 'o', 'n', '[1]', '["v"]', None, None)
+
+        def at(row, i, v):
+            return row[:i] + (v,) + row[i + 1:]
+        for sql, row in (
+                (check, at(C, 0, 2)),
+                (check, at(N, 1, 'x')),
+                (check, at(N, 2, '')),
+                (check, at(C, 3, 0)),
+                (check, at(C, 4, 'x')),
+                (check, at(N, 5, 'x')),
+                (check, at(C0, 6, 'x')),
+                (check, at(C, 7, 0)),
+                (check, at(C, 8, -1)),
+                (check, at(C, 9, -1)),
+                (check, at(at(at(at(C, 7, None), 8, None), 9, None), 10, 0)),
+                (check, at(C, 2, 'w')),
+                (check, at(N, 3, 1)),
+                (check, (1, 'nothing', None, None, None, '[]', None, None,
+                         None, None, None)),
+                (check, at(C, 8, None)),
+                (check, at(C, 10, 1)),
+                (check, at(at(at(at(C, 6, 'no change'), 8, None), 9, None),
+                           7, None)[:10] + (1,)),
+                (pair, (-1, 'a', 'b', 1, 1, 1)),
+                (pair, (0, '', 'b', 1, 1, 1)),
+                (pair, (0, 'a', '', 1, 1, 1)),
+                (pair, (0, 'a', 'b', -1, 1, 1)),
+                (pair, (0, 'a', 'b', 1, -1, 1)),
+                (pair, (0, 'a', 'b', 1, 1, -1)),
+                (pair, (0, 'a', 'b', 1, None, None)),
+                (build, at(L, 0, 'x')),
+                (build, at(L, 1, -1)),
+                (build, at(L, 2, '')),
+                (build, at(L, 3, '')),
+                (build, at(L, 4, '')),
+                (build, at(L, 5, '')),
+                (build, at(L, 6, 'x')),
+                (build, at(L, 7, 'x')),
+                (build, at(at(L, 0, 'anyway'), 8, -1)[:6]
+                 + (None, '["v"]', -1, None)),
+                (build, at(at(L, 0, 'unsettled'), 9, '')[:6]
+                 + (None, None, None, '')),
+                (build, at(L, 7, None)),
+                (build, at(L, 8, 1)),
+                (build, ('translit listed', 0, 'e', 's', 'o', 'n', '[1]',
+                         '["v"]', None, None)),
+                (build, ('unsettled', 0, 'e', 's', 'o', 'n', None, '["v"]',
+                         None, 'w')),
+                (build, ('anyway', 0, 'e', 's', 'o', 'n', None, None, None,
+                         None)),
+                (build, ('anyway', 0, 'e', 's', 'o', 'n', None, None, 1,
+                         None)),
+                (build, ('translit skipped', 0, 'e', 's', 'o', 'n', None,
+                         '["v"]', 1, None)),
+                (build, at(L, 2, None)),
+                (build, at(at(L, 0, 'distro'), 2, 'e')),
+                (unsearched, (-1, 'a', 'w')),
+                (unsearched, (0, '', 'w')),
+                (unsearched, (0, 'a', ''))):
+            with self.subTest(row=row):
+                db = self.made()
+                c = sqlite3.connect(db, isolation_level=None)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql, row)
+                finally:
+                    c.close()
+        db = self.made()
+        c = sqlite3.connect(db, isolation_level=None)
+        try:
+            c.execute(pair, (0, 'a', 'b', 1, 1, 1))
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute(pair, (1, 'a', 'b', 1, 1, 1))
+            c.execute(build, L)
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute(build, L)
+            c.execute('DELETE FROM charmap_build')
+            c.execute(check, C)
+            c.execute(build, L)
+            c.execute(unsearched, (0, 'a', 'w'))
+        finally:
+            c.close()
+
+    def test_the_reader_refuses(self):
+        import sqlite3
+
+        def edited(*sql, cm=None):
+            db = self.made()
+            if cm is not None:
+                rs.write_charmaps(db, cm)
+            c = sqlite3.connect(db)
+            for x in sql:
+                c.execute(x)
+            c.commit()
+            c.close()
+            return db
+        G = self.good
+        for sql, cm, message in [
+                ([f'ALTER TABLE {t} ADD COLUMN x TEXT'], None,
+                 f'the table {t} has the columns')
+                for t in ('charmap_check', 'charmap_pair', 'charmap_build',
+                          'charmap_unsearched')] + [
+                (["INSERT INTO charmap_unsearched (pos, charmap, why) "
+                  "VALUES (0, 'a', 'w')"], None, 'with no check'),
+                (["UPDATE charmap_pair SET pos = 5 WHERE pos = 1"], G(),
+                 'the pairs are not in order'),
+                (["UPDATE charmap_unsearched SET pos = 5"], G(),
+                 'the charmaps unsearched are not in order'),
+                (["UPDATE charmap_build SET pos = 5 WHERE part = 'listed'"],
+                 G(), "the builds of 'listed' are not in order"),
+                (["UPDATE charmap_check SET charmaps = '[x]'"], G(),
+                 'charmaps .* is not JSON'),
+                (["UPDATE charmap_check SET charmaps = '[1]'"], G(),
+                 'charmaps .* is not a name'),
+                (["UPDATE charmap_check SET not_compared = '[1]'"], G(),
+                 'not_compared .* is not a name'),
+                (["UPDATE charmap_build SET codepoints = '[x]' "
+                  "WHERE part = 'listed'"], G(), 'code points .* is not '
+                                                 'JSON'),
+                (["UPDATE charmap_build SET codepoints = '[\"a\"]' "
+                  "WHERE part = 'listed'"], G(), 'code points .* is not a '
+                                                'list of counts'),
+                (["UPDATE charmap_build SET via = '[1]' WHERE part = "
+                  "'listed'"], G(), 'via .* is not a name'),
+                (["UPDATE charmap_build SET via = '[x]' WHERE part = "
+                  "'listed'"], G(), 'via .* is not JSON'),
+                (["UPDATE charmap_check SET translit = 'no change', "
+                  "elements = NULL, translit_builds = NULL, changed = NULL"],
+                 G(), "transliterations 'no change', with builds")]:
+            with self.subTest(message=message):
+                self.refused(lambda: rs.charmaps(edited(*sql, cm=cm)),
+                             message)
+        self.refused(lambda: rs.charmaps(os.path.join(self.d, 'no.sqlite')),
+                     'is not there')
+
+    def test_the_drawing_refuses(self):
+        import filter_lc_collate_changes as f
+        import node_charmaps as nc
+        facts = lambda nothing=None, machine=False: f.RulesFacts(
+            'glibc-2.28', 'glibc-2.34', 'build' if machine else 'tag',
+            'build' if machine else 'tag', machine, nothing,
+            nothing and 'why')
+        nothing = f.charmap_check('nothing')
+        for call, message in (
+                (lambda: f.charmaps_drawn(nothing, facts(), [], 'a', 'b'),
+                 "'nothing', and step 2 compared something"),
+                (lambda: f.charmaps_drawn(self.good(), facts('commit'), [],
+                                          'a', 'b'),
+                 "'compared', and step 2 compared nothing"),
+                (lambda: nc.charmap_drawn(nothing, nc.STEP2_WORDS, 'a', 'b'),
+                 "'nothing', which charmap_drawn does not draw")):
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    call()
+
+    def test_what_nothing_compared_draws(self):
+        """One commit, one tree, and one source tree of two machines'
+        files one of which holds no charmaps: not read, each file's
+        reason once, the old one first, from the machines' rows."""
+        import filter_lc_collate_changes as f
+        nothing = f.charmap_check('nothing')
+        facts = lambda n, machine=False: f.RulesFacts(
+            'a', 'b', 'build' if machine else 'tag',
+            'build' if machine else 'tag', machine, n, 'the why')
+        self.assertEqual(f.charmaps_drawn(nothing, facts('commit'), [], 'a',
+                                          'b'),
+                         ({'state': 'one commit', 'text': {
+                             'line': 'Character sets and transliterations: '
+                                     'not compared, the why.'}},
+                          {'state': 'one commit'}))
+        self.assertEqual(f.charmaps_drawn(nothing, facts('tree'), [], 'a',
+                                          'b')[1], {'state': 'one tree'})
+        self.assertEqual(f.charmaps_drawn(nothing, facts('commit', True),
+                                          [('a', 'w')], 'a', 'b')[1],
+                         {'state': 'one commit'})
+        self.assertEqual(f.charmaps_drawn(nothing, facts('tree'),
+                                          [('a', 'w')], 'a', 'b')[1],
+                         {'state': 'one tree'})
+        self.assertEqual(f.charmaps_drawn(nothing, facts('tree', True), [],
+                                          'a', 'b')[1], {'state': 'one tree'})
+        cs, tr = f.charmaps_drawn(nothing, facts('tree', True),
+                                  [('a', 'w'), ('b', 'v')], 'a', 'b')
+        whys = ['The file of the machine that runs a holds none, because w.',
+                'The file of the machine that runs b holds none, because v.']
+        self.assertEqual(cs, {'state': 'not read', 'why': whys,
+                              'text': {'line': f.NOT_READ_LINE}})
+        self.assertEqual(tr, {'state': 'not read', 'why': whys})
+
+    def test_the_machines_rows_and_the_commits(self):
+        """no_charmaps_drawn reads the machines' rows only for one source
+        tree of two machines' files, refuses a side with no row, names a
+        machine once; charmaps_from_db names a build by its commit only
+        when asked, and refuses a build with no commit."""
+        import filter_lc_collate_changes as f
+        b1, b2 = 'glibc-2.28-1.el8', 'glibc-2.34-1.el9'
+        db = self.made(machines=(b'x', b'y'), classes=('build', 'build'),
+                       old=b1, new=b2)
+        facts = f.RulesFacts(b1, b2, 'build', 'build', True, 'tree', 'w')
+        self.assertEqual(f.no_charmaps_drawn(db, facts._replace(
+            nothing='commit')), [])
+        self.refused(lambda: f.no_charmaps_drawn(db, facts),
+                     f'no machine row of {b1}')
+        rs.write_builds(db, [(b1, 'a' * 40)])
+        rs.write_rules_notes(db, None, None, [])
+        rs.write_charmaps(db, self.good())
+        self.refused(lambda: f.charmaps_from_db(db, commits=True),
+                     f'no commit of the build {b2}')
+        rs.write_builds(db, [(b2, 'b' * 40)])
+        named = f.charmaps_from_db(db)[0]['text']['head']
+        commits = f.charmaps_from_db(db, commits=True)[0]['text']['head']
+        self.assertIn(f'between {b1} and {b2}', named)
+        self.assertIn(f"between {'a' * 40} and {'b' * 40}", commits)
+
+    def test_a_reason_is_drawn_by_the_builds_name(self):
+        """report_data's drawing (no COMMITS) names a build in a reason by
+        the table build; step 2's keeps the commit."""
+        import filter_lc_collate_changes as f
+        b1, b2 = 'glibc-2.28-1.el8', 'glibc-2.34-1.el9'
+        db = self.made(classes=('build', 'build'), old=b1, new=b2)
+        rs.write_builds(db, [(b1, 'a' * 40), (b2, 'b' * 40)])
+        rs.write_rules_notes(db, None, [], [])
+        rs.write_charmaps(db, f.charmap_check(
+            'not run', f"no SUPPORTED at {'b' * 40}"))
+        self.assertEqual(f.charmaps_from_db(db)[0]['why'],
+                         f'no SUPPORTED at {b2}')
+        self.assertEqual(f.charmaps_from_db(db, commits=True)[0]['why'],
+                         f"no SUPPORTED at {'b' * 40}")
+
+    def test_the_machines_without_charmaps(self):
+        """Each machine of the two sides with no charmaps, once, with its
+        row's reason; one that holds charmaps names none."""
+        import filter_lc_collate_changes as f
+        b1, b2 = 'glibc-2.28-1.el8', 'glibc-2.34-1.el9'
+        row = lambda cm: ('w', 'a' * 64, 1, cm, None if cm else 'why')
+        for machines, old, new, want in (
+                ({b1: row(None)}, b1, b1, [(b1, 'why')]),
+                ({b1: row(3), b2: row(None)}, b1, b2, [(b2, 'why')]),
+                ({b1: row(3), b2: row(4)}, b1, b2, [])):
+            with self.subTest(want=want):
+                db = self.made(machines=(b'x', b'y'),
+                               classes=('build', 'build'), old=old, new=new)
+                rs.write_machines(db, machines)
+                self.assertEqual(f.no_charmaps_drawn(db, f.RulesFacts(
+                    old, new, 'build', 'build', True, 'tree', 'w')), want)
+
+    def test_a_tag_keeps_its_name_with_commits(self):
+        import filter_lc_collate_changes as f
+        db = self.made()
+        rs.write_rules_notes(db, None, [], [])
+        rs.write_charmaps(db, self.good())
+        self.assertIn('between glibc-2.28 and glibc-2.34',
+                      f.charmaps_from_db(db, commits=True)[0]['text']['head'])
+
+    def test_report_data_refuses_rows_that_do_not_hold(self):
+        """report_data draws the two parts with step 2's function, and
+        refuses rows it refuses, naming the check."""
+        import filter_lc_collate_changes as f
+        from types import SimpleNamespace
+        db = os.path.join(self.d, 'run.p.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(self.d))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        rs.write_rules_notes(db, None, [], [])
+        rs.write_charmaps(db, f.charmap_check('nothing'))
+        with self.assertRaisesRegex(rd.ReportError,
+                                    "step 2's character set check: the "
+                                    "character set check is 'nothing'"):
+            rd.charmaps_drawn(SimpleNamespace(out_dir=self.d, pair='p'))
+
+    def test_report_data_gives_the_keys_in_order(self):
+        """Each object of the two parts with its keys in order, at every
+        level (report_data._sorted), as report.json gives every part it
+        draws from the database."""
+        import json
+        from types import SimpleNamespace
+        db = os.path.join(self.d, 'run.p.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(self.d))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        rs.write_rules_notes(db, None, [], [])
+        rs.write_charmaps(db, self.good())
+        for part in rd.charmaps_drawn(SimpleNamespace(out_dir=self.d,
+                                                      pair='p')):
+            self.assertEqual(json.dumps(part), json.dumps(part,
+                                                          sort_keys=True))
+
+    def test_nothing_with_no_notes(self):
+        import filter_lc_collate_changes as f
+        db = self.made()
+        rs.write_charmaps(db, f.charmap_check('nothing'))
+        self.refused(lambda: f.charmaps_from_db(db),
+                     "'nothing', and step 2 compared something",
+                     ValueError)
 
 
 class StepTwosRulesStored(unittest.TestCase):

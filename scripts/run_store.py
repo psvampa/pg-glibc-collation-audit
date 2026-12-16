@@ -362,6 +362,120 @@ Rule = collections.namedtuple('Rule', [
 RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt',
                                                    'not_ascii'])
 
+# Step 2's character set check and the collating elements its builds
+# build out of transliterations (node_charmaps.charmap_facts), each fact
+# once, a reason as the check gives it: `charmap_check`, one row written where
+# step 2 got to the check, on every route (its row says it got there):
+# what became of the check (compared; not run, with why; or nothing,
+# where step 2 compared nothing, whose reason the run's row, the
+# machines' rows and step 2's notes hold), how many builds it compared,
+# the charmaps they use and the entries it did not compare, and, where it
+# compared, what the transliterations' check found (no change; or
+# compared, with the counts of the line it prints); `charmap_pair`, each
+# pair of charmaps that changed, by position, with its sizes, NULL where
+# it could not be compared; `charmap_build`, each build the two checks
+# name, by list and position (the four lists of the character set check,
+# the three of the transliterations); `charmap_unsearched`, each changed
+# charmap the search for locales a distro can build skipped, with why.
+# What step 2 prints of them and report.json's two parts are drawn from
+# these (filter_lc_collate_changes.charmaps_from_db), never written.
+CHARMAP_STATES = ('compared', 'not run', 'nothing')
+TRANSLIT_STATES = ('no change', 'compared')
+CHARMAP_CHECK_COLUMNS = ('id', 'state', 'why', 'builds', 'charmaps',
+                         'not_compared', 'translit', 'elements',
+                         'translit_builds', 'changed', 'unmoved')
+CHARMAP_PAIR_COLUMNS = ('pos', 'old', 'new', 'added', 'removed', 'other')
+# The lists of each check (node_charmaps.charmap_facts).
+CHARMAP_PARTS = ('listed', 'anyway', 'unsettled', 'distro')
+TRANSLIT_PARTS = ('translit listed', 'translit unsettled',
+                  'translit skipped')
+CHARMAP_BUILD_COLUMNS = ('part', 'pos', 'entry', 'source', 'old', 'new',
+                         'codepoints', 'via', 'count', 'why')
+CHARMAP_UNSEARCHED_COLUMNS = ('pos', 'charmap', 'why')
+
+
+def _list(col):
+    return f"typeof({col}) = 'text' AND {col} GLOB '[[]*]'"
+
+
+CHARMAP_SCHEMA = (f"""
+CREATE TABLE charmap_check (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  state TEXT NOT NULL CHECK ({_in('state', CHARMAP_STATES)}),
+  why TEXT CHECK (why IS NULL OR ({_name('why')})),
+  builds INTEGER CHECK (builds IS NULL OR (typeof(builds) = 'integer'
+                                           AND builds > 0)),
+  charmaps TEXT CHECK (charmaps IS NULL OR ({_list('charmaps')})),
+  not_compared TEXT CHECK (not_compared IS NULL OR
+                           ({_list('not_compared')})),
+  translit TEXT CHECK (translit IS NULL OR
+                       {_in('translit', TRANSLIT_STATES)}),
+  elements INTEGER CHECK (elements IS NULL OR (typeof(elements) = 'integer'
+                                               AND elements > 0)),
+  translit_builds INTEGER CHECK (translit_builds IS NULL OR
+                                 ({_count('translit_builds')})),
+  changed INTEGER CHECK (changed IS NULL OR ({_count('changed')})),
+  unmoved INTEGER CHECK (unmoved IS NULL OR (typeof(unmoved) = 'integer'
+                                             AND unmoved > 0)),
+  CHECK (state <> 'compared' OR (why IS NULL AND builds IS NOT NULL
+                                 AND charmaps IS NOT NULL
+                                 AND not_compared IS NOT NULL
+                                 AND translit IS NOT NULL)),
+  CHECK (state <> 'not run' OR (why IS NOT NULL AND builds IS NULL
+                                AND charmaps IS NULL
+                                AND not_compared IS NOT NULL
+                                AND translit IS NULL)),
+  CHECK (state <> 'nothing' OR (why IS NULL AND builds IS NULL
+                                AND charmaps IS NULL AND not_compared IS NULL
+                                AND translit IS NULL)),
+  CHECK ((elements IS NULL) = (translit_builds IS NULL)
+         AND (elements IS NULL) = (changed IS NULL)),
+  CHECK (elements IS NULL OR unmoved IS NULL),
+  CHECK (translit IS 'compared' OR (elements IS NULL AND unmoved IS NULL))
+)""", f"""
+CREATE TABLE charmap_pair (
+  pos INTEGER PRIMARY KEY CHECK ({_count('pos')}),
+  old TEXT NOT NULL CHECK ({_name('old')}),
+  new TEXT NOT NULL CHECK ({_name('new')}),
+  added INTEGER CHECK (added IS NULL OR ({_count('added')})),
+  removed INTEGER CHECK (removed IS NULL OR ({_count('removed')})),
+  other INTEGER CHECK (other IS NULL OR ({_count('other')})),
+  CHECK ((added IS NULL) = (removed IS NULL)
+         AND (added IS NULL) = (other IS NULL)),
+  UNIQUE (old, new)
+)""", f"""
+CREATE TABLE charmap_build (
+  part TEXT NOT NULL CHECK ({_in('part', CHARMAP_PARTS + TRANSLIT_PARTS)}),
+  pos INTEGER NOT NULL CHECK ({_count('pos')}),
+  entry TEXT CHECK (entry IS NULL OR ({_name('entry')})),
+  source TEXT NOT NULL CHECK ({_name('source')}),
+  old TEXT NOT NULL CHECK ({_name('old')}),
+  new TEXT NOT NULL CHECK ({_name('new')}),
+  codepoints TEXT CHECK (codepoints IS NULL OR ({_list('codepoints')})),
+  via TEXT CHECK (via IS NULL OR ({_list('via')})),
+  count INTEGER CHECK (count IS NULL OR ({_count('count')})),
+  why TEXT CHECK (why IS NULL OR ({_name('why')})),
+  PRIMARY KEY (part, pos),
+  CHECK (part NOT IN ('listed', 'distro', 'translit listed')
+         OR (codepoints IS NOT NULL AND via IS NOT NULL AND why IS NULL)),
+  CHECK (part NOT IN ('listed', 'distro') OR count IS NULL),
+  CHECK (part <> 'translit listed' OR count IS NOT NULL),
+  CHECK (part NOT IN ('unsettled', 'translit unsettled')
+         OR (why IS NOT NULL AND codepoints IS NULL AND via IS NULL
+             AND count IS NULL)),
+  CHECK (part NOT IN ('anyway', 'translit skipped')
+         OR (codepoints IS NULL AND (why IS NULL) <> (count IS NULL))),
+  CHECK (part <> 'anyway' OR (via IS NULL) = (count IS NULL)),
+  CHECK (part <> 'translit skipped' OR via IS NULL),
+  CHECK ((entry IS NULL) = (part = 'distro')
+         OR part IN ('unsettled', 'anyway'))
+)""", f"""
+CREATE TABLE charmap_unsearched (
+  pos INTEGER PRIMARY KEY CHECK ({_count('pos')}),
+  charmap TEXT NOT NULL CHECK ({_name('charmap')}),
+  why TEXT NOT NULL CHECK ({_name('why')})
+)""")
+
 LATEST_COLUMNS = ('major', 'folder', 'stamp')
 
 LATEST_SCHEMA = f"""
@@ -443,6 +557,8 @@ def create(path):
             c.execute(LATEST_SCHEMA)
             c.execute(RULE_SCHEMA)
             c.execute(RULES_NOTES_SCHEMA)
+            for table in CHARMAP_SCHEMA:
+                c.execute(table)
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot make the tables: {e}')
@@ -955,6 +1071,252 @@ def _counts_back(what, text):
     if not isinstance(value, list) or not all(_is_count(v) for v in value):
         raise StoreError(f'{what}: characters {text!r}')
     return value
+
+
+Charmaps = collections.namedtuple('Charmaps', ['check', 'pairs', 'builds',
+                                               'unsearched'])
+Charmaps.__doc__ = """Step 2's character set check and its transliterations,
+as the four tables hold them: check, {column: value} of `charmap_check`
+but its id; pairs, [(old, new, added, removed, other)] in order, the
+three sizes None where the pair could not be compared; builds, {part:
+[{column: value} of `charmap_build` but part and pos]} for every part of
+CHARMAP_PARTS and TRANSLIT_PARTS, in order; unsearched, [(charmap,
+why)] in order."""
+
+BUILD_KEYS = ('entry', 'source', 'old', 'new', 'codepoints', 'via', 'count',
+              'why')
+
+
+def _ints_json(what, value):
+    if not isinstance(value, list) or not all(_is_count(v) for v in value):
+        raise StoreError(f'{what} {value!r} is not a list of counts')
+    return json.dumps(value)
+
+
+def _ints_back(what, text):
+    try:
+        value = json.loads(text)
+    except ValueError as e:
+        raise StoreError(f'{what} {text!r} is not JSON: {e}')
+    if not isinstance(value, list) or not all(_is_count(v) for v in value):
+        raise StoreError(f'{what} {text!r} is not a list of counts')
+    return value
+
+
+def _charmap_build(where, part, b):
+    """B, a build of PART, checked as `charmap_build` holds it."""
+    if not isinstance(b, dict) or tuple(sorted(b)) != tuple(sorted(
+            BUILD_KEYS)):
+        raise StoreError(f'{where}{part}: {b!r} is not a build')
+    if b['entry'] is not None:
+        _text(f'{where}{part}: entry', b['entry'])
+    for k in ('source', 'old', 'new'):
+        _text(f'{where}{part}: {k}', b[k])
+    if b['why'] is not None:
+        _text(f'{where}{part}: why', b['why'])
+    if b['count'] is not None and not _is_count(b['count']):
+        raise StoreError(f'{where}{part}: count {b["count"]!r}')
+    if b['codepoints'] is not None:
+        _ints_json(f'{where}{part}: code points', b['codepoints'])
+    if b['via'] is not None:
+        _names_json(f'{where}{part}: via', b['via'])
+    has = {k: b[k] is not None for k in BUILD_KEYS}
+    ok = {'listed': has['entry'] and has['codepoints'] and has['via']
+          and not has['count'] and not has['why'],
+          'distro': not has['entry'] and has['codepoints'] and has['via']
+          and not has['count'] and not has['why'],
+          'unsettled': has['why'] and not has['codepoints']
+          and not has['via'] and not has['count'],
+          'anyway': not has['codepoints'] and has['why'] != has['count']
+          and has['via'] == has['count'],
+          'translit listed': has['entry'] and has['codepoints']
+          and has['via'] and has['count'] and not has['why'],
+          'translit unsettled': has['entry'] and has['why']
+          and not has['codepoints'] and not has['via']
+          and not has['count'],
+          'translit skipped': has['entry'] and not has['codepoints']
+          and not has['via'] and has['why'] != has['count']}[part]
+    if not ok:
+        raise StoreError(f'{where}{part}: {b!r}')
+    return b
+
+
+def _charmaps_rows(where, cm):
+    """CM, a Charmaps, checked as the four tables hold it."""
+    if not isinstance(cm, Charmaps):
+        raise StoreError(f'{where}{cm!r} is not the character set check')
+    k = cm.check
+    want = tuple(c for c in CHARMAP_CHECK_COLUMNS if c != 'id')
+    if not isinstance(k, dict) or tuple(sorted(k)) != tuple(sorted(want)):
+        raise StoreError(f'{where}the check {k!r}')
+    state = _one_of(f'{where}the check', k['state'], CHARMAP_STATES)
+    if k['why'] is not None:
+        _text(f'{where}why', k['why'])
+    if k['builds'] is not None and not (_is_count(k['builds'])
+                                        and k['builds'] > 0):
+        raise StoreError(f'{where}builds {k["builds"]!r}')
+    if k['charmaps'] is not None:
+        _names_json(f'{where}charmaps', k['charmaps'])
+    if k['not_compared'] is not None:
+        _names_json(f'{where}entries not compared', k['not_compared'])
+    if k['translit'] is not None:
+        _one_of(f'{where}transliterations', k['translit'], TRANSLIT_STATES)
+    for c in ('elements', 'translit_builds', 'changed', 'unmoved'):
+        if k[c] is not None and not _is_count(k[c]):
+            raise StoreError(f'{where}{c} {k[c]!r}')
+    for c in ('elements', 'unmoved'):
+        if k[c] == 0:
+            raise StoreError(f'{where}{c} 0')
+    has = {c: k[c] is not None for c in want}
+    ok = {'compared': not has['why'] and has['builds'] and has['charmaps']
+          and has['not_compared'] and has['translit'],
+          'not run': has['why'] and not has['builds']
+          and not has['charmaps'] and has['not_compared']
+          and not has['translit'],
+          'nothing': not any(has[c] for c in (
+              'why', 'builds', 'charmaps', 'not_compared', 'translit'))}[state]
+    ok = ok and has['elements'] == has['translit_builds'] == has['changed'] \
+        and not (has['elements'] and has['unmoved']) \
+        and (k['translit'] == 'compared'
+             or not (has['elements'] or has['unmoved']))
+    if not ok:
+        raise StoreError(f'{where}the check {k!r}')
+    if not isinstance(cm.pairs, list):
+        raise StoreError(f'{where}pairs {cm.pairs!r}')
+    seen = set()
+    for p in cm.pairs:
+        if not (isinstance(p, tuple) and len(p) == 5):
+            raise StoreError(f'{where}pair {p!r}')
+        _text(f'{where}pair old', p[0])
+        _text(f'{where}pair new', p[1])
+        sizes = p[2:]
+        if not (all(s is None for s in sizes)
+                or all(_is_count(s) for s in sizes)):
+            raise StoreError(f'{where}pair {p!r}')
+        if p[:2] in seen:
+            raise StoreError(f'{where}the pair {p[:2]!r} twice')
+        seen.add(p[:2])
+    if not (isinstance(cm.builds, dict)
+            and tuple(sorted(cm.builds)) == tuple(sorted(
+                CHARMAP_PARTS + TRANSLIT_PARTS))):
+        raise StoreError(f'{where}builds {cm.builds!r}')
+    for part, rows in cm.builds.items():
+        if not isinstance(rows, list):
+            raise StoreError(f'{where}{part} {rows!r}')
+        for b in rows:
+            _charmap_build(where, part, b)
+    if not isinstance(cm.unsearched, list):
+        raise StoreError(f'{where}unsearched {cm.unsearched!r}')
+    for u in cm.unsearched:
+        if not (isinstance(u, tuple) and len(u) == 2):
+            raise StoreError(f'{where}unsearched {u!r}')
+        _text(f'{where}unsearched charmap', u[0])
+        _text(f'{where}unsearched why', u[1])
+    if state != 'compared' and (cm.pairs or cm.unsearched or any(
+            cm.builds.values())):
+        raise StoreError(f'{where}the check {state}, with pairs, builds or '
+                         f'charmaps unsearched')
+    if k['translit'] != 'compared' and any(
+            cm.builds[p] for p in TRANSLIT_PARTS):
+        raise StoreError(f'{where}transliterations {k["translit"]!r}, '
+                         f'with builds')
+    return cm
+
+
+def write_charmaps(path, cm):
+    """Once, where step 2 got to its character set check, what it found
+    of it and of the transliterations, CM, a Charmaps; written twice is
+    refused."""
+    cm = _charmaps_rows('', cm)
+    k = cm.check
+    j = lambda v, f: None if v is None else f('', v)
+    check = (k['state'], k['why'], k['builds'],
+             j(k['charmaps'], _names_json), j(k['not_compared'], _names_json),
+             k['translit'], k['elements'], k['translit_builds'],
+             k['changed'], k['unmoved'])
+    builds = []
+    for part in CHARMAP_PARTS + TRANSLIT_PARTS:
+        for pos, b in enumerate(cm.builds[part]):
+            builds.append((part, pos, b['entry'], b['source'], b['old'],
+                           b['new'], j(b['codepoints'], _ints_json),
+                           j(b['via'], _names_json), b['count'], b['why']))
+    _write(path, "step 2's character set check", [
+        ('INSERT INTO charmap_check (id, state, why, builds, charmaps, '
+         'not_compared, translit, elements, translit_builds, changed, '
+         'unmoved) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [check]),
+        ('INSERT INTO charmap_pair (pos, old, new, added, removed, other) '
+         'VALUES (?, ?, ?, ?, ?, ?)',
+         [(i,) + p for i, p in enumerate(cm.pairs)]),
+        ('INSERT INTO charmap_build (part, pos, entry, source, old, new, '
+         'codepoints, via, count, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+         builds),
+        ('INSERT INTO charmap_unsearched (pos, charmap, why) '
+         'VALUES (?, ?, ?)', [(i,) + u for i, u in enumerate(cm.unsearched)])])
+
+
+def charmaps(path):
+    """The Charmaps of what step 2 wrote of its character set check into
+    the run PATH holds, every row checked; None where step 2 did not get
+    there; a StoreError otherwise."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            for table, want in (
+                    ('charmap_check', CHARMAP_CHECK_COLUMNS),
+                    ('charmap_pair', CHARMAP_PAIR_COLUMNS),
+                    ('charmap_build', CHARMAP_BUILD_COLUMNS),
+                    ('charmap_unsearched', CHARMAP_UNSEARCHED_COLUMNS)):
+                cols = tuple(r[1] for r in
+                             c.execute(f'PRAGMA table_info({table})'))
+                if sorted(cols) != sorted(want):
+                    raise StoreError(f'{path}: the table {table} has the '
+                                     f'columns {cols}')
+            check = c.execute(
+                f'SELECT {", ".join(CHARMAP_CHECK_COLUMNS)} '
+                f'FROM charmap_check').fetchall()
+            pairs = c.execute(
+                f'SELECT {", ".join(CHARMAP_PAIR_COLUMNS)} FROM charmap_pair '
+                f'ORDER BY pos').fetchall()
+            builds = c.execute(
+                f'SELECT {", ".join(CHARMAP_BUILD_COLUMNS)} '
+                f'FROM charmap_build ORDER BY part, pos').fetchall()
+            unsearched = c.execute(
+                f'SELECT {", ".join(CHARMAP_UNSEARCHED_COLUMNS)} '
+                f'FROM charmap_unsearched ORDER BY pos').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    if not check:
+        if pairs or builds or unsearched:
+            raise StoreError(f'{path}: rows of the character set check '
+                             f'with no check')
+        return None
+    where = f'{path}: '
+    for what, rows in (('pairs', pairs), ('charmaps unsearched',
+                                          unsearched)):
+        if [r[0] for r in rows] != list(range(len(rows))):
+            raise StoreError(f'{where}the {what} are not in order')
+    k = dict(zip(CHARMAP_CHECK_COLUMNS, check[0]))
+    del k['id']
+    for c in ('charmaps', 'not_compared'):
+        if k[c] is not None:
+            k[c] = _names_back(f'{where}{c}', k[c])
+    out = {part: [] for part in CHARMAP_PARTS + TRANSLIT_PARTS}
+    for row in builds:
+        b = dict(zip(CHARMAP_BUILD_COLUMNS, row))
+        part, pos = b.pop('part'), b.pop('pos')
+        if part not in out or pos != len(out[part]):
+            raise StoreError(f'{where}the builds of {part!r} are not in '
+                             f'order')
+        if b['codepoints'] is not None:
+            b['codepoints'] = _ints_back(f'{where}{part}: code points',
+                                         b['codepoints'])
+        if b['via'] is not None:
+            b['via'] = _names_back(f'{where}{part}: via', b['via'])
+        out[part].append(b)
+    return _charmaps_rows(where, Charmaps(
+        k, [tuple(r[1:]) for r in pairs], out,
+        [tuple(r[1:]) for r in unsearched]))
 
 
 def _warning_data(what, data):

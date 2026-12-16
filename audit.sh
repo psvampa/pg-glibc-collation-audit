@@ -389,6 +389,11 @@ OLD_LATEST_NOTE="$OUT_DIR/latest.$PAIR.json"
 # Written by step 2 until 29.5a: what it printed of its rules, as data,
 # which the run's database holds now; removed below like the files above.
 OLD_STEP2_RULES="$OUT_DIR/step2_rules.$PAIR.json"
+# Written by step 2 until 29.5b: what it printed of its character set check
+# and of its transliterations, as data, which the run's database holds
+# now; removed below like the files above.
+OLD_STEP2_CHARACTER_SETS="$OUT_DIR/step2_character_sets.$PAIR.json"
+OLD_STEP2_TRANSLITERATION="$OUT_DIR/step2_transliteration.$PAIR.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
@@ -519,9 +524,8 @@ rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
       "$OLD_STEP4_LIST" "$OLD_STEP4_BYTE_ORDER" "$OLD_STEP1_LIST" \
       "$OLD_SIDES_FILE" "$OLD_MACHINES_FILE" "$RULES_FILE" \
       "$OUT_DIR/step2_rules_characters.$PAIR.tsv" \
-      "$OLD_STEP2_RULES" \
-      "$OUT_DIR/step2_character_sets.$PAIR.json" \
-      "$OUT_DIR/step2_transliteration.$PAIR.json" \
+      "$OLD_STEP2_RULES" "$OLD_STEP2_CHARACTER_SETS" \
+      "$OLD_STEP2_TRANSLITERATION" \
       "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl

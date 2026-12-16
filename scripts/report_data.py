@@ -290,17 +290,15 @@ def step2_rules(drawn):
     return out
 
 
-# What step2_character_sets says (in node_charmaps.charmap_record's shape
-# where the check ran or stopped, else what became of it:
-# write_character_sets), its 'compared' given as 'reported'.
+# What step 2's character set check is in step2.character_sets
+# (filter_lc_collate_changes.charmaps_drawn), its 'compared' given as
+# 'reported'.
 CS_STATES = ('reported', 'not run', 'one commit', 'one tree', 'not read')
-CS_KEYS = {'compared': ['anyway', 'basis', 'builds', 'changed', 'charmaps',
-                        'distro', 'listed', 'not_compared', 'state', 'step',
-                        'text', 'unsearched', 'unsettled'],
-           'not run': ['not_compared', 'state', 'step', 'why'],
-           'one commit': ['state', 'step', 'text'],
-           'one tree': ['state', 'step', 'text'],
-           'not read': ['state', 'step', 'text', 'why']}
+# The keys of each state that keeps a record of the check (charmap_drawn).
+CS_KEYS = {'reported': ['anyway', 'basis', 'builds', 'changed', 'charmaps',
+                        'distro', 'listed', 'not_compared', 'state', 'text',
+                        'unsearched', 'unsettled'],
+           'not run': ['not_compared', 'state', 'why']}
 CS_BASES = ('SUPPORTED', 'measured')
 CS_PAIR_STATES = ('compared', 'not compared')
 CS_ANYWAY_STATES = ('named', 'not compared')
@@ -311,36 +309,10 @@ LISTED_STATES = ('changed', 'transliteration', 'not compared',
                  'transliteration not compared')
 
 
-def step2_character_sets(path):
-    """Step 2's record of its character set check, read as written, its
-    state 'compared' given as 'reported'; load() checks it."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != 2 or \
-            data.get('state') not in CS_KEYS:
-        raise ReportError(f'{path} is not what step 2 writes')
-    if sorted(data) != CS_KEYS[data['state']]:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
-    out = {k: v for k, v in data.items() if k != 'step'}
-    if out['state'] == 'compared':
-        out['state'] = 'reported'
-    return out
-
-
-# What step2_transliteration says (node_charmaps.translit_record where the
-# character set check compared builds, else what became of that check:
-# write_transliteration), its 'compared' given as 'reported'; the line it
-# opens with (node_charmaps.TRANSLIT_LINES) and the counts each line says.
-TR_KEYS = {'compared': ['line', 'listed', 'skipped', 'state', 'step',
-                        'text', 'unsettled'],
-           'no change': ['state', 'step', 'text'],
-           'not run': ['state', 'step', 'why'],
-           'one commit': ['state', 'step'], 'one tree': ['state', 'step'],
-           'not read': ['state', 'step', 'why']}
+# What step 2's transliterations are in step2.transliteration
+# (filter_lc_collate_changes.charmaps_drawn), its 'compared' given as
+# 'reported'; the line it opens with (node_charmaps.TRANSLIT_LINES) and
+# the counts each line says.
 TR_STATES = ('reported', 'no change', 'not run', 'one commit', 'one tree',
              'not read')
 TR_SKIPPED_STATES = ('built differently', 'not compared')
@@ -349,29 +321,32 @@ TR_LINES = {'elements': ['elements', 'builds', 'changed'],
             'no line': []}
 
 
-def step2_transliteration(path):
-    """Step 2's record of its transliterations, read as written, its state
-    'compared' given as 'reported'; load() checks it."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != 2 or \
-            data.get('state') not in TR_KEYS:
-        raise ReportError(f'{path} is not what step 2 writes')
-    keys = TR_KEYS[data['state']]
-    if data['state'] == 'compared':
-        if data.get('line') not in TR_LINES:
-            raise ReportError(f'{path} has the line {data.get("line")!r}')
-        keys = sorted(keys + TR_LINES[data['line']])
-    if sorted(data) != keys:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
-    out = {k: v for k, v in data.items() if k != 'step'}
-    if out['state'] == 'compared':
-        out['state'] = 'reported'
-    return out
+def charmaps_drawn(a):
+    """(step2.character_sets, step2.transliteration): what step 2 wrote of
+    its character set check and its transliterations into the run's
+    database, drawn by the function its text is drawn with
+    (filter_lc_collate_changes.charmaps_from_db), each state 'compared'
+    given as 'reported'; both 'not reported' where step 2 did not get to
+    the check. load() checks them."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    db = f'run.{a.pair}.sqlite'
+    try:
+        got = flc.charmaps_from_db(_file(a.out_dir, db))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's character set check: {e}")
+    if got is None:
+        none = {'state': 'not reported',
+                'why': f'step 2 did not get to its character set check in '
+                       f'{db}'}
+        return none, dict(none)
+    out = []
+    for rec in got:
+        rec = _sorted(rec)
+        if rec['state'] == 'compared':
+            rec['state'] = 'reported'
+        out.append(rec)
+    return tuple(out)
 
 
 def step2_section(a, run):
@@ -419,16 +394,15 @@ def step2_section(a, run):
                        'columns': RULES_CHARACTER_COLUMNS,
                        'rows': [line.split('\t')
                                 for line in drawn.characters[1:]]}
+    cs_s, tr_s = charmaps_drawn(a)
     return {
         'listed': listed_s,
         'removed': removed_s,
         'rules_by_name': by_name,
         'rules_characters': chars_s,
         'rules': rules_s,
-        'character_sets': step2_character_sets(
-            _file(d, f'step2_character_sets.{a.pair}.json')),
-        'transliteration': step2_transliteration(
-            _file(d, f'step2_transliteration.{a.pair}.json')),
+        'character_sets': cs_s,
+        'transliteration': tr_s,
     }
 
 
@@ -3347,6 +3321,7 @@ def _character_sets(where, s2, some, w):
         _keys(where, o, ['state', 'why', 'text'])
         _strs(f'{where}.why', o['why'])
         return
+    _keys(where, o, CS_KEYS[o['state']])
     _strs(f'{where}.not_compared', o['not_compared'])
     not_run = _warnings_of(w, 'step2', 'charmaps_not_run')
     missing = _warnings_of(w, 'step2', 'charmap_sources_missing')
@@ -3361,7 +3336,6 @@ def _character_sets(where, s2, some, w):
             raise ReportError(f'{where}.not_compared {o["not_compared"]!r}, '
                               f'the `!!` {got!r}')
     if o['state'] == 'not run':
-        _keys(where, o, ['state', 'why', 'not_compared'])
         if not _is_str(o['why']):
             raise ReportError(f'{where}.why is {o["why"]!r}')
         return

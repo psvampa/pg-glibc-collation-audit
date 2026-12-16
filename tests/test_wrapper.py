@@ -1383,7 +1383,9 @@ class WrapperRefusesBadInput(unittest.TestCase):
         audit.sh still removes it up front, so a list an earlier version
         left there is gone after the run. The same for changed_locales.txt
         since step 9.5, for step2_keyed_locales.<pair>.txt since step
-        12.4, and for step2_rules.<pair>.json since 29.5a.
+        12.4, for step2_rules.<pair>.json since 29.5a, and for
+        step2_character_sets.<pair>.json and step2_transliteration.<pair>.json
+        since 29.5b.
         """
         os.makedirs(self.out_dir, exist_ok=True)
         stale = os.path.join(self.out_dir, 'step3_affected_locales.txt')
@@ -1400,6 +1402,12 @@ class WrapperRefusesBadInput(unittest.TestCase):
                              + pair_slug(NEW, NEW) + '.json')
         with open(rules, 'w', encoding='utf-8') as fh:
             fh.write('{"state": "no_SUCH_locale"}\n')
+        charmaps = [os.path.join(self.out_dir, f'step2_{k}.'
+                                 + pair_slug(NEW, NEW) + '.json')
+                    for k in ('character_sets', 'transliteration')]
+        for path in charmaps:
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write('{"state": "no_SUCH_locale"}\n')
         # And step 11's list of characters, which a run given no measurements
         # never writes: only audit.sh's removal up front clears it, since
         # locale_order.py, which removes it too, does not run.
@@ -1434,6 +1442,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(changed))
         self.assertFalse(os.path.exists(keyed))
         self.assertFalse(os.path.exists(rules))
+        self.assertEqual([x for x in charmaps if os.path.exists(x)], [])
         self.assertFalse(os.path.exists(listed))
         self.assertFalse(os.path.exists(counts))
         self.assertFalse(os.path.exists(counts + '.partial'))
