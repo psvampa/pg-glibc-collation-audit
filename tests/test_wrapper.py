@@ -95,13 +95,13 @@ def pair_slug(old, new):
 
 
 def charmaps_state(out_dir):
-    """What step 2's step2_rules_by_name says became of its character set
-    check: the one file of the run, its 'charmaps' field."""
-    found = glob.glob(os.path.join(out_dir, 'step2_rules_by_name.*.json'))
+    """What step 2's rules by name say became of its character set check,
+    drawn from the one database of the run (filter_lc_collate_changes.
+    by_name_from_db): its 'charmaps' field."""
+    found = glob.glob(os.path.join(out_dir, 'run.*.sqlite'))
     if len(found) != 1:
-        raise AssertionError(f'step2_rules_by_name: {found}')
-    with open(found[0], encoding='utf-8') as fh:
-        return json.load(fh)['charmaps']
+        raise AssertionError(f'run.*.sqlite: {found}')
+    return step2.by_name_from_db(found[0])['charmaps']
 
 
 # The `!!` step 2 prints for the files only the new side has when the old
@@ -694,7 +694,7 @@ class WrapperTakesTheKeyedListToReindex(_PrintedHeldRefuses,
             fh.write(f"import sys\n"
                      f"sys.path.insert(0, {SCRIPTS_DIR!r})\n"
                      f"import collation_keys as ck\n"
-                     f"ck.listed_sources = lambda report, skipped=False: "
+                     f"ck.listed_sources = lambda facts, skipped=False: "
                      f"{{'sv_SE': 'changed'}}\n"
                      f"del sys.path[0]\n")
         cls.rc, cls.out = run_wrapper(MID, NEW, out_dir=cls.out_dir,
@@ -968,11 +968,13 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
         self.assertIn('are the same commit', summary_warnings(self.out))
 
     def test_the_summary_counts_without_a_shell_error(self):
-        """count_lines was `grep -c . FILE || echo 0`. grep -c prints "0" AND
+        """The summary's counts in the shell were once `grep -c . FILE ||
+        echo 0` (count_lines, of step 2's list, whose lines Python draws
+        since 29.5c; count_names, of Removed, today). grep -c prints "0" AND
         exits 1 on no match, so the fallback printed a second 0, `[ "0\\n0"
         -gt 0 ]` failed with "integer expression expected" on stderr, and the
         summary fell into the else branch -- the right one, by luck. Every
-        clean run printed that error. Restore the old function and this fails.
+        clean run printed that error. Restore that form and this fails.
         """
         self.assertNotIn('integer expression expected', self.out)
         self.assertEqual(
@@ -1342,17 +1344,18 @@ class WrapperRefusesBadInput(unittest.TestCase):
 
 
     def test_step_2_rewrites_the_list_so_a_seed_cannot_survive(self):
-        """The protection on the list the summary reads from step 2.
+        """The protection on the list file step 2 writes for the pair.
 
         audit.sh removes step2_changed_collate.<pair>.txt before step 2
         runs, and step 2 writes it unconditionally for the pair being
         audited, so nothing a previous run or another process left there
-        reaches the summary. Revert the write and this fails: the run
-        stops at audit.sh's check after step 2. Revert the removal too and
-        the seeded line survives into the file and into the run. (Until
-        step 9.2 these names became step 3's argv, and audit.sh also
-        refused anything that was not a locale file name; it now only
-        prints them.)
+        stays in it. Revert the write and this fails: the run stops at
+        audit.sh's check after step 2. Revert the removal too and the
+        seeded line survives into the file. The run's text does not show
+        it, and cannot: since 29.5c the summary draws the list from the
+        run's database and never reads the file. (Until step 9.2 these
+        names became step 3's argv, and audit.sh also refused anything
+        that was not a locale file name.)
         """
         import glibc_locale_data as g
         os.makedirs(self.out_dir, exist_ok=True)
@@ -1383,9 +1386,10 @@ class WrapperRefusesBadInput(unittest.TestCase):
         audit.sh still removes it up front, so a list an earlier version
         left there is gone after the run. The same for changed_locales.txt
         since step 9.5, for step2_keyed_locales.<pair>.txt since step
-        12.4, for step2_rules.<pair>.json since 29.5a, and for
+        12.4, for step2_rules.<pair>.json since 29.5a, for
         step2_character_sets.<pair>.json and step2_transliteration.<pair>.json
-        since 29.5b.
+        since 29.5b, and for step2_rules_by_name.<pair>.json and
+        step2_not_compared.<pair>.txt since 29.5c.
         """
         os.makedirs(self.out_dir, exist_ok=True)
         stale = os.path.join(self.out_dir, 'step3_affected_locales.txt')
@@ -1408,6 +1412,14 @@ class WrapperRefusesBadInput(unittest.TestCase):
         for path in charmaps:
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write('{"state": "no_SUCH_locale"}\n')
+        by_name = os.path.join(self.out_dir, 'step2_rules_by_name.'
+                               + pair_slug(NEW, NEW) + '.json')
+        with open(by_name, 'w', encoding='utf-8') as fh:
+            fh.write('{"names": ["no_SUCH_locale"]}\n')
+        apart = os.path.join(self.out_dir, 'step2_not_compared.'
+                             + pair_slug(NEW, NEW) + '.txt')
+        with open(apart, 'w', encoding='utf-8') as fh:
+            fh.write('no_SUCH_locale\n')
         # And step 11's list of characters, which a run given no measurements
         # never writes: only audit.sh's removal up front clears it, since
         # locale_order.py, which removes it too, does not run.
@@ -1443,6 +1455,8 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(keyed))
         self.assertFalse(os.path.exists(rules))
         self.assertEqual([x for x in charmaps if os.path.exists(x)], [])
+        self.assertFalse(os.path.exists(by_name))
+        self.assertFalse(os.path.exists(apart))
         self.assertFalse(os.path.exists(listed))
         self.assertFalse(os.path.exists(counts))
         self.assertFalse(os.path.exists(counts + '.partial'))

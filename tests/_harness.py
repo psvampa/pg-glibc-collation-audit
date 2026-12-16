@@ -955,7 +955,7 @@ def check_report(returncode, out, out_dir):
     r = report_data.load(path)
     s2 = r['step2']
     # What step 2 printed of what it compared, and of its character set
-    # check, against step2_rules_by_name as the data file holds it.
+    # check, against step2.rules_by_name as the data file holds it.
     rb = s2['rules_by_name']
     if rb['state'] != 'reported':
         raise AssertionError(f'{path}: step 2 rules by name {rb!r}')
@@ -7653,7 +7653,11 @@ def _shown_c(name):
 def listed_held(out, r, out_dir, path):
     """The summary's step 2 list against step2.listed and the run's own
     facts (its word and route, whether the machines' files were given):
-    each value at its line."""
+    each value at its line; and the list file the summary points to,
+    which the user opens, against step2.listed: its names, sorted, one a
+    line, none where step 2 listed none or compared nothing (both drawn
+    from the run's database since 29.5c, the summary no longer reading
+    the file)."""
     run, li = r['run'], r['step2']['listed']
     lines = [x.strip() for x in _summary_body(out, LISTED, path)]
     if run['machines']['state'] == 'given':
@@ -7673,6 +7677,11 @@ def listed_held(out, r, out_dir, path):
     if li['state'] == 'not reported':
         raise AssertionError(f'{path}: step 2 list {li!r}, but audit.sh '
                              f'went on')
+    listed = os.path.join(out_dir, f'step2_changed_collate.{_slug(path)}.txt')
+    with open(listed, encoding='utf-8') as fh:
+        _held(path, 'the list file', fh.read(), ''.join(
+            f'{n}\n' for n in sorted(li.get('compared', [])
+                                     + li.get('not_compared', []))))
     if li['state'] == 'not compared':
         _held(path, 'nothing compared', lines,
               [f"none -- nothing was compared: the two {run['word']} are one "
@@ -7690,7 +7699,6 @@ def listed_held(out, r, out_dir, path):
     if len(at) != 1:
         raise AssertionError(f'{path}: {len(at)} count lines under step 2\'s '
                              f'list: {lines!r}')
-    listed = os.path.join(out_dir, f'step2_changed_collate.{_slug(path)}.txt')
     _held(path, 'the list\'s count', lines[at[0]],
           f'({len(names)} name(s); full list: {listed})')
     head = lines[:at[0]]

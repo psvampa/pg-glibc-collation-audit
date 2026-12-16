@@ -11,8 +11,8 @@ here fails loudly instead, and blobs are read in a single
 `git cat-file --batch` stream.
 
 Also runnable directly; audit.sh uses sides, order-words, resolve,
-machines, latest and pair-slug, and provenance and corpus are kept for a
-hand run:
+machines, latest, step2-list and pair-slug, and provenance and corpus are
+kept for a hand run:
   python3 glibc_locale_data.py provenance <tag> [<tag> ...]
   python3 glibc_locale_data.py corpus <tag> [<tag> ...]
   python3 glibc_locale_data.py order-words <run database>
@@ -57,6 +57,12 @@ hand run:
       which it took; under audit.sh (RUN_DB_ENV) writes what it resolved
       of each N into the run's database first and prints what that draws
       (latest_draw)
+  python3 glibc_locale_data.py step2-list <run database> <list file>
+      for audit.sh's summary, after step 2: the lines under "-- Listed
+      by step 2", step 2's list drawn from the run's database
+      (filter_lc_collate_changes.summary_from_db) by the function step 2
+      drew it with (listed_drawn), naming <list file> as the full list;
+      refused where step 2 did not get to the end of its list
 """
 import collections
 import contextlib
@@ -1920,9 +1926,13 @@ def _need_tags(repo, tags):
 # from there (compared_record, step1_items), and last the order check's words
 # (write_order_words). Step 2 writes its rules there and prints them, its
 # characters file and its Removed list from them
-# (filter_lc_collate_changes.rules_from_db), and its character set check,
+# (filter_lc_collate_changes.rules_from_db), its character set check,
 # whose lines it prints from there (filter_lc_collate_changes.
-# charmaps_from_db).
+# charmaps_from_db), and each side's aliases and, for two machines' files,
+# the names measured on each, from which, with the rest, its list and its
+# rules for each measured name are drawn (filter_lc_collate_changes.
+# listed_from_db, by_name_from_db): audit.sh's summary draws the list
+# from there too (step2-list).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -3718,6 +3728,31 @@ def _main(argv):
             die(f"cannot read the order check's words: {e}")
         print(r.order, r.nothing_compared, r.old_class, r.new_class,
               class_word(r.old_class, r.new_class))
+        return 0
+    if argv and argv[0] == 'step2-list':
+        # audit.sh's summary, under "-- Listed by step 2": step 2's list
+        # drawn from the run's database (filter_lc_collate_changes.
+        # summary_from_db) by the function step 2 drew it with
+        # (listed_drawn), for the list file named; refused where step 2
+        # did not get to the end of it.
+        # Ctrl-C ends it as it ends the shell lines it replaced, with no
+        # traceback; its lines are written as bytes, the list file's path
+        # as given (a folder whose name is not UTF-8 included).
+        import signal
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        if len(argv) != 3:
+            die("usage: glibc_locale_data.py step2-list <run database> "
+                "<list file>")
+        import filter_lc_collate_changes as flc
+        import run_store as rs
+        try:
+            lines = flc.summary_from_db(argv[1], argv[2])
+        except (rs.StoreError, ValueError) as e:
+            die(f"cannot draw step 2's list from the run's database: {e}")
+        sys.stdout.flush()
+        sys.stdout.buffer.write(''.join(line + '\n' for line in lines)
+                                .encode('utf-8', 'surrogateescape'))
+        sys.stdout.flush()
         return 0
     print(__doc__.strip(), file=sys.stderr)
     return 2

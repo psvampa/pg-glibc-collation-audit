@@ -394,19 +394,17 @@ OLD_STEP2_RULES="$OUT_DIR/step2_rules.$PAIR.json"
 # now; removed below like the files above.
 OLD_STEP2_CHARACTER_SETS="$OUT_DIR/step2_character_sets.$PAIR.json"
 OLD_STEP2_TRANSLITERATION="$OUT_DIR/step2_transliteration.$PAIR.json"
+# Written by step 2 until 29.5c: the names of its list it could not
+# compare, and what it compared with its rules for every measured name,
+# which the run's database holds now; removed below like the files above.
+OLD_STEP2_NOT_COMPARED="$OUT_DIR/step2_not_compared.$PAIR.txt"
+OLD_RULES_FILE="$OUT_DIR/step2_rules_by_name.$PAIR.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
 # which step 2's list holds. Nothing reads it; removed below, so that a
 # list an earlier version left there is never taken for this run's.
 OLD_STEP2_KEYED="$OUT_DIR/step2_keyed_locales.$PAIR.txt"
-# The names of STEP2_LIST step 2 could not compare, each with its reason, or
-# that of the locale it is an alias of, in a `!!` the warnings block repeats;
-# the summary sets them apart (13.31, 17.2).
-STEP2_NOT_COMPARED="$OUT_DIR/step2_not_compared.$PAIR.txt"
-# Step 2's rules for every locale name measured on either machine, which
-# the summary sets beside step 11's verdict (VERDICTS, below).
-RULES_FILE="$OUT_DIR/step2_rules_by_name.$PAIR.json"
 # Written by step 3 until step 9.2 merged it into step 2. Only removed
 # below, so that a list an earlier version left there is never read.
 OLD_STEP3_LIST="$OUT_DIR/step3_affected_locales.txt"
@@ -439,9 +437,10 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
-# the sides write, and step 2's rules and character set check, which step
-# 2 writes and prints from; the sides and the steps read it, and
-# report_data.py at the end, which draws the rest from it. Made above
+# the sides write, and step 2's aliases, rules, names measured and
+# character set check, which step 2 writes and prints from; the sides,
+# the steps and this script's summary read it, and report_data.py at the
+# end, which draws the rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
 # under the pair's name. Never one an earlier run left, nor its journal.
@@ -461,8 +460,9 @@ trap - TERM HUP
 # build's commit there, which the steps after them read back, what they
 # print under 'What was compared' (its `!!` included, drawn from what
 # it holds), and last the order check's words,
-# which this script reads back below; step 2 its rules and its character
-# set check, which it prints from there; the folder
+# which this script reads back below; step 2 its aliases, its rules, the
+# names measured on each machine and its character set check, which it
+# prints and draws its list from there; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the
@@ -519,10 +519,11 @@ fi
 # run's finding. The direction can be conservative, which is how it once went
 # unnoticed, but the statement is false and this file's rule is that every
 # file it reads was written by this run.
-rm -f "$STEP2_LIST" "$STEP2_NOT_COMPARED" "$STEP2_REMOVED" "$OLD_STEP2_KEYED" \
+rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
+      "$OLD_STEP2_KEYED" \
       "$OLD_STEP3_LIST" \
       "$OLD_STEP4_LIST" "$OLD_STEP4_BYTE_ORDER" "$OLD_STEP1_LIST" \
-      "$OLD_SIDES_FILE" "$OLD_MACHINES_FILE" "$RULES_FILE" \
+      "$OLD_SIDES_FILE" "$OLD_MACHINES_FILE" "$OLD_RULES_FILE" \
       "$OUT_DIR/step2_rules_characters.$PAIR.tsv" \
       "$OLD_STEP2_RULES" "$OLD_STEP2_CHARACTER_SETS" \
       "$OLD_STEP2_TRANSLITERATION" \
@@ -693,10 +694,11 @@ EOF
 # upstream release, so the steps that compare the two tags have nothing to
 # compare. Step 2 reports that nothing was compared. That is not a clean result, and C.UTF-8 is the proof:
 # its order changed between RHEL 8.1 and 8.2, both of them upstream glibc 2.28.
-SAME_TAG=0
+# The summary says so from this word as the run's database holds it
+# (filter_lc_collate_changes.summary_lines); here it is only held to its
+# three values.
 case $NOTHING in
-  commit|tree) SAME_TAG=1 ;;
-  none) ;;
+  commit|tree|none) ;;
   *)
     echo "error: the order check answered '$ORDER_WORDS', whose second word is none" >&2
     echo "       of commit, tree or none. Not continuing." >&2
@@ -743,30 +745,26 @@ esac
 banner "STEP 2  Which locales' sort rules changed"
 run_step 2 python3 "$SCRIPTS/filter_lc_collate_changes.py" \
   --repo "$SCRIPTS/glibc" "$OLD" "$NEW"
-# Absent is not empty. Step 2 writes these files whether or not it found
-# anything, so a missing file means step 2 did not get that far -- an error to
-# report, never an empty result to pass on as a clean audit.
+# Absent is not empty. Step 2 writes its list file on every route, so a
+# missing file means step 2 did not get that far: an error to report.
 #
 # Unreachable today: under `set -e` a failing step 2 has already ended this
-# script. Kept because it is the difference between a wrong answer and an
-# error if step 2 ever stops writing, and the suite cannot reach it to prove
-# that -- so treat it as untested defence, not as a checked guarantee.
-if [ ! -f "$STEP2_LIST" ] || [ ! -f "$STEP2_NOT_COMPARED" ]; then
-  echo "error: step 2 did not write both $STEP2_LIST" >&2
-  echo "       and $STEP2_NOT_COMPARED." >&2
-  echo "       Not continuing: an empty locale list would read as 'nothing" >&2
-  echo "       changed'." >&2
+# script, and the suite cannot reach it -- so treat it as untested defence,
+# not as a checked guarantee.
+if [ ! -f "$STEP2_LIST" ]; then
+  echo "error: step 2 did not write $STEP2_LIST." >&2
+  echo "       Not continuing." >&2
   exit 1
 fi
 
-# Step 2's rules beside step 11's verdict, read from the two files this run
-# wrote, never worked out again (locale_order.rules_beside). Lines that
-# cannot be made are said where they would stand, with why: never step 11's
-# answer alone as if they had been. Untested defence: both files are of
+# Step 2's rules beside step 11's verdict, read from the run's database and
+# step 11's verdicts, never worked out again (locale_order.rules_beside).
+# Lines that cannot be made are said where they would stand, with why: never
+# step 11's answer alone as if they had been. Untested defence: both are of
 # the same measurements, so no run the suite makes reaches NOT REPORTED.
 if [ -n "$OLD_ORDER" ]; then
   if ! python3 "$SCRIPTS/locale_order.py" --rules-beside "$VERDICTS" \
-       "$RULES_FILE" "$CROSS" > "$CROSS_LOG" 2>&1; then
+       "$RUN_DB" "$CROSS" > "$CROSS_LOG" 2>&1; then
     rm -f "$CROSS"
   fi
 fi
@@ -780,9 +778,9 @@ rules_beside() {
   fi
 }
 
-# Step 2's list is the summary's first block. Every name in it was just
-# written by step 2 for this pair (the absent check above), and it is
-# printed, never passed on as an argument.
+# Step 2's list is the summary's first block, drawn from the run's
+# database by the function step 2 drew it with (glibc_locale_data.py
+# step2-list, below), and printed, never passed on as an argument.
 
 # Optional, and not part of the source audit: step 2 reads the clone and the
 # builds, or each machine's own locale sources from its file, while step 11
@@ -802,66 +800,26 @@ fi
 # awk, not `grep -c ... || echo 0`: grep -c prints "0" AND exits 1 when
 # nothing matches, so the fallback printed a second "0" and every clean run
 # fed "0\n0" to `[ -gt ]`, which complained "integer expression expected" on
-# stderr and fell into the else branch. The right branch, by luck.
-count_lines() { [ -f "$1" ] || { echo 0; return; }; awk 'NF {n++} END {print n+0}' "$1"; }
-
-# Same, minus the `#` provenance header step 2's removed list carries. Counting
-# it would report one finding where there are none -- and "1 locale differs"
-# is the wrong direction to be wrong in.
+# stderr and fell into the else branch. The right branch, by luck. Minus the
+# `#` provenance header step 2's removed list carries: counting it would
+# report one finding where there are none -- and "1 locale differs" is the
+# wrong direction to be wrong in.
 count_names() { [ -f "$1" ] || { echo 0; return; }; awk '!/^#/ && NF {n++} END {print n+0}' "$1"; }
 
 banner "AUDIT SUMMARY  $OLD -> $NEW"
 
 echo
 echo "-- Listed by step 2"
-# Each count is assigned before it is tested: a count that fails inside
-# `[ ]` escapes set -e and falls through to "none".
-LISTED=$(count_lines "$STEP2_LIST")
-UNCOMPARED=$(count_lines "$STEP2_NOT_COMPARED")
-HAS_C=$(awk '$0 == "C" {n++} END {print n+0}' "$STEP2_LIST")
-if [ "$LISTED" -gt 0 ]; then
-  # glibc's file C is C.UTF-8: PostgreSQL sorts a locale that is exactly C
-  # without glibc. The list keeps C; the SQL template's listing matches it to
-  # C and C.utf8 alike, and its sort stops on both and points to the probe.
-  # The names step 2 could not compare come apart, under a line that says
-  # why they are listed; their reasons are in the warnings, each in its own
-  # step's words, an alias's under the locale it is built from (13.31, 17.2).
-  awk -v skip="$STEP2_NOT_COMPARED" '
-    BEGIN { while ((getline l < skip) > 0) out[l] = 1 }
-    NF && !($0 in out)
-  ' "$STEP2_LIST" | sed 's/^C$/C.UTF-8/; s/^/     /'
-  if [ "$UNCOMPARED" -gt 0 ]; then
-    echo "   Listed because step 2 could not compare them (the reason for each"
-    echo "   one, or for the locale it is an alias of, is in the warnings below):"
-    sed 's/^C$/C.UTF-8/; s/^/     /' "$STEP2_NOT_COMPARED"
-  fi
-  echo "   ($LISTED name(s); full list: $STEP2_LIST)"
-  # Locales, not spellings (backlog 13.1): the names a machine and a database
-  # use for one locale are many (sv_SE.utf8, sv_SE.iso885915, sv_SE.UTF-8),
-  # and none of those lists can be complete. glibc's own rule takes each back
-  # to the locale it is built from; the aliases that rule cannot reach are in
-  # the list.
-  echo "   These are locales, not spellings. A collation or a database uses one"
-  echo "   when its locale, without the part from the dot up to any @, is in this"
-  echo "   list (sv_SE.UTF-8, sv_SE.utf8 and sv_SE.iso885915 are all sv_SE). The"
-  echo "   list also holds the aliases glibc's locale.alias gives these locales."
-  echo "   sql/collation_confirmation_template.sql reads collations the same way."
-  if [ "$HAS_C" -gt 0 ]; then
-    echo "   C.UTF-8 is glibc's locale file C, written C in the full list; C.utf8"
-    echo "   and C.UTF-8 are its spellings. A collation or a database whose locale"
-    echo "   is exactly C or POSIX is compared by PostgreSQL itself, without glibc."
-  fi
-elif [ "$SAME_TAG" = 1 ]; then
-  # One commit or one source tree: the order check's `!!`, which every step
-  # taking the pair prints and the warnings block repeats once, says which,
-  # and, for two machines' files, whether their charmaps were read: this
-  # line never says it again in other words.
-  echo "     none -- nothing was compared: the two $WORD are one commit or one"
-  echo "     source tree (the warnings below say which, and what that leaves)"
-else
-  echo "     none -- of what step 2 compared, nothing differs; step 2, above,"
-  echo "     names what it did not compare"
-fi
+# Drawn from the run's database (filter_lc_collate_changes.summary_lines):
+# the names compared, those step 2 could not compare apart, the count and
+# the list file, what the names are; or none, nothing compared or nothing
+# differs. Refused where step 2 did not get to the end of its list. Taken
+# whole first and printed after, so that a run ended under it prints none
+# of it, as the lines of a step that did not end. Assigned on its own:
+# under set -e a refusal ends the run here.
+LISTED_LINES=$(python3 "$SCRIPTS/glibc_locale_data.py" step2-list \
+  "$RUN_DB" "$STEP2_LIST")
+printf '%s\n' "$LISTED_LINES"
 # With the two measurements the summary holds a second answer to the same
 # question, and this one comes first: it says where the other is, so that the
 # tags' list -- or their "none" -- is not read as the whole answer. The

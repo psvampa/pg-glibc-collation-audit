@@ -14149,14 +14149,6 @@ def remove_sql(prefix):
 # Step 11's verdict for each locale, as its report states it: the states
 # verdicts_by_name gives, and the one that names no locale by name (a
 # locale its table or its bytes leave unchanged for any text is counted).
-# What became of step 2's character set check, as step 2 writes it in
-# step2_rules_by_name (filter_lc_collate_changes.write_rules_by_name): the
-# check ran, it did not run (why), or there was nothing to compare, one
-# commit or one tree, whose charmaps one tree holds once, or one tree of two
-# machines' files that hold none this reads (why: each file's reason).
-CHARMAPS_STATES = ('compared', 'not run', 'one commit', 'one tree',
-                   'not read')
-
 VERDICTS = ('changed', 'firm', 'far', 'unmeasured', 'refused', 'only old',
             'only new')
 
@@ -14352,12 +14344,13 @@ RULES_NONE = ('No locale of the old machine gets a line beside its rules '
               'and step 2 found none whose rules differ.')
 
 
-def rules_beside(verdicts_path, rules_path, out_path):
+def rules_beside(verdicts_path, db_path, out_path):
     """Write the lines that set step 2's rules beside step 11's verdict,
     one per group of locales with the same line, to OUT_PATH, for
-    audit.sh to print under step 11 and in its summary. Reads the two
-    files the steps wrote (compare's --verdicts-to, step 2's
-    step2_rules_by_name), refuses two that are not of the same two
+    audit.sh to print under step 11 and in its summary. Reads step 11's
+    verdicts (compare's --verdicts-to) and step 2's rules by name, drawn
+    from the run's database DB_PATH (filter_lc_collate_changes.
+    by_name_from_db), refuses two that are not of the same two
     measurements, and works neither answer out again.
 
     Not compared is asked first: where step 2 compared nothing, or not the
@@ -14372,46 +14365,42 @@ def rules_beside(verdicts_path, rules_path, out_path):
     machine gets none (no database made on the old machine uses it). No
     line names a cause: what no step compares is said elsewhere in the
     run, never on these lines."""
-    files = []
-    for path, step in ((verdicts_path, 11), (rules_path, 2)):
-        try:
-            with open(path, encoding='utf-8') as f:
-                data = json.load(f)
-        except (OSError, ValueError) as e:
-            die(f'cannot read step {step}\'s answers in {path}: {e}')
-        if not isinstance(data, dict) or data.get('step') != step:
-            die(f'{path} is not what step {step} writes')
-        files.append(data)
-    verdicts, rules = files
-    cm = rules.get('charmaps')
+    try:
+        with open(verdicts_path, encoding='utf-8') as f:
+            verdicts = json.load(f)
+    except (OSError, ValueError) as e:
+        die(f'cannot read step 11\'s answers in {verdicts_path}: {e}')
+    if not isinstance(verdicts, dict) or verdicts.get('step') != 11:
+        die(f'{verdicts_path} is not what step 11 writes')
+    # Drawn from the run's database by the function report_data draws
+    # step2.rules_by_name with; imported here only, so that --extract, run
+    # on a machine with this file alone, never needs it.
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    try:
+        rules = flc.by_name_from_db(db_path)
+    except (rs.StoreError, ValueError) as e:
+        die(f'cannot read step 2\'s answers in {db_path}: {e}')
+    if rules is None:
+        die(f'step 2 did not get to the end of its rules in {db_path}')
+    cm = rules['charmaps']
     # Its own name: the loop over the verdicts below has a `state` of its
-    # own, which once overwrote this one and lost the NOT RUN line.
-    cm_state = cm.get('state') if isinstance(cm, dict) else None
-    # Asked before any line is written, and of the route as well: one
-    # commit or one tree only where step 2 compared nothing, and the check
-    # ran or did not run only where it compared something.
-    if cm_state not in CHARMAPS_STATES or \
-            (cm_state in ('one commit', 'one tree', 'not read')) \
-            != bool(rules['nothing']):
-        die(f'{rules_path} says step 2\'s character set check ended in '
-            f'{cm!r}, which is none of {", ".join(CHARMAPS_STATES)} for '
-            'this route')
+    # own, which once overwrote this one and lost the NOT RUN line. A
+    # state of report_data.CHARMAPS_STATES that goes with the route, as
+    # filter_lc_collate_changes.charmaps_drawn draws it.
+    cm_state = cm['state']
     lines = []
-    if rules['nothing']:
+    why = flc.not_beside(rules)
+    if why:
         lines.append((5, 'Rules (step 2) are not set beside each locale: '
-                      f'step 2 compared nothing, {rules["what"]}.'))
+                      + why + '.'))
         if cm_state == 'not read':
             # One tree whose charmaps no file holds: never the same ones.
             lines.append((5, 'Character sets (step 2): not compared. '
                           + ' '.join(cm['why'])))
-    elif not rules['machines']:
-        a, b = rules['names']
-        lines.append((5, 'Rules (step 2) are not set beside each locale: '
-                      f'step 2 compared the {rules["compared"]} {a} and {b}, '
-                      'not the machines\' own locale sources.'))
     else:
         if rules['measurements'] != verdicts['measurements']:
-            die(f'{rules_path} and {verdicts_path} are of different '
+            die(f'{db_path} and {verdicts_path} are of different '
                 'measurements, so step 2\'s rules cannot be set beside step '
                 '11\'s verdict')
         said = {}
@@ -14423,9 +14412,6 @@ def rules_beside(verdicts_path, rules_path, out_path):
             if got is None:
                 die(f'step 2 gave no rules for {name}, which step 11 '
                     'measured')
-            if not (isinstance(got, list) and len(got) == 5):
-                die(f'step 2 gave {name} the rules {got!r}, which are not '
-                    'its key, rules, reason, character set and source')
             key, rule, why, charmap, source = got
             line = rule_line(state, words, rule, why, charmap)
             if line:
@@ -14975,9 +14961,10 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
     if verdicts_to:
-        # Each measurement's sha256, as step 2 records it for a machine's
-        # file (glibc_locale_data.machine_side), so that rules_beside never
-        # sets one run's rules beside another run's verdicts.
+        # Each measurement's sha256, as the sides record it for a
+        # machine's file in the run's database (glibc_locale_data.
+        # machine_row), so that rules_beside never sets one run's rules
+        # beside another run's verdicts.
         try:
             with open(verdicts_to, 'w', encoding='utf-8') as f:
                 json.dump({'step': 11, 'measurements': [
@@ -15049,11 +15036,11 @@ def main():
                          'to FILE (JSON), which --rules-beside sets beside '
                          'step 2\'s rules')
     ap.add_argument('--rules-beside', nargs=3,
-                    metavar=('VERDICTS', 'RULES', 'OUT'),
+                    metavar=('VERDICTS', 'RUN_DB', 'OUT'),
                     help='write to OUT the lines that set step 2\'s rules '
-                         '(its step2_rules_by_name file) beside the '
-                         'verdicts --verdicts-to wrote, as audit.sh prints '
-                         'them')
+                         '(from the run\'s database audit.sh made) beside '
+                         'the verdicts --verdicts-to wrote, as audit.sh '
+                         'prints them')
     ap.add_argument('--sql-to', metavar='PREFIX',
                     help='with --compare: also write PREFIX.<ENCODING>.sql, '
                          'one SQL file per database encoding with the tests '

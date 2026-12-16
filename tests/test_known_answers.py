@@ -10,6 +10,7 @@ Run as subprocesses: the contract these tools offer is their printed output and
 their exit status.
 """
 import io
+import json
 import os
 import re
 import shutil
@@ -103,7 +104,7 @@ class Step2Compare(StepRun):
 
     def test_the_written_list_is_the_printed_one(self):
         """Two representations of one list must not drift: what step 2
-        prints as "Listed in the summary" and what the summary reads."""
+        prints as "Listed in the summary" and the list file it writes."""
         for old, new in self.EXPECTED:
             with self.subTest(pair=f'{old}..{new}'):
                 r = self.report(old, new)
@@ -256,7 +257,9 @@ class Step2Compare(StepRun):
     def test_every_file_step_2_writes_is_named_for_the_pair(self):
         """A file a run reads must have been written by this run, for this
         pair: every file step 2 writes carries the pair in its name, the
-        characters file and the rules by name included."""
+        characters file included. By hand it writes no database, nor what
+        the run's database holds (its rules by name and its names not
+        compared, 29.5c)."""
         out_dir = tempfile.mkdtemp(prefix='pg-glibc-audit-test-')
         self.addCleanup(shutil.rmtree, out_dir, ignore_errors=True)
         rc, out = run_step('filter_lc_collate_changes.py', OLD, MID,
@@ -265,10 +268,8 @@ class Step2Compare(StepRun):
         slug = g.pair_slug(OLD, MID)
         self.assertEqual(sorted(os.listdir(out_dir)), sorted(
             [f'step2_{k}.{slug}.txt' for k in ('changed_collate',
-                                               'not_compared',
                                                'removed_locales')]
-            + [f'step2_rules_characters.{slug}.tsv',
-               f'step2_rules_by_name.{slug}.json']))
+            + [f'step2_rules_characters.{slug}.tsv']))
 
     def test_what_step_2_does_not_compare_is_said_once(self):
         """NOT_COMPARED_HERE: the code no step compares, pointed to once."""
@@ -406,23 +407,7 @@ class BelowTheOldVersionFloor(StepRun):
         with the other side's reader is not what either machine builds
         (before 2.36, 0x1A and 0xFF end a file; false-negative-reviewer,
         15.2 B3). Spied on Tree.at_tag, the one door to a tree."""
-        out_dir = tempfile.mkdtemp(prefix='pg-glibc-floor-tree-')
-        self.addCleanup(shutil.rmtree, out_dir, ignore_errors=True)
-        code = ("import sys; sys.path.insert(0, %r)\n"
-                "import glibc_tree\n"
-                "real = glibc_tree.Tree.at_tag.__func__\n"
-                "def spy(cls, repo, tag, build=None, *a, **k):\n"
-                "    print('TREE', sys._getframe(1).f_code.co_name, tag,\n"
-                "          build.label if build else None)\n"
-                "    return real(cls, repo, tag, build, *a, **k)\n"
-                "glibc_tree.Tree.at_tag = classmethod(spy)\n"
-                "import filter_lc_collate_changes as f\n"
-                "sys.exit(f.main([%r, %r]))\n"
-                % (SCRIPTS_DIR, FLOOR_OLD, FLOOR_NEW))
-        p = subprocess.run([sys.executable, '-c', code], cwd=SCRIPTS_DIR,
-                           capture_output=True, timeout=600,
-                           env=dict(os.environ, PG_GLIBC_AUDIT_OUT=out_dir))
-        out = (p.stdout + p.stderr).decode('utf-8', 'replace')
+        p, out, _, _ = spied_floor_run()
         self.assertEqual(0, p.returncode, out[-2000:])
         # The label last and whole: an RHEL build's has blanks in it.
         trees = re.findall(r'^TREE (\S+) (\S+) (.+)$', out, re.M)
@@ -545,13 +530,21 @@ class BelowTheOldVersionFloor(StepRun):
         # summary sets apart, are exactly the ASCII names of its `!!` "Not
         # compared, so listed" (17 here: a tag side has no entry it could
         # not read), never fewer (false-negative-reviewer, 10.1).
-        with open(os.path.join(
-                out_dir, f'step2_not_compared.'
-                         f'{g.pair_slug(FLOOR_OLD, FLOOR_NEW)}.txt'),
-                encoding='utf-8') as fh:
-            apart = [ln.strip() for ln in fh if ln.strip()]
+        # Step 2 by hand writes them nowhere (29.5c): its list as
+        # listed_drawn gives it, spied on a run of the floor pair, held to
+        # that run's own text and list file.
+        p, spied, text, listed_file = spied_floor_run()
+        self.assertEqual(0, p.returncode, spied[-2000:])
+        (drawn,) = [json.loads(ln[len('LISTED '):])
+                    for ln in spied.split('\n') if ln.startswith('LISTED ')]
+        own = Step2Report(text)
+        self.assertEqual(drawn['names'], own.reindex)
+        self.assertEqual(listed_file, ''.join(n + '\n' for n in own.reindex))
+        self.assertEqual(drawn['names'], written)
+        apart = drawn['not_compared']
+        self.assertEqual(len(own.listed), 17)
+        self.assertEqual(apart, sorted(n for n in own.listed if n.isascii()))
         self.assertEqual(len(r.listed), 17)
-        self.assertEqual(apart, sorted(n for n in r.listed if n.isascii()))
         self.assertEqual(r.not_ascii, ["'bokm\\xe5l'", "'fran\\xe7ais'"])
         self.assertEqual(r.unbuilt, ['el_GR@euro', 'iso14651_t1',
                                      'iso14651_t1_common',
@@ -560,6 +553,55 @@ class BelowTheOldVersionFloor(StepRun):
                      'pt_BR', 'ru_RU', 'sv_SE', 'zh_CN', 'zh_TW', 'ky_KG',
                      'uk_UA'):
             self.assertIn(name, r.reindex, f'{name} is not listed')
+
+
+_SPIED = []
+
+
+def spied_floor_run():
+    """(the process, its output, its stdout alone, the list file it
+    wrote) of step 2 on the floor pair, run once in a folder of its own
+    with two spies on stderr: each tree it reads, and by which of its
+    functions (Tree.at_tag, the one door to a tree: 'TREE caller tag
+    build'), and its list as listed_drawn gives it ('LISTED' and the
+    names and those not compared, as JSON), which by hand it writes
+    nowhere but the list file."""
+    if not _SPIED:
+        out_dir = tempfile.mkdtemp(prefix='pg-glibc-floor-tree-')
+        try:
+            code = ("import json, sys; sys.path.insert(0, %r)\n"
+                    "import glibc_tree\n"
+                    "real = glibc_tree.Tree.at_tag.__func__\n"
+                    "def spy(cls, repo, tag, build=None, *a, **k):\n"
+                    "    print('TREE', sys._getframe(1).f_code.co_name, tag,\n"
+                    "          build.label if build else None,\n"
+                    "          file=sys.stderr)\n"
+                    "    return real(cls, repo, tag, build, *a, **k)\n"
+                    "glibc_tree.Tree.at_tag = classmethod(spy)\n"
+                    "import filter_lc_collate_changes as f\n"
+                    "drawn = f.listed_drawn\n"
+                    "def listed(*a, **k):\n"
+                    "    got = drawn(*a, **k)\n"
+                    "    print('LISTED', json.dumps({'names': got.names,\n"
+                    "          'not_compared': got.not_compared}),\n"
+                    "          file=sys.stderr)\n"
+                    "    return got\n"
+                    "f.listed_drawn = listed\n"
+                    "sys.exit(f.main([%r, %r]))\n"
+                    % (SCRIPTS_DIR, FLOOR_OLD, FLOOR_NEW))
+            p = subprocess.run(
+                [sys.executable, '-c', code], cwd=SCRIPTS_DIR,
+                capture_output=True, timeout=600,
+                env=dict(os.environ, PG_GLIBC_AUDIT_OUT=out_dir))
+            listed = os.path.join(out_dir, f'step2_changed_collate.'
+                                  f'{g.pair_slug(FLOOR_OLD, FLOOR_NEW)}.txt')
+            with open(listed, encoding='utf-8') as fh:
+                written = fh.read()
+        finally:
+            shutil.rmtree(out_dir, ignore_errors=True)
+        _SPIED.append((p, (p.stdout + p.stderr).decode('utf-8', 'replace'),
+                       p.stdout.decode('utf-8', 'replace'), written))
+    return _SPIED[0]
 
 
 @needs_clone

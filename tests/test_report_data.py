@@ -6,7 +6,7 @@ What each audit.sh run of the suite that reaches its summary is checked
 against is in _harness.check_report. This module holds the files of each
 kind of run read back, and what no run reaches: a file a step did not
 write (each one said as 'not reported', never as an empty list), a file
-cut short or two files that do not agree, and a report that load() must
+cut short, and a report that load() must
 refuse (a key missing or added, a state outside its list, a null, another
 format, facts that do not hang together). The `!!` of steps 2 and 11,
 read from their files: one of every kind with its title, and the lines
@@ -42,30 +42,49 @@ def write(d, name, text):
 
 def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
                 **by_name):
-    """The files step 2 writes, and its rows of the run's database
-    (step2_rows, charmap_rows); by_name replaces fields of its
-    step2_rules_by_name (tags, something compared, check compared), and
-    the rules' rows follow them: compared nothing where by_name says so,
-    else ten names the same, or_IN's rules differing (two characters,
-    every rule can change) and REMOVED, the files only the old side has
-    ((name, renamed to or None)), and no SUPPORTED on two machines."""
-    write(d, f'step2_changed_collate.{PAIR}.txt', 'C\nor_IN\nsv_SE\n')
-    write(d, f'step2_not_compared.{PAIR}.txt', 'sv_SE\n')
+    """Step 2's rows of the run's database (step2_rows, charmap_rows,
+    step2_names); by_name replaces fields of what its rules by name say
+    (by_name_drawn: tags, something compared, check compared), and the
+    rows follow them: compared nothing where by_name says so, else ten
+    names the same, or_IN's rules differing (two characters, every rule
+    can change) and REMOVED, the files only the old side has ((name, renamed
+    to or None)), and no SUPPORTED on two machines. With LOCALES, its
+    rules for the names measured on two machines ({name: [key, rules,
+    why, charmap, source]}), each key's rule, each name measured on both
+    machines (C and POSIX built in), the alias of a name built from
+    another file, a name whose charmap is not compared untraced, and the
+    machines' rows of MEASUREMENTS."""
     data = {
-        'step': 2, 'compared': 'tags', 'names': ['glibc-2.28', 'glibc-2.34'],
+        'compared': 'tags', 'names': ['glibc-2.28', 'glibc-2.34'],
         'machines': False, 'nothing': None, 'what': None,
         'measurements': None, 'charmaps': {'state': 'compared', 'why': None},
         'locales': None}
     data.update(by_name)
-    write(d, f'step2_rules_by_name.{PAIR}.json', json.dumps(data) + '\n')
     if data['nothing']:
-        step2_rows(d, {}, (data['nothing'], None, None))
+        step2_rows(d, {}, (data['nothing'], None))
+        step2_names(d, None, measurements=data['measurements'])
     else:
         rules = {f'same{i}': rule('both') for i in range(10)}
         rules['or_IN'] = rule('both', 'differs', chars=[0, 1], every=True)
         for name, to in removed:
             rules[name] = rule('old', 'not compared', renamed_to=to)
-        step2_rows(d, rules, (None, None if data['machines'] else [], []))
+        aliases = {'swedish': 'sv_SE.ISO-8859-1'}
+        locales = data['locales']
+        if locales is not None:
+            for name, (key, state, why, charmap, source) in locales.items():
+                if key is None:
+                    continue
+                # A rule that differs reads as or_IN's (two characters,
+                # every rule can change): one group of the two.
+                plain = state == 'differs' and not why
+                rules[key] = rule('both', state, why=why or None,
+                                  chars=[0, 1] if plain else None,
+                                  every=plain)
+                if source != _source(name):
+                    aliases[name] = source + '.UTF-8'
+        step2_rows(d, rules, (None, None if data['machines'] else []))
+        step2_names(d, (dict(aliases), dict(aliases)), locales,
+                    data['measurements'])
     cm = data['charmaps']
     charmap_rows(d, {'state': 'compared', 'builds': 1,
                      'charmaps': ['UTF-8'], 'changed': [], 'listed': [],
@@ -103,11 +122,43 @@ def step2_rows(d, rules, notes):
     """Step 2's rules of the run in the folder D, which run_db writes into
     each database it creates for D from now on (run_store.write_rules and
     write_rules_notes, as step 2 writes them): RULES {name: Rule}, NOTES
-    (nothing, unbuilt, not_ascii) or None (step 2 did not get there: no
+    (nothing, unbuilt) or None (step 2 did not get there: no
     row).
     report_data draws step2.rules, rules_characters and removed from them
     (filter_lc_collate_changes.rules_drawn)."""
     _STEP2_ROWS[d] = (dict(rules), notes)
+
+
+# What step 2 stores of the names of what it compared, besides its rules,
+# of the run in a folder (step2_names): {folder: (aliases or None,
+# measured or None, machines' measurements or None)}.
+_STEP2_NAMES = {}
+
+
+def _source(name):
+    import glibc_locale_data as g
+    return g.locale_source(name)
+
+
+def step2_names(d, aliases, locales=None, measurements=None):
+    """What step 2 stores of the run in the folder D besides its rules,
+    which run_db writes into each database it creates for D from now on:
+    ALIASES, each side's locale.alias (old, new; None where step 2
+    compared nothing), as run_store.write_aliases; for two machines'
+    files it compared, each name of LOCALES (its rules by name) measured
+    on both machines, one whose charmap is not compared untraced on the
+    old one, as run_store.write_measured; and MEASUREMENTS, each
+    machine's measurement's sha256, as the machines' rows hold them
+    (run_store.write_machines), unless the test writes those rows
+    itself (compared_stored)."""
+    measured = None
+    if locales is not None:
+        names = sorted(locales)
+        measured = ((names, list(names)),
+                    ({n: 'its encoding was not measured'
+                      for n, v in locales.items() if v[3] == 'not compared'},
+                     {}))
+    _STEP2_NAMES[d] = (aliases, measured, measurements)
 
 
 def worded(rec):
@@ -201,14 +252,12 @@ MACHINES = dict(
 
 
 def nothing_files(d, nothing='commit'):
-    """What step 2 writes when it compares nothing: empty lists, and why,
+    """What step 2 stores when it compares nothing: no rules, and why,
     in its words for two tags (filter_lc_collate_changes.nothing_what)."""
     what = ('the two tags are one commit' if nothing == 'commit' else
             'the two tags are two commits of one source tree')
     step2_files(d, removed=(), nothing=nothing, what=what,
                 charmaps={'state': 'one ' + nothing, 'why': None})
-    write(d, f'step2_changed_collate.{PAIR}.txt', '')
-    write(d, f'step2_not_compared.{PAIR}.txt', '')
     return what
 
 
@@ -840,18 +889,36 @@ def run_db(a):
         rs.write_warning(db, 1, kind, stored)
     if versions is not None:
         rs.write_tag_versions(db, versions)
-    rules, notes = _STEP2_ROWS.get(a.out_dir, ({}, None))
-    if rules:
-        rs.write_rules(db, rules)
-    if notes is not None:
-        rs.write_rules_notes(db, *notes)
-    if a.out_dir in _STEP2_CHARMAPS:
-        rs.write_charmaps(db, _STEP2_CHARMAPS[a.out_dir])
+    step2_stored(db, a.out_dir, (a.old, a.new))
     drawn = vars(rd.run_args(db))
     if drawn != vars(a):
         raise AssertionError(f'the run stored draws {drawn!r}, the test '
                              f'asked for {vars(a)!r}')
     return db
+
+
+def step2_stored(db, d, sides):
+    """What step 2 of the run in the folder D wrote, recorded by
+    step2_rows, step2_names and charmap_rows, written into the database
+    DB, as step 2 writes it, with the machines' rows its rules by name
+    read, for SIDES (old, new), where step2_names gives their
+    measurements."""
+    aliases, measured, measurements = _STEP2_NAMES.get(d, (None, None, None))
+    if measurements is not None:
+        names = list(dict.fromkeys(sides))
+        rs.write_machines(db, {n: ('x', sha, 1, 0, None)
+                               for n, sha in zip(names, measurements)})
+    if aliases is not None:
+        rs.write_aliases(db, aliases)
+    if measured is not None:
+        rs.write_measured(db, *measured)
+    rules, notes = _STEP2_ROWS.get(d, ({}, None))
+    if rules:
+        rs.write_rules(db, rules)
+    if notes is not None:
+        rs.write_rules_notes(db, *notes)
+    if d in _STEP2_CHARMAPS:
+        rs.write_charmaps(db, _STEP2_CHARMAPS[d])
 
 
 def compared_stored(a, c):
@@ -868,7 +935,7 @@ def compared_stored(a, c):
                          for e in c['machines'] + es])
     rs.write_tags(db, [(t['commit'], t['status'], t['detail'])
                        for t in c['tags']])
-    if c['machines']:
+    if c['machines'] and not rs.compared(db).machines:
         rs.write_machines(db, {m['build']: (
             m['word'], m['measurement_sha256'], m['locales'],
             m['charmaps'].get('count'), m['charmaps'].get('why'))
@@ -913,8 +980,8 @@ class EveryFileWritten(_Folder):
         step2_files(self.d)
         r = self.written()
         self.assertEqual(r['step2']['listed'], {
-            'state': 'reported', 'compared': ['C', 'or_IN'],
-            'not_compared': ['sv_SE']})
+            'state': 'reported', 'compared': ['or_IN'],
+            'not_compared': []})
         self.assertEqual(r['step2']['removed']['rows'], [
             {'name': 'en_US@ampm', 'how': 'deleted', 'to': '-'},
             {'name': 'xx', 'how': 'renamed', 'to': 'yy'}])
@@ -1068,7 +1135,7 @@ class Warnings(_Folder):
     (StepOnesWarningsStored)."""
 
     def every_kind(self):
-        """Step 2's files, and one `!!` of every kind (SAMPLES) in its
+        """Step 2's rows, and one `!!` of every kind (SAMPLES) in its
         warnings file. report_data holds step 2's `!!` to step 2's records
         of the same run (_rules, _character_sets,
         _transliteration), and SAMPLES' are no one run's: charmaps_not_run
@@ -1076,9 +1143,9 @@ class Warnings(_Folder):
         names builds it compared, and added_not_at_old and
         added_rules_unknown name different files only the new side has.
         So those three records are not written, 'not reported', which
-        none of these `!!` is held to (the rules' rows not written either:
-        their characters and Removed, drawn with them, are 'not reported'
-        too); the rest of step 2's files are."""
+        none of these `!!` is held to (no notes either: its list, its
+        rules by name, characters and Removed, drawn with them, are 'not
+        reported' too)."""
         step2_files(self.d)
         step2_rows(self.d, {}, None)
         del _STEP2_CHARMAPS[self.d]
@@ -1748,20 +1815,37 @@ class AWarningRefused(_Folder):
 
 
 class AFileNotWritten(_Folder):
-    """A file the step did not write is 'not reported', with its name;
-    never an empty list, which would read as nothing found."""
+    """A file or the rows a step did not write are 'not reported', with
+    where, or refused where another part was drawn from them; never an
+    empty list, which would read as nothing found."""
 
-    def test_each_step2_file(self):
-        for name, part in (('step2_changed_collate', 'listed'),
-                           ('step2_not_compared', 'listed'),
-                           ('step2_rules_by_name', 'rules_by_name')):
-            with self.subTest(name=name):
-                step2_files(self.d)
-                ext = '.json' if name.endswith('by_name') else '.txt'
-                os.remove(os.path.join(self.d, f'{name}.{PAIR}{ext}'))
-                got = self.written()['step2'][part]
-                self.assertEqual(got['state'], 'not reported')
-                self.assertIn(name, got['why'])
+    def test_rules_beside_where_step2_did_not_get_there(self):
+        """Step 2 did not get to the end of its rules and step 11 set its
+        rules beside: refused for that (load), never a crash on the
+        rules by name that are not there."""
+        step2_files(self.d, **MACHINES)
+        step11_files(self.d)
+        _STEP2_ROWS[self.d] = (_STEP2_ROWS[self.d][0], None)
+        a = args(self.d, **ON_MACHINES)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(rd.main(['--db', run_db(a)]), 1)
+        self.assertIn('is set beside with no rules by name from step 2',
+                      ' '.join(err.getvalue().split()))
+
+    def test_step2_list_not_written(self):
+        """Step 2 did not get to the end of its rules (no notes): its list
+        and its rules by name, drawn from its rows like its rules, are
+        'not reported', naming the database (29.5c)."""
+        step2_files(self.d)
+        _STEP2_ROWS[self.d] = (_STEP2_ROWS[self.d][0], None)
+        s2 = self.written()['step2']
+        for part in ('listed', 'rules_by_name', 'rules'):
+            with self.subTest(part=part):
+                self.assertEqual(s2[part], {
+                    'state': 'not reported',
+                    'why': f'step 2 did not get to the end of its rules in '
+                           f'run.{PAIR}.sqlite'})
 
     def test_step2_charmaps_not_written(self):
         """Step 2 stopped before its character set check: the check and the
@@ -1769,6 +1853,7 @@ class AFileNotWritten(_Folder):
         the database."""
         step2_files(self.d)
         del _STEP2_CHARMAPS[self.d]
+        _STEP2_ROWS[self.d] = (_STEP2_ROWS[self.d][0], None)
         s2 = self.written()['step2']
         for part in ('character_sets', 'transliteration'):
             self.assertEqual(s2[part], {
@@ -1832,10 +1917,9 @@ class AFileNotWritten(_Folder):
 
 
 class AFileCutShort(_Folder):
-    """Files cut short or that do not agree (a name not compared that
-    step 2 does not list, a row of another width, the characters file
-    without its count or with a count its rows do not make, a list of
-    names or rules where step 2 compared nothing): refused, and nothing
+    """Files cut short or that do not agree (a row of another width, the
+    characters file without its count or with a count its rows do not
+    make, a rule where step 2 compared nothing): refused, and nothing
     written under the report's name."""
 
     def refused(self, **over):
@@ -1844,22 +1928,12 @@ class AFileCutShort(_Folder):
         self.assertEqual([n for n in os.listdir(self.d)
                           if n.startswith('report.')], [])
 
-    def test_a_name_not_compared_that_is_not_listed(self):
-        """Step 2 lists every name it could not compare: one that is not
-        in its list is two files of two runs, never a name to drop."""
-        step2_files(self.d)
-        write(self.d, f'step2_not_compared.{PAIR}.txt', 'de_DE\n')
-        self.refused()
-
     def test_names_where_nothing_was_compared(self):
-        """A name in the list, or a rule step 2 compared, where it
-        compared nothing (filter_lc_collate_changes.rules_drawn)."""
-        nothing_files(self.d)
-        write(self.d, f'step2_changed_collate.{PAIR}.txt', 'de_DE\n')
-        self.refused(order_words='same commit tag tag tags')
+        """A rule step 2 compared, where it compared nothing
+        (filter_lc_collate_changes.rules_drawn)."""
         nothing_files(self.d)
         step2_rows(self.d, {'de_DE': rule('both', 'differs', chars=[0x41])},
-                   ('commit', None, None))
+                   ('commit', None))
         self.refused(order_words='same commit tag tag tags')
 
     def test_the_characters_file(self):
@@ -5220,7 +5294,7 @@ class StepTwosRulesHangTogether(_Folder):
                 copy.deepcopy(R(r)['differ'][0]))),
             # The characters file's rows: a name twice, a row of rules not
             # said to differ, characters of no known form.
-            (r'rules_characters\.rows\[1\]', lambda r: CH(r).append(
+            (r'rules_characters\.rows\[2\]', lambda r: CH(r).append(
                 list(CH(r)[0]))),
             (r'rules_characters\.rows\[0\]', lambda r: CH(r)[0].__setitem__(
                 1, 'same')),
@@ -5651,20 +5725,11 @@ class StepTwosTransliterationHangsTogether(_Folder):
             'key': 'or_IN', 'rules': 'differs', 'why': '',
             'charmap': 'transliteration not compared', 'source': 'or_IN'}
 
-    def test_each_name_has_five_fields(self):
-        """step2_rules_by_name read as step 2 writes it: a name with four
-        fields, or six, is refused, never cut by zip; and the strongest
-        of what the check found is in collation_keys' order."""
+    def test_the_strongest_in_collation_keys_order(self):
+        """The strongest of what the check found of a file is in
+        collation_keys' order (listed_sources)."""
         import collation_keys as ck
         self.assertEqual(rd.LISTED_STATES, ck.LISTED_STATES)
-        for v in (['sv_SE', 'same', '', '-'],
-                  ['sv_SE', 'same', '', '-', 'sv_SE', 'x']):
-            with self.subTest(v=v):
-                step2_files(self.d, **dict(MACHINES, locales={'sv_SE': v}))
-                with self.assertRaisesRegex(rd.ReportError,
-                                            'the rules of .sv_SE. are'):
-                    rd.rules_by_name(os.path.join(
-                        self.d, f'step2_rules_by_name.{PAIR}.json'))
 
     def test_where_the_check_did_not_run(self):
         step2_files(self.d, charmaps={'state': 'not run', 'why': 'no file'})
@@ -5693,9 +5758,8 @@ class StepTwosTransliterationHangsTogether(_Folder):
         one it draws (each of its five lines, a build left to the list
         built differently and one not compared, nothing changed, the
         check not run for its two reasons), and, where the check compared
-        nothing, step 2's own states of it (locale_order.CHARMAPS_STATES)."""
+        nothing, step 2's own states of it (CHARMAPS_STATES)."""
         import collation_keys as ck
-        import locale_order as lo
         import node_charmaps as nc
         P = ('UTF-8', 'UTF-8')
         TR_COMPARED = ['line', 'listed', 'skipped', 'state', 'text',
@@ -5737,7 +5801,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
         self.assertEqual(
             set(rd.TR_STATES),
             {'reported' if s == 'compared' else s
-             for s in lo.CHARMAPS_STATES} | {'no change'})
+             for s in rd.CHARMAPS_STATES} | {'no change'})
 
 
 class StepTwosCharacterSetsHangTogether(_Folder):
@@ -6022,12 +6086,17 @@ class StepTwosCharacterSetsHangTogether(_Folder):
         import node_charmaps as nc
         sha, name = 'a' * 40, 'glibc-2.34-100.el9'
         why = f"{g.SUPPORTED} does not exist at {sha}"
-        with mock.patch.dict(g._NAMES, {sha: name}), \
-                mock.patch.object(g, 'OUT_DIR', self.d):
-            f.write_rules_by_name('p', 'builds', ('o', 'n'), False,
-                                  {'state': 'not run', 'why': why})
-        rb = rd.rules_by_name(os.path.join(self.d,
-                                           'step2_rules_by_name.p.json'))
+        db = os.path.join(self.d, 'run.p.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'o', name, os.fsencode(self.d))
+        rs.write_order(db, 'forward', 'none', 'tag', 'build')
+        rs.write_builds(db, [(name, sha)])
+        rs.write_aliases(db, ({'swedish': 'sv_SE.ISO-8859-1'},) * 2)
+        rs.write_rules(db, {'a': rule('both')})
+        rs.write_charmaps(db, f.charmap_check('not run', why))
+        rs.write_rules_notes(db, None, [])
+        rb = rd.rules_by_name(SimpleNamespace(pair='p'),
+                              f.by_name_from_db(db))
         cs = nc.charmap_drawn(f.named_facts(f.charmap_check('not run', why),
                                             {sha: name}),
                               nc.STEP2_WORDS, 'o', 'n')[0]
@@ -6046,9 +6115,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
         it draws (a pair compared and one not, a build listed anyway with
         its characters and one not compared, the check run and not run,
         for its two reasons), and, where nothing was compared, step 2's
-        own states of the check (locale_order.CHARMAPS_STATES)."""
+        own states of the check (CHARMAPS_STATES)."""
         import collation_keys as ck
-        import locale_order as lo
         import node_charmaps as nc
         P, Q = ('UTF-8', 'UTF-8'), ('GB18030', 'GB18030')
         report = ck.Report(
@@ -6073,7 +6141,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
             self.assertEqual(got['state'], 'not run')
         self.assertEqual(
             tuple('reported' if s == 'compared' else s
-                  for s in lo.CHARMAPS_STATES), rd.CS_STATES)
+                  for s in rd.CHARMAPS_STATES), rd.CS_STATES)
 
 
 B8, B9 = 'glibc-2.28-251.el8_10.40', 'glibc-2.34-275.el9_8'
@@ -6254,9 +6322,6 @@ class StepTwosSentences(_Folder):
                      'via': [x]} for x in ('or_IN', 'ta_IN')])
         _STEP2_ROWS[self.d][0]['ta_IN'] = rule('both', 'differs',
                                                chars=[0, 1], every=True)
-        write(self.d, f'step2_changed_collate.{PAIR}.txt',
-              'C\nde_DE\nor_IN\nsv_SE\nta_IN\n')
-        write(self.d, f'step2_not_compared.{PAIR}.txt', 'de_DE\nsv_SE\n')
         good = self.written()
         C = StepTwosCharacterSetsHangTogether.C
         self.assertEqual(sorted(C(good)['text']),
@@ -6374,32 +6439,6 @@ class StepTwosSentences(_Folder):
                                                 'not the sentences'):
                         rd._step2_said('step2', bad)
         self.assertTrue(callable(nc._translit_said))
-
-    def test_the_rules_by_name_keep_the_check_alone(self):
-        """step2_rules_by_name's charmaps is the check's state and reason
-        alone: the line step 2 printed of it, kept there too (a second
-        copy), or any other key, refused."""
-        for extra in ({'text': {'line': 'Character sets and '
-                                         'transliterations: not compared.'}},
-                      {'basis': 'SUPPORTED'}):
-            for cm in ({'state': 'one commit', 'why': None},
-                       {'state': 'not read', 'why': ['w']}):
-                with self.subTest(cm=cm, extra=extra):
-                    nothing_files(self.d)
-                    p = os.path.join(self.d,
-                                     f'step2_rules_by_name.{PAIR}.json')
-                    with open(p, encoding='utf-8') as f:
-                        data = json.load(f)
-                    data['charmaps'] = dict(cm)
-                    write(self.d, f'step2_rules_by_name.{PAIR}.json',
-                          json.dumps(data) + '\n')
-                    rd.rules_by_name(p)
-                    data['charmaps'].update(extra)
-                    write(self.d, f'step2_rules_by_name.{PAIR}.json',
-                          json.dumps(data) + '\n')
-                    with self.assertRaisesRegex(rd.ReportError,
-                                                'with its reason alone'):
-                        rd.rules_by_name(p)
 
     def test_the_characters_file_by_its_name(self):
         """step11.characters names the file step 11 wrote: another name,
@@ -7846,6 +7885,11 @@ class TheSummaryPage(_Folder):
         t.update(names=t['names'] - t['differ'] + n, differ=n)
         ru['differ'] = differ
         r['step2']['rules_characters']['rows'] = rows
+        ls = r['step2']['listed']
+        names = {'C' if x == 'C.UTF-8' else x for g_ in differ
+                 for x in g_['names']}
+        ls['compared'] = sorted((set(ls['compared']) | names)
+                                - set(ls['not_compared']))
         return r
 
     def on_rules(self):
@@ -8009,7 +8053,7 @@ class TheSummaryPage(_Folder):
         r['step2']['removed']['rows'] = []
         r['step2']['rules']['removed'] = []
         # Not compared: the one entry not read that step 2 counted.
-        r['step2']['rules']['totals'].update(names=12, not_compared=1)
+        r['step2']['rules']['totals'].update(names=13, not_compared=1)
         return self.loaded(r)
 
     def test_what_step_2_did_not_read(self):
@@ -10210,7 +10254,7 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (110, 490, 2373))
+        self.assertEqual((len(kinds), len(seen), cases), (110, 490, 2374))
 
 
 
@@ -11161,6 +11205,7 @@ class TheRunsFacts(unittest.TestCase):
         step2_files(self.d)
         step11_files(self.d)
         self.made((b'/home/dba/caf\xe9/rhel8.tar.gz', b'/m/new'))
+        step2_stored(self.db, self.d, self.SIDES)
         self.assertEqual(rd.main(['--db', self.db]), 0)
         r = rd.load(os.path.join(self.d, f'report.{PAIR}.json'))
         self.assertEqual(r['run']['machines'],
@@ -11936,6 +11981,508 @@ class TheRunsFacts(unittest.TestCase):
                          PAIR, self.d))
 
 
+class StepTwosNamesStored(unittest.TestCase):
+    """run_store's tables of the names step 2 compared besides its rules
+    (alias, each side's locale.alias; measured, each name measured on
+    two machines with why it could not be traced), and what draws from
+    them step 2's list (filter_lc_collate_changes.listed_drawn,
+    listed_from_db, summary_lines, summary_from_db; glibc_locale_data's
+    step2-list) and its rules by name (by_name_drawn, by_name_from_db,
+    not_beside), on what no audit.sh run of the suite reaches: each
+    refusal of the writers, of the tables and of the readers, with its
+    message; each refusal of the drawings; and what each draws."""
+
+    AL = ({'swedish': 'sv_SE.ISO-8859-1', 'thai': 'th_TH.TIS-620'},
+          {'swedish': 'sv_SE.ISO-8859-1', 'thai': 'th_TH.TIS-620'})
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step2_names_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def made(self, machines=None, classes=('tag', 'tag'), nothing='none',
+             old='glibc-2.28', new='glibc-2.34'):
+        db = os.path.join(self.d, f'run.{len(os.listdir(self.d))}.sqlite')
+        rs.create(db)
+        rs.write_run(db, old, new, os.fsencode(self.d), machines)
+        rs.write_order(db, 'same' if nothing != 'none' else 'forward',
+                       nothing, *classes)
+        return db
+
+    def refused(self, call, message, error=rs.StoreError):
+        with self.assertRaisesRegex(error, message):
+            call()
+
+    def compared(self, rules=None, cm=None, notes=True, aliases=None,
+                 **made):
+        """A run whose step 2 compared: its aliases, its rules, its
+        character set check (CM; one that compared nothing listed by
+        default) and its notes."""
+        import filter_lc_collate_changes as f
+        db = self.made(**made)
+        rs.write_aliases(db, aliases or self.AL)
+        rs.write_rules(db, rules or {
+            'sv_SE': rule('both'), 'th_TH': rule('both', 'differs',
+                                                 chars=[65]),
+            'thai': rule('neither', 'differs', chars=[65]),
+            'ab_CD': rule('both', 'not compared')})
+        if cm is not False:
+            rs.write_charmaps(db, cm or self.check())
+        if notes:
+            rs.write_rules_notes(db, None, None if made.get('machines')
+                                 else [])
+        return db
+
+    @staticmethod
+    def check(listed=(), unsettled=(), anyway=()):
+        """The facts of a check that compared, listing LISTED (changed),
+        UNSETTLED (not compared) and ANYWAY (left out, changed)."""
+        b = lambda source, **more: dict(dict.fromkeys(rs.BUILD_KEYS),
+                                        entry=source + '.UTF-8',
+                                        source=source, old='UTF-8',
+                                        new='UTF-8', **more)
+        parts = {p: [] for p in rs.CHARMAP_PARTS + rs.TRANSLIT_PARTS}
+        parts['listed'] = [b(x, codepoints=[65], via=[x]) for x in listed]
+        parts['unsettled'] = [b(x, why='w') for x in unsettled]
+        parts['anyway'] = [b(x, count=1, via=[x]) for x in anyway]
+        check = dict.fromkeys(c for c in rs.CHARMAP_CHECK_COLUMNS
+                              if c != 'id')
+        check.update(state='compared', builds=1, charmaps=['UTF-8'],
+                     not_compared=[], translit='no change')
+        return rs.Charmaps(check, [], parts, [])
+
+    def test_written_and_read_back(self):
+        db = self.made()
+        self.assertIsNone(rs.aliases(db))
+        self.assertIsNone(rs.measured(db))
+        rs.write_aliases(db, self.AL)
+        self.assertEqual(rs.aliases(db), self.AL)
+        # A name not UTF-8, as locale_order reads it (surrogateescape),
+        # kept as its bytes and given back in the order Python sorts it.
+        odd = b'caf\xe9'.decode('utf-8', 'surrogateescape')
+        names = (['C', 'sv_SE.utf8', odd, 'été'], ['C', 'th_TH'])
+        rs.write_measured(db, names, ({odd: 'its encoding was not '
+                                             'measured'}, {}))
+        self.assertEqual(rs.measured(db), (
+            (sorted(names[0]), names[1]),
+            ({odd: 'its encoding was not measured'}, {})))
+
+    def test_the_writers_refuse(self):
+        db = self.made()
+        odd = '\ud83d'
+        for call, message in (
+                (lambda: rs.write_aliases(db, self.AL[0]),
+                 'are not two sides'),
+                (lambda: rs.write_aliases(db, (self.AL[0],)),
+                 'are not two sides'),
+                (lambda: rs.write_aliases(db, (['x'], self.AL[1])),
+                 "the old side's aliases"),
+                (lambda: rs.write_aliases(db, (self.AL[0], {})),
+                 "the new side's aliases"),
+                (lambda: rs.write_aliases(db, ({}, self.AL[1])),
+                 "the old side's aliases"),
+                (lambda: rs.write_aliases(db, ({'': 'x'}, self.AL[1])),
+                 'old alias .* is not a name'),
+                (lambda: rs.write_aliases(db, ({'x': ''}, self.AL[1])),
+                 'old alias x: locale .* is not a name'),
+                (lambda: rs.write_aliases(db, ({odd: 'x'}, self.AL[1])),
+                 'is not UTF-8'),
+                (lambda: rs.write_aliases(os.path.join(self.d, 'no'),
+                                          self.AL), 'is not there'),
+                (lambda: rs.write_measured(db, (['a'],), ({}, {})),
+                 'are not two sides'),
+                (lambda: rs.write_measured(db, 'ab', ({}, {})),
+                 'are not two sides'),
+                (lambda: rs.write_measured(db, (['a'], ['b']), 'ab'),
+                 'are not two sides'),
+                (lambda: rs.write_measured(db, ('ab', ['b']), ({}, {})),
+                 'the old machine measured'),
+                (lambda: rs.write_measured(db, ([1], ['b']), ({}, {})),
+                 'old measured 1 is not a name'),
+                (lambda: rs.write_measured(db, (['a'], ['b']), ({},)),
+                 'are not two sides'),
+                (lambda: rs.write_measured(db, (['a'], []), ({}, {})),
+                 'the new machine measured'),
+                (lambda: rs.write_measured(db, ([], ['a']), ({}, {})),
+                 'the old machine measured'),
+                (lambda: rs.write_measured(db, (['a'], ['b']), ({}, [])),
+                 'the new machine untraced'),
+                (lambda: rs.write_measured(db, (['a', 'a'], ['b']),
+                                           ({}, {})), 'a name twice'),
+                (lambda: rs.write_measured(db, (['a'], ['b']),
+                                           ({'b': 'w'}, {})),
+                 'could not trace .*b.*, which it did not measure'),
+                (lambda: rs.write_measured(db, (['a'], ['b']),
+                                           ({'a': ''}, {})),
+                 'why untraced .* is not a name'),
+                (lambda: rs.write_measured(db, ([''], ['b']), ({}, {})),
+                 'old measured .* is not a name'),
+                (lambda: rs.write_measured(db, ([odd], ['b']), ({}, {})),
+                 'is no name `locale -a` gives'),
+                (lambda: rs.write_measured(os.path.join(self.d, 'no'),
+                                           (['a'], ['b']), ({}, {})),
+                 'is not there')):
+            with self.subTest(message=message):
+                self.refused(call, message)
+        rs.write_aliases(db, self.AL)
+        self.refused(lambda: rs.write_aliases(db, ({'x': 'y'}, {'x': 'y'})),
+                     "step 2's aliases written already")
+        rs.write_measured(db, (['a'], ['b']), ({}, {}))
+        self.refused(lambda: rs.write_measured(db, (['c'], ['d']),
+                                               ({}, {})),
+                     'the names measured written already')
+
+    def test_the_tables_refuse(self):
+        """A row the writers would refuse, put in by hand: each CHECK, a
+        row each refuses alone."""
+        import sqlite3
+        alias = 'INSERT INTO alias (side, name, target) VALUES (?, ?, ?)'
+        meas = 'INSERT INTO measured (side, name, untraced) VALUES (?, ?, ?)'
+        for sql, row in (
+                (alias, ('mid', 'a', 'b')),
+                (alias, ('old', '', 'b')),
+                (alias, ('old', 'a', '')),
+                (alias, ('old', None, 'b')),
+                (meas, ('mid', b'a', None)),
+                (meas, ('old', 'a', None)),
+                (meas, ('old', b'', None)),
+                (meas, ('old', b'a', ''))):
+            with self.subTest(row=row):
+                db = self.made()
+                c = sqlite3.connect(db, isolation_level=None)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql, row)
+                finally:
+                    c.close()
+        db = self.made()
+        c = sqlite3.connect(db, isolation_level=None)
+        try:
+            c.execute(alias, ('old', 'a', 'b'))
+            c.execute(alias, ('new', 'a', 'b'))
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute(alias, ('old', 'a', 'c'))
+            c.execute(meas, ('old', b'a', None))
+            c.execute(meas, ('new', b'a', 'w'))
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute(meas, ('old', b'a', 'w'))
+        finally:
+            c.close()
+
+    def test_the_readers_refuse(self):
+        """Rows the tables hold but the readers refuse: other columns; a
+        table made without its CHECKs holding what they refuse; one side
+        without the other."""
+        import sqlite3
+
+        def edited(*sql):
+            db = self.made()
+            c = sqlite3.connect(db)
+            for x in sql:
+                c.execute(x)
+            c.commit()
+            c.close()
+            return db
+        bare_alias = ['DROP TABLE alias',
+                      'CREATE TABLE alias (side, name, target)']
+        bare_meas = ['DROP TABLE measured',
+                     'CREATE TABLE measured (side, name, untraced)']
+        ok_new = "INSERT INTO alias VALUES ('new', 'a', 'b')"
+        ok_m = "INSERT INTO measured VALUES ('new', x'61', NULL)"
+        for call, sql, message in (
+                (rs.aliases, ['ALTER TABLE alias ADD COLUMN x TEXT'],
+                 'the table alias has the columns'),
+                (rs.measured, ['ALTER TABLE measured ADD COLUMN x TEXT'],
+                 'the table measured has the columns'),
+                (rs.aliases, bare_alias + [
+                    "INSERT INTO alias VALUES ('mid', 'a', 'b')", ok_new],
+                 'alias side'),
+                (rs.aliases, bare_alias + [
+                    "INSERT INTO alias VALUES ('old', '', 'b')", ok_new],
+                 'old alias .* is not a name'),
+                (rs.aliases, bare_alias + [
+                    "INSERT INTO alias VALUES ('old', 'a', '')", ok_new],
+                 'old alias a: locale .* is not a name'),
+                (rs.aliases, ["INSERT INTO alias VALUES ('old', 'a', 'b')"],
+                 "the new side's aliases"),
+                (rs.measured, bare_meas + [
+                    "INSERT INTO measured VALUES ('mid', x'61', NULL)",
+                    ok_m], 'measured side'),
+                (rs.measured, bare_meas + [
+                    "INSERT INTO measured VALUES ('old', 'a', NULL)", ok_m],
+                 "old measured 'a' is not a name"),
+                (rs.measured, bare_meas + [
+                    "INSERT INTO measured VALUES ('old', 1, NULL)", ok_m],
+                 'old measured 1 is not a name'),
+                (rs.measured, bare_meas + [
+                    "INSERT INTO measured VALUES ('old', x'', NULL)", ok_m],
+                 'old measured .* is not a name'),
+                (rs.measured, bare_meas + [
+                    "INSERT INTO measured VALUES ('old', x'61', '')", ok_m],
+                 'why untraced .* is not a name'),
+                (rs.measured, bare_meas + [
+                    "INSERT INTO measured VALUES ('old', x'61', NULL)",
+                    "INSERT INTO measured VALUES ('old', x'61', NULL)",
+                    ok_m], 'a name twice'),
+                (rs.measured,
+                 ["INSERT INTO measured VALUES ('old', x'61', NULL)"],
+                 'the new machine measured')):
+            with self.subTest(message=message):
+                self.refused(lambda: call(edited(*sql)), message)
+        for call in (rs.aliases, rs.measured):
+            self.refused(lambda: call(os.path.join(self.d, 'no.sqlite')),
+                         'is not there')
+
+    def test_the_list_drawn(self):
+        """listed_drawn: the names whose rules differ or were not
+        compared, each file the check lists and the aliases of each side
+        built from one, the entries not read; those not ASCII left out;
+        those it could not compare apart (not_compared_names); none where
+        step 2 compared nothing."""
+        import filter_lc_collate_changes as f
+        facts = f.RulesFacts('o', 'n', 'tag', 'tag', False, None, None)
+        rules = {'aa': rule('both', 'differs', chars=[65]),
+                 'bb': rule('neither', 'not compared'),
+                 'cc': rule('both'), 'zz': rule('old', 'not compared')}
+        al = ({'cc_alias': 'cc.UTF-8', 'gg_alias': 'gg.UTF-8',
+               'bøk': 'cc.ISO-8859-1'},
+              {'cc_alias': 'cc.UTF-8', 'dd_alias': 'dd.UTF-8'})
+        got = f.listed_drawn(rules, facts, {'ee': ['why']},
+                             {'cc': 'changed', 'dd': 'not compared'}, al)
+        self.assertEqual(got.names, ['aa', 'bb', 'cc', 'cc_alias', 'dd',
+                                     'dd_alias', 'ee'])
+        self.assertEqual(got.not_ascii, ['bøk'])
+        self.assertEqual(got.not_compared, ['bb', 'dd', 'dd_alias', 'ee'])
+        self.assertEqual(got.record, {
+            'state': 'reported', 'compared': ['aa', 'cc', 'cc_alias'],
+            'not_compared': ['bb', 'dd', 'dd_alias', 'ee']})
+        nothing = facts._replace(nothing='commit', what='one commit')
+        self.assertEqual(f.listed_drawn({}, nothing, {}, {}, ()),
+                         f.Listed([], [], [], {'state': 'not compared',
+                                               'why': 'one commit'}))
+
+    def test_the_list_from_the_run(self):
+        """listed_from_db: none before the notes (unless during), drawn
+        from the rows after them; refused where step 2 compared and holds
+        no aliases or no check; the check's left-out rows not listed."""
+        import filter_lc_collate_changes as f
+        db = self.compared(cm=self.check(listed=['sv_SE'], unsettled=['zz'],
+                                         anyway=['th_TH']))
+        got = f.listed_from_db(db)
+        self.assertEqual((got.names, got.not_compared),
+                         (['ab_CD', 'sv_SE', 'swedish', 'th_TH', 'thai',
+                           'zz'], ['ab_CD', 'zz']))
+        db = self.compared(notes=False)
+        self.assertIsNone(f.listed_from_db(db))
+        self.assertEqual(f.listed_from_db(db, during=True).names,
+                         ['ab_CD', 'th_TH', 'thai'])
+        db = self.made()
+        rs.write_rules(db, {'a': rule('both')})
+        rs.write_charmaps(db, self.check())
+        rs.write_rules_notes(db, None, [])
+        self.refused(lambda: f.listed_from_db(db),
+                     'step 2 compared, and holds no aliases')
+        db = self.compared(cm=False)
+        self.refused(lambda: f.listed_from_db(db),
+                     'step 2 compared, and holds no character set check')
+        db = self.made(nothing='commit')
+        rs.write_rules_notes(db, 'commit', None)
+        self.assertEqual(f.listed_from_db(db).record['state'],
+                         'not compared')
+
+    def test_the_names_not_ascii_drawn_with_the_list(self):
+        """rules_from_db draws step2.rules' names not ASCII with the list
+        (listed_from_db): an alias not ASCII of a file the check lists,
+        left out of the list, said under it; none where the list holds
+        none; and rules_drawn refuses notes with no such names given."""
+        import filter_lc_collate_changes as f
+        al = ({'b\u00f8k': 'sv_SE.ISO-8859-1'},
+              {'b\u00f8k': 'sv_SE.ISO-8859-1'})
+        db = self.compared(cm=self.check(listed=['sv_SE']), aliases=al)
+        self.assertEqual(f.listed_from_db(db).not_ascii, ['b\u00f8k'])
+        self.assertEqual(f.rules_from_db(db).record['not_ascii'],
+                         [ascii('b\u00f8k')])
+        self.assertEqual(f.rules_from_db(self.compared()).record['not_ascii'],
+                         [])
+        facts = f.RulesFacts('o', 'n', 'tag', 'tag', False, None, None)
+        with self.assertRaisesRegex(ValueError, 'the names not ASCII None'):
+            f.rules_drawn({'a': rule('both')}, rs.RulesNotes(None, []),
+                          facts, {}, None)
+
+    def test_the_summary_lines(self):
+        """summary_lines: the names compared, those apart under their
+        line, C as C.UTF-8 with its lines, the count and the file; none,
+        by the order check's word."""
+        import filter_lc_collate_changes as f
+        run = SimpleNamespace(nothing_compared='none', old_class='tag',
+                              new_class='build')
+        ls = f.Listed(['C', 'aa', 'bb'], ['bb'], [],
+                      {'state': 'reported', 'compared': ['C', 'aa'],
+                       'not_compared': ['bb']})
+        got = f.summary_lines(ls, run, '/o/l.txt')
+        self.assertEqual(got[:2], ['     C.UTF-8', '     aa'])
+        self.assertEqual(got[2:4], list(f.SUMMARY_APART))
+        self.assertEqual(got[4:6], ['     bb',
+                                    '   (3 name(s); full list: /o/l.txt)'])
+        self.assertEqual(got[6:], list(f.SUMMARY_LOCALES + f.SUMMARY_C))
+        ls = ls._replace(names=['aa'], not_compared=[],
+                         record={'state': 'reported', 'compared': ['aa'],
+                                 'not_compared': []})
+        self.assertEqual(f.summary_lines(ls, run, 'l')[1:2],
+                         ['   (1 name(s); full list: l)'])
+        self.assertEqual(len(f.summary_lines(ls, run, 'l')), 2 + len(
+            f.SUMMARY_LOCALES))
+        empty = f.Listed([], [], [], {'state': 'reported', 'compared': [],
+                                      'not_compared': []})
+        self.assertEqual(f.summary_lines(empty, run, 'l')[0],
+                         '     none -- of what step 2 compared, nothing '
+                         'differs; step 2, above,')
+        for word in ('commit', 'tree'):
+            with self.subTest(word=word):
+                self.assertEqual(f.summary_lines(
+                    empty, run._replace(nothing_compared=word)
+                    if hasattr(run, '_replace') else SimpleNamespace(
+                        nothing_compared=word, old_class='tag',
+                        new_class='build'), 'l')[0],
+                    '     none -- nothing was compared: the two sides are '
+                    'one commit or one')
+
+    def test_the_summary_from_the_run(self):
+        """summary_from_db and glibc_locale_data's step2-list: the lines of
+        the run's list; refused where step 2 did not get to the end of it,
+        or with arguments other than the database and the list file."""
+        import contextlib
+        import io
+        import filter_lc_collate_changes as f
+        import glibc_locale_data as g
+        db = self.compared()
+        # The list file's path as given, a folder not UTF-8 included:
+        # written as its bytes.
+        odd = os.fsdecode(b'/caf\xe9/l')
+        lines = f.summary_from_db(db, odd)
+        buf = io.BytesIO()
+        out = io.TextIOWrapper(buf, encoding='utf-8')
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(g._main(['step2-list', db, odd]), 0)
+        out.flush()
+        # A Ctrl-C under it ends it as it ends the shell lines it
+        # replaced: no handler of Python's left.
+        import signal
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.SIG_DFL)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.assertEqual(buf.getvalue(), ''.join(x + '\n' for x in lines)
+                         .encode('utf-8', 'surrogateescape'))
+        self.assertIn(b'full list: /caf\xe9/l)', buf.getvalue())
+        db = self.compared(notes=False)
+        self.refused(lambda: f.summary_from_db(db, '/l'),
+                     'step 2 did not get to the end of its list')
+        for argv, message in (
+                (['step2-list', db, '/l'],
+                 "cannot draw step 2's list from the run's database: .*did "
+                 'not get to the end of its list'),
+                (['step2-list', db], 'usage: glibc_locale_data.py '
+                 'step2-list <run database> <list file>')):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit) as cm:
+                    g._main(argv)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertRegex(' '.join(err.getvalue().split()), message)
+
+    def test_the_rules_by_name_from_the_run(self):
+        """by_name_from_db: none before the notes, or, where step 2
+        compared nothing, before its check; refused where it compared and
+        holds no check, or, on two machines, no machine row, no names
+        measured or no aliases; each measured name's rules drawn, an
+        untraced one not compared; and not_beside's three answers."""
+        import filter_lc_collate_changes as f
+        self.assertIsNone(f.by_name_from_db(self.compared(notes=False)))
+        db = self.made(nothing='commit')
+        rs.write_rules_notes(db, 'commit', None)
+        self.assertIsNone(f.by_name_from_db(db))
+        db = self.compared(cm=False)
+        self.refused(lambda: f.by_name_from_db(db),
+                     'step 2 compared, and holds no character set check')
+        tags = f.by_name_from_db(self.compared())
+        self.assertEqual(tags, {
+            'compared': 'tags', 'names': ['glibc-2.28', 'glibc-2.34'],
+            'machines': False, 'nothing': None, 'what': None,
+            'measurements': None, 'charmaps': {'state': 'compared',
+                                               'why': None},
+            'locales': None})
+        self.assertEqual(f.not_beside(tags), "step 2 compared the tags "
+                         "glibc-2.28 and glibc-2.34, not the machines' own "
+                         "locale sources")
+        # A commit given as a side is a ref of the clone: the route is the
+        # tags' (glibc_locale_data.class_route), as step 2 said it.
+        self.assertEqual(f.by_name_from_db(self.compared(
+            classes=('commit', 'tag')))['compared'], 'tags')
+        m = dict(machines=(b'/a', b'/b'), classes=('build', 'build'),
+                 old=B8, new=B9)
+        db = self.compared(**m)
+        self.refused(lambda: f.by_name_from_db(db),
+                     f'no machine row of {B8}')
+        rows = {B8: ('w', 'a' * 64, 1, 1, None),
+                B9: ('w', 'b' * 64, 1, 1, None)}
+        rs.write_machines(db, rows)
+        self.refused(lambda: f.by_name_from_db(db),
+                     'holds no names measured')
+        rs.write_measured(db, (['C', 'sv_SE.utf8', 'swedish', 'mine'],
+                               ['th_TH.utf8', 'thai']),
+                          ({'mine': 'its encoding was not measured'}, {}))
+        got = f.by_name_from_db(db)
+        self.assertEqual(got['measurements'], ['a' * 64, 'b' * 64])
+        self.assertEqual(got['locales'], {
+            'C': [None, 'built in', 'built into glibc, no locale file', '-',
+                  None],
+            'mine': ['mine', 'not compared', 'no locale file of that name',
+                     'not compared', 'mine'],
+            'sv_SE.utf8': ['sv_SE', 'same', '', '-', 'sv_SE'],
+            'swedish': ['sv_SE', 'same', '', '-', 'sv_SE'],
+            'th_TH.utf8': ['th_TH', 'differs', '', '-', 'th_TH'],
+            'thai': ['thai', 'differs', '', '-', 'th_TH']})
+        self.assertIsNone(f.not_beside(got))
+        db = self.made(**m)
+        rs.write_machines(db, rows)
+        rs.write_rules(db, {'a': rule('both')})
+        rs.write_charmaps(db, self.check())
+        rs.write_rules_notes(db, None, None)
+        rs.write_measured(db, (['a'], ['a']), ({}, {}))
+        self.refused(lambda: f.by_name_from_db(db), 'holds no aliases')
+        self.assertEqual(f.not_beside(dict(tags, nothing='commit',
+                                           what='one commit')),
+                         'step 2 compared nothing, one commit')
+
+    def test_report_data_says_what_it_could_not_draw(self):
+        """report_data's two drawings of step 2's list and rules by name:
+        a database whose rows do not hold together is a ReportError
+        naming which; none drawn, 'not reported'."""
+        a = SimpleNamespace(out_dir=self.d, pair='p')
+        db = os.path.join(self.d, 'run.p.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'o', 'n', os.fsencode(self.d))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        self.assertEqual(rd.listed_drawn(a)['state'], 'not reported')
+        self.assertIsNone(rd.by_name_drawn(a))
+        rs.write_rules(db, {'a': rule('both')})
+        rs.write_charmaps(db, self.check())
+        rs.write_rules_notes(db, None, [])
+        with self.assertRaisesRegex(rd.ReportError, "step 2's list: .*holds "
+                                    'no aliases'):
+            rd.listed_drawn(a)
+        os.remove(db)
+        rs.create(db)
+        rs.write_run(db, 'o', 'n', os.fsencode(self.d), (b'/a', b'/b'))
+        rs.write_order(db, 'forward', 'none', 'build', 'build')
+        rs.write_aliases(db, self.AL)
+        rs.write_rules(db, {'a': rule('both')})
+        rs.write_charmaps(db, self.check())
+        rs.write_rules_notes(db, None, None)
+        with self.assertRaisesRegex(rd.ReportError, "step 2's rules by "
+                                    'name: .*no machine row of o'):
+            rd.by_name_drawn(a)
+
+
 class StepTwosCharmapsStored(unittest.TestCase):
     """run_store's tables of step 2's character set check (charmap_check,
     charmap_pair, charmap_build, charmap_unsearched), and what draws them
@@ -12390,7 +12937,7 @@ class StepTwosCharmapsStored(unittest.TestCase):
         self.refused(lambda: f.no_charmaps_drawn(db, facts),
                      f'no machine row of {b1}')
         rs.write_builds(db, [(b1, 'a' * 40)])
-        rs.write_rules_notes(db, None, None, [])
+        rs.write_rules_notes(db, None, None)
         rs.write_charmaps(db, self.good())
         self.refused(lambda: f.charmaps_from_db(db, commits=True),
                      f'no commit of the build {b2}')
@@ -12407,7 +12954,7 @@ class StepTwosCharmapsStored(unittest.TestCase):
         b1, b2 = 'glibc-2.28-1.el8', 'glibc-2.34-1.el9'
         db = self.made(classes=('build', 'build'), old=b1, new=b2)
         rs.write_builds(db, [(b1, 'a' * 40), (b2, 'b' * 40)])
-        rs.write_rules_notes(db, None, [], [])
+        rs.write_rules_notes(db, None, [])
         rs.write_charmaps(db, f.charmap_check(
             'not run', f"no SUPPORTED at {'b' * 40}"))
         self.assertEqual(f.charmaps_from_db(db)[0]['why'],
@@ -12435,7 +12982,7 @@ class StepTwosCharmapsStored(unittest.TestCase):
     def test_a_tag_keeps_its_name_with_commits(self):
         import filter_lc_collate_changes as f
         db = self.made()
-        rs.write_rules_notes(db, None, [], [])
+        rs.write_rules_notes(db, None, [])
         rs.write_charmaps(db, self.good())
         self.assertIn('between glibc-2.28 and glibc-2.34',
                       f.charmaps_from_db(db, commits=True)[0]['text']['head'])
@@ -12449,7 +12996,7 @@ class StepTwosCharmapsStored(unittest.TestCase):
         rs.create(db)
         rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(self.d))
         rs.write_order(db, 'forward', 'none', 'tag', 'tag')
-        rs.write_rules_notes(db, None, [], [])
+        rs.write_rules_notes(db, None, [])
         rs.write_charmaps(db, f.charmap_check('nothing'))
         with self.assertRaisesRegex(rd.ReportError,
                                     "step 2's character set check: the "
@@ -12466,7 +13013,7 @@ class StepTwosCharmapsStored(unittest.TestCase):
         rs.create(db)
         rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(self.d))
         rs.write_order(db, 'forward', 'none', 'tag', 'tag')
-        rs.write_rules_notes(db, None, [], [])
+        rs.write_rules_notes(db, None, [])
         rs.write_charmaps(db, self.good())
         for part in rd.charmaps_drawn(SimpleNamespace(out_dir=self.d,
                                                       pair='p')):
@@ -12546,18 +13093,15 @@ class StepTwosRulesStored(unittest.TestCase):
                 self.refused(lambda: rs.write_rules(db, rules), message)
         self.assertEqual(rs.rules(db), ({}, None))
         for notes, message in (
-                (('one', None, None), "nothing compared 'one' is none of"),
-                (('commit', [], None), 'compared nothing .commit., with'),
-                (('tree', None, []), 'compared nothing .tree., with'),
-                ((None, [], None), 'compared, with no names not ASCII'),
-                ((None, [''], []), 'unbuilt .* is not a name'),
-                ((None, None, ['']), 'not ASCII .* is not a name'),
-                ((None, 'ab', []), "unbuilt 'ab' is not a list")):
+                (('one', None), "nothing compared 'one' is none of"),
+                (('commit', []), 'compared nothing .commit., with'),
+                ((None, ['']), 'unbuilt .* is not a name'),
+                ((None, 'ab'), "unbuilt 'ab' is not a list")):
             with self.subTest(notes=notes):
                 self.refused(lambda: rs.write_rules_notes(db, *notes),
                              message)
-        rs.write_rules_notes(db, None, [], [])
-        self.refused(lambda: rs.write_rules_notes(db, None, [], []),
+        rs.write_rules_notes(db, None, [])
+        self.refused(lambda: rs.write_rules_notes(db, None, []),
                      "cannot write step 2's notes")
         rs.write_rules(db, {'a': R('both', 'same', None, [], False, None,
                                    None)})
@@ -12571,8 +13115,8 @@ class StepTwosRulesStored(unittest.TestCase):
         db = self.made()
         rule = ("INSERT INTO rule (name, trees, state, why, chars, every_rule, "
                 "renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        notes = ("INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
-                 "not_ascii) VALUES (?, ?, ?, ?)")
+        notes = ("INSERT INTO rules_notes (id, nothing_compared, unbuilt) "
+                 "VALUES (?, ?, ?)")
         for sql, row in (
                 (rule, ('', 'both', 'same', None, '[]', 0, None, None)),
                 (rule, ('a', 'x', 'same', None, '[]', 0, None, None)),
@@ -12603,13 +13147,10 @@ class StepTwosRulesStored(unittest.TestCase):
                 (rule, ('a', 'old', 'not compared', 'w', None, 0, None,
                         '[]')),
                 (rule, ('a', 'new', 'same', None, '[]', 0, None, '[]')),
-                (notes, (2, None, '[]', '[]')),
-                (notes, (1, 'one', None, None)),
-                (notes, (1, None, 'x', '[]')),
-                (notes, (1, None, None, 'x')),
-                (notes, (1, 'commit', '[]', None)),
-                (notes, (1, 'commit', None, '[]')),
-                (notes, (1, None, None, None))):
+                (notes, (2, None, '[]')),
+                (notes, (1, 'one', None)),
+                (notes, (1, None, 'x')),
+                (notes, (1, 'commit', '[]'))):
             with self.subTest(row=row):
                 c = sqlite3.connect(db, isolation_level=None)
                 try:
@@ -12646,12 +13187,13 @@ class StepTwosRulesStored(unittest.TestCase):
                   "'[x]')"], 'spellings .* is not JSON'),
                 # A notes list whose item is no name: the CHECK holds
                 # only the brackets, the reader each item.
-                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
-                  "not_ascii) VALUES (1, NULL, '[1]', '[]')"],
+                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt) "
+                  "VALUES (1, NULL, '[1]')"],
                  'unbuilt .* is not a name'),
-                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt, "
-                  "not_ascii) VALUES (1, NULL, '[]', '[\"\"]')"],
-                 'not ASCII .* is not a name')):
+                (['DROP TABLE rules_notes',
+                  'CREATE TABLE rules_notes (id, nothing_compared, unbuilt)',
+                  "INSERT INTO rules_notes VALUES (1, 'commit', '[]')"],
+                 "step 2's notes \\('commit', '\\[\\]'\\)")):
             with self.subTest(message=message):
                 self.refused(lambda: rs.rules(edited(*sql)), message)
         self.refused(lambda: rs.rules(os.path.join(self.d, 'none.sqlite')),
@@ -12659,11 +13201,13 @@ class StepTwosRulesStored(unittest.TestCase):
 
     def drawn(self, rules, notes, machine=False, nothing=None, unread=None):
         import filter_lc_collate_changes as f
-        notes = None if notes is None else rs.RulesNotes(*notes)
+        not_ascii = None
+        if notes is not None:
+            notes, not_ascii = rs.RulesNotes(*notes[:2]), notes[2]
         return f.rules_drawn(rules, notes, f.RulesFacts(
             'glibc-2.28', 'glibc-2.34', 'build' if machine else 'tag',
             'build' if machine else 'tag', machine, nothing,
-            nothing and 'why'), unread or {})
+            nothing and 'why'), unread or {}, not_ascii)
 
     def test_the_drawing_refuses(self):
         same = {'a': rule('both')}
@@ -12671,6 +13215,8 @@ class StepTwosRulesStored(unittest.TestCase):
                 (lambda: self.drawn(same, ('commit', None, None),
                                     nothing='commit'), 'compared nothing'),
                 (lambda: self.drawn({}, ('tree', None, None),
+                                    nothing='commit'), 'compared nothing'),
+                (lambda: self.drawn({}, ('commit', [], None),
                                     nothing='commit'), 'compared nothing'),
                 (lambda: self.drawn({}, ('commit', None, None),
                                     nothing='commit', unread={'x': ['w']}),
@@ -12775,7 +13321,7 @@ class StepTwosRulesStored(unittest.TestCase):
             self.made(), None)), {})
         # Where step 2 compared nothing, step 1 names them all the same
         # (one tree of two machines): not drawn, as step 2 reads none.
-        rs.write_rules_notes(db, 'commit', None, None)
+        rs.write_rules_notes(db, 'commit', None)
         self.assertEqual(f.rules_from_db(db).record, {
             'state': 'not compared',
             'why': 'the two builds are one commit'})
@@ -12788,22 +13334,19 @@ class StepTwosRulesStored(unittest.TestCase):
             a = args(self.d, **over)
             self.assertEqual(rd.main(['--db', run_db(a)]), 1)
         nothing_files(self.d)
-        write(self.d, f'step2_rules_by_name.{PAIR}.json', open(os.path.join(
-            self.d, f'step2_rules_by_name.{PAIR}.json')).read().replace(
-            'the two tags are one commit', 'the two tags are other'))
-        refused(order_words='same commit tag tag tags')
+        a = args(self.d, order_words='same commit tag tag tags')
+        self.assertEqual(rd.main(['--db', run_db(a)]), 0)
+        p = os.path.join(self.d, f'report.{PAIR}.json')
+        r = rd.load(p)
+        r['step2']['rules_by_name']['nothing']['what'] = (
+            'the two tags are other')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        with self.assertRaisesRegex(rd.ReportError, 'rules.why'):
+            rd.load(p)
         nothing_files(self.d)
-        step2_rows(self.d, {'a': rule('both')}, (None, [], []))
+        step2_rows(self.d, {'a': rule('both')}, (None, []))
         refused(order_words='same commit tag tag tags')
-
-    def test_a_name_not_utf8(self):
-        """A name a machine's file holds that is not UTF-8 (a lone
-        surrogate as Python reads it) kept among the names not ASCII:
-        written and read back as it was."""
-        db = self.made()
-        rs.write_rules(db, {'a': rule('both')})
-        rs.write_rules_notes(db, None, [], ['de\udcff'])
-        self.assertEqual(rs.rules(db)[1].not_ascii, ['de\udcff'])
 
     def test_one_tree_of_two_machines_needs_their_rows(self):
         """Whether both machines' files hold charmaps is drawn from their

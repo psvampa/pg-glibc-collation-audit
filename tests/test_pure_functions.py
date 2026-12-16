@@ -28,6 +28,18 @@ import node_charmaps as nc
 import test_published_claims as tpc
 
 
+def listed_of(report, skipped=False):
+    """What the character set check lists of REPORT for the summary, each
+    file with what it settled of it, and, with SKIPPED, also what it left
+    out because step 2 lists it already: from the facts it keeps
+    (node_charmaps.charmap_facts, every changed pair given its sizes or
+    None), by collation_keys.listed_sources, as step 2 and report_data
+    draw them."""
+    report = report._replace(sizes={p: report.sizes.get(p)
+                                    for p in report.changed})
+    return ck.listed_sources(nc.charmap_facts(report), skipped=skipped)
+
+
 def collate(*body):
     """A minimal locale file with an LC_COLLATE block, as glibc writes them."""
     return '\n'.join(['comment_char %', 'escape_char /', '',
@@ -253,37 +265,6 @@ class PrintCharacters(unittest.TestCase):
             [(c, f'{ord(c):04X}') for c in chars])
         self.assertEqual(_harness.wide_lines(out), [])
         self.assertGreater(max(map(_harness.columns, out.splitlines())), 60)
-
-
-class StepTwoWritesWhatBecameOfItsCharmapCheck(unittest.TestCase):
-    """2.1: step2_rules_by_name's charmaps is a closed state with the
-    reason that goes with it; write_rules_by_name refuses anything else,
-    before writing, with a message that names it."""
-
-    def refused(self, charmaps, words):
-        import contextlib
-        import io as _io
-        err = _io.StringIO()
-        with contextlib.redirect_stderr(err), \
-                self.assertRaises(SystemExit):
-            f.write_rules_by_name('a..b', 'tags', ('a', 'b'), False,
-                                  charmaps)
-        self.assertIn(words, flat(err.getvalue()))
-
-    def test_a_state_outside_the_set(self):
-        self.refused({'state': 'checked', 'why': None},
-                     "step 2's character set check ended in 'checked', "
-                     "which is none of compared, not run, one commit, one "
-                     "tree, not read")
-
-    def test_a_reason_that_does_not_go_with_its_state(self):
-        for charmaps in ({'state': 'not run', 'why': None},
-                         {'state': 'compared', 'why': 'a reason'},
-                         {'state': 'not read', 'why': []},
-                         {'state': 'not read', 'why': 'one string'},
-                         {'state': 'one tree', 'why': ['a reason']}):
-            with self.subTest(charmaps=charmaps):
-                self.refused(charmaps, 'which does not go with it')
 
 
 class StepTwoPrintsWhatCompareRulesAnswered(unittest.TestCase):
@@ -1217,7 +1198,7 @@ class CompareBuilds(unittest.TestCase):
                              ['loc_a.UTF-8/UTF-8', 'loc_b.UTF-8/UTF-8'])
         self.assertEqual([(f.source, f.chars, f.reason) for f in r.found],
                          [('loc_a', {0xE9}, None)])
-        self.assertEqual(ck.listed_sources(r), {'loc_a': 'changed'})
+        self.assertEqual(listed_of(r), {'loc_a': 'changed'})
 
     def test_a_copier_is_listed_through_the_file_it_copies(self):
         r = self.run_compare({'loc_c': locale_text('copy "tmpl"'),
@@ -1432,7 +1413,7 @@ class StepTwoWarningsAsData(unittest.TestCase):
             with self.subTest(named=named):
                 drawn = f.rules_drawn(rows, None, f.RulesFacts(
                     'glibc-2.28', 'glibc-2.34', named, 'tag', False, None,
-                    None), {})
+                    None), {}, None)
                 _, recs = _harness.held_warnings(lambda: f.print_added(
                     drawn, 'glibc-2.28', unread, 'glibc-2.34'))
                 self.assertEqual([(w['kind'], w['data']) for w in recs],
@@ -2423,7 +2404,7 @@ class TranslitCompare(unittest.TestCase):
         self.assertEqual([(f.source, f.changed, f.chars, f.via, f.reason)
                           for f in r.translit.found],
                          [('M', 1, {0x2BB}, ['D'], None)])
-        self.assertEqual(ck.listed_sources(r), {'M': 'transliteration'})
+        self.assertEqual(listed_of(r), {'M': 'transliteration'})
 
     def test_a_change_in_the_source_s_lc_ctype_is_found(self):
         """H2: neither D nor anything its LC_CTYPE reaches changes; M's
@@ -2477,7 +2458,7 @@ class TranslitCompare(unittest.TestCase):
         self.assertEqual([(f.source, f.changed) for f in r.translit.found],
                          [('M', 0)])
         self.assertIn('raw non-ASCII', r.translit.found[0].reason)
-        self.assertEqual(ck.listed_sources(r),
+        self.assertEqual(listed_of(r),
                          {'M': 'transliteration not compared'})
 
     def test_a_raw_character_is_read_only_where_localedef_reads_utf8(self):
@@ -2709,7 +2690,7 @@ class TranslitCompare(unittest.TestCase):
             'copy "i18n"\n' + translit(GRAVE), 'copy "D"')))
         self.assertEqual(len(r.translit.found), 1)
         self.assertIn('translit_ignore', r.translit.found[0].reason)
-        self.assertEqual(ck.listed_sources(r),
+        self.assertEqual(listed_of(r),
                          {'M': 'transliteration not compared'})
         # Not counted among the compared, which the line above the `!!`
         # would otherwise call "none is built differently".
@@ -2762,9 +2743,9 @@ class TranslitCompare(unittest.TestCase):
         r = self.run_compare(self.BASE, new, listed=['M'])
         self.assertEqual((r.translit.found,
                           [x.source for x in r.translit_skipped]), ([], ['M']))
-        self.assertEqual(ck.listed_sources(r), {})
+        self.assertEqual(listed_of(r), {})
         # What step 11's cross is told of M (16.322).
-        self.assertEqual(ck.listed_sources(r, skipped=True),
+        self.assertEqual(listed_of(r, skipped=True),
                          {'M': 'transliteration'})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -3455,34 +3436,42 @@ def _bang_blocks(out):
 
 
 class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
-    """check_charmaps returns, beside what it lists, the reason it said
-    NOT RUN, on each route: the report's own, and no build in common; and
-    None when it ran; and, third, what it settled of every source, those
-    it left out because step 2 lists them already included (16.322). The
-    cross with step 11 prints it (9.4c,
-    false-negative-reviewer: two of its three routes gave none). What it
-    lists is {source: what the check settled of it}, an empty one on the
-    routes where it did not run (17.2)."""
+    """check_charmaps gives DRAW the facts it found (node_charmaps.
+    charmap_facts), the reason it said NOT RUN among them, on each route:
+    the report's own, and no build in common; none when it ran; and what
+    it settled of every source, those it left out because step 2 lists
+    them already included (16.322), drawn from them (listed_sources), as
+    step 11's cross prints it (9.4c, false-negative-reviewer: two of its
+    three routes gave none). What it lists is {source: what the check
+    settled of it}, an empty one on the routes where it did not run
+    (17.2)."""
 
-    def run_check(self, report, listed=True):
+    def run_check(self, report):
+        """(what the check lists, why it did not run, what it settled), of
+        the facts check_charmaps gives DRAW, the report's printer given
+        them as step 2's gives them (print_charmap_report)."""
         reads = mock.Mock()
         side = lambda tag: mock.Mock(tag=tag)
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch.object(f.ck, 'compare',
-                                                  return_value=report))
-            if listed:
-                stack.enter_context(mock.patch.object(
-                    f.ck, 'listed_sources',
-                    return_value={'sv_SE': 'changed'}))
-            stack.enter_context(mock.patch.object(f, 'print_charmap_report'))
-            return f.check_charmaps(reads, None, side('o'), side('n'), {},
-                                    set(), builds=([], []))
+        given = []
+
+        def draw(cm):
+            given.append(cm)
+            return nc.charmap_drawn(cm, f.STEP2_WORDS, 'o', 'n')
+        with mock.patch.object(f.ck, 'compare', return_value=report), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(f.check_charmaps(
+                reads, None, side('o'), side('n'), {}, set(),
+                builds=([], []), draw=draw))
+        (cm,) = given
+        return (ck.listed_sources(cm), cm.check['why'],
+                ck.listed_sources(cm, skipped=True))
 
     def test_the_reports_own(self):
-        self.assertEqual(self.run_check(mock.Mock(not_run='a charmap is '
-                                                  'missing', builds=3)),
-                         ({'sv_SE': 'changed'}, 'a charmap is missing',
-                          {'sv_SE': 'changed'}))
+        P = ('UTF-8', 'UTF-8')
+        report = ck.Report('a charmap is missing', 3, ['UTF-8'], [P],
+                           {P: None}, [], [], [], [], None, [])
+        self.assertEqual(self.run_check(report),
+                         ({}, 'a charmap is missing', {}))
 
     def test_its_own_not_run_lists_an_empty_dict(self):
         """Its two NOT RUN before any comparison, SUPPORTED missing and a
@@ -3497,9 +3486,16 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                  "'text'")):
             with self.subTest(why=why), \
                     mock.patch.object(f, '_charmaps_not_run') as said:
-                got = f.check_charmaps(mock.Mock(), None, side('o'),
-                                       side('n'), sup, set())
-                self.assertEqual(got, ({}, why, {}))
+                given = []
+                got = f.check_charmaps(
+                    mock.Mock(), None, side('o'), side('n'), sup, set(),
+                    draw=lambda cm: given.append(cm) or (
+                        {'why': cm.check['why']}, {}))
+                self.assertIsNone(got)
+                self.assertEqual(
+                    [(c.check['why'], ck.listed_sources(c),
+                      ck.listed_sources(c, skipped=True)) for c in given],
+                    [(why, {}, {})])
                 said.assert_called_once_with(why)
 
     def test_its_own_not_run_is_kept(self):
@@ -3524,7 +3520,7 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                     ('kept', cm)) or ({'why': 'drawn back'}, {}))
                 got = f.check_charmaps(mock.Mock(), None, side('o'),
                                        side('n'), sup, set(), draw=draw)
-                self.assertEqual(got, ({}, why, {}))
+                self.assertIsNone(got)
                 self.assertEqual(done, [
                     ('kept', f.charmap_check('not run', why)),
                     ('printed', 'drawn back')])
@@ -3554,23 +3550,25 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                                  [('charmaps_not_run', {'why': why})])
 
     def test_each_source_with_what_was_settled_of_it(self):
-        """The report's own findings, through collation_keys.listed_sources
-        unmocked: a build the check could not settle is 'not compared',
-        never 'changed' (16.147). What it left out because step 2 lists
-        it already is in the third value only, which step 11's cross
-        reads, never in what the check lists (16.322): C, whose rules
+        """The report's own findings, through the facts the check keeps
+        (collation_keys.listed_sources): a build the check could not
+        settle is 'not compared', never 'changed' (16.147). What it left
+        out because step 2 lists it already is in the third value only,
+        which step 11's cross reads, never in what the check lists
+        (16.322): C, whose rules
         name a character a charmap changed, as on RHEL 8 -> 9; dd_XX, not
         compared; and a transliteration of ee_XX."""
         P = ('UTF-8', 'UTF-8')
-        report = ck.Report(None, 3, ['UTF-8'], [P], {}, [
+        report = ck.Report(None, 3, ['UTF-8'], [P], {P: None}, [
             ck.Found('aa_XX', 'aa_XX.UTF-8', P, {0x41}, ['aa_XX'], None),
             ck.Found('bb_XX', 'bb_XX.UTF-8', P, set(), [],
                      'bb_XX at t2 uses a `...` range')], [
             ck.Found('C', 'C.utf8', P, {0x42}, ['C'], None),
             ck.Found('dd_XX', 'dd_XX.UTF-8', P, set(), [],
-                     'dd_XX at t2 uses a `...` range')], [], [], None, [
-            ck.Translit('ee_XX', 'ee_XX.UTF-8', P, 1, {0x43}, [], None)])
-        self.assertEqual(self.run_check(report, listed=False),
+                     'dd_XX at t2 uses a `...` range')], [], [],
+            ck.TranslitReport(0, 0, 0, []), [
+                ck.Translit('ee_XX', 'ee_XX.UTF-8', P, 1, {0x43}, [], None)])
+        self.assertEqual(self.run_check(report),
                          ({'aa_XX': 'changed', 'bb_XX': 'not compared'},
                           None,
                           {'aa_XX': 'changed', 'bb_XX': 'not compared',
@@ -3578,14 +3576,37 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                            'ee_XX': 'transliteration'}))
 
     def test_no_build_in_common(self):
-        listed, why, settled = self.run_check(mock.Mock(not_run=None,
-                                                        builds=0))
-        self.assertEqual(why, f.STEP2_WORDS.none_compared.format(
-            old='o', new='n'))
+        report = ck.Report(None, 0, [], [], {}, [], [], ['aa_XX.UTF-8'], [],
+                           None, [])
+        listed, why, settled = self.run_check(report)
+        self.assertEqual((listed, why, settled), ({}, f.STEP2_WORDS
+                         .none_compared.format(old='o', new='n'), {}))
 
     def test_it_ran(self):
-        self.assertEqual(self.run_check(mock.Mock(not_run=None, builds=3)),
+        P = ('UTF-8', 'UTF-8')
+        report = ck.Report(None, 3, ['UTF-8'], [P], {P: (1, 0, 0)}, [
+            ck.Found('sv_SE', 'sv_SE.UTF-8', P, {0x41}, ['sv_SE'], None)],
+            [], [], [], None, [])
+        self.assertEqual(self.run_check(report),
                          ({'sv_SE': 'changed'}, None, {'sv_SE': 'changed'}))
+
+
+class StepTwoKeepsWhichMachineCouldNotTrace(unittest.TestCase):
+    """untraced_by_side: the names each machine could not trace to its
+    charmap (machine_builds' unmapped), on the side of the machine that
+    said so; none where machine_builds gave a reason; a machine of neither
+    side refused."""
+
+    def test_each_on_its_side(self):
+        got = f.untraced_by_side(
+            [('glibc-new', [('x', 'w')]), ('glibc-old', [('y', 'v'),
+                                                         ('z', 'u')])],
+            'glibc-old', 'glibc-new')
+        self.assertEqual(got, ({'y': 'v', 'z': 'u'}, {'x': 'w'}))
+        self.assertEqual(f.untraced_by_side(None, 'o', 'n'), ({}, {}))
+        self.assertEqual(f.untraced_by_side([], 'o', 'n'), ({}, {}))
+        with self.assertRaisesRegex(ValueError, 'neither o nor n'):
+            f.untraced_by_side([('m', [('x', 'w')])], 'o', 'n')
 
 
 class StepTwoSetsApartWhatItCouldNotCompare(unittest.TestCase):
@@ -3628,12 +3649,19 @@ class StepTwoSetsApartWhatItCouldNotCompare(unittest.TestCase):
                             'a translit_ignore line')]), [])
         side = lambda tag: mock.Mock(tag=tag)
         out = io.StringIO()
+        given = []
+
+        def draw(cm):
+            given.append(cm)
+            return nc.charmap_drawn(cm, f.STEP2_WORDS, 't1', 't2')
         with mock.patch.object(f.ck, 'compare', return_value=report), \
                 contextlib.redirect_stdout(out):
-            keyed, why, settled = f.check_charmaps(
+            f.check_charmaps(
                 mock.Mock(), None, side('t1'), side('t2'), {}, set(),
-                builds=([], []))
-        self.assertIsNone(why)
+                builds=([], []), draw=draw)
+        (cm,) = given
+        self.assertIsNone(cm.check['why'])
+        keyed = ck.listed_sources(cm)
         aliases = ({'bb_alias': 'bb_XX.UTF-8'}, {'bb_alias': 'bb_XX.UTF-8'})
         names = sorted(set(keyed) | {'bb_alias'})
         apart = f.not_compared_names(names, [], {}, keyed, [], aliases)
@@ -3659,7 +3687,7 @@ class StepTwoSetsApartWhatItCouldNotCompare(unittest.TestCase):
 
 
 class CharmapCheckNamesWhatItSettled(unittest.TestCase):
-    """collation_keys.listed_sources: each source the report lists, with
+    """collation_keys.listed_sources: each source the check lists, with
     what the check settled of it (16.147, 16.316). A charmap that changed
     a character its rules name, a collating element built differently out
     of a transliteration, and each of the two not compared, are four
@@ -3682,7 +3710,7 @@ class CharmapCheckNamesWhatItSettled(unittest.TestCase):
                          if translit is not None else None, [])
 
     def test_each_state_once(self):
-        got = ck.listed_sources(self.report(
+        got = listed_of(self.report(
             [self.found('aa'), self.found('bb', 'a `...` range'),
              self.found('dd', entry=False)],
             [self.translit('tt'), self.translit('uu', 'a translit_ignore')]))
@@ -3691,7 +3719,7 @@ class CharmapCheckNamesWhatItSettled(unittest.TestCase):
                                'uu': 'transliteration not compared'})
 
     def test_the_strongest_of_several(self):
-        got = ck.listed_sources(self.report(
+        got = listed_of(self.report(
             [self.found('p1', 'why'), self.found('p2'),
              self.found('p2', 'why'), self.found('p3', 'why'),
              self.found('p4', 'why')],
@@ -3703,8 +3731,17 @@ class CharmapCheckNamesWhatItSettled(unittest.TestCase):
                                'p5': 'transliteration'})
 
     def test_no_transliteration_report(self):
-        self.assertEqual(ck.listed_sources(self.report(
+        self.assertEqual(listed_of(self.report(
             [self.found('aa', 'why')], None)), {'aa': 'not compared'})
+
+    def test_no_check_is_refused(self):
+        """No facts at all is refused, never read as a check that listed
+        nothing."""
+        for skipped in (False, True):
+            with self.subTest(skipped=skipped):
+                with self.assertRaisesRegex(ValueError,
+                                            'no character set check'):
+                    ck.listed_sources(None, skipped=skipped)
 
 
 class StepTwoRulesByMeasuredName(unittest.TestCase):
@@ -3714,14 +3751,6 @@ class StepTwoRulesByMeasuredName(unittest.TestCase):
     glibc's built-in locale, never the files C and POSIX; an entry that was
     not read is not compared whatever compare_rules says; a name no file
     builds says so; the character set check is carried per name."""
-
-    def side(self, names):
-        folder = tempfile.mkdtemp(prefix='rules-by-name-')
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
-        with open(os.path.join(folder, 'locale_order.out'), 'w',
-                  encoding='ascii') as fh:
-            json.dump({'locales': dict.fromkeys(names, {})}, fh)
-        return mock.Mock(prov={'machine': folder})
 
     R = glibc_tree.Rules
 
@@ -3736,12 +3765,12 @@ class StepTwoRulesByMeasuredName(unittest.TestCase):
                                       'no file aa_ER@saaho on the new side',
                                       None, False)}
 
-    def answer(self, old, new, unread=None, keyed=None, unmapped=()):
+    def answer(self, old, new, unread=None, keyed=None, untraced=()):
         aliases = ({'swedish': 'sv_SE.ISO-8859-1'},
                    {'swedish': 'sv_SE.ISO-8859-1'})
-        return f.rules_by_name((self.side(old), self.side(new)), aliases,
+        return f.rules_by_name((sorted(old), sorted(new)), aliases,
                                self.got(), unread or {}, keyed or {},
-                               unmapped)
+                               set(untraced))
 
     def test_each_name_to_the_name_compare_rules_answered_for(self):
         got = self.answer(['sv_SE.iso88591', 'swedish', 'ko_KR.utf8',
@@ -3784,7 +3813,7 @@ class StepTwoRulesByMeasuredName(unittest.TestCase):
     def test_the_character_set_check_per_name(self):
         got = self.answer(['ko_KR.utf8', 'sv_SE.utf8', 'swedish'], ['C'],
                           keyed={'ko_KR': 'changed'},
-                          unmapped=[('glibc-x', [('swedish', 'why')])])
+                          untraced=['swedish'])
         self.assertEqual(got['ko_KR.utf8'][3], 'changed')
         self.assertEqual(got['sv_SE.utf8'][3], '-')
         self.assertEqual(got['swedish'][3], 'not compared')
@@ -3817,8 +3846,8 @@ class StepTwoRulesByMeasuredName(unittest.TestCase):
         bad['ko_KR'] = self.R('similar', None, None, False)
         with self.assertRaises(SystemExit), \
                 mock.patch('sys.stderr', new_callable=io.StringIO) as err:
-            f.rules_by_name((self.side(['ko_KR.utf8']), self.side(['C'])),
-                            ({}, {}), bad, {}, {}, ())
+            f.rules_by_name((['ko_KR.utf8'], ['C']), ({}, {}), bad, {}, {},
+                            set())
         self.assertIn("compare_rules answered 'similar' for ko_KR",
                       flat(err.getvalue()))
 
