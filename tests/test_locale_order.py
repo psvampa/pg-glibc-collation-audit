@@ -19541,12 +19541,14 @@ class VerdictsByName(unittest.TestCase):
 
 
 class RulesBesideTheVerdicts(unittest.TestCase):
-    """rules_beside sets step 2's rules beside step 11's verdict, from the
-    two files the steps wrote: not compared first, step 11's own words
-    first under every verdict but a change, one line per group of locales
-    whose line is the same, and a refusal for two files of two runs or a
-    state it does not know. In process: the two answers are injected, each
-    state of each side once."""
+    """rules_beside sets step 2's rules beside step 11's verdict, from step
+    11's verdicts and step 2's rules by name drawn from the run's database
+    (filter_lc_collate_changes.by_name_from_db): not compared first, step
+    11's own words first under every verdict but a change, one line per
+    group of locales whose line is the same, and a refusal for answers of
+    two runs or a state it does not know. In process: the two answers are
+    injected, step 2's through by_name_from_db stood in for, each state of
+    each side once."""
 
     SHA = ['a' * 64, 'b' * 64]
 
@@ -19557,18 +19559,21 @@ class RulesBesideTheVerdicts(unittest.TestCase):
     def lines(self, verdicts, rules, **more):
         """What rules_beside writes, as {names: line} below its lead, and
         the lines that stand alone, after writing the two files."""
+        import filter_lc_collate_changes as flc
         v = {'step': 11, 'measurements': self.SHA, 'locales': verdicts}
-        r = {'step': 2, 'compared': 'builds', 'names': ['o', 'n'],
+        r = {'compared': 'builds', 'names': ['o', 'n'],
              'machines': True, 'nothing': None, 'what': None,
              'measurements': self.SHA,
              'charmaps': {'state': 'compared', 'why': None}, 'locales': rules}
         r.update(more)
-        paths = [os.path.join(self.dir, x) for x in ('v.json', 'r.json',
+        paths = [os.path.join(self.dir, x) for x in ('v.json', 'run.sqlite',
                                                      'out.txt')]
-        for path, data in zip(paths, (v, r)):
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(data, f)
-        self.assertEqual(m.rules_beside(*paths), 0)
+        with open(paths[0], 'w', encoding='utf-8') as f:
+            json.dump(v, f)
+        with unittest.mock.patch.object(flc, 'by_name_from_db',
+                                        return_value=r) as drawn:
+            self.assertEqual(m.rules_beside(*paths), 0)
+        drawn.assert_called_once_with(paths[1])
         with open(paths[2], encoding='utf-8') as f:
             return parse_rules_beside(f.read())
 
@@ -19744,22 +19749,6 @@ class RulesBesideTheVerdicts(unittest.TestCase):
             'Character sets (step 2): not compared. Old holds none. New '
             'holds none.']))
 
-    def test_a_charmaps_state_it_does_not_know_is_refused(self):
-        """Asked before any line is written: a state outside the set, the
-        old bare reason, nothing at all, or a state another route gives."""
-        for charmaps in ({'state': 'checked', 'why': None},
-                         'The file of the machine holds none.', None,
-                         {'state': 'one tree', 'why': None}):
-            with self.subTest(charmaps=charmaps):
-                self.refused({'x': ['changed', 'the order changes']},
-                             {'x': ['x', 'same', '', '-', 'x']},
-                             "step 2's character set check ended in",
-                             charmaps=charmaps)
-        self.refused({'x': ['changed', 'the order changes']}, {},
-                     "step 2's character set check ended in",
-                     nothing='tree', locales=None, what='one tree',
-                     charmaps={'state': 'compared', 'why': None})
-
     def test_two_runs_are_refused(self):
         self.refused({'x': ['changed', 'the order changes']},
                      {'x': ['x', 'same', '', '-', 'x']},
@@ -19774,14 +19763,6 @@ class RulesBesideTheVerdicts(unittest.TestCase):
                       'y': ['y', 'same', '', '-', 'y']},
                      'step 2 gave rules for y')
 
-    def test_rules_of_five_fields_only(self):
-        """Step 2's rules by name are [key, rules, why, charmap, source]:
-        four or six are refused, never unpacked."""
-        for v in (['x', 'same', '', '-'], ['x', 'same', '', '-', 'x', 'y']):
-            with self.subTest(v=v):
-                self.refused({'x': ['changed', 'the order changes']},
-                             {'x': v}, 'step 2 gave x the rules')
-
     def test_a_state_it_does_not_know_is_refused(self):
         self.refused({'x': ['moved', 'it moved']},
                      {'x': ['x', 'same', '', '-', 'x']}, "the verdict 'moved'")
@@ -19793,12 +19774,42 @@ class RulesBesideTheVerdicts(unittest.TestCase):
                      "the charmap state 'maybe'")
 
     def test_a_file_of_another_step_is_refused(self):
+        """Step 11's verdicts of another step, or not an object: refused
+        before step 2's answers are read."""
+        v = os.path.join(self.dir, 'v.json')
+        for data in ({'step': 2}, [11]):
+            with self.subTest(data=data):
+                with open(v, 'w', encoding='utf-8') as f:
+                    json.dump(data, f)
+                with self.assertRaises(SystemExit), \
+                        unittest.mock.patch('sys.stderr') as err:
+                    m.rules_beside(v, v, os.path.join(self.dir, 'out.txt'))
+                said = ''.join(c.args[0] for c in err.write.call_args_list)
+                self.assertIn('is not what step 11 writes', flat(said))
+
+    def test_what_the_run_does_not_hold_is_refused(self):
+        """Step 2's answers drawn from a database that is none, or that
+        holds a run whose step 2 did not get to the end of its rules: refused
+        with why, never set beside as if they had been."""
+        import run_store as rs
         v = os.path.join(self.dir, 'v.json')
         with open(v, 'w', encoding='utf-8') as f:
-            json.dump({'step': 2}, f)
-        with self.assertRaises(SystemExit), \
-                unittest.mock.patch('sys.stderr'):
-            m.rules_beside(v, v, os.path.join(self.dir, 'out.txt'))
+            json.dump({'step': 11, 'measurements': self.SHA,
+                       'locales': {}}, f)
+        db = os.path.join(self.dir, 'run.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'o', 'n', b'/out')
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        for path, words in ((v, "cannot read step 2's answers in"),
+                            (db, 'step 2 did not get to the end of its '
+                                 'rules in')):
+            with self.subTest(path=path), \
+                    self.assertRaises(SystemExit) as cm, \
+                    unittest.mock.patch('sys.stderr') as err:
+                m.rules_beside(v, path, os.path.join(self.dir, 'out.txt'))
+            self.assertEqual(cm.exception.code, 2)
+            said = ''.join(c.args[0] for c in err.write.call_args_list)
+            self.assertIn(words, flat(said))
 
 
 class WrapsByColumns(unittest.TestCase):

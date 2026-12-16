@@ -3719,6 +3719,30 @@ def _main(argv):
         print(r.order, r.nothing_compared, r.old_class, r.new_class,
               class_word(r.old_class, r.new_class))
         return 0
+    if argv and argv[0] == 'step2-list':
+        # audit.sh's summary, under "-- Listed by step 2": step 2's list
+        # drawn from the run's database by the function step 2 drew it
+        # with (filter_lc_collate_changes.summary_from_db), for the list
+        # file named; refused where step 2 did not get to the end of it.
+        # Ctrl-C ends it as it ends the shell lines it replaced, with no
+        # traceback; its lines are written as bytes, the list file's path
+        # as given (a folder whose name is not UTF-8 included).
+        import signal
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        if len(argv) != 3:
+            die("usage: glibc_locale_data.py step2-list <run database> "
+                "<list file>")
+        import filter_lc_collate_changes as flc
+        import run_store as rs
+        try:
+            lines = flc.summary_from_db(argv[1], argv[2])
+        except (rs.StoreError, ValueError) as e:
+            die(f"cannot draw step 2's list from the run's database: {e}")
+        sys.stdout.flush()
+        sys.stdout.buffer.write(''.join(line + '\n' for line in lines)
+                                .encode('utf-8', 'surrogateescape'))
+        sys.stdout.flush()
+        return 0
     print(__doc__.strip(), file=sys.stderr)
     return 2
 

@@ -84,8 +84,7 @@ characters the lines that count name or every rule, or not compared with
 why), which trees hold a file of that name, the file git found it renamed
 to and the names the new side builds a file only it holds under; and
 `rules_notes`, one row, which says step 2 got to the end of its rules:
-why it compared nothing, or the names of its list no SUPPORTED lists and
-those not ASCII; where it compared, the last of step 2's rows (after its
+why it compared nothing, or the names of its list no SUPPORTED lists; where it compared, the last of step 2's rows (after its
 rules' and its character set check's), where it compared nothing the
 first. What step 2 prints of its rules, its characters file, its Removed
 list and report.json's three parts of them are drawn from these two, the
@@ -353,7 +352,7 @@ CREATE TABLE rule (
   CHECK (spellings IS NULL OR (trees = 'new' AND state = 'not compared'))
 )"""
 
-RULES_NOTES_COLUMNS = ('id', 'nothing_compared', 'unbuilt', 'not_ascii')
+RULES_NOTES_COLUMNS = ('id', 'nothing_compared', 'unbuilt')
 # Why step 2 compared nothing (its own order check: glibc_locale_data.
 # nothing_compared), NULL where it compared.
 RULES_NOTHING = ('commit', 'tree')
@@ -365,18 +364,13 @@ CREATE TABLE rules_notes (
                               {_in('nothing_compared', RULES_NOTHING)}),
   unbuilt TEXT CHECK (unbuilt IS NULL OR (typeof(unbuilt) = 'text'
                                           AND unbuilt GLOB '[[]*]')),
-  not_ascii TEXT CHECK (not_ascii IS NULL OR (typeof(not_ascii) = 'text'
-                                              AND not_ascii GLOB '[[]*]')),
-  CHECK (nothing_compared IS NULL OR (unbuilt IS NULL
-                                      AND not_ascii IS NULL)),
-  CHECK (nothing_compared IS NOT NULL OR not_ascii IS NOT NULL)
+  CHECK (nothing_compared IS NULL OR unbuilt IS NULL)
 )"""
 
 Rule = collections.namedtuple('Rule', [
     'trees', 'state', 'why', 'chars', 'every_rule', 'renamed_to',
     'spellings'])
-RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt',
-                                                   'not_ascii'])
+RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt'])
 
 # Step 2's character set check and the collating elements its builds
 # build out of transliterations (node_charmaps.charmap_facts), each fact
@@ -492,6 +486,36 @@ CREATE TABLE charmap_unsearched (
   why TEXT NOT NULL CHECK ({_name('why')})
 )""")
 
+# Step 2's names of what it compared, besides compare_rules' answers: each
+# side's intl/locale.alias as step 2 read it, where it compared
+# (glibc_locale_data.locale_aliases: compare_rules answers for every alias
+# too, and the list adds those built from a file the character set check
+# lists); and, where both sides are machines' files, each name `locale -a`
+# gave on each machine (its measurement's locale_order.out), its bytes,
+# with why that machine could not trace it to the charmap it is built
+# with where step 2 said so (names_untraced). Step 2's list, its part not
+# compared and its rules for each measured name, which step 11 sets
+# beside its verdict, are drawn from these, step 2's rules and its
+# character set check (filter_lc_collate_changes.listed_from_db and
+# by_name_from_db), never written.
+SIDES = ('old', 'new')
+ALIAS_COLUMNS = ('side', 'name', 'target')
+MEASURED_COLUMNS = ('side', 'name', 'untraced')
+
+NAMES_SCHEMA = (f"""
+CREATE TABLE alias (
+  side TEXT NOT NULL CHECK ({_in('side', SIDES)}),
+  name TEXT NOT NULL CHECK ({_name('name')}),
+  target TEXT NOT NULL CHECK ({_name('target')}),
+  PRIMARY KEY (side, name)
+)""", f"""
+CREATE TABLE measured (
+  side TEXT NOT NULL CHECK ({_in('side', SIDES)}),
+  name BLOB NOT NULL CHECK (typeof(name) = 'blob' AND length(name) > 0),
+  untraced TEXT CHECK (untraced IS NULL OR ({_name('untraced')})),
+  PRIMARY KEY (side, name)
+)""")
+
 LATEST_COLUMNS = ('major', 'folder', 'stamp')
 
 LATEST_SCHEMA = f"""
@@ -574,6 +598,8 @@ def create(path):
             c.execute(RULE_SCHEMA)
             c.execute(RULES_NOTES_SCHEMA)
             for table in CHARMAP_SCHEMA:
+                c.execute(table)
+            for table in NAMES_SCHEMA:
                 c.execute(table)
             c.execute('COMMIT')
         except sqlite3.Error as e:
@@ -1014,26 +1040,24 @@ def write_rules(path, rules):
         'renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', rows)])
 
 
-def write_rules_notes(path, nothing, unbuilt, not_ascii):
+def write_rules_notes(path, nothing, unbuilt):
     """Once, after its rules' rows where it compared, what step 2 says
     of its rules besides each name's:
     NOTHING, why it compared nothing ('commit' or 'tree', as its order
     check found), else None and what it adds under its list, the names of
-    it no SUPPORTED lists (UNBUILT; None where SUPPORTED is not read: two
-    machines' files) and its names that are not ASCII (NOT_ASCII), each a
-    list of names. Its row says step 2 got there."""
+    it no SUPPORTED lists (UNBUILT, a list of names; None where SUPPORTED
+    is not read: two machines' files). Its row says step 2 got there. Its
+    names that are not ASCII, the other note under its list, are drawn
+    with the list (filter_lc_collate_changes.listed_drawn)."""
     if nothing is not None:
         _one_of('nothing compared', nothing, RULES_NOTHING)
-        if unbuilt is not None or not_ascii is not None:
+        if unbuilt is not None:
             raise StoreError(f'step 2 compared nothing ({nothing}), with the '
-                             f'notes {unbuilt!r} and {not_ascii!r}')
-    elif not_ascii is None:
-        raise StoreError('step 2 compared, with no names not ASCII')
+                             f'note {unbuilt!r}')
     u = None if unbuilt is None else _names_json('unbuilt', unbuilt)
-    a = None if not_ascii is None else _names_json('not ASCII', not_ascii)
     _write(path, "step 2's notes", [(
-        'INSERT INTO rules_notes (id, nothing_compared, unbuilt, not_ascii) '
-        'VALUES (1, ?, ?, ?)', [(nothing, u, a)])])
+        'INSERT INTO rules_notes (id, nothing_compared, unbuilt) '
+        'VALUES (1, ?, ?)', [(nothing, u)])])
 
 
 def rules(path):
@@ -1053,8 +1077,8 @@ def rules(path):
                                      f'columns {cols}')
             rows = c.execute(f'SELECT {", ".join(RULE_COLUMNS)} FROM rule '
                              'ORDER BY name').fetchall()
-            notes = c.execute('SELECT id, nothing_compared, unbuilt, '
-                              'not_ascii FROM rules_notes').fetchall()
+            notes = c.execute('SELECT id, nothing_compared, unbuilt '
+                              'FROM rules_notes').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     out = {}
@@ -1069,14 +1093,13 @@ def rules(path):
             _names_back(f'{path}: {name}: spellings', spellings)))
     if not notes:
         return out, None
-    (_, n, u, a), = notes
+    (_, n, u), = notes
     if n is not None:
         _one_of(f'{path}: nothing compared', n, RULES_NOTHING)
-    if (n is None) == (a is None) or (n is not None and u is not None):
-        raise StoreError(f'{path}: step 2\'s notes {(n, u, a)!r}')
+    if n is not None and u is not None:
+        raise StoreError(f'{path}: step 2\'s notes {(n, u)!r}')
     return out, RulesNotes(
-        n, None if u is None else _names_back(f'{path}: unbuilt', u),
-        None if a is None else _names_back(f'{path}: not ASCII', a))
+        n, None if u is None else _names_back(f'{path}: unbuilt', u))
 
 
 def _counts_back(what, text):
@@ -1333,6 +1356,175 @@ def charmaps(path):
     return _charmaps_rows(where, Charmaps(
         k, [tuple(r[1:]) for r in pairs], out,
         [tuple(r[1:]) for r in unsearched]))
+
+
+def _empty(c, table, path, what):
+    """Refuse a second write: TABLE holds rows already."""
+    if c.execute(f'SELECT count(*) FROM {table}').fetchone()[0]:
+        c.execute('ROLLBACK')
+        raise StoreError(f'{path}: {what} written already')
+
+
+def _alias_rows(where, aliases):
+    """ALIASES, the two sides' maps (old, new), each {alias: locale}, as
+    the table holds them: two maps, none empty (glibc_locale_data.
+    locale_aliases refuses a file with none), every name and target a
+    name."""
+    if not (isinstance(aliases, (list, tuple)) and len(aliases) == 2):
+        raise StoreError(f'{where}aliases {aliases!r} are not two sides\'')
+    rows = []
+    for side, al in zip(SIDES, aliases):
+        if not isinstance(al, dict) or not al:
+            raise StoreError(f'{where}the {side} side\'s aliases {al!r}')
+        for name, target in al.items():
+            _text(f'{where}{side} alias', name)
+            _text(f'{where}{side} alias {name}: locale', target)
+            rows.append((side, name, target))
+    return rows
+
+
+def write_aliases(path, aliases):
+    """Once, where step 2 compared, each side's locale.alias as it read
+    it, ALIASES (old, new), each {alias: locale}."""
+    rows = _alias_rows('', aliases)
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            _empty(c, 'alias', path, "step 2's aliases")
+            c.executemany('INSERT INTO alias (side, name, target) '
+                          'VALUES (?, ?, ?)', rows)
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write step 2\'s aliases: {e}')
+
+
+def aliases(path):
+    """(old, new), each side's {alias: locale} step 2 wrote into the run
+    PATH holds, every row checked; None where it wrote none; a StoreError
+    otherwise."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(alias)'))
+            if sorted(cols) != sorted(ALIAS_COLUMNS):
+                raise StoreError(f'{path}: the table alias has the columns '
+                                 f'{cols}')
+            rows = c.execute('SELECT side, name, target FROM alias '
+                             'ORDER BY side, name').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    if not rows:
+        return None
+    out = {side: {} for side in SIDES}
+    for side, name, target in rows:
+        _one_of(f'{path}: alias side', side, SIDES)
+        out[side][name] = target
+    # Each name and target, held as the writer holds them.
+    _alias_rows(f'{path}: ', (out['old'], out['new']))
+    return out['old'], out['new']
+
+
+def _measured_name(what, name):
+    """NAME, a name `locale -a` gave, as the table holds it: its bytes
+    (a name not UTF-8 is read with surrogateescape, as locale_order
+    writes it)."""
+    if not isinstance(name, str) or name == '':
+        raise StoreError(f'{what} {name!r} is not a name')
+    try:
+        return name.encode('utf-8', 'surrogateescape')
+    except UnicodeEncodeError:
+        raise StoreError(f'{what} {name!r} is no name `locale -a` gives')
+
+
+def _measured_rows(where, names, untraced):
+    """NAMES, (old, new), the names measured on each machine, and
+    UNTRACED, (old, new), each {name: why} of the names that machine could
+    not trace to its charmap, as the table holds them: two sides, none
+    without a name, a name once per side, each untraced name one measured
+    there with a reason."""
+    if not (isinstance(names, (list, tuple)) and len(names) == 2
+            and isinstance(untraced, (list, tuple)) and len(untraced) == 2):
+        raise StoreError(f'{where}measured names {names!r} and untraced '
+                         f'{untraced!r} are not two sides\'')
+    rows = []
+    for side, got, un in zip(SIDES, names, untraced):
+        if not isinstance(got, (list, tuple)) or not got:
+            raise StoreError(f'{where}the {side} machine measured {got!r}')
+        if not isinstance(un, dict):
+            raise StoreError(f'{where}the {side} machine untraced {un!r}')
+        if len(set(got)) != len(got):
+            raise StoreError(f'{where}the {side} machine measured a name '
+                             f'twice')
+        stray = sorted(set(un) - set(got))
+        if stray:
+            raise StoreError(f'{where}the {side} machine could not trace '
+                             f'{stray[:3]!r}, which it did not measure')
+        for name in got:
+            b = _measured_name(f'{where}{side} measured', name)
+            why = un.get(name)
+            if why is not None:
+                _text(f'{where}{side} {name!r}: why untraced', why)
+            rows.append((side, b, why))
+    return rows
+
+
+def write_measured(path, names, untraced):
+    """Once, where step 2 compared two machines' files: NAMES, (old, new),
+    the names measured on each machine, and UNTRACED, (old, new), each
+    {name: why} of those it could not trace to its charmap where step 2
+    said so (names_untraced), else {}."""
+    rows = _measured_rows('', names, untraced)
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            _empty(c, 'measured', path, "the names measured")
+            c.executemany('INSERT INTO measured (side, name, untraced) '
+                          'VALUES (?, ?, ?)', rows)
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write the names measured: {e}')
+
+
+def measured(path):
+    """((old, new), (old, new)): the names measured on each machine,
+    sorted, and each {name: why} of those it could not trace to its
+    charmap, as step 2 wrote them into the run PATH holds, every row
+    checked; None where it wrote none; a StoreError otherwise."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            cols = tuple(r[1] for r in
+                         c.execute('PRAGMA table_info(measured)'))
+            if sorted(cols) != sorted(MEASURED_COLUMNS):
+                raise StoreError(f'{path}: the table measured has the '
+                                 f'columns {cols}')
+            rows = c.execute('SELECT side, name, untraced FROM measured'
+                             ).fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    if not rows:
+        return None
+    names = {side: [] for side in SIDES}
+    un = {side: {} for side in SIDES}
+    for side, b, why in rows:
+        _one_of(f'{path}: measured side', side, SIDES)
+        if not isinstance(b, bytes):
+            raise StoreError(f'{path}: {side} measured {b!r} is not a name')
+        name = b.decode('utf-8', 'surrogateescape')
+        names[side].append(name)
+        if why is not None:
+            un[side][name] = why
+    got = (sorted(names['old']), sorted(names['new']))
+    traced = (un['old'], un['new'])
+    # Each name and reason, held as the writer holds them.
+    _measured_rows(f'{path}: ', got, traced)
+    return got, traced
 
 
 def _warning_data(what, data):

@@ -318,29 +318,20 @@ class CharmapReads:
 def check_charmaps(reads, repo, side_old, side_new, sup, already,
                    words=None, builds=None, draw=None):
     """Run collation_keys.compare over the two sides, print what it found,
-    and return the source names it lists for the summary, each with what it
-    settled of it (collation_keys.listed_sources: a charmap or a
-    transliteration that changed, or either not compared). `already` is
+    and give what it found to DRAW (below). `already` is
     the set of source names the comparison lists already (their rules
     differ or could not be compared), which the check does not list again.
     `builds` is [old, new] when the caller has them from the machines'
     measurements (machine_builds), in place of SUPPORTED's.
 
-    Returns ({source name: state}, why, {source name: state}): why is the
-    reason the check said NOT RUN, on each of its routes, else None, so
-    that a caller never reads the empty list of a check that did not run
-    as one that found nothing. The third holds every source the check
-    found something of, those it left out included, because step 2 lists
-    them already (`already`) or, for a transliteration, because it lists
-    the build already (listed_sources(skipped=True), each source in its
-    strongest state); step 11's cross says it beside each locale
-    (rules_by_name, 16.322). The first stays what the check lists.
-    DRAW, step 2's (_main), is given the check's facts once, on every
-    route (run_store.Charmaps: node_charmaps.charmap_facts, or
-    charmap_check where it stopped before compare()), and gives back what
-    is printed of them (charmaps_drawn); by itself, draws them where it
-    prints a report (print_charmap_report), and prints a NOT RUN found
-    before compare() as found (not_run_kept)."""
+    What it found is what DRAW, step 2's (_main), is given once, on
+    every route (run_store.Charmaps: node_charmaps.charmap_facts, or
+    charmap_check where it stopped before compare()): what the check
+    lists, and what it settled of every source, are drawn from those
+    facts (collation_keys.listed_sources), never from the report. DRAW gives back what is
+    printed of them (charmaps_drawn); by itself, the check draws them
+    where it prints a report (print_charmap_report), and prints a NOT RUN
+    found before compare() as found (not_run_kept)."""
     old, new = side_old.tag, side_new.tag
     # The charmaps read ahead of time (CharmapReads.prefetch) are back by
     # now: the verdicts above took far longer than one `git cat-file`.
@@ -357,12 +348,12 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
                           if sup[new] is not None else None)
         except ck.Unsettled as e:
             not_run_kept(draw, str(e))
-            return {}, str(e), {}
+            return
     if builds_old is None or builds_new is None:
         where = ' and '.join(t for t in (old, new) if sup[t] is None)
         why = f"{g.SUPPORTED} does not exist at {where}"
         not_run_kept(draw, why)
-        return {}, why, {}
+        return
     by_entry = {b.entry: b.charmap for b in builds_old}
     cross = {(by_entry[b.entry], b.charmap) for b in builds_new
              if b.entry in by_entry and by_entry[b.entry] != b.charmap}
@@ -400,12 +391,6 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
                         search_unbuilt=builds is None)
     words = words or STEP2_WORDS
     print_charmap_report(report, old, new, words, draw=draw)
-    # The two NOT RUN print_charmap_report says of the report itself.
-    why = (report.not_run if report.not_run
-           else _said(words, 'none_compared', old, new)
-           if not report.builds else None)
-    return (ck.listed_sources(report), why,
-            ck.listed_sources(report, skipped=True))
 
 
 def _measured_names(sd):
@@ -443,10 +428,11 @@ RULES_STATES = (glibc_tree.SAME, glibc_tree.DIFFERS, glibc_tree.NOT_COMPARED,
                 BUILT_IN)
 
 
-def rules_by_name(sides, aliases, got, unread, keyed, unmapped):
+def rules_by_name(measured, aliases, got, unread, keyed, untraced):
     """{measured name: [key, state, why, charmap, source]}: step 2's rules for
-    every locale name measured on either machine, for the cross with step
-    11's verdict (locale_order.rules_beside), which takes it from here and
+    every locale name measured on either machine (MEASURED, (old, new),
+    each machine's names, sorted), for the cross with step 11's verdict
+    (locale_order.rules_beside), which takes it from by_name_drawn and
     never works it out again.
 
     key is the name compare_rules answered for: the name itself where
@@ -460,20 +446,21 @@ def rules_by_name(sides, aliases, got, unread, keyed, unmapped):
     file of that name" (a locale an admin built with localedef -i under a
     name of their own). charmap is what the character set check settled
     of the file the name is built from, including a file it left out
-    because step 2 lists it already (KEYED is check_charmaps' third
-    value, {file: one of collation_keys.LISTED_STATES}; an alias such
-    as swedish is built from sv_SE, as step 2's list adds it): 'changed',
-    'not compared', 'transliteration' or 'transliteration not compared'
-    (16.147, 16.316); else 'not compared' where it could not trace the
-    name to its charmap (UNMAPPED); else '-'. source is the file the name
+    because step 2 lists it already (KEYED is collation_keys.
+    listed_sources(skipped=True), {file: one of collation_keys.
+    LISTED_STATES}; an alias such as swedish is
+    built from sv_SE, as step 2's list adds it): 'changed', 'not
+    compared', 'transliteration' or 'transliteration not compared'
+    (16.147, 16.316); else 'not compared' where a machine could not trace
+    the name to its charmap (UNTRACED, the names step 2's names_untraced
+    names); else '-'. source is the file the name
     is built from, which charmap was looked up under after key (None for
     C and POSIX): the run's data file finds the check's rows of a name
     through it (report_data._charmap_by_name)."""
     import node_charmaps as nc
-    untraced = {n for who, names_ in unmapped or () for n, w in names_}
     out = {}
-    for sd, al in zip(sides, aliases):
-        for name in _measured_names(sd):
+    for names, al in zip(measured, aliases):
+        for name in names:
             if name in out:
                 continue
             if name in nc.BUILTIN:
@@ -498,46 +485,6 @@ def rules_by_name(sides, aliases, got, unread, keyed, unmapped):
                        or ('not compared' if name in untraced else '-'))
             out[name] = [key, state, why, charmap, source]
     return out
-
-
-def write_rules_by_name(slug, noun, names, machine, charmaps, sides=(),
-                        nothing=None, what=None, locales=None):
-    """Write step2_rules_by_name.<pair>.json, what step 2 compared and,
-    for two machines' files, its rules for every measured name: the file
-    locale_order.rules_beside reads beside step 11's verdict. Written on
-    every route, so that a missing file means step 2 did not get there.
-    measurements are the sha256 of each machine's measurement
-    (prov['measurement_sha256']), which step 11's verdicts carry too, so
-    that the two are never of two runs.
-
-    charmaps is what became of the character set check on this route,
-    {'state': one of locale_order.CHARMAPS_STATES, 'why': ...}, a status
-    and never a boolean (2.1): 'compared' (the check ran; its own `!!`
-    say what it could not settle), 'not run' (why: its reason), 'one
-    commit' and 'one tree' (nothing to compare; the same tree holds the
-    same charmaps), 'not read' (one tree of two machines' files that hold
-    no charmaps this reads; why: each file's reason). A state outside the
-    set, or a why that does not go with it, is refused here. Written
-    through named(), as the screen: a reason that names a build side
-    names it by its name, as report_data's step2.character_sets does
-    (named_facts)."""
-    import json
-    import locale_order as lo
-    state, why = charmaps.get('state'), charmaps.get('why')
-    if state not in lo.CHARMAPS_STATES:
-        g.die(f"step 2's character set check ended in {state!r}, which is "
-              f"none of {', '.join(lo.CHARMAPS_STATES)}")
-    if (why is None) != (state in ('compared', 'one commit', 'one tree')) \
-            or (state == 'not read' and not (isinstance(why, list) and why)):
-        g.die(f"step 2's character set check ended in {state!r} with the "
-              f"reason {why!r}, which does not go with it")
-    data = {'step': 2, 'compared': noun, 'names': list(names),
-            'machines': bool(machine), 'nothing': nothing, 'what': what,
-            'measurements': [sd.prov['measurement_sha256'] for sd in sides]
-            if machine else None,
-            'charmaps': charmaps, 'locales': locales}
-    g.write_list(f"step2_rules_by_name.{slug}.json",
-                 [g.named(json.dumps(data, sort_keys=True))])
 
 
 def not_compared_names(names, listed, unread, keyed, differs, aliases):
@@ -586,6 +533,21 @@ def machine_builds(repo, sides, aliases):
         if m.unmapped:
             unmapped.append((g.label(sd), m.unmapped))
     return builds, unmapped, None
+
+
+def untraced_by_side(unmapped, old, new):
+    """(old, new): each {name: why} of the names each machine could not
+    trace to the charmap it is built with, from machine_builds' UNMAPPED
+    ([(machine, [(name, why)])], or None where it gave a reason), OLD and
+    NEW the names label() gives the two machines; a ValueError for a
+    machine that is neither."""
+    out = ({}, {})
+    for who, names_ in unmapped or ():
+        if who not in (old, new):
+            raise ValueError(f'{who} could not trace names, and it is '
+                             f'neither {old} nor {new}')
+        out[0 if who == old else 1].update(names_)
+    return out
 
 
 def step2_words(noun, machines=False):
@@ -960,20 +922,22 @@ def rule_rows(got, old_tree, new_tree, renamed_to):
     return out
 
 
-def rules_drawn(rules, notes, facts, unread):
+def rules_drawn(rules, notes, facts, unread, not_ascii):
     """Drawn: what step 2 prints of its rules and report.json's
     step2.rules, its characters file and its Removed list, from RULES
     ({name: run_store.Rule}), NOTES (run_store.RulesNotes; None before
     step 2 writes them, and the record then holds no unbuilt and
-    not_ascii), FACTS (RulesFacts) and UNREAD ({entry: [why, ...]}, the
-    entries of a machine's sources not read): the one function the screen,
+    not_ascii), FACTS (RulesFacts), UNREAD ({entry: [why, ...]}, the
+    entries of a machine's sources not read) and NOT_ASCII, the names of
+    its list that are not ASCII where it compared and wrote its notes
+    (listed_drawn; else None): the one function the screen,
     the two files and report_data draw them with. An entry not read is
     neither added nor removed, whatever the other side holds; counted
     where compare_rules answered for it. A ValueError when the rows do not
     go with the facts."""
     if facts.nothing:
         if rules or (notes is not None and (notes.nothing != facts.nothing
-                                            or notes[1:] != (None, None))) \
+                                            or notes.unbuilt is not None)) \
                 or unread:
             raise ValueError(f"step 2 compared nothing ({facts.what}), and "
                              f"holds {len(rules)} rule(s), the notes "
@@ -1018,17 +982,18 @@ def rules_drawn(rules, notes, facts, unread):
         'unread': [{'name': shown_name(n), 'why': list(w),
                     'counted': n in rules} for n, w in sorted(unread.items())]}
     if notes is not None:
-        if notes.nothing is not None or notes.not_ascii is None or \
+        if notes.nothing is not None or not_ascii is None or \
                 (notes.unbuilt is None) != facts.machine:
             raise ValueError(f"step 2's notes {notes!r} with "
-                             f"machines={facts.machine}")
+                             f"machines={facts.machine} and the names not "
+                             f"ASCII {not_ascii!r}")
         record['unbuilt'] = (
             {'state': 'not applicable',
              'why': "a machine's file holds no SUPPORTED"}
             if facts.machine else
             {'state': 'listed',
              'names': [shown_name(n) for n in notes.unbuilt]})
-        record['not_ascii'] = [g.shown(n) for n in notes.not_ascii]
+        record['not_ascii'] = [g.shown(n) for n in not_ascii]
     return Drawn(record, characters_rows(rules, differs),
                  [(n, rules[n].renamed_to) for n in removed],
                  differs, added, listed, facts)
@@ -1097,10 +1062,14 @@ def rules_from_db(path, during=False):
     if notes is None and not during:
         return None
     facts = rules_facts(path, None if notes is None else notes.nothing)
+    # The names of its list that are not ASCII, drawn with the list once
+    # it got to its notes.
+    not_ascii = (listed_from_db(path).not_ascii
+                 if notes is not None and not facts.nothing else None)
     # The entries not read count only where step 2 compared: step 1 names
     # them on every route.
     return rules_drawn(rules, notes, facts, {} if facts.nothing
-                       else unread_drawn(path, facts))
+                       else unread_drawn(path, facts), not_ascii)
 
 
 def charmap_check(state, why=None):
@@ -1233,6 +1202,220 @@ def charmaps_from_db(path, commits=False):
                           old, new)
 
 
+# What listed_drawn draws: the names of step 2's list (written to
+# step2_changed_collate, sorted), those of them it could not compare
+# (in the list's order), its names that are not ASCII, which the list
+# leaves out, and report.json's step2.listed.
+Listed = collections.namedtuple('Listed', ['names', 'not_compared',
+                                           'not_ascii', 'record'])
+
+
+def listed_drawn(rules, facts, unread, keyed, aliases):
+    """Listed: step 2's list, from RULES ({name: run_store.Rule}), FACTS
+    (RulesFacts), UNREAD (the entries of a machine's sources not read),
+    KEYED (collation_keys.listed_sources) and ALIASES (each side's
+    locale.alias, old first): the one function step 2's "Listed in the
+    summary" line, its list file, audit.sh's summary and report_data draw
+    it with. The names whose rules differ or were not compared, the
+    entries not read, every file the character set check lists, and the
+    aliases of each side's locale.alias built from one of those files
+    (compare_rules adds the aliases of what it compares itself, but an
+    alias of a file the check lists whose rules are the same comes out
+    "same" there: false-negative-reviewer, 9.2); those of them it could
+    not compare are not_compared_names'. Where step 2 compared nothing,
+    no list: 'not compared', with why."""
+    if facts.nothing:
+        return Listed([], [], [], {'state': 'not compared',
+                                   'why': facts.what})
+    differs, _, _, listed = sort_out(rules, unread)
+    keyed_aliases = set()
+    for al in aliases:
+        keyed_aliases |= set(g._aliases_reaching(set(keyed), al))
+    every = sorted(set(differs) | set(listed) | set(keyed) | keyed_aliases
+                   | set(unread))
+    names = [n for n in every if n.isascii()]
+    not_compared = not_compared_names(names, listed, unread, keyed,
+                                      differs, aliases)
+    return Listed(names, not_compared, [n for n in every if not n.isascii()],
+                  {'state': 'reported',
+                   'compared': [n for n in names if n not in not_compared],
+                   'not_compared': not_compared})
+
+
+def listed_from_db(path, during=False):
+    """listed_drawn of what the run PATH holds: step 2's rules, its notes,
+    its aliases and its character set check (run_store), the run's facts
+    (rules_facts) and step 1's entries not read (unread_drawn); None where
+    step 2 did not get to its notes, unless DURING (step 2 drawing its
+    list before it writes them). A run_store.StoreError or a ValueError
+    when the rows cannot be read or do not hold together."""
+    import run_store as rs
+    rules, notes = rs.rules(path)
+    if notes is None and not during:
+        return None
+    facts = rules_facts(path, None if notes is None else notes.nothing)
+    if facts.nothing:
+        return listed_drawn({}, facts, {}, {}, ())
+    aliases = rs.aliases(path)
+    cm = rs.charmaps(path)
+    if aliases is None or cm is None:
+        raise rs.StoreError(f'{path}: step 2 compared, and holds no '
+                            f'{"aliases" if aliases is None else "character set check"}')
+    return listed_drawn(rules, facts, unread_drawn(path, facts),
+                        ck.listed_sources(cm), aliases)
+
+
+def by_name_drawn(facts, charmaps, measurements, locales):
+    """What step 2 compared, for step 11's cross (locale_order.
+    rules_beside) and report.json's step2.rules_by_name: the route
+    (glibc_locale_data.class_route of the classes), the two sides' names,
+    whether both are machines' files, why it compared nothing and what it
+    says of it (FACTS, RulesFacts), each machine's measurement's sha256
+    (MEASUREMENTS, or None without two machines' files), what became of
+    the character set check (CHARMAPS: one of locale_order.
+    CHARMAPS_STATES and its reason, as charmaps_drawn draws it) and, for
+    two machines' files it compared, its rules for every measured name
+    (LOCALES, rules_by_name; else None)."""
+    return {'compared': g.class_route(facts.old_class, facts.new_class),
+            'names': [facts.old, facts.new], 'machines': facts.machine,
+            'nothing': facts.nothing, 'what': facts.what,
+            'measurements': measurements, 'charmaps': charmaps,
+            'locales': locales}
+
+
+def by_name_from_db(path):
+    """by_name_drawn of what the run PATH holds: the run's facts
+    (rules_facts), the machines' rows, the character set check as
+    report_data draws it, a build named by its name (charmaps_from_db),
+    and, for two machines' files step 2 compared, its rules for every
+    name measured on either machine (rules_by_name) from its rules, its
+    aliases, the names measured, the check's facts (collation_keys.
+    listed_sources) and step 1's entries not read; None where step 2 did not get to its notes or,
+    where it compared nothing, to its character set check. A
+    run_store.StoreError or a ValueError when the rows cannot be read or
+    do not hold together."""
+    import run_store as rs
+    rules, notes = rs.rules(path)
+    if notes is None:
+        return None
+    facts = rules_facts(path, notes.nothing)
+    drawn = charmaps_from_db(path)
+    if drawn is None:
+        if not facts.nothing:
+            raise rs.StoreError(f'{path}: step 2 compared, and holds no '
+                                f'character set check')
+        return None
+    cs = drawn[0]
+    charmaps = {'state': cs['state'], 'why': cs.get('why')}
+    measurements = locales = None
+    if facts.machine:
+        rows = rs.compared(path).machines
+        for name in (facts.old, facts.new):
+            if name not in rows:
+                raise rs.StoreError(f'{path}: no machine row of {name}')
+        measurements = [rows[facts.old].measurement_sha256,
+                        rows[facts.new].measurement_sha256]
+    if facts.machine and not facts.nothing:
+        got = rs.measured(path)
+        aliases = rs.aliases(path)
+        if got is None or aliases is None:
+            raise rs.StoreError(f'{path}: step 2 compared two machines\' '
+                                f'files, and holds no '
+                                f'{"names measured" if got is None else "aliases"}')
+        (names, untraced) = got
+        locales = rules_by_name(
+            names, aliases, rules, unread_drawn(path, facts),
+            ck.listed_sources(rs.charmaps(path), skipped=True),
+            {n for un in untraced for n in un})
+    return by_name_drawn(facts, charmaps, measurements, locales)
+
+
+def not_beside(by_name):
+    """Why step 2's rules are set beside no locale step 11 names, from
+    BY_NAME (by_name_drawn), or None: step 2 compared nothing, or not the
+    two machines' own locale sources (the tags, when a file holds no
+    sources or its build is not of RHEL 8, 9 or 10; or no machine file at
+    all). The one sentence locale_order.rules_beside prints and
+    report_data's step11.rules_beside says."""
+    if by_name['nothing']:
+        return f"step 2 compared nothing, {by_name['what']}"
+    if not by_name['machines']:
+        a, b = by_name['names']
+        return (f"step 2 compared the {by_name['compared']} {a} and {b}, "
+                f"not the machines' own locale sources")
+    return None
+
+
+# The lines of audit.sh's summary under "-- Listed by step 2", which say
+# what the list holds (summary_lines).
+SUMMARY_APART = (
+    "   Listed because step 2 could not compare them (the reason for each",
+    "   one, or for the locale it is an alias of, is in the warnings below):")
+SUMMARY_LOCALES = (
+    "   These are locales, not spellings. A collation or a database uses one",
+    "   when its locale, without the part from the dot up to any @, is in this",
+    "   list (sv_SE.UTF-8, sv_SE.utf8 and sv_SE.iso885915 are all sv_SE). The",
+    "   list also holds the aliases glibc's locale.alias gives these locales.",
+    "   sql/collation_confirmation_template.sql reads collations the same way.")
+SUMMARY_C = (
+    "   C.UTF-8 is glibc's locale file C, written C in the full list; C.utf8",
+    "   and C.UTF-8 are its spellings. A collation or a database whose locale",
+    "   is exactly C or POSIX is compared by PostgreSQL itself, without glibc.")
+
+
+def summary_lines(listed, run, list_path):
+    """What audit.sh's summary prints under "-- Listed by step 2", from
+    LISTED (listed_drawn), RUN (run_store.read: the order check's words)
+    and LIST_PATH, the list file: the names compared, then those step 2
+    could not compare, under a line that says why they are listed (their
+    reasons are in the warnings, each in its own step's words, an alias's
+    under the locale it is built from: 13.31, 17.2), C as C.UTF-8
+    (glibc's file C is C.UTF-8: PostgreSQL sorts a locale that is exactly
+    C without glibc), the count and the file, and what the names are
+    (locales, not spellings: backlog 13.1); else none, nothing compared
+    (the order check's word: one commit or one source tree) or nothing
+    differs. The order check's `!!`, which every step taking the pair
+    prints and the warnings block repeats once, says which, and for two
+    machines' files whether their charmaps were read: this line never
+    says it again in other words."""
+    shown = lambda n: '     ' + ('C.UTF-8' if n == 'C' else n)
+    if listed.names:
+        out = [shown(n) for n in listed.record['compared']]
+        if listed.not_compared:
+            out += list(SUMMARY_APART)
+            out += [shown(n) for n in listed.not_compared]
+        out.append(f"   ({len(listed.names)} name(s); full list: "
+                   f"{list_path})")
+        out += list(SUMMARY_LOCALES)
+        if 'C' in listed.names:
+            out += list(SUMMARY_C)
+        return out
+    if run.nothing_compared in ('commit', 'tree'):
+        word = g.class_word(run.old_class, run.new_class)
+        return [f"     none -- nothing was compared: the two {word} are one "
+                f"commit or one",
+                "     source tree (the warnings below say which, and what "
+                "that leaves)"]
+    return ["     none -- of what step 2 compared, nothing differs; step 2, "
+            "above,",
+            "     names what it did not compare"]
+
+
+def summary_from_db(path, list_path):
+    """summary_lines of what the run PATH holds (listed_from_db, the
+    order check's words), for the list file LIST_PATH: audit.sh's
+    summary under "-- Listed by step 2" (glibc_locale_data.py's
+    step2-list). A run_store.StoreError where step 2 did not get to the
+    end of its list (an empty list would read as nothing changed), or the
+    rows cannot be read or do not hold together (a ValueError too)."""
+    import run_store as rs
+    listed = listed_from_db(path)
+    if listed is None:
+        raise rs.StoreError(f'step 2 did not get to the end of its list in '
+                            f'{path}')
+    return summary_lines(listed, rs.read(path), list_path)
+
+
 def print_listed(got, listed):
     if not listed:
         return
@@ -1286,7 +1469,6 @@ def _main(opts):
     (old_side, new_side), commits = g.step_sides(repo, opts.old_tag,
                                                  opts.new_tag)
     old_name, new_name = opts.old_tag, opts.new_tag
-    noun = g.pair_noun(old_side, new_side)
     old, new = g._ref(old_side), g._ref(new_side)
     slug = g.pair_slug(old_name, new_name)
 
@@ -1370,14 +1552,17 @@ def _main(opts):
             if nothing else None)
         unread = {}
 
+    found = []
+
     def charmaps_stored(cm):
         # What step 2 prints of its character set check and of its
         # transliterations: under audit.sh (RUN_DB_ENV), drawn from the
         # run's database (charmaps_from_db) once CM, the check's facts, is
         # written there; by hand, nothing written, drawn from CM by the
-        # same function (charmaps_drawn); a build named by its commit,
-        # sides and reasons, which the stream prints by name
-        # (glibc_locale_data.named).
+        # same function (charmaps_drawn), and CM kept for the list
+        # (collation_keys.listed_sources); a build named by its commit, sides and reasons,
+        # which the stream prints by name (glibc_locale_data.named).
+        found.append(cm)
         if not db:
             return charmaps_drawn(cm, facts, [], old, new)
         import run_store as rs
@@ -1393,9 +1578,9 @@ def _main(opts):
         # A commit given as a side is no tag (16.155): the pair is then two
         # sides, as pair_check says it (nothing_what).
         import run_store as rs
-        drawn = stored(lambda p: rs.write_rules_notes(p, nothing, None, None),
+        drawn = stored(lambda p: rs.write_rules_notes(p, nothing, None),
                        lambda: rules_drawn({}, rs.RulesNotes(
-                           nothing, None, None), facts, unread), during=False)
+                           nothing, None), facts, unread, None), during=False)
         what = drawn.record['why']
         print(_fill(f"Rules: not compared, {what}.", '', '   '))
         # Nor the character sets: one commit, one tree, or, for one source
@@ -1408,11 +1593,9 @@ def _main(opts):
         print(_fill(cs['text']['line'], '', '   '))
         for why in cs.get('why', []):
             print(_fill(why, '  '))
-        charmaps = {'state': cs['state'], 'why': cs.get('why')}
-        names, not_compared = [], []
+        # The list: none, drawn as on the compared route (listed_drawn).
+        names = listed_drawn({}, facts, {}, {}, ()).names
         g.write_list(f"step2_rules_characters.{slug}.tsv", drawn.characters)
-        write_rules_by_name(slug, noun, (old_name, new_name), machine,
-                            charmaps, (old_side, new_side), nothing, what)
     else:
         early = (predates_lr_getc_fix(repo, old),
                  predates_lr_getc_fix(repo, new))
@@ -1445,8 +1628,14 @@ def _main(opts):
         for n in sort_out(rows, unread)[1]:
             if supported[1].get(n):
                 rows[n] = rows[n]._replace(spellings=list(supported[1][n]))
-        drawn = stored(lambda p: rs.write_rules(p, rows),
-                       lambda: rules_drawn(rows, None, facts, unread),
+        def write_rules(p):
+            # The aliases compare_rules answered with, before its answers:
+            # the list (listed_drawn) reads both.
+            rs.write_aliases(p, aliases)
+            rs.write_rules(p, rows)
+        drawn = stored(write_rules,
+                       lambda: rules_drawn(rows, None, facts, unread,
+                                           None),
                        during=True)
         differs, added, listed = drawn.differs, drawn.added, drawn.listed
         rec = drawn.record
@@ -1512,46 +1701,42 @@ def _main(opts):
                             {'machine': who,
                              'names': [{'name': n, 'why': w}
                                        for n, w in names_]})
+            # The names measured on each machine, with those it could not
+            # trace to its charmap where the `!!` above names them: what
+            # step 11's cross reads of step 2 (by_name_from_db).
+            if db:
+                try:
+                    rs.write_measured(db, (_measured_names(old_side),
+                                           _measured_names(new_side)),
+                                      untraced_by_side(
+                                          unmapped, g.label(old_side),
+                                          g.label(new_side)))
+                except (rs.StoreError, ValueError) as e:
+                    g.die(f"cannot record the names measured: {e}", 2)
             if why:
                 not_run_kept(charmaps_stored, why)
-                keyed, cm_why, settled = {}, why, {}
             else:
-                keyed, cm_why, settled = check_charmaps(
+                check_charmaps(
                     charmap_reads, repo, side_old, side_new, sup, already,
                     charmap_words(facts), builds=measured,
                     draw=charmaps_stored)
         else:
-            keyed, cm_why, settled = check_charmaps(
+            check_charmaps(
                 charmap_reads, repo, side_old, side_new, sup, already,
                 charmap_words(facts), draw=charmaps_stored)
-        # Untested at this call site: on two machines' files the check's
-        # own two NOT RUN (the report's, no build in common) were reached by
-        # no file here; check_charmaps' test holds each reason, and
-        # machine_builds' reason for a file without charmaps is asserted on
-        # a real run (test_wrapper).
-        write_rules_by_name(
-            slug, noun, (old_name, new_name), machine,
-            {'state': 'not run', 'why': cm_why} if cm_why
-            else {'state': 'compared', 'why': None}, (old_side, new_side),
-            locales=rules_by_name((old_side, new_side), aliases, got, unread,
-                                  settled, unmapped) if machine else None)
 
-        # The character set check names locale files; the aliases of each
-        # side's locale.alias that are built from one join the list with it
-        # (swedish with sv_SE). compare_rules adds the aliases of what it
-        # compares itself, but an alias of a keyed locale whose rules are the
-        # same comes out "same" there (false-negative-reviewer, 9.2).
-        keyed_aliases = set()
-        for al in aliases:
-            keyed_aliases |= set(g._aliases_reaching(set(keyed), al))
-        names = sorted(set(differs) | set(listed) | set(keyed)
-                       | keyed_aliases | set(unread))
-        not_ascii = [n for n in names if not n.isascii()]
-        names = [n for n in names if n.isascii()]
-        # The names of the list step 2 could not compare, which the summary
-        # sets apart from the rest of the list (13.31, 16.147).
-        not_compared = not_compared_names(names, listed, unread, keyed,
-                                          differs, aliases)
+        # The list (listed_drawn): under audit.sh drawn from the run's
+        # database, by hand from what this step found, by the same
+        # function.
+        if db:
+            try:
+                lst = listed_from_db(db, during=True)
+            except (rs.StoreError, ValueError) as e:
+                g.die(f"cannot draw step 2's list: {e}", 2)
+        else:
+            lst = listed_drawn(rows, facts, unread,
+                               ck.listed_sources(found[-1]), aliases)
+        names, not_ascii = lst.names, lst.not_ascii
         print()
         print(_fill(f"Listed in the summary ({len(names)}): "
                     + (', '.join(shown_name(n) for n in names) or 'none'),
@@ -1562,10 +1747,9 @@ def _main(opts):
         unbuilt = None if machine else [
             n for n in names if n in sources
             and n not in supported[0] and n not in supported[1]]
-        drawn = stored(lambda p: rs.write_rules_notes(p, None, unbuilt,
-                                                      not_ascii),
+        drawn = stored(lambda p: rs.write_rules_notes(p, None, unbuilt),
                        lambda: rules_drawn(rows, rs.RulesNotes(
-                           None, unbuilt, not_ascii), facts, unread),
+                           None, unbuilt), facts, unread, not_ascii),
                        during=False)
         ub = drawn.record['unbuilt']
         if ub['state'] == 'listed' and ub['names']:
@@ -1578,10 +1762,9 @@ def _main(opts):
                         "collation: " + ', '.join(drawn.record['not_ascii']),
                         '  '))
 
-    # Written whether or not they are empty, and named after the pair: an
+    # Written whether or not it is empty, and named after the pair: an
     # empty file for THIS pair is a different fact from a leftover one.
     g.write_list(f"step2_changed_collate.{slug}.txt", names)
-    g.write_list(f"step2_not_compared.{slug}.txt", not_compared)
     g.write_list(f"step2_removed_locales.{slug}.txt",
                  [f"# locale files at {drawn.facts.old} and not at "
                   f"{drawn.facts.new}"]

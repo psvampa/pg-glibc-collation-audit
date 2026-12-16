@@ -3019,7 +3019,8 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
     (measured 2026-11-02 for .40/.48, 275/283, 128/145) are in order by rpm,
     and step 2 would compare a tree against itself, which is nothing. The clone holds
     real ones too, on glibc's own branches. They keep the `!!`
-    that one commit compared with itself gets (audit.sh's SAME_TAG), which
+    that one commit compared with itself gets (the order check's word),
+    which
     the order alone would not give them: built here as a tag and an empty
     commit on top of it, the shape branch 7.4 gives two builds."""
 

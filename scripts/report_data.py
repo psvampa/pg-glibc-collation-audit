@@ -169,32 +169,36 @@ def removed_section(a, run, drawn):
                      for n, to in drawn.removed_rows]}
 
 
-def rules_by_name(path):
-    if not os.path.isfile(path):
-        return not_reported(path)
-    data = json.loads(_read(path))
-    keys = {'charmaps', 'compared', 'locales', 'machines', 'measurements',
-            'names', 'nothing', 'step', 'what'}
-    if not isinstance(data, dict) or set(data) != keys or data['step'] != 2:
-        raise ReportError(f'{path} is not what step 2 writes')
+def by_name_drawn(a):
+    """What step 2 compared and, for two machines' files, its rules for
+    every measured name, drawn from the run's database by the function
+    step 11's cross reads them with (filter_lc_collate_changes.
+    by_name_from_db); None where step 2 did not get to the end of its
+    rules."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    try:
+        return flc.by_name_from_db(_file(a.out_dir, f'run.{a.pair}.sqlite'))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's rules by name: {e}")
+
+
+def rules_by_name(a, data):
+    """step2.rules_by_name of DATA (by_name_drawn); 'not reported' where
+    step 2 did not get to the end of its rules."""
+    if data is None:
+        return {'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules in '
+                       f'run.{a.pair}.sqlite'}
     cm = data['charmaps']
-    # The check's state and reason alone (write_rules_by_name): the line
-    # step 2 printed of it is step2.character_sets' (charmaps_drawn).
-    if not isinstance(cm, dict) or cm.get('state') not in CHARMAPS_STATES \
-            or set(cm) != {'state', 'why'}:
-        raise ReportError(f'{path}: charmaps {cm!r} is none of '
-                          f'{CHARMAPS_STATES} with its reason alone')
     locales = data['locales']
     if locales is None:
         locales = {'state': 'not applicable',
                    'why': "step 2 names them only for two machines' own "
                           'locale sources'}
     else:
-        # step 2 writes no key and no source (None) for a locale built
+        # step 2 gives no key and no source (None) for a locale built
         # into glibc.
-        for name, v in locales.items():
-            if not (isinstance(v, list) and len(v) == 5):
-                raise ReportError(f'{path}: the rules of {name!r} are {v!r}')
         locales = {'state': 'reported', 'by_name': {
             name: dict(zip(('key', 'rules', 'why', 'charmap', 'source'),
                            ['none' if x is None else x for x in v]))
@@ -242,22 +246,6 @@ def tsv_rows(path, columns, header_prefix=''):
             raise ReportError(f'{path}: a row after the notes: {line!r}')
         tail.append(line[2:])
     return head, rows, tail
-
-
-def nothing_compared(run, by_name):
-    """None when step 2 compared something; else why it compared nothing,
-    in step 2's own words (step2_rules_by_name), which are what its lists
-    were written from; the order check's answer only where step 2 wrote
-    none."""
-    if by_name['state'] == 'reported':
-        if by_name['nothing']['state'] == 'something compared':
-            return None
-        return by_name['nothing']['what']
-    if run['nothing_compared'] == 'none':
-        return None
-    return (f"the two {run['word']} are one commit"
-            if run['nothing_compared'] == 'commit' else
-            f"the two {run['word']} are two commits of one source tree")
 
 
 # What step2.rules says (filter_lc_collate_changes.rules_drawn).
@@ -351,32 +339,28 @@ def charmaps_drawn(a):
     return tuple(out)
 
 
-def step2_section(a, run):
-    d = a.out_dir
-    by_name = rules_by_name(_file(d, f'step2_rules_by_name.{a.pair}.json'))
-    nothing = nothing_compared(run, by_name)
-    listed = _file(d, f'step2_changed_collate.{a.pair}.txt')
-    uncompared = _file(d, f'step2_not_compared.{a.pair}.txt')
-    if os.path.isfile(listed) and os.path.isfile(uncompared):
-        names, skipped = _lines(listed), _lines(uncompared)
-        missing = [n for n in skipped if n not in names]
-        if missing:
-            raise ReportError(f'{uncompared} names {missing!r}, which '
-                              f'{listed} does not list')
-        if nothing is not None:
-            # Nothing compared: the lists are empty because nothing was
-            # looked at, never because nothing differs.
-            if names:
-                raise ReportError(f'{listed} names {names!r}, yet step 2 '
-                                  f'compared nothing: {nothing}')
-            listed_s = {'state': 'not compared', 'why': nothing}
-        else:
-            listed_s = {'state': 'reported',
-                        'compared': [n for n in names if n not in skipped],
-                        'not_compared': skipped}
-    else:
-        listed_s = not_reported(listed if not os.path.isfile(listed)
-                                else uncompared)
+def listed_drawn(a):
+    """step2.listed: step 2's list and its part not compared, drawn from
+    the run's database by the function step 2's line, its list file and
+    audit.sh's summary are drawn with (filter_lc_collate_changes.
+    listed_from_db); 'not compared' where step 2 compared nothing, 'not
+    reported' where it did not get to the end of its rules."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    db = f'run.{a.pair}.sqlite'
+    try:
+        got = flc.listed_from_db(_file(a.out_dir, db))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's list: {e}")
+    if got is None:
+        return {'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules in {db}'}
+    return got.record
+
+
+def step2_section(a, run, drawn_by_name):
+    by_name = rules_by_name(a, drawn_by_name)
+    listed_s = listed_drawn(a)
     # The rules, their characters and Removed: one drawing of step 2's
     # rows, 'not reported' all three where step 2 did not get to its notes.
     drawn = rules_drawn(a)
@@ -413,7 +397,7 @@ def step2_section(a, run):
 END = re.compile(r'end: (\d+) locale group\(s\), (\d+) row\(s\)')
 
 
-def step11_section(a, by_name):
+def step11_section(a, drawn_by_name):
     d = a.out_dir
     if not a.step11:
         return {'state': 'not run', 'why': "no machines' files",
@@ -468,16 +452,11 @@ def step11_section(a, by_name):
     written = os.path.isfile(cross) and os.path.getsize(cross)
     # Where step 2 compared nothing, or not the machines' own sources,
     # locale_order.rules_beside says so in its file (exit 0): the file is
-    # there, and no rule is beside any verdict.
-    not_beside = None
-    if by_name['state'] == 'reported':
-        if by_name['nothing']['state'] != 'something compared':
-            not_beside = ('step 2 compared nothing, '
-                          + by_name['nothing']['what'])
-        elif not by_name['machines']:
-            a_, b_ = by_name['names']
-            not_beside = (f"step 2 compared the {by_name['compared']} {a_} "
-                          f"and {b_}, not the machines' own locale sources")
+    # there, and no rule is beside any verdict; why is the one sentence it
+    # prints (not_beside).
+    import filter_lc_collate_changes as flc
+    not_beside = (None if drawn_by_name is None
+                  else flc.not_beside(drawn_by_name))
     if written and not_beside:
         beside = {'state': 'not set beside', 'why': not_beside,
                   'file': os.path.basename(cross)}
@@ -2903,14 +2882,15 @@ def compared_section(a):
 
 def build(a):
     run = run_section(a)
-    step2 = step2_section(a, run)
+    drawn_by_name = by_name_drawn(a)
+    step2 = step2_section(a, run, drawn_by_name)
     return {
         'format': FORMAT,
         'pair': {'old': a.old, 'new': a.new, 'slug': a.pair},
         'run': run,
         'compared': compared_section(a),
         'step2': step2,
-        'step11': step11_section(a, step2['rules_by_name']),
+        'step11': step11_section(a, drawn_by_name),
         'warnings': warnings_section(a),
     }
 
