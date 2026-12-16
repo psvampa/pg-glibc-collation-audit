@@ -5,8 +5,11 @@ two steps. Step 2, given two machines' own files, takes from measured_builds
 which locales each machine builds with which charmap (in place of the tag's
 SUPPORTED), and reads the charmaps of its machine commits through
 CharmapsDir; it also prints the character set check's report (backlog 13.7)
-with the functions below. Step 11 reads the same folder through CharmapsDir
-to check the strings it measured against it (locale_order.charmap_check).
+with the functions below, which give the report's facts as the run's
+database keeps them (charmap_facts) and draw what step 2 prints of them
+and report_data shows (charmap_drawn). Step 11 reads the same folder
+through CharmapsDir to check the strings it measured against it
+(locale_order.charmap_check).
 
 A distro can change a charmap without changing a locale file: Red Hat gives
 RHEL 8 and RHEL 9 the GB18030 of glibc 2.39, and RHEL 8 seven IBM charmaps of
@@ -496,8 +499,8 @@ def _cps_lines(cps, indent):
 def charmap_facts(report, words=STEP2_WORDS, old=None, new=None):
     """The facts of the check's report (collation_keys.compare), as the
     run's database keeps them (run_store.Charmaps): 'not run' with its
-    reason (the report's own, or no build compared, None here: the
-    drawing words it) and the entries not compared; else 'compared': how
+    reason (the report's own, or no build compared) and the entries not
+    compared; else 'compared': how
     many builds and the charmaps they use, each pair that changed with
     its sizes (None where it could not be compared), the builds it lists,
     those the summary lists anyway, those it could not settle, those a
@@ -739,10 +742,10 @@ def _build(x):
 def print_charmap_report(report, old, new, words=STEP2_WORDS, draw=None):
     """The character set check's lines in step 2's output, printed from
     its record, which it returns; the transliteration's lines are printed
-    from theirs (print_translit_report). The two records are drawn from the check's facts (charmap_facts) by
-    DRAW, which step 2 gives (filter_lc_collate_changes: under audit.sh,
-    from what it wrote of them into the run's database), else by
-    charmap_drawn."""
+    from theirs (print_translit_report). The two records are drawn from
+    the check's facts (charmap_facts) by DRAW, which step 2 gives
+    (filter_lc_collate_changes: under audit.sh, from what it wrote of
+    them into the run's database), else by charmap_drawn."""
     w = lambda field, **more: _said(words, field, old, new, **more)
     cm = charmap_facts(report, words, old, new)
     rec, tr = (draw(cm) if draw is not None
@@ -826,8 +829,8 @@ def print_charmap_report(report, old, new, words=STEP2_WORDS, draw=None):
 
 def _translit_said(rec, w):
     """Word, once, each plain sentence print_translit_report prints of a
-    transliterations' record (charmap_drawn) that is not 'not run', into REC:
-    rec['text'] {'line' where it prints one ('no change' included);
+    transliterations' record (charmap_drawn) that is not 'not run', into
+    REC: rec['text'] {'line' where it prints one ('no change' included);
     'listed' over its list; 'more' where its line leaves builds to what
     step 2 lists already}, each row of listed its line as 'text'. W gives
     the Words of the two sides."""

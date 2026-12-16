@@ -32,17 +32,7 @@ the characters named), step2_rules_by_name.<pair>.json (what was
 compared, what became of the character set check, and, for two machines'
 files whose sources it compared, the rules of every locale name measured
 on either machine, which audit.sh sets beside step 11's verdict:
-rules_by_name), and
-step2_character_sets.<pair>.json (what it prints of the character sets,
-each sentence kept as printed, printed from that record where the check
-ran: node_charmaps.charmap_record, write_character_sets; where it
-compared nothing, what became of the check and the line it printed of
-it), and
-step2_transliteration.<pair>.json (what it prints of the collating
-elements built out of transliterations, each sentence kept as printed,
-printed from that record where the check ran:
-node_charmaps.translit_record, write_transliteration). Under audit.sh,
-each `!!` it prints is also written as
+rules_by_name). Under audit.sh, each `!!` it prints is also written as
 data to the file PG_GLIBC_AUDIT_WARNINGS names
 (glibc_locale_data.record_warning), and what it prints of its rules
 (its `!!` aside), the characters file and the Removed list are drawn from
@@ -50,7 +40,13 @@ what it writes into the run's database, compare_rules' answer for each
 name (run_store.write_rules) and then its notes
 (run_store.write_rules_notes), which say it got to the end of its rules,
 and from what the sides and step 1 wrote there; by hand, from what it
-computed, by the same function (rules_drawn).
+computed, by the same function (rules_drawn). So is what it prints of
+its character set check and of the transliterations, but the NOT RUN of
+a check that stops before collation_keys.compare: drawn from what the
+check found, written there once wherever step 2 gets to the check, where
+it compared nothing too (run_store.write_charmaps), by the one function
+report_data draws them with (charmaps_drawn); by hand, nothing written,
+from what the check found, by the same function.
 
 Usage:
   python3 filter_lc_collate_changes.py <old_tag> <new_tag> [--repo <path>]
@@ -526,7 +522,8 @@ def write_rules_by_name(slug, noun, names, machine, charmaps, sides=(),
     no charmaps this reads; why: each file's reason). A state outside the
     set, or a why that does not go with it, is refused here. Written
     through named(), as the screen: a reason that names a build side
-    names it as step2_character_sets does."""
+    names it by its name, as report_data's step2.character_sets does
+    (named_facts)."""
     import json
     import locale_order as lo
     state, why = charmaps.get('state'), charmaps.get('why')

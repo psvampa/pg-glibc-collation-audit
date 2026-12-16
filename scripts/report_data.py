@@ -17,11 +17,13 @@ other facts of the run (_compared, _latest). What step 2 prints of its
 rules is data: what it wrote of them into run.<pair>.sqlite, drawn into
 step2.rules, step2.rules_characters and step2.removed by the function
 step 2 prints them with (filter_lc_collate_changes.rules_from_db), and
-tied to the other facts of the run (_rules); and so is what it prints of its character
-set check: step2_character_sets.<pair>.json, read into
-step2.character_sets (_character_sets), and of the collating elements
-built out of transliterations: step2_transliteration.<pair>.json, read
-into step2.transliteration (_transliteration).
+tied to the other facts of the run (_rules); and so is what it prints of
+its character set check and of the collating elements built out of
+transliterations: what it wrote of that check into run.<pair>.sqlite,
+drawn into step2.character_sets and step2.transliteration by the
+function step 2 prints them with (filter_lc_collate_changes.
+charmaps_from_db), and tied to the other facts of the run
+(_character_sets, _transliteration).
 The `!!` notices of steps 2 and 11
 are data: a file beside each step's log holds them (step 11's
 step11.<pair>.warnings.jsonl); step 0's and step 1's are drawn from the
@@ -177,7 +179,7 @@ def rules_by_name(path):
         raise ReportError(f'{path} is not what step 2 writes')
     cm = data['charmaps']
     # The check's state and reason alone (write_rules_by_name): the line
-    # step 2 printed of it is kept once, in step2_character_sets.
+    # step 2 printed of it is step2.character_sets' (charmaps_drawn).
     if not isinstance(cm, dict) or cm.get('state') not in CHARMAPS_STATES \
             or set(cm) != {'state', 'why'}:
         raise ReportError(f'{path}: charmaps {cm!r} is none of '
@@ -3222,8 +3224,8 @@ def _rules(where, s2, some, run, pair, w, step11):
 
 
 def _step2_said(where, s2):
-    """The sentences step 2 kept of its character set check and of its
-    transliterations, once each record's facts are held
+    """The sentences report.json holds of step 2's character set check
+    and of its transliterations, once each record's facts are held
     (_character_sets, _transliteration): exactly those its state and its
     lists say it printed (_said). The character set check: compared, its
     head always; under it the line that no build names a changed
@@ -3239,8 +3241,7 @@ def _step2_said(where, s2):
     no change, their line; any other state prints nothing of them (the
     character set check's line or `!!` covers both) and keeps none. A
     text where none is kept, on a record or on a row of a `!!`, the
-    exact keys of each refuse (step2_character_sets, _character_sets,
-    _transliteration)."""
+    exact keys of each refuse (_character_sets, _transliteration)."""
     o = s2['character_sets']
     w = f'{where}.character_sets'
     if o['state'] == 'reported':
@@ -3266,12 +3267,12 @@ def _step2_said(where, s2):
 
 
 def _said(where, o, parts, rows=()):
-    """The sentences step 2 kept as it printed them (node_charmaps,
-    filter_lc_collate_changes): o['text'] holds exactly PARTS, each a
-    sentence, no part more and none less; each row of the lists ROWS its
-    own line as 'text'. Which parts a record prints its caller says from
-    the record's own state and lists; the words are step 2's, and
-    tests/_harness holds each to the text as printed."""
+    """The sentences step 2 printed, drawn by the function it prints
+    them with (node_charmaps, filter_lc_collate_changes): o['text'] holds
+    exactly PARTS, each a sentence, no part more and none less; each row
+    of the lists ROWS its own line as 'text'. Which parts a record prints
+    its caller says from the record's own state and lists; the words are
+    step 2's, and tests/_harness holds each to the text as printed."""
     t = o.get('text')
     if not (isinstance(t, dict) and sorted(t) == sorted(parts)
             and all(map(_is_str, t.values()))):

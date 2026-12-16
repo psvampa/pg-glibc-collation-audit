@@ -9080,11 +9080,12 @@ def charmaps_read(text):
 
 def charmaps_held(text, rec, where, sides=None, word=None):
     """What step 2 printed of its character set check without `!!`
-    (charmaps_read) against REC, the record the same run wrote
-    (step2_character_sets) or the report's step2.character_sets: where
-    it compared nothing, its one line and each machine's reason under it
-    (nothing_said), whole, as the record keeps them; a NOT RUN, none of
-    its lines and no sentence kept; else each line field by field, and
+    (charmaps_read) against REC, a record of the check as step 2 draws it
+    (filter_lc_collate_changes.charmaps_drawn), such as the report's
+    step2.character_sets: where it compared nothing, its one line and
+    each machine's reason under it (nothing_said), whole, as the record
+    keeps them; a NOT RUN, none of its lines and no sentence kept; else
+    each line field by field, and
     each sentence the record keeps (its text, each row's text) the whole
     part of the paragraph it is printed as, from where it starts to
     where the next starts; SIDES, the two sides' names, and WORD, what
@@ -9323,10 +9324,11 @@ def translit_read(text):
 
 def translit_held(text, rec, where, sides=None, word=None, machines=False):
     """What step 2 printed of its transliterations without `!!`
-    (translit_read) against REC, the record the same run wrote
-    (step2_transliteration) or the report's step2.transliteration: none
-    of its lines and no sentence kept where the check compared no
-    build, or where all it has are builds it could not compare (their
+    (translit_read) against REC, a record of the transliterations as step
+    2 draws it (filter_lc_collate_changes.charmaps_drawn), such as the
+    report's step2.transliteration: none of its lines and no sentence
+    kept where the check compared no build, or where all it has are
+    builds it could not compare (their
     `!!`), else each line field by field, and each sentence the record
     keeps (its text, each listed build's text) the whole part of the
     lines it is printed as; SIDES, the two sides' names, and WORD, what

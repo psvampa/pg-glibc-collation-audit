@@ -8,13 +8,14 @@ output folder under the pair's name once the pair is named, with what
 audit.sh alone knows of the run written first (place); then the commit
 made for each build, what 'What was compared' says, each side's class,
 step 1's `!!` and the order check's words, written by the sides
-(glibc_locale_data.compared_sides), then step 2's rules, written by step
-2 (filter_lc_collate_changes); read by step 0, latest-elN, the sides,
-audit.sh (the order check's words), the steps after them and
-report_data.py, which draws everything else from them. This file holds
-the schema and the only code that writes or reads it.
+(glibc_locale_data.compared_sides), then step 2's rules and its
+character set check, written by step 2 (filter_lc_collate_changes); read
+by step 0, latest-elN, the sides, audit.sh (the order check's words), the
+steps after them and report_data.py, which draws everything else from
+them. This file holds the schema and the only code that writes or reads
+it.
 
-Thirteen tables. `run`, one row:
+Seventeen tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -82,13 +83,22 @@ written.
 characters the lines that count name or every rule, or not compared with
 why), which trees hold a file of that name, the file git found it renamed
 to and the names the new side builds a file only it holds under; and
-`rules_notes`, one row, the last of step 2's rows (after its rules' where
-it compared), which says step 2 got to the end of its rules: why it
-compared nothing, or the names of its list no SUPPORTED lists and those
-not ASCII. What step 2 prints of its rules, its characters file, its
-Removed list and report.json's three parts of them are drawn from these
-two, the run's row, the machines' rows and step 1's `!!` of the entries
-not read (filter_lc_collate_changes.rules_from_db), never written.
+`rules_notes`, one row, which says step 2 got to the end of its rules:
+why it compared nothing, or the names of its list no SUPPORTED lists and
+those not ASCII; where it compared, the last of step 2's rows (after its
+rules' and its character set check's), where it compared nothing the
+first. What step 2 prints of its rules, its characters file, its Removed
+list and report.json's three parts of them are drawn from these two, the
+run's row, the machines' rows and step 1's `!!` of the entries not read
+(filter_lc_collate_changes.rules_from_db), never written.
+
+`charmap_check`, `charmap_pair`, `charmap_build` and
+`charmap_unsearched`, step 2's character set check and its
+transliterations, written where step 2 got to the check, where it
+compared nothing too (the comment above CHARMAP_STATES). What step 2
+prints of them and report.json's two parts of them are drawn from these
+four, the run's row, the build table, the machines' rows and step 2's
+notes (filter_lc_collate_changes.charmaps_from_db), never written.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -119,7 +129,13 @@ compare_rules' (_rule_row), no rule, notes that do not go with whether
 step 2 compared, a name written twice and the notes written twice; their
 reader (rules) refuses other
 columns, the same rows, and a list of names whose item is not a name, and
-gives no notes where step 2 did not get there.
+gives no notes where step 2 did not get there. The writer of the
+character set check's four tables (write_charmaps) refuses a value
+outside its type or set, a fact that does not go with the check's state
+or with the list it is in, a pair given twice and a second write; their
+reader (charmaps) refuses other columns, rows out of order, the same
+rows, and rows of the other three tables with no check, and gives none
+where step 2 did not get to the check.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW

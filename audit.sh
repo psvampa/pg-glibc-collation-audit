@@ -439,8 +439,8 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
-# the sides write, and step 2's rules, which step 2 writes and prints
-# from; the sides and the steps read it, and
+# the sides write, and step 2's rules and character set check, which step
+# 2 writes and prints from; the sides and the steps read it, and
 # report_data.py at the end, which draws the rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
@@ -461,8 +461,8 @@ trap - TERM HUP
 # build's commit there, which the steps after them read back, what they
 # print under 'What was compared' (its `!!` included, drawn from what
 # it holds), and last the order check's words,
-# which this script reads back below; step 2 its rules, which it prints
-# from there; the folder
+# which this script reads back below; step 2 its rules and its character
+# set check, which it prints from there; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 # Set below only once step 11 has compared the two measurements, for the

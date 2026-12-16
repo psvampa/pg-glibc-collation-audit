@@ -5367,7 +5367,8 @@ class StepTwosRulesHangTogether(_Folder):
 
 
 class StepTwosTransliterationHangsTogether(_Folder):
-    """step2.transliteration (step 2's step2_transliteration), each fact
+    """step2.transliteration (drawn from step 2's character set check in
+    the run's database), each fact
     written wrong alone, refused by load() for the reason named, on two
     tags, on two machines and where the character set check did not run;
     and the controls that a right change is read. On two machines also
@@ -5740,7 +5741,8 @@ class StepTwosTransliterationHangsTogether(_Folder):
 
 
 class StepTwosCharacterSetsHangTogether(_Folder):
-    """step2.character_sets (step 2's step2_character_sets), each fact
+    """step2.character_sets (drawn from step 2's character set check in
+    the run's database), each fact
     written wrong alone, refused by load() for the reason named, on two
     tags, on two machines and where the check did not run; and the
     controls that a right change is read."""
