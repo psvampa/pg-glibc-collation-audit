@@ -1191,8 +1191,10 @@ class Warnings(_Folder):
 
     def test_a_build_is_written_by_its_name(self):
         """A build's commit id in a block or its data is written as the
-        build's name, as the screen shows it (glibc_locale_data.named):
-        step 2 reads a build by its commit (review of 24.1b-2, round 1)."""
+        build's name, as the screen shows it (glibc_locale_data.named),
+        in the file a hand run of step 2 names: step 2 reads a build by
+        its commit (review of 24.1b-2, round 1); under audit.sh
+        report_data names them (StepTwosWarningsStored)."""
         import glibc_locale_data as g
         sha = 'a' * 40
         text = f'!! NOT RUN: ... KOI8-R at {sha}.'
@@ -1629,9 +1631,9 @@ class Warnings(_Folder):
                          'not run')
 
     def test_a_step_2_of_no_warning(self):
-        """Step 2 that got to the end of its `!!` (its notes and its
-        character set check) and wrote none reported none; one that did
-        not get there, not reported, with why."""
+        """Step 2 that got to the end of its `!!` (its notes) and wrote
+        none reported none; one that did not get there, not reported,
+        with why."""
         step2_files(self.d)
         self.assertEqual(self.written()['warnings']['step2'],
                          {'state': 'reported', 'items': []})
@@ -1647,7 +1649,8 @@ class TheLogAgainstTheFile(_Folder):
     audit.sh run of the suite that reaches its summary passes through: the
     `!!` blocks of the log of step 2, read as audit.sh's warnings block
     reads them, are the step's warnings in the data file, one by one
-    (those of steps 0 and 1 are drawn from the run's database); and the
+    (drawn from the run's database, like those of steps 0 and 1, and held
+    to its log all the same); and the
     summary's warnings block is the blocks of the logs of steps 0 and 1
     and those of step 2, each text once, in order."""
 

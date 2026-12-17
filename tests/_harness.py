@@ -7427,8 +7427,9 @@ def early_kinds(step):
     written in: glibc_locale_data.py's warn() by EARLY_FUNCTIONS (a call
     in a function it does not name raises), every step2_warn(), bang()
     and warned() of filter_lc_collate_changes.py and node_charmaps.py for
-    step 2. A kind that is not a literal raises, but the one warned and
-    step2_warn hand on from their caller."""
+    step 2. A kind that is not a literal raises, but in warned,
+    step2_warn, step1_warn and pair_check, which hand on a kind they were
+    given."""
     if not _EARLY_KINDS:
         import ast
         import glibc_locale_data as g

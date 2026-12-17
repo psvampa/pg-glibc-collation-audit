@@ -478,9 +478,9 @@ def record_warning(kind, data, text):
     the file WARNINGS_ENV names. A file that cannot be written ends the
     step: a block printed and not written would be a warning the data
     file leaves out. A build's commit id in the text or in a value of the
-    data is written as its name, as _Named prints it (named): step 2
-    reads a build by its commit, and a reason that names the side names
-    the commit."""
+    data is written as its name, as _Named prints it (named): step 2,
+    run by hand with the file named, reads a build by its commit, and a
+    reason that names the side names the commit."""
     path = os.environ.get(WARNINGS_ENV)
     if not path:
         return
