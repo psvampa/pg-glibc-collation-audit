@@ -198,9 +198,9 @@ on_exit() {
 trap on_exit EXIT
 trap 'trap - TERM; kill -TERM $$' TERM
 trap 'trap - HUP; kill -HUP $$' HUP
-# Set by run_step for each step of WARNING_STEPS alone, and for the call
-# of step 11; never the reader's, which would have every other call write
-# its `!!` there too.
+# Set for the call of step 11 alone, never the reader's: steps 1 and 2
+# write their `!!` into the run's database (RUN_DB_ENV below), and only a
+# hand run of them writes there.
 unset PG_GLIBC_AUDIT_WARNINGS
 # The sides as the user typed them, into the run's facts when one is
 # latest-elN (run_store.py's --old-asked and --new-asked; LATEST_ASKED,
@@ -437,8 +437,8 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
-# the sides write, and step 2's aliases, rules, names measured and
-# character set check, which step 2 writes and prints from; the sides,
+# the sides write, and step 2's aliases, rules, names measured, character
+# set check and `!!`, which step 2 writes and prints from; the sides,
 # the steps and this script's summary read it, and report_data.py at the
 # end, which draws the rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
@@ -461,13 +461,13 @@ trap - TERM HUP
 # print under 'What was compared' (its `!!` included, drawn from what
 # it holds), and last the order check's words,
 # which this script reads back below; step 2 its aliases, its rules, the
-# names measured on each machine and its character set check, which it
-# prints and draws its list from there; the folder
+# names measured on each machine, its character set check and its `!!`,
+# which it prints and draws its list from there; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
-# Set below only once step 11 has compared the two measurements, for the
-# `!!` of step 2 that name step 11 (glibc_locale_data.STEP11_ENV; step 1
-# takes it from the run's facts); never the reader's.
+# Set below only once step 11 has compared the two measurements
+# (glibc_locale_data.STEP11_ENV; the `!!` of steps 1 and 2 take whether it
+# compared from the run's facts); never the reader's.
 unset PG_GLIBC_AUDIT_STEP11
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
@@ -614,25 +614,14 @@ banner() {
 
 # Each step's output is teed so the summary can quote it back. `set -o pipefail`
 # is what makes the tee'd status the step's own status rather than tee's.
-# For a step of WARNING_STEPS, each `!!` it prints is also written as data
-# to its warnings file (glibc_locale_data.WARNINGS_ENV), created empty
-# first, so that a step that printed none is told apart from one that
-# never ran. Exported in the left side of the pipe only, a subshell: no
-# later command inherits it. Step 11 does not run through run_step: its
-# call is given its own file, above. Step 1 writes its `!!` into the
-# run's database instead (glibc_locale_data.step1_warn).
-WARNING_STEPS="2"
+# Steps 1 and 2 write their `!!` into the run's database
+# (glibc_locale_data.step1_warn, filter_lc_collate_changes.step2_warn);
+# step 11, which does not run through run_step, is given its own file
+# for them, above.
 run_step() {
   local num=$1; shift
   local log="$OUT_DIR/step$num.$PAIR.log"
-  local warnings="$OUT_DIR/step$num.$PAIR.warnings.jsonl"
-  case " $WARNING_STEPS " in
-    *" $num "*)
-      : > "$warnings"
-      { export PG_GLIBC_AUDIT_WARNINGS="$warnings"; "$@"; } 2>&1 | tee "$log"
-      ;;
-    *) "$@" 2>&1 | tee "$log" ;;
-  esac
+  "$@" 2>&1 | tee "$log"
 }
 
 # What was compared: each side, where it was read from, where PostgreSQL

@@ -1950,9 +1950,8 @@ def not_compared_parts(r):
     files only the new side has, those only the old side has, the entries
     of a machine's sources it did not read and counted, and the rest, the
     names its warnings say it did not compare, each with its reason: a sum
-    report_data.load holds where those warnings are reported; where they
-    are not, the rest is said as named in warnings NOT REPORTED, never
-    worked out as a number of names. '' where it counts none."""
+    report_data.load holds (step 2's warnings are reported wherever its
+    rules are). '' where it counts none."""
     ru = r['step2']['rules']
     n = ru['totals']['not_compared']
     if not n:
@@ -1961,11 +1960,10 @@ def not_compared_parts(r):
     new, old = len(ru['added']['rows']), len(ru['removed'])
     unread = sum(1 for u in ru['unread'] if u['counted'])
     rest = n - new - old - unread
-    told = r['warnings']['step2']['state'] == 'reported'
     # report_data.load refuses such a run first (its tie of the totals to
-    # step 2's warnings, where they are reported): this stop is never
-    # reached by a run load() accepts.
-    if told and rest < 0:
+    # step 2's warnings): this stop is never reached by a run load()
+    # accepts.
+    if rest < 0:
         raise report_data.ReportError(
             f'step2.rules.totals.not_compared {n}: {new} only at the new '
             f'side, {old} only at the old, {unread} not read')
@@ -1973,9 +1971,8 @@ def not_compared_parts(r):
              f'{old:,} only at {pair["old"]}' if old else '',
              f"{unread:,} not read among a machine's sources" if unread
              else '',
-             (f'{rest:,} not compared, each with its reason under Not '
-              'verified' if told else 'any other, named in the warnings of '
-              'step 2, which are NOT REPORTED') if rest > 0 else '']
+             f'{rest:,} not compared, each with its reason under Not '
+             'verified' if rest > 0 else '']
     return f'Of the {n:,} not compared: ' + '; '.join(
         x for x in parts if x) + '.'
 

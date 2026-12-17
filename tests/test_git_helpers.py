@@ -3139,9 +3139,9 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         text = flat(out.getvalue())
         self.assertIn('!! t1b and t1 are two commits of one source tree.', text)
         self.assertIn('REVERSED PAIR, allowed on request', text)
-        # Each one written as data, with WARNINGS_ENV set as audit.sh sets
-        # it; audit.sh never runs a reversed pair, so no run of it writes
-        # this one.
+        # Each one written as data, with WARNINGS_ENV set as a caller of a
+        # hand run may set it (audit.sh sets it for step 11 alone, and
+        # never runs a reversed pair, so no run of it writes this one).
         _, recs = written_warnings(lambda: g.pair_check(
             self.repo, 't1b', 't1', allow_reverse=True))
         self.assertEqual([w['kind'] for w in recs],

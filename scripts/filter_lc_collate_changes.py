@@ -27,9 +27,11 @@ Writes, each named for the pair: step2_changed_collate.<pair>.txt (the
 names listed, one a line, which the summary points to),
 step2_removed_locales.<pair>.txt (files of the old side not on the new
 one), step2_rules_characters.<pair>.tsv (each name whose rules differ, and
-the characters named). Under audit.sh, each `!!` it prints is also
-written as data to the file PG_GLIBC_AUDIT_WARNINGS names
-(glibc_locale_data.record_warning), and what it prints of its rules
+the characters named). Under audit.sh, each `!!` it prints is a row of
+the run's database, its kind and what of it no other table holds
+(step2_warn), printed as drawn from there by the function report_data
+draws it with (step2_items); by hand, printed from what it computed
+(node_charmaps.by_hand). What it prints of its rules
 (its `!!` aside), the characters file and the Removed list are drawn from
 what it writes into the run's database, each side's locale.alias
 (run_store.write_aliases) and compare_rules' answer for each name
@@ -80,7 +82,7 @@ import glibc_tree
 # tests use these names.
 from node_charmaps import (
     print_characters, _named_under, reads_utf8, STEP2_WORDS,
-    _charmaps_not_run, _warn_block, print_charmap_report,
+    by_hand, warn_text, not_run_bang, print_charmap_report,
     print_translit_report)
 
 WIDTH = 78
@@ -395,7 +397,8 @@ def check_charmaps(reads, repo, side_old, side_new, sup, already,
                         already_listed, read_more, fresh=False,
                         search_unbuilt=builds is None)
     words = words or STEP2_WORDS
-    print_charmap_report(report, old, new, words, draw=draw)
+    print_charmap_report(report, old, new, words, draw=draw,
+                         bang=step2_warn)
 
 
 def _measured_names(sd):
@@ -621,7 +624,8 @@ C_NO_VERSION = (
     "mismatch warns about C.UTF-8; sql/c_utf8_probe.sql, run on both "
     "machines, compares its order inside PostgreSQL.")
 # The same once step 11 has compared the machines' measurements in this run
-# (g.step11_compared): it says what step 11 measures, never what step 11
+# (c_utf8_bang's STEP11: under audit.sh from the run's facts, by hand
+# g.step11_compared): it says what step 11 measures, never what step 11
 # found for C.utf8, which its own report says; the probe stays, the one
 # check of C.UTF-8's order inside PostgreSQL wherever the SQL step 11 writes
 # tests none of it.
@@ -631,11 +635,6 @@ C_NO_VERSION_STEP11 = (
     f"mismatch warns about C.UTF-8; {g.STEP11_MEASURES}, and "
     "sql/c_utf8_probe.sql, run on both machines, compares C.UTF-8's order "
     "inside PostgreSQL.")
-
-
-def c_no_version():
-    """C_NO_VERSION, or C_NO_VERSION_STEP11 when step 11 compared."""
-    return C_NO_VERSION_STEP11 if g.step11_compared() else C_NO_VERSION
 
 
 def _fill(text, first='      ', rest=None):
@@ -766,23 +765,12 @@ def print_added(drawn, old_name, unread=None, new_name=None):
     record, added = drawn.record['added'], drawn.added
     if not added:
         return
-    named = drawn.facts.old_class
     lines = [(name, added_line(row))
              for name, row in zip(added, record['rows'])]
     if record['state'] == 'notice':
-        rest = [(name, line) for name, line in lines if name != 'C']
-        if rest:
-            _warn_block(
-                f"Not compared, no file at {old_name} ({len(rest)}). A file "
-                f"added at the new side cannot change what PostgreSQL "
-                f"already stored ONLY IF the locale did not exist on the old "
-                f"system, and an upstream {named} cannot establish that -- "
-                f"distros backport. Confirm with `locale -a` on the OLD "
-                f"machine, under the names on each line, before treating "
-                f"these as out of scope:", [line for _, line in rest],
-                'added_not_at_old',
-                {'at': old_name, 'named': named,
-                 'locales': [shown_name(name) for name, _ in rest]})
+        got = added_bang(drawn, old_name)
+        if got is not None:
+            step2_warn('added_not_at_old', {}, lambda: got)
     else:
         print()
         print(f"Not compared, no file at {old_name} ({len(added)}):")
@@ -794,16 +782,52 @@ def print_added(drawn, old_name, unread=None, new_name=None):
         print(_fill(f"{old_name}'s own locale sources do not have these "
                     f"files, so that build ships none of these locales.",
                     '   '))
-    if unread:
-        _warn_block(
-            f"Sort rules not known, of the locale files at {new_name} and "
-            f"not at {old_name} ({len(unread)}), for the reason on each "
-            f"line:",
-            [f"{shown_name(n)}: {unread[n]}" for n in added if n in unread],
-            'added_rules_unknown',
-            {'old': old_name, 'new': new_name,
+    got = unknown_bang(drawn, unread or {}, old_name, new_name)
+    if got is not None:
+        step2_warn('added_rules_unknown',
+                   {'unread': {n: unread[n] for n in added if n in unread}},
+                   lambda: got)
+
+
+def added_bang(drawn, old_name):
+    """(data, block) of the `!!` of the files only the new side has,
+    under an old side that is no build (DRAWN, rules_drawn's, OLD_NAME
+    its name), C left to the C.UTF-8 `!!`; None where there is none."""
+    record, added = drawn.record['added'], drawn.added
+    if record['state'] != 'notice':
+        return None
+    rest = [(name, added_line(row))
+            for name, row in zip(added, record['rows']) if name != 'C']
+    if not rest:
+        return None
+    named = drawn.facts.old_class
+    return ({'at': old_name, 'named': named,
+             'locales': [shown_name(name) for name, _ in rest]},
+            warn_text(
+                f"Not compared, no file at {old_name} ({len(rest)}). A file "
+                f"added at the new side cannot change what PostgreSQL "
+                f"already stored ONLY IF the locale did not exist on the old "
+                f"system, and an upstream {named} cannot establish that -- "
+                f"distros backport. Confirm with `locale -a` on the OLD "
+                f"machine, under the names on each line, before treating "
+                f"these as out of scope:", [line for _, line in rest]))
+
+
+def unknown_bang(drawn, unread, old_name, new_name):
+    """(data, block) of the `!!` of the files only the new side has whose
+    rules the reader could not settle at NEW_NAME (UNREAD, {name: why},
+    Tree.unresolved's of them), in DRAWN's order (rules_drawn's); None
+    where there is none."""
+    names = [n for n in drawn.added if n in unread]
+    if not names:
+        return None
+    return ({'old': old_name, 'new': new_name,
              'locales': [{'name': shown_name(n), 'why': unread[n]}
-                         for n in added if n in unread]})
+                         for n in names]},
+            warn_text(f"Sort rules not known, of the locale files at "
+                      f"{new_name} and not at {old_name} ({len(names)}), "
+                      f"for the reason on each line:",
+                      [f"{shown_name(n)}: {unread[n]}" for n in names]))
 
 
 def added_line(row):
@@ -841,16 +865,38 @@ def print_c_utf8(sides, differs):
     (side, tree, name)), old first."""
     lacking = [name for sd, tree, name in sides
                if g._is_tag(sd) and 'C' not in tree.names]
-    if lacking:
-        _warn_block(f"{' and '.join(lacking)} "
-                    f"{'holds' if len(lacking) == 1 else 'hold'} no "
-                    f"localedata/locales/C, the file C.UTF-8 is built from, "
-                    f"and a distro's build can ship its own, so C.UTF-8's "
-                    f"sort rules were not compared. {c_no_version()}", [],
-                    'c_utf8_no_source', {'sides': lacking})
-    elif 'C' in differs:
-        _warn_block(f"C.UTF-8's sort rules differ, and it is listed in the "
-                    f"summary. {c_no_version()}", [], 'c_utf8_differs', {})
+    step11 = g.step11_compared()
+    got = c_utf8_bang('c_utf8_no_source', lacking, 'C' in differs, step11)
+    if got is not None:
+        step2_warn('c_utf8_no_source', {}, lambda: got)
+    got = c_utf8_bang('c_utf8_differs', lacking, 'C' in differs, step11)
+    if got is not None:
+        step2_warn('c_utf8_differs', {}, lambda: got)
+
+
+def c_utf8_bang(kind, lacking, differs, step11):
+    """(data, block) of the `!!` of KIND for C.UTF-8: LACKING the sides
+    without its file (each a tag or a commit), DIFFERS whether its rules
+    differ, STEP11 whether step 11 compared; None where they call for
+    none of KIND (one at most: no file is said before rules that
+    differ)."""
+    said = C_NO_VERSION_STEP11 if step11 else C_NO_VERSION
+    if kind == 'c_utf8_no_source':
+        if not lacking:
+            return None
+        return {'sides': list(lacking)}, warn_text(
+            f"{' and '.join(lacking)} "
+            f"{'holds' if len(lacking) == 1 else 'hold'} no "
+            f"localedata/locales/C, the file C.UTF-8 is built from, "
+            f"and a distro's build can ship its own, so C.UTF-8's "
+            f"sort rules were not compared. {said}", [])
+    if kind == 'c_utf8_differs':
+        if lacking or not differs:
+            return None
+        return {}, warn_text(
+            f"C.UTF-8's sort rules differ, and it is listed in the "
+            f"summary. {said}", [])
+    raise ValueError(f"C.UTF-8 gives no `!!` of kind {kind!r}")
 
 
 def print_removed(drawn, new_name):
@@ -1095,10 +1141,11 @@ def not_run_kept(draw, why):
     """The NOT RUN of a character set check that stops before
     collation_keys.compare, for WHY: given to DRAW first (step 2's: under
     audit.sh the run's database keeps it, by hand it is drawn in memory)
-    and printed as DRAW gives it back; with no DRAW, printed as found."""
+    and its `!!` given to step2_warn as DRAW gives it back; with no DRAW,
+    as found."""
     if draw is not None:
         why = draw(charmap_check('not run', why))[0]['why']
-    _charmaps_not_run(why)
+    step2_warn('charmaps_not_run', {}, lambda: not_run_bang(why, True))
 
 
 def named_facts(cm, names):
@@ -1424,8 +1471,17 @@ def summary_from_db(path, list_path):
 
 
 def print_listed(got, listed):
+    found = listed_bang(got, listed)
+    if found is not None:
+        step2_warn('rules_not_compared', {}, lambda: found)
+
+
+def listed_bang(got, listed):
+    """(data, block) of the `!!` of the names compare_rules did not
+    compare (LISTED, sort_out's), each with its why (GOT, {name: an
+    answer with .why}), grouped by why; None where there is none."""
     if not listed:
-        return
+        return None
     whys = collections.OrderedDict()
     for name in listed:
         why = got[name].why
@@ -1434,16 +1490,243 @@ def print_listed(got, listed):
             if a == b:
                 why = 'both sides: ' + a
         whys.setdefault(why, []).append(name)
-    _warn_block(
-        f"Not compared, so listed in the summary ({len(listed)}): the "
-        f"reader could not settle how localedef builds them, or "
-        f"LC_COLLATE is stored on one side only, or an alias does not "
-        f"resolve on both sides:",
-        [f"{', '.join(shown_name(n) for n in names)}: {why}"
-         for why, names in whys.items()],
-        'rules_not_compared',
-        {'groups': [{'names': [shown_name(n) for n in names], 'why': why}
-                    for why, names in whys.items()]})
+    return ({'groups': [{'names': [shown_name(n) for n in names], 'why': why}
+                        for why, names in whys.items()]},
+            warn_text(
+                f"Not compared, so listed in the summary ({len(listed)}): "
+                f"the reader could not settle how localedef builds them, or "
+                f"LC_COLLATE is stored on one side only, or an alias does "
+                f"not resolve on both sides:",
+                [f"{', '.join(shown_name(n) for n in names)}: {why}"
+                 for why, names in whys.items()]))
+
+
+def untraced_bang(who, names):
+    """(data, block) of the `!!` of the names measured on the machine
+    WHO that it could not trace to the charmap they are built with
+    (NAMES, [(name, why)], machine_builds' order)."""
+    return ({'machine': who,
+             'names': [{'name': n, 'why': w} for n, w in names]},
+            warn_text(f"{len(names)} locale name(s) measured on {who} "
+                      f"could not be traced to the charmap they are "
+                      f"built with, so their character set is not "
+                      f"compared:", [f"{n}: {w}" for n, w in names]))
+
+
+# The `!!` step 2 prints, each kind, with the keys its row of the run's
+# database keeps besides the kind: what no other table holds (the reasons
+# of added_rules_unknown) or the side it is of (the machine of
+# names_untraced); step2_items draws the rest of its data and its block
+# from the tables, by the function step 2 printed it with. The order
+# check's four (ORDER_KINDS) are step 1's kinds too
+# (glibc_locale_data.STEP1_KINDS), drawn with step 1's row of the kind;
+# reversed_allowed, which only a hand run gives, is not one of them.
+STEP2_KINDS = {
+    'same_commit': (),
+    'same_tree_machines': (),
+    'same_tree': (),
+    'direction_undetermined': (),
+    'added_not_at_old': (),
+    'added_rules_unknown': ('unread',),
+    'c_utf8_no_source': (),
+    'c_utf8_differs': (),
+    'rules_not_compared': (),
+    'names_untraced': ('machine',),
+    'charmaps_not_run': (),
+    'charmap_builds_unsettled': (),
+    'charmap_distro_buildable': (),
+    'charmap_search_not_run': (),
+    'charmap_sources_missing': (),
+    'translit_unsettled': (),
+}
+ORDER_KINDS = ('same_commit', 'same_tree_machines', 'same_tree',
+               'direction_undetermined')
+
+
+def step2_warn(kind, stored, made, blank=True):
+    """A `!!` of step 2 of KIND: under audit.sh (RUN_DB_ENV) written into
+    the run's database as (2, its position, KIND, STORED, what of its data
+    no other table holds: STEP2_KINDS) and printed as the database draws
+    it (step2_items); by hand, printed from what was computed, MADE()
+    giving its data and block (node_charmaps.by_hand). After a blank line
+    unless not BLANK. Dies when it cannot be written or read back."""
+    db = os.environ.get(g.RUN_DB_ENV)
+    if not db:
+        by_hand(kind, stored, made, blank)
+        return
+    import run_store as rs
+    try:
+        pos = rs.write_warning(db, 2, kind, stored)
+        drawn = step2_items(db, during=True)
+    except (rs.StoreError, ValueError) as e:
+        g.die(f"cannot record step 2's `!!`: {e}", 2)
+    if pos != len(drawn) - 1:
+        g.die(f"step 2's `!!` {pos} of {kind} is not its last", 2)
+    if blank:
+        print()
+    print(drawn[pos][2])
+
+
+def step2_ended(path):
+    """Did step 2 get to the end of its `!!` in the run PATH holds: its
+    notes (run_store.rules_notes), which it writes after its last `!!`,
+    where it compared (its last row) and where it compared nothing (after
+    the order check's `!!`; its character set check, written after them,
+    prints none)."""
+    import run_store as rs
+    return rs.rules(path)[1] is not None
+
+
+class _Held:
+    """What step2_items draws step 2's `!!` from, read from the run PATH
+    holds once, when a `!!` needs it."""
+
+    def __init__(self, path):
+        self.path = path
+        self._got = {}
+
+    def _once(self, what, make):
+        if what not in self._got:
+            self._got[what] = make()
+        return self._got[what]
+
+    def run(self):
+        import run_store as rs
+        return self._once('run', lambda: rs.read(self.path))
+
+    def order(self):
+        # What order_text reads of the run besides a `!!`'s data, as step
+        # 1's are drawn (glibc_locale_data.step1_items).
+        run = self.run()
+        return self._once('order', lambda: (
+            g.class_route(run.old_class, run.new_class),
+            g.class_word(run.old_class, run.new_class),
+            run.machine_old is not None, g._drawn_charmaps(self.path, run)))
+
+    def rows(self):
+        import run_store as rs
+        return self._once('rows', lambda: rs.rules(self.path))
+
+    def rules(self):
+        # What step 2 drew of its rules when it printed them, before its
+        # notes (rules_drawn).
+        def make():
+            rules, notes = self.rows()
+            facts = rules_facts(self.path,
+                                None if notes is None else notes.nothing)
+            return rules_drawn(rules, None, facts,
+                               {} if facts.nothing
+                               else unread_drawn(self.path, facts), None)
+        return self._once('rules', make)
+
+    def charmaps(self):
+        def make():
+            got = charmaps_from_db(self.path, commits=True)
+            if got is None:
+                import run_store as rs
+                raise rs.StoreError(f'{self.path}: a `!!` of the character '
+                                    f'set check, and no check')
+            return got
+        return self._once('charmaps', make)
+
+    def untraced(self):
+        import run_store as rs
+        got = self._once('measured', lambda: rs.measured(self.path))
+        if got is None:
+            raise rs.StoreError(f'{self.path}: a `!!` of names not traced, '
+                                f'and no name measured')
+        return got[1]
+
+
+def _bang_drawn(kind, stored, held):
+    """(data, block) of step 2's `!!` of KIND, from its row's STORED and
+    what HELD reads of the run: by the function step 2 printed it with;
+    None where what the run holds calls for no such `!!`."""
+    import run_store as rs
+    if kind in ORDER_KINDS:
+        # The order check's: step 1 gave the same (pair_given), and its
+        # row keeps what of it no table holds (the direction's detail).
+        run = held.run()
+        mine = [s for k, s in rs.warnings(held.path, 1) if k == kind]
+        if len(mine) != 1:
+            raise rs.StoreError(f'{held.path}: step 2 gave the order '
+                                f'check\'s `!!` {kind}, and step 1 gave '
+                                f'{len(mine)}')
+        d = g.step1_data(kind, mine[0], held.path, run)
+        return d, g.bang_block(g.order_text(kind, d, *held.order()),
+                               g.ORDER_SPLIT[kind])
+    if kind == 'added_not_at_old':
+        drawn = held.rules()
+        return added_bang(drawn, drawn.facts.old)
+    if kind == 'added_rules_unknown':
+        drawn, unread = held.rules(), stored['unread']
+        if not isinstance(unread, dict) or not unread or not all(
+                isinstance(n, str) and n in drawn.added
+                and isinstance(w, str) and w for n, w in unread.items()):
+            raise rs.StoreError(f'{held.path}: rules not known of '
+                                f'{unread!r}, not files only the new side '
+                                f'has, each with why')
+        return unknown_bang(drawn, unread, drawn.facts.old, drawn.facts.new)
+    if kind in ('c_utf8_no_source', 'c_utf8_differs'):
+        drawn = held.rules()
+        f = drawn.facts
+        c = held.rows()[0].get('C')
+        has = {'old': c is not None and c.trees in ('both', 'old'),
+               'new': c is not None and c.trees in ('both', 'new')}
+        lacking = [name for name, cls, side in ((f.old, f.old_class, 'old'),
+                                                (f.new, f.new_class, 'new'))
+                   if cls != 'build' and not has[side]]
+        return c_utf8_bang(kind, lacking, 'C' in drawn.differs,
+                           held.run().machine_old is not None)
+    if kind == 'rules_not_compared':
+        return listed_bang(held.rows()[0], held.rules().listed)
+    if kind == 'names_untraced':
+        run, who = held.run(), stored['machine']
+        sides = [s for s, n in (('old', run.old), ('new', run.new))
+                 if n == who]
+        if len(sides) != 1:
+            raise rs.StoreError(f'{held.path}: names not traced on '
+                                f'{who!r}, not one side of the run')
+        names = held.untraced()[0 if sides[0] == 'old' else 1]
+        return (untraced_bang(who, sorted(names.items())) if names
+                else None)
+    rec, tr = held.charmaps()
+    import node_charmaps as nc
+    rules, notes = held.rows()
+    facts = rules_facts(held.path, None if notes is None else notes.nothing)
+    return nc.charmap_bang(kind, rec, tr, charmap_words(facts), facts.old,
+                           facts.new)
+
+
+def step2_items(path, during=False):
+    """[(kind, data, block)] of step 2's `!!` in the run's database PATH,
+    in order: each drawn from its row and what the database holds by the
+    function step 2 printed it with (_bang_drawn), a build named by its
+    commit as step 2 gives it to its stream, which prints its name
+    (report_data names it: glibc_locale_data.named); None where step 2
+    did not get to the end of its `!!` (step2_ended), unless DURING
+    (step 2 drawing what it prints). A run_store.StoreError or a
+    ValueError when a row is not one step 2 writes, or what the database
+    holds calls for no such `!!`."""
+    import run_store as rs
+    if not during and not step2_ended(path):
+        return None
+    held = _Held(path)
+    out = []
+    for i, (kind, stored) in enumerate(rs.warnings(path, 2)):
+        if kind not in STEP2_KINDS:
+            raise rs.StoreError(f'{path}: `!!` {i} of step 2 is of kind '
+                                f'{kind!r}, which step 2 does not give')
+        if sorted(stored) != sorted(STEP2_KINDS[kind]):
+            raise rs.StoreError(f'{path}: `!!` {i} of step 2, {kind}, holds '
+                                f'{sorted(stored)}, not '
+                                f'{sorted(STEP2_KINDS[kind])}')
+        got = _bang_drawn(kind, stored, held)
+        if got is None:
+            raise rs.StoreError(f'{path}: `!!` {i} of step 2, {kind}, which '
+                                f'what the run holds calls for none of')
+        out.append((kind, got[0], got[1]))
+    return out
 
 
 def main(argv):
@@ -1483,7 +1766,7 @@ def _main(opts):
     # whether the two compare anything at all.
     _, nothing = g.pair_check(repo, old_side, new_side,
                               allow_reverse=opts.allow_reverse,
-                              commits=commits)
+                              commits=commits, bang=step2_warn)
 
     # The corpus floor (list_tree_ids dies below it), and the blob ids the
     # character set check compares.
@@ -1660,7 +1943,7 @@ def _main(opts):
                     {n: unresolved[n] for n in added if n in unresolved},
                     new_name)
         print_removed(drawn, new_name)
-        print_listed(got, listed)
+        print_listed(rows, listed)
         if rec['unread']:
             print()
             print(_fill(f"{UNREAD_WORDS} ({len(rec['unread'])}): "
@@ -1699,19 +1982,9 @@ def _main(opts):
         if machine:
             measured, unmapped, why = machine_builds(
                 repo, (old_side, new_side), aliases)
-            for who, names_ in unmapped or ():
-                _warn_block(f"{len(names_)} locale name(s) measured on {who} "
-                            f"could not be traced to the charmap they are "
-                            f"built with, so their character set is not "
-                            f"compared:",
-                            [f"{n}: {w}" for n, w in names_],
-                            'names_untraced',
-                            {'machine': who,
-                             'names': [{'name': n, 'why': w}
-                                       for n, w in names_]})
             # The names measured on each machine, with those it could not
-            # trace to its charmap where the `!!` above names them: what
-            # step 11's cross reads of step 2 (by_name_from_db).
+            # trace to its charmap, which the `!!` below names: what step
+            # 11's cross reads of step 2 (by_name_from_db).
             if db:
                 try:
                     rs.write_measured(db, (_measured_names(old_side),
@@ -1721,6 +1994,10 @@ def _main(opts):
                                           g.label(new_side)))
                 except (rs.StoreError, ValueError) as e:
                     g.die(f"cannot record the names measured: {e}", 2)
+            for who, names_ in unmapped or ():
+                step2_warn('names_untraced', {'machine': who},
+                           lambda who=who, names_=names_: untraced_bang(
+                               who, names_))
             if why:
                 not_run_kept(charmaps_stored, why)
             else:

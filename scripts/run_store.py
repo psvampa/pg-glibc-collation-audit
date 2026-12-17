@@ -9,7 +9,7 @@ audit.sh alone knows of the run written first (place); then the commit
 made for each build, what 'What was compared' says, each side's class,
 step 1's `!!` and the order check's words, written by the sides
 (glibc_locale_data.compared_sides), then step 2's aliases, rules, names
-measured and character set check, written by step 2
+measured, character set check and `!!`, written by step 2
 (filter_lc_collate_changes); read
 by step 0, latest-elN, the sides, audit.sh (the order check's words), the
 steps after them and report_data.py, which draws everything else from
@@ -73,11 +73,12 @@ resolved to are the run's (old_asked/new_asked, old/new). Its line is
 drawn from these rows and the two sides as typed and as resolved
 (glibc_locale_data.latest_draw), never written.
 
-`warning`, a row for each `!!` step 1 prints (compared_sides), written as
-it prints it: its step, its position among that step's, its kind and, as
-a JSON object, what of its data no other table holds; the rest of its
-data and its text are drawn (glibc_locale_data.step1_items), never
-written.
+`warning`, a row for each `!!` step 1 (compared_sides) and step 2
+(filter_lc_collate_changes) print, written as each prints it: its step,
+its position among that step's, its kind and, as a JSON object, what of
+its data no other table holds; the rest of its data and its text are drawn
+(glibc_locale_data.step1_items, filter_lc_collate_changes.step2_items),
+never written.
 
 `rule`, a row for each name step 2's comparison answered for
 (glibc_tree.compare_rules): its answer (the same, differs with the
@@ -309,8 +310,8 @@ CREATE TABLE tag_version (
 
 WARNING_COLUMNS = ('step', 'pos', 'kind', 'data')
 # The steps whose `!!` are rows of `warning`; step 0's are drawn from
-# `step0` (glibc_locale_data.step0_draw).
-WARNING_STEPS = (1,)
+# `step0` (glibc_locale_data.step0_draw), step 11's are its own file.
+WARNING_STEPS = (1, 2)
 
 WARNING_SCHEMA = f"""
 CREATE TABLE warning (
