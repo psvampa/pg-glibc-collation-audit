@@ -7427,8 +7427,8 @@ def early_kinds(step):
     written in: glibc_locale_data.py's warn() by EARLY_FUNCTIONS (a call
     in a function it does not name raises), every step2_warn(), bang()
     and warned() of filter_lc_collate_changes.py and node_charmaps.py for
-    step 2. A kind that is not a literal raises, but in warned,
-    step2_warn, step1_warn and pair_check."""
+    step 2. A kind that is not a literal raises, but in warned and
+    step1_warn."""
     if not _EARLY_KINDS:
         import ast
         import glibc_locale_data as g
@@ -7461,8 +7461,7 @@ def early_kinds(step):
                                      or fn == 'warn'):
                         k = n.args[at[fn]] if len(n.args) > at[fn] else None
                         if not isinstance(k, ast.Constant):
-                            if here not in ('warned', 'step2_warn',
-                                            'step1_warn', 'pair_check'):
+                            if here not in ('warned', 'step1_warn'):
                                 raise AssertionError(
                                     f'{name}:{n.lineno}: a `!!` whose kind '
                                     f'is not a literal')

@@ -1221,13 +1221,12 @@ class Warnings(_Folder):
 
     def test_every_kind_written_is_a_kind_read(self):
         """The kinds the calls that print a `!!` write are KINDS:
-        glibc_locale_data's warn() (each a literal, once, but in
-        pair_check and step1_warn, which print the kinds of ORDER_SPLIT
-        and of STEP1_KINDS), its step1_warn calls (each a literal, once,
-        which with the order check's step 1 gives are every kind of
-        STEP1_KINDS), step 2's step2_warn, bang and warned calls
-        (node_charmaps, filter_lc_collate_changes), each a literal, and
-        step 11's
+        glibc_locale_data's warn() outside step1_warn, which prints the
+        kinds of STEP1_KINDS (each a literal; none today), its step1_warn
+        calls (each a literal, once, which with the order check's step 1
+        gives are every kind of STEP1_KINDS), step 0's (STEP0_KINDS),
+        step 2's step2_warn, bang and warned calls (node_charmaps,
+        filter_lc_collate_changes), each a literal, and step 11's
         (step11_kinds, which names those that are not a literal); a call
         without one would be a block with no data. Step 2's literals, with
         the order check's it gives (ORDER_KINDS), are its table
@@ -1241,13 +1240,11 @@ class Warnings(_Folder):
             src = os.path.join(os.path.dirname(rd.__file__), name)
             with open(src, encoding='utf-8') as f:
                 tree = ast.parse(f.read())
-            # warned and step2_warn hand their own kind on to bang and
-            # by_hand, pair_check and step1_warn theirs to warn (their
-            # tables, below).
+            # warned hands its own kind on to bang, step1_warn its own to
+            # warn (its table, below).
             inner = {id(x) for d in ast.walk(tree)
                      if isinstance(d, ast.FunctionDef)
-                     and d.name in ('warned', 'step2_warn', 'pair_check',
-                                    'step1_warn')
+                     and d.name in ('warned', 'step1_warn')
                      for x in ast.walk(d)}
             for n in ast.walk(tree):
                 if id(n) in inner:
@@ -10396,7 +10393,8 @@ class EarlyWarningsHeld(unittest.TestCase):
         through glibc_locale_data.py's functions: a function it gives step
         1 is reached from compared_sides, one it gives step 2 from a call of
         filter_lc_collate_changes.py or node_charmaps.py, and the reverse
-        for each function of either that holds a warn(); only
+        for each function of either that holds a warn() or gives a `!!` to
+        the bang it is given (pair_check); only
         glibc_locale_data.py's own _main, step 0, draws step 0's `!!`
         (step0_draw, step0_drawn), and no step 2 module does."""
         import ast
@@ -10446,7 +10444,7 @@ class EarlyWarningsHeld(unittest.TestCase):
                     and getattr(n.func.value, 'id', None) == 'g'}
         step2 = reach(g_calls(tree('filter_lc_collate_changes.py'))
                       | g_calls(tree('node_charmaps.py')))
-        warns = {n for n, d in gld.items() if 'warn' in called(d)
+        warns = {n for n, d in gld.items() if {'warn', 'bang'} & called(d)
                  and n != 'warn'}
         for fn, start in (('step1', reach({'compared_sides'})),
                           ('step2', step2)):
@@ -11220,15 +11218,14 @@ class StepTwosWarningsStored(_Folder):
     def test_printed_as_the_database_draws_it(self):
         """Under audit.sh step 2 prints what the run's database draws, not
         what it computed: no machines' files, so the C.UTF-8 `!!` says no
-        step 11, whatever the env of a hand run says."""
+        step 11, where what it computed says step 11 compared."""
         import filter_lc_collate_changes as flc
         import glibc_locale_data as g
         db = run_db(args(self.d))
         rs.write_rules(db, {'C': rule('both', 'differs', chars=[65])})
         made = lambda: flc.c_utf8_bang('c_utf8_differs', [], True, True)
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db,
-                                          g.STEP11_ENV: '1'}), \
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
                 contextlib.redirect_stdout(out):
             flc.step2_warn('c_utf8_differs', {}, made)
         drawn = flc.step2_items(db, during=True)

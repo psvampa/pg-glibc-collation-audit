@@ -198,10 +198,6 @@ on_exit() {
 trap on_exit EXIT
 trap 'trap - TERM; kill -TERM $$' TERM
 trap 'trap - HUP; kill -HUP $$' HUP
-# Set for the call of step 11 alone, never the reader's: steps 1 and 2
-# write their `!!` into the run's database (RUN_DB_ENV below), and only a
-# hand run of them writes there.
-unset PG_GLIBC_AUDIT_WARNINGS
 # The sides as the user typed them, into the run's facts when one is
 # latest-elN (run_store.py's --old-asked and --new-asked; LATEST_ASKED,
 # below).
@@ -465,10 +461,6 @@ trap - TERM HUP
 # which it prints and draws its list from there; the folder
 # each machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
-# Set below only once step 11 has compared the two measurements
-# (glibc_locale_data.STEP11_ENV; the `!!` of steps 1 and 2 take whether it
-# compared from the run's facts); never the reader's.
-unset PG_GLIBC_AUDIT_STEP11
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
@@ -602,7 +594,6 @@ if [ -n "$OLD_ORDER" ]; then
   fi
   # Said by on_exit if the run stops before the report is printed below.
   ORDER_UNPRINTED=$ORDER_LOG
-  export PG_GLIBC_AUDIT_STEP11=1
 fi
 
 banner() {

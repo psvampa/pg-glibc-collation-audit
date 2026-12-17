@@ -46,18 +46,11 @@ def collate(*body):
                       'LC_COLLATE', *body, 'END LC_COLLATE', ''])
 
 
-class WhatAuditShTellsTheSteps(unittest.TestCase):
-    """What audit.sh tells the steps' `!!`: PG_GLIBC_AUDIT_STEP11, a
-    value it never sets refused by its message, never read as one it
-    does; and what the tags' `!!` asks for, by its argument."""
-
-    def refused(self, call):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), \
-                self.assertRaises(SystemExit) as cm:
-            call()
-        self.assertEqual(cm.exception.code, 2)
-        return flat(err.getvalue())
+class WhatTheWarningsAreTold(unittest.TestCase):
+    """What the steps' `!!` are told of the run, by their arguments:
+    whether step 11 compared (never, in a hand run: the comment of
+    glibc_locale_data.STEP11_MEASURES), and what the tags' `!!` asks
+    for."""
 
     def test_the_tags_warning_takes_build_or_none(self):
         """'build' asks to name the side as its build; 'none' asks for
@@ -72,23 +65,26 @@ class WhatAuditShTellsTheSteps(unittest.TestCase):
                     self.assertTrue(text.endswith(
                         'Step 2 reads only what that tag holds.'), text)
 
-    def test_step_11_is_one_or_unset(self):
-        """By hand, the C.UTF-8 `!!` says what step 11 measures as
-        PG_GLIBC_AUDIT_STEP11 says it compared (print_c_utf8)."""
-        said = lambda: flat(f.c_utf8_bang('c_utf8_differs', [], True,
-                                          g.step11_compared())[1])
-        with mock.patch.dict(os.environ):
-            os.environ.pop(g.STEP11_ENV, None)
-            self.assertFalse(g.step11_compared())
-            self.assertTrue(said().endswith(flat(f.C_NO_VERSION)))
-        with mock.patch.dict(os.environ, {g.STEP11_ENV: '1'}):
-            self.assertTrue(g.step11_compared())
-            self.assertTrue(said().endswith(flat(f.C_NO_VERSION_STEP11)))
-        for value in ('yes', '0', ''):
-            with self.subTest(value=value), \
-                    mock.patch.dict(os.environ, {g.STEP11_ENV: value}):
-                self.assertIn(f"PG_GLIBC_AUDIT_STEP11={value!r} is not 1",
-                              self.refused(g.step11_compared))
+    def test_step_11_by_its_argument(self):
+        """The C.UTF-8 `!!` says what step 11 measures as its STEP11 says
+        step 11 compared (c_utf8_bang); a hand run of step 2 says it did
+        not (print_c_utf8), of either kind."""
+        said = lambda step11: flat(f.c_utf8_bang('c_utf8_differs', [], True,
+                                                 step11)[1])
+        self.assertTrue(said(False).endswith(flat(f.C_NO_VERSION)))
+        self.assertTrue(said(True).endswith(flat(f.C_NO_VERSION_STEP11)))
+        tree = lambda *names: mock.Mock(names=set(names))
+        for sides, differs, kind in (
+                ((('t1', tree('aa_DJ'), 't1'), ('t2', tree('C'), 't2')),
+                 set(), 'c_utf8_no_source'),
+                ((('t1', tree('C'), 't1'), ('t2', tree('C'), 't2')),
+                 {'C'}, 'c_utf8_differs')):
+            with self.subTest(kind=kind):
+                out, recs = _harness.held_warnings(
+                    lambda: f.print_c_utf8(sides, differs))
+                self.assertEqual([w['kind'] for w in recs], [kind])
+                self.assertTrue(flat(out).endswith(flat(f.C_NO_VERSION)),
+                                out)
 
     def test_the_C_UTF_8_sentence_with_step_11_keeps_the_probe(self):
         """With step 11 the sentence says what step 11 measures, never what
@@ -1448,7 +1444,8 @@ class CharmapReportLines(unittest.TestCase):
         base.update(fields)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rec = f.print_charmap_report(ck.Report(**base), 't1', 't2')
+            rec = f.print_charmap_report(ck.Report(**base), 't1', 't2',
+                                         bang=f.by_hand)
         _harness.charmaps_held(buf.getvalue(), rec, 'CharmapReportLines')
         self.record = rec
         return buf.getvalue()
@@ -1487,7 +1484,8 @@ class CharmapReportLines(unittest.TestCase):
                     translit=ck.TranslitReport(1, 2, 0, tr),
                     translit_skipped=[])
         _, recs = _harness.held_warnings(
-            lambda: f.print_charmap_report(ck.Report(**base), 't1', 't2'))
+            lambda: f.print_charmap_report(ck.Report(**base), 't1', 't2',
+                                           bang=f.by_hand))
         self.assertEqual([(w['kind'], w['data']) for w in recs], [
             ('charmap_builds_unsettled', {'builds': [
                 {'build': 'a.UTF-8', 'charmap': 'UTF-8',
@@ -1521,7 +1519,7 @@ class CharmapReportLines(unittest.TestCase):
                 _, recs = _harness.held_warnings(
                     lambda: f.print_charmap_report(
                         ck.Report(**dict(base, **fields)), 't1', 't2',
-                        words))
+                        words, bang=f.by_hand))
                 self.assertEqual([(w['kind'], w['data']) for w in recs],
                                  [('charmaps_not_run', {'why': why})])
 
@@ -2729,7 +2727,7 @@ class TranslitCompare(unittest.TestCase):
                           r.translit.elements), ([], ['M'], 0))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            f.print_translit_report(r, 't2')
+            f.print_translit_report(r, 't2', bang=f.by_hand)
         self.assertEqual(flat(buf.getvalue()), flat(
             'Transliteration (LC_CTYPE): the 1 locale build that may build a '
             'collating element out of a transliteration is listed already, '
@@ -2753,7 +2751,7 @@ class TranslitCompare(unittest.TestCase):
                          {'M': 'transliteration'})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            f.print_translit_report(r, 't2')
+            f.print_translit_report(r, 't2', bang=f.by_hand)
         self.assertIn('1 is built differently at t2.', flat(buf.getvalue()))
 
     def test_a_second_lc_collate_in_the_defining_file_is_refused(self):
@@ -2888,7 +2886,7 @@ class TranslitReportLines(unittest.TestCase):
                       translit, list(skipped))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rec = f.print_translit_report(r, new, old='t1')
+            rec = f.print_translit_report(r, new, old='t1', bang=f.by_hand)
         out = buf.getvalue()
         _harness.translit_held(out, rec, 'lines', ('t1', new), 'tags')
         self.rec = rec

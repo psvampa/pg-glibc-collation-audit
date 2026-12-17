@@ -1427,6 +1427,28 @@ class TagModeCorpusFloor(unittest.TestCase):
 
 
 @needs_clone
+class StepOneByHandSaysNoStep11(unittest.TestCase):
+    """A hand run of step 1 (the sides, compared_sides) has no run's
+    database, so no machine's side and no step 11: its code_not_compared,
+    written as data where a caller names the file (WARNINGS_ENV), says
+    step 11 did not compare (the comment of
+    glibc_locale_data.STEP11_MEASURES)."""
+
+    def test_its_code_not_compared_says_step_11_did_not_compare(self):
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-step1-by-hand-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        repo = make_glibc_shaped_repo(tmp, n_files=g.MIN_LOCALE_FILES,
+                                      rename=True)
+        here = os.path.join(tmp, 'here')
+        os.mkdir(here)
+        os.symlink(repo, os.path.join(here, 'glibc'))
+        _, recs = written_warnings(lambda: g.compared_sides(here, 't1', 't2'))
+        self.assertEqual([w['data'] for w in recs
+                          if w['kind'] == 'code_not_compared'],
+                         [{'step11': False}])
+
+
+@needs_clone
 class APureRenameGoesToRemoved(unittest.TestCase):
     """A file git reports as renamed with no change: step 2 reads git's
     `--find-renames` list for Removed, and a pure rename is in it with its
@@ -3033,6 +3055,12 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         git(self.repo, 'commit', '-q', '--allow-empty', '-m', 't1b')
         git(self.repo, 'tag', 't1b')
 
+    def check(self, old, new, **kw):
+        """pair_check with its `!!` printed as found (node_charmaps.by_hand,
+        what step2_warn does by hand)."""
+        import node_charmaps as nc
+        return g.pair_check(self.repo, old, new, bang=nc.by_hand, **kw)
+
     def word(self, old, new):
         """What audit.sh reads back (order-words) once the sides have
         written the order check's words (write_order_words, from
@@ -3047,7 +3075,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         rs.write_run(db, old, new, os.fsencode(self.tmp))
         with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
                 contextlib.redirect_stdout(io.StringIO()):
-            status, nothing = g.pair_check(self.repo, old, new)
+            status, nothing = self.check(old, new)
             g.write_order_words(self.repo, (old, new), status, nothing)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -3073,7 +3101,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'forward tree commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            status, nothing = g.pair_check(self.repo, 't1', 't1b')
+            status, nothing = self.check('t1', 't1b')
         self.assertEqual((status, nothing), ('forward', 'tree'))
         self.assertIn('!! t1 and t1b are two commits of one source tree.',
                       flat(out.getvalue()))
@@ -3088,9 +3116,9 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'same commit commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            g.pair_check(self.repo, 't1', 't1')
+            self.check('t1', 't1')
         self.assertIn('!! t1 and t1 are the same commit.', flat(out.getvalue()))
-        _, recs = written_warnings(lambda: g.pair_check(self.repo, 't1', 't1'))
+        _, recs = written_warnings(lambda: self.check('t1', 't1'))
         self.assertEqual([(w['kind'], w['data']) for w in recs],
                          [('same_commit', {'old': 't1', 'new': 't1'})])
 
@@ -3101,7 +3129,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'forward none commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(g.pair_check(self.repo, 't1', 't2'),
+            self.assertEqual(self.check('t1', 't2'),
                              ('forward', None))
         self.assertNotIn('!!', out.getvalue())
 
@@ -3113,14 +3141,14 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'undetermined tree commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(g.pair_check(self.repo, 't1', o),
+            self.assertEqual(self.check('t1', o),
                              ('undetermined', 'tree'))
         text = flat(out.getvalue())
         self.assertIn(f'!! t1 and {o} are two commits of one source tree.',
                       text)
         self.assertIn('The DIRECTION of this pair could not be established',
                       text)
-        _, recs = written_warnings(lambda: g.pair_check(self.repo, 't1', o))
+        _, recs = written_warnings(lambda: self.check('t1', o))
         self.assertEqual([w['kind'] for w in recs],
                          ['same_tree', 'direction_undetermined'])
         self.assertEqual(recs[1]['data']['new'], o)
@@ -3133,7 +3161,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         verdict over 9b3aac58 -> 7423da21 of the clone)."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(g.pair_check(self.repo, 't1b', 't1',
+            self.assertEqual(self.check('t1b', 't1',
                                           allow_reverse=True),
                              ('reversed', 'tree'))
         text = flat(out.getvalue())
@@ -3142,8 +3170,8 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         # Each one written as data, with WARNINGS_ENV set as a caller of a
         # hand run may set it (audit.sh sets it for step 11 alone, and
         # never runs a reversed pair, so no run of it writes this one).
-        _, recs = written_warnings(lambda: g.pair_check(
-            self.repo, 't1b', 't1', allow_reverse=True))
+        _, recs = written_warnings(lambda: self.check(
+            't1b', 't1', allow_reverse=True))
         self.assertEqual([w['kind'] for w in recs],
                          ['same_tree', 'reversed_allowed'])
         self.assertEqual(recs[1]['data']['old'], 't1b')
@@ -3155,7 +3183,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         with contextlib.redirect_stderr(err), \
                 contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit):
-            g.pair_check(self.repo, 't1b', 't1')
+            self.check('t1b', 't1')
         self.assertIn('This pair is REVERSED', err.getvalue())
 
 
