@@ -30,10 +30,11 @@ listed_from_db), and what it compared, with its rules for every name
 measured on two machines, drawn into step2.rules_by_name by the
 function step 11's cross reads them with (filter_lc_collate_changes.
 by_name_from_db).
-The `!!` notices of steps 2 and 11
-are data: a file beside each step's log holds them (step 11's
-step11.<pair>.warnings.jsonl); step 0's and step 1's are drawn from the
-run's database as they printed them (step0_warnings, step1_warnings);
+The `!!` notices of step 11
+are data: a file beside its log holds them
+(step11.<pair>.warnings.jsonl); those of steps 0, 1 and 2 are drawn from
+the run's database as they printed them (step0_warnings, step1_warnings,
+step2_warnings);
 and KINDS gives each kind its list and its short title. Step 11's counts are
 data too, and so is each group of locales it found changed, with what
 moved in it and its sort table, each check beside the order, and what
@@ -2763,16 +2764,16 @@ def step_warnings(path):
 
 
 def warnings_section(a):
-    """Steps 2 and 11 from their files (step 0 and step 11 run only
-    when the machines' files are given: run_args), steps 0 and 1 from the
-    run's database (step0_warnings, step1_warnings)."""
+    """Step 11 from its file (step 0 and step 11 run only when the
+    machines' files are given: run_args), steps 0, 1 and 2 from the run's
+    database (step0_warnings, step1_warnings, step2_warnings)."""
     f = lambda n: _file(a.out_dir, f'step{n}.{a.pair}.warnings.jsonl')
     step0 = (step0_warnings(a) if a.old_node else
              {'state': 'not run', 'why': 'no --old-node and --new-node'})
     step11 = (step_warnings(f(11)) if a.step11 else
               {'state': 'not run', 'why': "no machines' files"})
     return {'step0': step0, 'step1': step1_warnings(a),
-            'step2': step_warnings(f(2)), 'step11': step11}
+            'step2': step2_warnings(a), 'step11': step11}
 
 
 def _step0(a):
@@ -2812,6 +2813,31 @@ def step1_warnings(a):
                        f'{os.path.basename(path)}'}
     return {'state': 'reported',
             'items': [warning_item(f'{path}: `!!` {i} of step 1', k, d, t)
+                      for i, (k, d, t) in enumerate(items)]}
+
+
+def step2_warnings(a):
+    """Step 2's `!!` as it wrote them into the run's database, drawn as
+    it printed them (filter_lc_collate_changes.step2_items), each build
+    commit in a text or a value of the data named as step 2's stream
+    prints it (glibc_locale_data.named_data); 'not reported' where step 2
+    did not get to the end of them."""
+    import filter_lc_collate_changes as flc
+    import glibc_locale_data as g
+    import run_store as rs
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    try:
+        items = flc.step2_items(path)
+        names = {c: n for n, c in rs.builds(path).items()}
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's `!!`: {e}")
+    if items is None:
+        return {'state': 'not reported',
+                'why': f'step 2 did not get to the end of its `!!` in '
+                       f'{os.path.basename(path)}'}
+    return {'state': 'reported',
+            'items': [warning_item(f'{path}: `!!` {i} of step 2', k,
+                                   g.named_data(d, names), g.named(t, names))
                       for i, (k, d, t) in enumerate(items)]}
 
 
@@ -3100,24 +3126,24 @@ def _rules(where, s2, some, run, pair, w, step11):
         raise ReportError(f'{where}.added.state is {a["state"]!r} with '
                           f'{len(added)} file(s) and the old side a '
                           f'{run["old_class"]}')
+    # Step 2's `!!` are reported wherever its rules are (load).
     notice = _warnings_of(w, 'step2', 'added_not_at_old')
-    if notice is not None:
-        rest = [n for n in added if n != 'C.UTF-8']
-        if a['state'] == 'notice' and rest:
-            if len(notice) != 1 or notice[0]['locales'] != rest or \
-                    notice[0]['at'] != pair['old']:
-                raise ReportError(f'{where}.added {rest!r}, the `!!` '
-                                  f'{notice!r}')
-        elif notice:
-            raise ReportError(f'{where}.added is {a["state"]!r}, yet a `!!` '
-                              f'names files not at the old side: {notice!r}')
-        if a['state'] == 'notice' and 'C.UTF-8' in added:
-            c = _warnings_of(w, 'step2', 'c_utf8_no_source')
-            if not (c and pair['old'] in c[0]['sides']):
-                raise ReportError(f'{where}: C.UTF-8 has no file at the old '
-                                  f'tag, and no `!!` says so: {c!r}')
+    rest = [n for n in added if n != 'C.UTF-8']
+    if a['state'] == 'notice' and rest:
+        if len(notice) != 1 or notice[0]['locales'] != rest or \
+                notice[0]['at'] != pair['old']:
+            raise ReportError(f'{where}.added {rest!r}, the `!!` '
+                              f'{notice!r}')
+    elif notice:
+        raise ReportError(f'{where}.added is {a["state"]!r}, yet a `!!` '
+                          f'names files not at the old side: {notice!r}')
+    if a['state'] == 'notice' and 'C.UTF-8' in added:
+        c = _warnings_of(w, 'step2', 'c_utf8_no_source')
+        if not (c and pair['old'] in c[0]['sides']):
+            raise ReportError(f'{where}: C.UTF-8 has no file at the old '
+                              f'tag, and no `!!` says so: {c!r}')
     unknown = _warnings_of(w, 'step2', 'added_rules_unknown')
-    for d in unknown or ():
+    for d in unknown:
         stray = [x['name'] for x in d['locales'] if x['name'] not in added]
         if stray:
             raise ReportError(f'{where}: the `!!` of rules not known names '
@@ -3134,7 +3160,7 @@ def _rules(where, s2, some, run, pair, w, step11):
     # file only the other side has, unless that side is a build, which
     # can lack it too.
     c = _warnings_of(w, 'step2', 'c_utf8_no_source')
-    for d in c or ():
+    for d in c:
         lack = d['sides']
         if pair['old'] in lack and pair['new'] not in lack and \
                 run['new_class'] != 'build' and 'C.UTF-8' not in added:
@@ -3173,15 +3199,13 @@ def _rules(where, s2, some, run, pair, w, step11):
     # The not-compared count: the files only one side has and the names
     # of the `!!` of names not compared.
     listed_w = _warnings_of(w, 'step2', 'rules_not_compared')
-    if listed_w is not None:
-        n_listed = sum(len(g_['names']) for d in listed_w
-                       for g_ in d['groups'])
-        n_unread = sum(1 for x in un if x['counted'])
-        if t['not_compared'] != len(added) + len(rm) + n_listed + n_unread:
-            raise ReportError(f'{where}.totals.not_compared '
-                              f'{t["not_compared"]}: {len(added)} added, '
-                              f'{len(rm)} removed, {n_listed} listed, '
-                              f'{n_unread} not read')
+    n_listed = sum(len(g_['names']) for d in listed_w for g_ in d['groups'])
+    n_unread = sum(1 for x in un if x['counted'])
+    if t['not_compared'] != len(added) + len(rm) + n_listed + n_unread:
+        raise ReportError(f'{where}.totals.not_compared '
+                          f'{t["not_compared"]}: {len(added)} added, '
+                          f'{len(rm)} removed, {n_listed} listed, '
+                          f'{n_unread} not read')
     # The notes under the list.
     import glibc_locale_data as g
     ub = o['unbuilt']
@@ -3466,9 +3490,10 @@ def _character_sets(where, s2, some, w):
     shown = lambda n: 'C.UTF-8' if n == 'C' else g.shown(n)
     ru, ls = s2['rules'], s2['listed']
     if ru['state'] == 'reported':
+        # Step 2's `!!` are reported wherever its rules are (load).
         lw = _warnings_of(w, 'step2', 'rules_not_compared')
         already = {n for x in ru['differ'] for n in x['names']}
-        already |= {n for d in lw or () for g_ in d['groups']
+        already |= {n for d in lw for g_ in d['groups']
                     for n in g_['names']}
         for part, x in rows:
             if (shown(x['source']) in already) != (part == 'anyway'):
@@ -3662,9 +3687,10 @@ def _transliteration(where, s2, w):
     shown = lambda n: 'C.UTF-8' if n == 'C' else g.shown(n)
     ru, ls = s2['rules'], s2['listed']
     if ru['state'] == 'reported':
+        # Step 2's `!!` are reported wherever its rules are (load).
         lw = _warnings_of(w, 'step2', 'rules_not_compared')
         already = {n for x in ru['differ'] for n in x['names']}
-        already |= {n for d in lw or () for g_ in d['groups']
+        already |= {n for d in lw for g_ in d['groups']
                     for n in g_['names']}
         for part, x in rows:
             # What it leaves to the list is a name whose rules differ or
@@ -5205,6 +5231,14 @@ def load(path):
     if unreported and len(unreported) != 3:
         raise ReportError(f'step2: only {unreported} of the rules, their '
                           f'characters and Removed are not reported')
+    # Step 2's `!!` are reported exactly where it got to the end of them,
+    # its notes (filter_lc_collate_changes.step2_ended), which its rules
+    # are drawn with: not reported where its rules are not.
+    ended = s2['rules'].get('state') != 'not reported'
+    if (w['step2']['state'] == 'reported') != ended:
+        raise ReportError(f"warnings.step2 is {w['step2']['state']!r}, and "
+                          f"step2.rules is "
+                          f"{s2['rules'].get('state')!r}")
 
     def removed(where, o):
         _keys(where, o, ['state', 'between', 'source', 'distro_files',

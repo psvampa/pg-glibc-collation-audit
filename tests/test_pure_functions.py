@@ -73,13 +73,17 @@ class WhatAuditShTellsTheSteps(unittest.TestCase):
                         'Step 2 reads only what that tag holds.'), text)
 
     def test_step_11_is_one_or_unset(self):
+        """By hand, the C.UTF-8 `!!` says what step 11 measures as
+        PG_GLIBC_AUDIT_STEP11 says it compared (print_c_utf8)."""
+        said = lambda: flat(f.c_utf8_bang('c_utf8_differs', [], True,
+                                          g.step11_compared())[1])
         with mock.patch.dict(os.environ):
             os.environ.pop(g.STEP11_ENV, None)
             self.assertFalse(g.step11_compared())
-            self.assertEqual(f.c_no_version(), f.C_NO_VERSION)
+            self.assertTrue(said().endswith(flat(f.C_NO_VERSION)))
         with mock.patch.dict(os.environ, {g.STEP11_ENV: '1'}):
             self.assertTrue(g.step11_compared())
-            self.assertEqual(f.c_no_version(), f.C_NO_VERSION_STEP11)
+            self.assertTrue(said().endswith(flat(f.C_NO_VERSION_STEP11)))
         for value in ('yes', '0', ''):
             with self.subTest(value=value), \
                     mock.patch.dict(os.environ, {g.STEP11_ENV: value}):
@@ -3485,7 +3489,7 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                  f"a line of {g.SUPPORTED} at o this tool does not read: "
                  "'text'")):
             with self.subTest(why=why), \
-                    mock.patch.object(f, '_charmaps_not_run') as said:
+                    mock.patch.object(f, 'step2_warn') as said:
                 given = []
                 got = f.check_charmaps(
                     mock.Mock(), None, side('o'), side('n'), sup, set(),
@@ -3496,7 +3500,10 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                     [(c.check['why'], ck.listed_sources(c),
                       ck.listed_sources(c, skipped=True)) for c in given],
                     [(why, {}, {})])
-                said.assert_called_once_with(why)
+                self.assertEqual(said.call_count, 1)
+                kind, stored, made = said.call_args[0]
+                self.assertEqual((kind, stored, made()[0]),
+                                 ('charmaps_not_run', {}, {'why': why}))
 
     def test_its_own_not_run_is_kept(self):
         """The same two NOT RUN give step 2's DRAW the check's facts once:
@@ -3513,9 +3520,10 @@ class CharmapCheckSaysWhyItDidNotRun(unittest.TestCase):
                  f"a line of {g.SUPPORTED} at o this tool does not read: "
                  "'text'")):
             with self.subTest(why=why), \
-                    mock.patch.object(f, '_charmaps_not_run') as said:
+                    mock.patch.object(f, 'step2_warn') as said:
                 done = []
-                said.side_effect = lambda w: done.append(('printed', w))
+                said.side_effect = lambda kind, stored, made: done.append(
+                    ('printed', made()[0]['why']))
                 draw = mock.Mock(side_effect=lambda cm: done.append(
                     ('kept', cm)) or ({'why': 'drawn back'}, {}))
                 got = f.check_charmaps(mock.Mock(), None, side('o'),

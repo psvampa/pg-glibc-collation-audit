@@ -2,6 +2,24 @@
 ================================================================
 == WHAT WAS COMPARED
 ================================================================
+!! Injected: one opening line.
+   tail A. PostgreSQL records no collation version for a libc collation or
+   database whose locale is C, C.<anything> or POSIX, so no version mismatch
+   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
+   its order inside PostgreSQL.
+
+!! Injected: one opening line.
+   tail A. PostgreSQL records no collation version for a libc collation or
+   database whose locale is C, C.<anything> or POSIX, so no version mismatch
+   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
+   its order inside PostgreSQL.
+
+!! Injected: one opening line.
+   tail B. PostgreSQL records no collation version for a libc collation or
+   database whose locale is C, C.<anything> or POSIX, so no version mismatch
+   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
+   its order inside PostgreSQL.
+
 !! glibc-2.39 and glibc-2.39 are the same commit. Step 2 compares nothing: it
    would compare upstream source against itself. A run on the tags says
    nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
@@ -39,24 +57,6 @@ pointer):
 ================================================================
 == STEP 2  Which locales' sort rules changed
 ================================================================
-!! Injected: one opening line.
-   tail A. PostgreSQL records no collation version for a libc collation or
-   database whose locale is C, C.<anything> or POSIX, so no version mismatch
-   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
-   its order inside PostgreSQL.
-
-!! Injected: one opening line.
-   tail A. PostgreSQL records no collation version for a libc collation or
-   database whose locale is C, C.<anything> or POSIX, so no version mismatch
-   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
-   its order inside PostgreSQL.
-
-!! Injected: one opening line.
-   tail B. PostgreSQL records no collation version for a libc collation or
-   database whose locale is C, C.<anything> or POSIX, so no version mismatch
-   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
-   its order inside PostgreSQL.
-
 !! glibc-2.39 and glibc-2.39 are the same commit. Step 2 compares nothing: it
    would compare upstream source against itself. A run on the tags says
    nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
@@ -95,6 +95,16 @@ Character sets and transliterations: not compared, the two tags are one
      (LC_CTYPE) answer.
 
 -- Warnings the clean results above do NOT cover
+!! Injected: one opening line.
+   tail A. PostgreSQL records no collation version for a libc collation or
+   database whose locale is C, C.<anything> or POSIX, so no version mismatch
+   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
+   its order inside PostgreSQL.
+!! Injected: one opening line.
+   tail B. PostgreSQL records no collation version for a libc collation or
+   database whose locale is C, C.<anything> or POSIX, so no version mismatch
+   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
+   its order inside PostgreSQL.
 !! glibc-2.39 and glibc-2.39 are the same commit. Step 2 compares nothing: it
    would compare upstream source against itself. A run on the tags says
    nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
@@ -124,15 +134,5 @@ Character sets and transliterations: not compared, the two tags are one
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
-!! Injected: one opening line.
-   tail A. PostgreSQL records no collation version for a libc collation or
-   database whose locale is C, C.<anything> or POSIX, so no version mismatch
-   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
-   its order inside PostgreSQL.
-!! Injected: one opening line.
-   tail B. PostgreSQL records no collation version for a libc collation or
-   database whose locale is C, C.<anything> or POSIX, so no version mismatch
-   warns about C.UTF-8; sql/c_utf8_probe.sql, run on both machines, compares
-   its order inside PostgreSQL.
 (see docs/limitations.md)
 

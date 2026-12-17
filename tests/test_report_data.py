@@ -8,11 +8,12 @@ kind of run read back, and what no run reaches: a file a step did not
 write (each one said as 'not reported', never as an empty list), a file
 cut short, and a report that load() must
 refuse (a key missing or added, a state outside its list, a null, another
-format, facts that do not hang together). The `!!` of steps 2 and 11,
-read from their files: one of every kind with its title, and the lines
-of a step's warnings file that are refused; step 0's, drawn from its
-rows of the run's database (step0_rows); and step 1's, rows of the
-run's database (step1_rows, StepOnesWarningsStored)."""
+format, facts that do not hang together). The `!!`: one of every kind
+with its title (warning_item); step 11's, read from its file, and the
+lines of that file that are refused; step 0's, drawn from its rows of
+the run's database (step0_rows); and those of steps 1 and 2, rows of
+the run's database (step1_rows, StepOnesWarningsStored; step2_warnings,
+StepTwosWarningsStored)."""
 import contextlib
 import copy
 import html
@@ -159,6 +160,36 @@ def step2_names(d, aliases, locales=None, measurements=None):
                       for n, v in locales.items() if v[3] == 'not compared'},
                      {}))
     _STEP2_NAMES[d] = (aliases, measured, measurements)
+
+
+# Step 2's `!!` of the run in a folder, as step2_warnings records them:
+# {folder: [(kind, stored)]}.
+_STEP2_WARNINGS = {}
+# The commit of each build of the run in a folder, as build_rows records
+# them: {folder: [(build, commit)]}.
+_BUILD_ROWS = {}
+
+
+def build_rows(d, rows):
+    """The commit the sides made for each build of the run in the folder
+    D, [(build, commit)], which run_db writes into each database it
+    creates for D from now on (run_store.write_builds, as the sides write
+    them): step 2's `!!` are drawn with each build's commit, as step 2
+    gives them to its stream (filter_lc_collate_changes.step2_items)."""
+    _BUILD_ROWS[d] = list(rows)
+
+
+def step2_warnings(d, rows):
+    """Step 2's `!!` of the run in the folder D, which run_db writes into
+    each database it creates for D from now on, through
+    run_store.write_warning as step 2 writes them
+    (filter_lc_collate_changes.step2_warn): ROWS, [(kind, stored)] in
+    their order, STORED only the keys STEP2_KINDS names for the kind; the
+    rest of each one's data and its text are drawn from step 2's other
+    rows, which must call for it (filter_lc_collate_changes.step2_items).
+    ROWS [] writes none: step 2 then reported none, where it got to the
+    end of them (its notes)."""
+    _STEP2_WARNINGS[d] = [(k, dict(s)) for k, s in rows]
 
 
 def worded(rec):
@@ -757,12 +788,12 @@ SAMPLES = {
 
 
 def warnings_file(d, step, kinds):
-    """The warnings file step STEP (2 or 11) writes beside its log in
-    D: one `!!` of each of KINDS, its data SAMPLES', its text '!! KIND'.
-    Steps 0 and 1 write no such file: what they wrote is rows of the
-    run's database, which report_data draws their `!!` from (step0_rows,
-    step1_rows)."""
-    if step in (0, 1):
+    """The warnings file step 11 writes beside its log in D: one `!!` of
+    each of KINDS, its data SAMPLES', its text '!! KIND'. Steps 0, 1 and 2
+    write no such file: what they wrote is rows of the run's database,
+    which report_data draws their `!!` from (step0_rows, step1_rows,
+    step2_warnings)."""
+    if step in (0, 1, 2):
         raise AssertionError(f"step {step}'s `!!` are drawn from rows of "
                              f"the run's database: step{step}_rows")
     write(d, f'step{step}.{PAIR}.warnings.jsonl', ''.join(
@@ -919,6 +950,10 @@ def step2_stored(db, d, sides):
         rs.write_rules_notes(db, *notes)
     if d in _STEP2_CHARMAPS:
         rs.write_charmaps(db, _STEP2_CHARMAPS[d])
+    if d in _BUILD_ROWS:
+        rs.write_builds(db, _BUILD_ROWS[d])
+    for kind, stored in _STEP2_WARNINGS.get(d, ()):
+        rs.write_warning(db, 2, kind, stored)
 
 
 def compared_stored(a, c):
@@ -1011,9 +1046,9 @@ class EveryFileWritten(_Folder):
         self.assertEqual(r['warnings']['step1'], {
             'state': 'not reported',
             'why': f'step 1 wrote none of its `!!` in run.{PAIR}.sqlite'})
-        self.assertEqual(r['warnings']['step2'], {
-            'state': 'not reported',
-            'why': f'the step wrote no step2.{PAIR}.warnings.jsonl'})
+        # Step 2 got to the end of its `!!` (its notes) and wrote none.
+        self.assertEqual(r['warnings']['step2'],
+                         {'state': 'reported', 'items': []})
 
     def test_machines(self):
         step2_files(self.d, **MACHINES)
@@ -1053,12 +1088,15 @@ class EveryFileWritten(_Folder):
         """Step 2's character set check, run or not run, kept with its
         reason where it has one; 'compared' has none (one commit and one
         tree, which have none either, are test_nothing_compared's)."""
-        for cm, want in (
+        for cm, want, bangs in (
                 ({'state': 'not run', 'why': 'SUPPORTED does not exist'},
-                 {'state': 'not run', 'why': 'SUPPORTED does not exist'}),
-                ({'state': 'compared', 'why': None}, {'state': 'compared'})):
+                 {'state': 'not run', 'why': 'SUPPORTED does not exist'},
+                 [('charmaps_not_run', {})]),
+                ({'state': 'compared', 'why': None}, {'state': 'compared'},
+                 [])):
             with self.subTest(cm=cm):
                 step2_files(self.d, charmaps=cm)
+                step2_warnings(self.d, bangs)
                 self.assertEqual(
                     self.written()['step2']['rules_by_name']['charmaps'], want)
 
@@ -1127,33 +1165,22 @@ class EveryFileWritten(_Folder):
 
 
 class Warnings(_Folder):
-    """The `!!` of steps 2 and 11, each read from the file its step
-    wrote beside its log, with its list and its title: every kind through
-    step 2's file (every_kind), which report_data reads as it reads step
-    11's (step_warnings). Step 0's are drawn from its rows of the run's
-    database (step0_rows), and step 1's are rows of it
-    (StepOnesWarningsStored)."""
+    """The `!!` of step 11, each read from the file its step wrote beside
+    its log, with its list and its title; every kind's (SAMPLES), which
+    no one run gives, through warning_item (every_kind), which
+    report_data reads each line of that file with. Step 0's are drawn
+    from its rows of the run's database (step0_rows), and step 1's and
+    step 2's are rows of it (StepOnesWarningsStored, step2_warnings)."""
 
-    def every_kind(self):
-        """Step 2's rows, and one `!!` of every kind (SAMPLES) in its
-        warnings file. report_data holds step 2's `!!` to step 2's records
-        of the same run (_rules, _character_sets,
-        _transliteration), and SAMPLES' are no one run's: charmaps_not_run
-        says the character set check did not run where translit_unsettled
-        names builds it compared, and added_not_at_old and
-        added_rules_unknown name different files only the new side has.
-        So those three records are not written, 'not reported', which
-        none of these `!!` is held to (no notes either: its list, its
-        rules by name, characters and Removed, drawn with them, are 'not
-        reported' too)."""
-        step2_files(self.d)
-        step2_rows(self.d, {}, None)
-        del _STEP2_CHARMAPS[self.d]
-        warnings_file(self.d, 2, list(SAMPLES))
+    @staticmethod
+    def every_kind():
+        """One `!!` of every kind (SAMPLES), its text '!! KIND', each the
+        item warning_item reads it as."""
+        return [rd.warning_item(f'x:{i}', k, SAMPLES[k][0], f'!! {k}')
+                for i, k in enumerate(SAMPLES)]
 
     def test_every_kind_and_its_title(self):
-        self.every_kind()
-        items = self.written()['warnings']['step2']['items']
+        items = self.every_kind()
         self.assertEqual([i['kind'] for i in items], list(SAMPLES))
         for i in items:
             with self.subTest(kind=i['kind']):
@@ -1196,23 +1223,29 @@ class Warnings(_Folder):
         pair_check and step1_warn, which print the kinds of ORDER_SPLIT
         and of STEP1_KINDS), its step1_warn calls (each a literal, once,
         which with the order check's step 1 gives are every kind of
-        STEP1_KINDS), step 2's _warn_block and _bang (node_charmaps,
-        filter_lc_collate_changes), each a literal, and step 11's
+        STEP1_KINDS), step 2's step2_warn, bang and warned calls
+        (node_charmaps, filter_lc_collate_changes), each a literal, and
+        step 11's
         (step11_kinds, which names those that are not a literal); a call
-        without one would be a block with no data."""
+        without one would be a block with no data. Step 2's literals, with
+        the order check's it gives (ORDER_KINDS), are its table
+        (STEP2_KINDS), which every row of it is held to (step2_items)."""
         import ast
-        where = {'warn': 1, '_warn_block': 2, '_bang': 0}
+        import filter_lc_collate_changes as flc
+        where = {'warn': 1, 'step2_warn': 0, 'bang': 0, 'warned': 0}
         kinds = []
         for name in ('glibc_locale_data.py', 'node_charmaps.py',
                      'filter_lc_collate_changes.py'):
             src = os.path.join(os.path.dirname(rd.__file__), name)
             with open(src, encoding='utf-8') as f:
                 tree = ast.parse(f.read())
-            # _warn_block hands its own kind on to _bang, pair_check and
-            # step1_warn theirs to warn (their tables, below).
+            # warned and step2_warn hand their own kind on to bang and
+            # by_hand, pair_check and step1_warn theirs to warn (their
+            # tables, below).
             inner = {id(x) for d in ast.walk(tree)
                      if isinstance(d, ast.FunctionDef)
-                     and d.name in ('_warn_block', 'pair_check', 'step1_warn')
+                     and d.name in ('warned', 'step2_warn', 'pair_check',
+                                    'step1_warn')
                      for x in ast.walk(d)}
             for n in ast.walk(tree):
                 if id(n) in inner:
@@ -1227,6 +1260,9 @@ class Warnings(_Folder):
                     kinds.append((name, n.args[i].value))
         gld = [k for f, k in kinds if f == 'glibc_locale_data.py']
         self.assertEqual(len(gld), len(set(gld)))
+        step2 = {k for f, k in kinds if f != 'glibc_locale_data.py'}
+        self.assertEqual(sorted(step2 | set(flc.ORDER_KINDS)),
+                         sorted(flc.STEP2_KINDS))
         # Step 1's, through step1_warn: each literal once, of its table,
         # which is every one of them and the order check's.
         import glibc_locale_data as g
@@ -1291,8 +1327,7 @@ class Warnings(_Folder):
         return kinds
 
     def test_the_lists(self):
-        self.every_kind()
-        items = self.written()['warnings']['step2']['items']
+        items = self.every_kind()
         self.assertEqual([i['kind'] for i in items if i['class'] == 'change'],
                          ['collation_version_same', 'c_utf8_differs',
                           'charmap_distro_buildable', 'glibc_refused',
@@ -1593,11 +1628,18 @@ class Warnings(_Folder):
         self.assertEqual(self.written()['warnings']['step0']['state'],
                          'not run')
 
-    def test_an_empty_file_is_no_warning(self):
+    def test_a_step_2_of_no_warning(self):
+        """Step 2 that got to the end of its `!!` (its notes and its
+        character set check) and wrote none reported none; one that did
+        not get there, not reported, with why."""
         step2_files(self.d)
-        warnings_file(self.d, 2, [])
         self.assertEqual(self.written()['warnings']['step2'],
                          {'state': 'reported', 'items': []})
+        step2_rows(self.d, _STEP2_ROWS[self.d][0], None)
+        self.assertEqual(self.written()['warnings']['step2'], {
+            'state': 'not reported',
+            'why': f'step 2 did not get to the end of its `!!` in '
+                   f'run.{PAIR}.sqlite'})
 
 
 class TheLogAgainstTheFile(_Folder):
@@ -1749,15 +1791,26 @@ class TheLogAgainstTheFile(_Folder):
 
 
 class AWarningRefused(_Folder):
-    """A line of a step's warnings file that is not a known kind with its
-    data: refused, and no report written. Written in step 2's file, which
-    report_data reads as it reads step 11's (step_warnings);
-    no kind of these lines is one report_data holds to step 2's records."""
+    """A line of step 11's warnings file that is not a known kind with
+    its data: refused, and no report written. After the three `!!` of a
+    machines' run step 11 gives (the other tests' good file); no kind of
+    these lines is one report_data holds to step 11's records."""
+
+    def lines(self, line):
+        step2_files(self.d, **MACHINES)
+        step11_files(self.d)
+        step0_rows(self.d, STEP0_READ)
+        step1_rows(self.d, STEP1_EVERY_RUN)
+        warnings_file(self.d, 11, ['same_build', 'other_encoding',
+                                   'closing'])
+        with open(os.path.join(self.d, f'step11.{PAIR}.warnings.jsonl'), 'a',
+                  encoding='utf-8') as f:
+            f.write(line)
 
     def refused(self, line):
-        step2_files(self.d)
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', line)
-        self.assertEqual(rd.main(['--db', run_db(args(self.d))]), 1)
+        self.lines(line)
+        self.assertEqual(rd.main(['--db', run_db(args(self.d,
+                                                      **ON_MACHINES))]), 1)
         self.assertEqual([n for n in os.listdir(self.d)
                           if n.startswith('report.')], [])
 
@@ -1767,9 +1820,9 @@ class AWarningRefused(_Folder):
         return json.dumps(w) + '\n'
 
     def test_the_good_line_is_read(self):
-        step2_files(self.d)
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', self.line())
-        self.assertEqual(len(self.written()['warnings']['step2']['items']), 1)
+        self.lines(self.line())
+        self.assertEqual(len(self.written(**ON_MACHINES)['warnings'][
+            'step11']['items']), 4)
 
     def test_an_unknown_kind(self):
         self.refused(self.line(kind='same_thing'))
@@ -1984,10 +2037,21 @@ class TheReaderIsStrict(_Folder):
         step1_rows(self.d, [('machine_not_checked', {}),
                             ('collation_version_same', {})],
                    versions={'glibc-2.28': '2.28', 'glibc-2.34': '2.28'})
-        warnings_file(self.d, 2, ['c_utf8_differs', 'names_untraced'])
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
-        self.good = self.written(**ON_MACHINES)
+        good = self.written(**ON_MACHINES)
+        # Step 2's: one of a change and, [1], one not checked, each the
+        # item warning_item reads it as (no run of these rows gives them:
+        # C differs in none, and no name is untraced), which load() reads
+        # back whole.
+        good['warnings']['step2']['items'] = [
+            rd.warning_item(f'x:{i}', k, SAMPLES[k][0], f'!! {k}')
+            for i, k in enumerate(('c_utf8_differs', 'names_untraced'))]
+        p = os.path.join(self.d, 'good.json')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(good, f)
+        self.good = rd.load(p)
+        os.remove(p)
 
     def refuses(self, change):
         r = copy.deepcopy(self.good)
@@ -3489,13 +3553,31 @@ class TheReaderIsStrict(_Folder):
                                             'their characters and Removed '
                                             'are not reported'):
                     rd.load(path)
+        # The three, and step 2's `!!`, which it reports where it got to
+        # its notes, not reported (filter_lc_collate_changes.step2_ended).
         r = copy.deepcopy(self.good)
         for p in three:
             r['step2'][p] = dict(nr)
+        r['warnings']['step2'] = {'state': 'not reported', 'why': 'no notes'}
         path = os.path.join(self.d, 'changed.json')
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(r, f)
         self.assertEqual(rd.load(path)['step2']['rules'], nr)
+        # Step 2's `!!` reported where its rules are not, or not where they
+        # are: refused.
+        for gone in (three, ()):
+            with self.subTest(gone=gone):
+                r = copy.deepcopy(self.good)
+                for p in gone:
+                    r['step2'][p] = dict(nr)
+                if not gone:
+                    r['warnings']['step2'] = {'state': 'not reported',
+                                              'why': 'no notes'}
+                with open(path, 'w', encoding='utf-8') as f:
+                    json.dump(r, f)
+                with self.assertRaisesRegex(rd.ReportError,
+                                            'warnings.step2 is '):
+                    rd.load(path)
 
     def test_a_state_outside_its_list(self):
         for path in (('step2', 'listed'), ('step2', 'removed'),
@@ -5254,7 +5336,6 @@ class StepTwosRulesHangTogether(_Folder):
         step11_files(self.d)
         step0_rows(self.d, STEP0_READ)
         step1_rows(self.d, STEP1_EVERY_RUN)
-        warnings_file(self.d, 2, [])
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
         return self.written(**ON_MACHINES)
@@ -5348,10 +5429,7 @@ class StepTwosRulesHangTogether(_Folder):
         step1_rows(self.d, STEP1_EVERY_RUN)
         # A file only the new side has, in no SUPPORTED.
         _STEP2_ROWS[self.d][0]['zz_NEW'] = rule('new', 'not compared')
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
-            {'kind': 'added_not_at_old', 'text': '!! added_not_at_old',
-             'data': {'at': 'glibc-2.28', 'named': 'tag',
-                      'locales': ['zz_NEW']}}) + '\n')
+        step2_warnings(self.d, [('added_not_at_old', {})])
         good = self.written()
 
         def items(r):
@@ -5477,10 +5555,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
                         'via': ['sv_SE']}],
             'unsettled': [{'entry': c, 'source': 'C', 'old': 'UTF-8',
                            'new': 'UTF-8', 'why': 'bad'}]})
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
-            {'kind': 'translit_unsettled', 'text': '!! translit_unsettled',
-             'data': {'builds': [{'build': c, 'charmap': 'UTF-8',
-                                  'why': 'bad'}]}}) + '\n')
+        step2_warnings(self.d, [('translit_unsettled', {})])
 
     @staticmethod
     def T(r):
@@ -5612,6 +5687,9 @@ class StepTwosTransliterationHangsTogether(_Folder):
         step11_files(self.d)
         step0_rows(self.d, STEP0_READ)
         step1_rows(self.d, STEP1_EVERY_RUN)
+        build_rows(self.d, [('glibc-2.28', 'a' * 40),
+                            ('glibc-2.34', 'b' * 40)])
+        self.addCleanup(_BUILD_ROWS.pop, self.d, None)
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
         good = self.written(**ON_MACHINES)
@@ -5645,11 +5723,11 @@ class StepTwosTransliterationHangsTogether(_Folder):
             # The strongest of two rows of one file: transliteration over
             # not compared (collation_keys.LISTED_STATES).
             ('charmap is', lambda r: self.two_rows(r, 'not compared')),
-            # With step 2's `!!` not reported, a mark with no row is still
-            # refused where it is not 'not compared'.
+            # With step 2's `!!` not reported (its rules with them, load),
+            # a mark with no row is still refused where it is not 'not
+            # compared'.
             ('charmap is', lambda r: (
-                r['warnings'].update(step2=rd.not_reported('x')),
-                bn(r).update(zz=self.zz('changed')))),
+                self.unreported(r), bn(r).update(zz=self.zz('changed')))),
         ]
         controls = [
             # An alias of a file the check lists carries what it found.
@@ -5668,10 +5746,18 @@ class StepTwosTransliterationHangsTogether(_Folder):
             self.or_in_skipped,
             # With step 2's `!!` not reported, whether a name was traced is
             # not known: its 'not compared' is not checked.
-            lambda r: (r['warnings'].update(step2=rd.not_reported('x')),
+            lambda r: (self.unreported(r),
                        bn(r).update(zz=self.zz('not compared'))),
         ]
         self.check(good, cases, controls)
+
+    @staticmethod
+    def unreported(r):
+        """Step 2's `!!` not reported, and its rules, their characters and
+        Removed with them (load()): step 2 did not get to its notes."""
+        r['warnings'].update(step2=rd.not_reported('x'))
+        for part in ('rules', 'rules_characters', 'removed'):
+            r['step2'][part] = rd.not_reported('x')
 
     @staticmethod
     def zz(charmap):
@@ -5734,9 +5820,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
     def test_where_the_check_did_not_run(self):
         step2_files(self.d, charmaps={'state': 'not run', 'why': 'no file'})
         step1_rows(self.d, STEP1_EVERY_RUN)
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
-            {'kind': 'charmaps_not_run', 'text': '!! charmaps_not_run',
-             'data': {'why': 'no file'}}) + '\n')
+        step2_warnings(self.d, [('charmaps_not_run', {})])
         good = self.written()
         self.assertEqual(self.T(good), {'state': 'not run', 'why': 'no file'})
         T = self.T
@@ -5847,12 +5931,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
         charmap_rows(self.d, rec, {'state': 'compared', 'line': 'none',
                                    'listed': [], 'unsettled': [],
                                    'skipped': []})
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps(
-            {'kind': 'charmap_builds_unsettled',
-             'text': '!! charmap_builds_unsettled',
-             'data': {'builds': [{'build': 'C.GB18030',
-                                  'charmap': 'GB18030', 'why': 'bad gb'}]}})
-            + '\n')
+        step2_warnings(self.d, [('charmap_builds_unsettled', {})])
 
     @staticmethod
     def C(r):
@@ -6021,7 +6100,7 @@ class StepTwosCharacterSetsHangTogether(_Folder):
             {'old': 'UTF-8', 'new': 'UTF-8', 'state': 'compared',
              'added': 2, 'removed': 0, 'other': 0}],
                 listed=[], anyway=[anyway], unsettled=[])
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', '')
+        step2_warnings(self.d, [])
         # sv_SE's rules differ: the rules' record names it.
         _STEP2_ROWS[self.d][0]['sv_SE'] = rule('both', 'differs',
                                                chars=[0, 1], every=True)
@@ -6059,11 +6138,8 @@ class StepTwosCharacterSetsHangTogether(_Folder):
         step1_rows(self.d, STEP1_EVERY_RUN)
         charmap_rows(self.d, {'state': 'not run', 'why': 'no builds',
                               'not_compared': ['zz.UTF-8']})
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', ''.join(
-            json.dumps({'kind': k, 'text': f'!! {k}', 'data': d}) + '\n'
-            for k, d in (('charmaps_not_run', {'why': 'no builds'}),
-                         ('charmap_sources_missing',
-                          {'entries': ['zz.UTF-8'], 'basis': 'SUPPORTED'}))))
+        step2_warnings(self.d, [('charmaps_not_run', {}),
+                                ('charmap_sources_missing', {})])
         good = self.written()
         self.assertEqual(self.C(good), {'state': 'not run', 'why': 'no builds',
                                         'not_compared': ['zz.UTF-8']})
@@ -6447,7 +6523,6 @@ class StepTwosSentences(_Folder):
         step11_files(self.d)
         self.addCleanup(_STEP0_ROWS.pop, self.d, None)
         step0_rows(self.d, STEP0_READ)
-        warnings_file(self.d, 2, [])
         step1_rows(self.d, STEP1_EVERY_RUN)
         warnings_file(self.d, 11, ['same_build', 'other_encoding',
                                    'closing'])
@@ -7223,6 +7298,7 @@ class TheSummaryPage(_Folder):
         _STEP0_ROWS.pop(self.d, None)
         _STEP1_ROWS.pop(self.d, None)
         _STEP2_ROWS.pop(self.d, None)
+        _STEP2_WARNINGS.pop(self.d, None)
 
     def on_machines(self):
         """Two machines' files, each machine on its build, and what the
@@ -7270,11 +7346,15 @@ class TheSummaryPage(_Folder):
 
     def on_tags_added(self):
         """Two tags, and the locale file step 2 removed renamed to one it
-        found new, spelt two ways."""
-        r = self.on_tags()
-        r['step2']['rules']['added'] = {'state': 'notice', 'rows': [
-            {'name': 'yy', 'renamed_from': 'xx',
-             'spellings': ['yy', 'yy.utf8']}]}
+        found new, spelt two ways, which its `!!` names (an upstream tag
+        cannot show the old system lacked it)."""
+        self.fresh()
+        step2_files(self.d)
+        _STEP2_ROWS[self.d][0]['yy'] = rule('new', 'not compared',
+                                            spellings=['yy', 'yy.utf8'])
+        step2_warnings(self.d, [('added_not_at_old', {})])
+        r = self.written()
+        r['compared'] = compared_run()['compared']
         return self.loaded(r)
 
     def on_builds(self):
@@ -7290,20 +7370,13 @@ class TheSummaryPage(_Folder):
 
     def on_one_commit(self):
         """Two tags that are one commit: step 2 compared nothing, and the
-        sides and step 2 print the same `!!`: the sides' drawn from the
-        run's database, step 2's in its file as its order check prints it
-        (pair_check: order_text over the run's route, word, step 11 not
-        run and no machines)."""
-        import glibc_locale_data as g
+        sides and step 2 print the same `!!`, each drawn from its row of
+        the run's database (glibc_locale_data.step1_items,
+        filter_lc_collate_changes.step2_items)."""
         self.fresh()
         nothing_files(self.d, 'commit')
         step1_rows(self.d, [('same_commit', {}), ('code_not_compared', {})])
-        pair = {'old': 'glibc-2.28', 'new': 'glibc-2.34'}
-        write(self.d, f'step2.{PAIR}.warnings.jsonl', json.dumps({
-            'kind': 'same_commit', 'data': pair,
-            'text': g.bang_block(
-                g.order_text('same_commit', pair, 'tags', 'tags', False,
-                             None), g.ORDER_SPLIT['same_commit'])}) + '\n')
+        step2_warnings(self.d, [('same_commit', {})])
         return self.written(order_words='same commit tag tag tags')
 
     def on_every_kind(self):
@@ -7423,19 +7496,19 @@ class TheSummaryPage(_Folder):
               'NOT REPORTED - no summary file 1 locale not on the new '
               'machine: a database that uses one cannot use it there Not on '
               'the new machine: xx_YY Locale source files between']),
-            ('on_tags', lambda r: r['warnings'].__setitem__('step2', {
-                'state': 'not reported', 'why': 'no warnings file'}),
-             ['The warnings of step 2 NOT REPORTED - no warnings file']),
             ('on_tags', lambda r: r.__setitem__('compared', {
                 'state': 'not reported', 'why': 'no record'}),
              ['NOT REPORTED - no record']),
-            # Step 2's rules, their characters and Removed: not reported
-            # together (report_data.load).
+            # Step 2's rules, their characters and Removed, and its `!!`:
+            # not reported together (report_data.load).
             ('on_tags', lambda r: [r['step2'].__setitem__(p, {
                 'state': 'not reported', 'why': 'no rules'})
-                for p in ('rules', 'rules_characters', 'removed')],
+                for p in ('rules', 'rules_characters', 'removed')]
+             + [r['warnings'].__setitem__('step2', {
+                 'state': 'not reported', 'why': 'no notes'})],
              ['Gone at glibc-2.34 NOT REPORTED - no rules',
-              'New at glibc-2.34 NOT REPORTED - no rules']),
+              'New at glibc-2.34 NOT REPORTED - no rules',
+              'The warnings of step 2 NOT REPORTED - no notes']),
             ('on_tags', lambda r: r['compared'].__setitem__(
                 'collation_version', {'state': 'unknown',
                                       'sides': ['glibc-2.34']}),
@@ -7707,7 +7780,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('8 checks this run could not do', text)
+        self.assertIn('7 checks this run could not do', text)
         # A list longer than the page draws: a sample of what draws, how
         # many more and where; and more undecided pairs than it shows.
         f = {x['kind']: x for x in r['step11']['findings']['groups'][0]
@@ -7764,7 +7837,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('9 checks this run could not do', text)
+        self.assertIn('8 checks this run could not do', text)
         self.assertEqual(text.count('NOT VERIFIED in PostgreSQL'), 4)
         r['step11']['sql'] = {'state': 'not reported', 'why': 'no data file'}
         text = self.page(r)
@@ -7779,7 +7852,7 @@ class TheSummaryPage(_Folder):
         # NOT REPORTED here; one for step 11's SQL files, NOT
         # REPORTED; and one for the group step 11 could not settle in
         # part.
-        self.assertIn('8 checks this run could not do', text)
+        self.assertIn('7 checks this run could not do', text)
         self.assertIn("Step 11's SQL files NOT REPORTED - no data file", text)
 
     def test_an_entry_of_a_group_names_it(self):
@@ -7808,7 +7881,7 @@ class TheSummaryPage(_Folder):
         # NOT VERIFIED: the card that says it is in step 1's warnings,
         # NOT REPORTED here; and one for the group step 11 could not
         # settle in part.
-        self.assertIn('8 checks this run could not do', text)
+        self.assertIn('7 checks this run could not do', text)
 
     def test_a_short_list_of_bytes_and_every_string(self):
         """A run of strings named by their bytes in a list the page shows
@@ -7906,14 +7979,18 @@ class TheSummaryPage(_Folder):
 
     def on_rules_unlisted(self):
         """Two tags, and step 2's rules, their characters and Removed not
-        reported, together: step 2 did not get to the end of its
-        rules."""
+        reported, together, and its `!!`: step 2 did not get to the end of
+        its rules."""
         r = self.on_tags()
         for part in ('rules', 'rules_characters', 'removed'):
             r['step2'][part] = {
                 'state': 'not reported',
                 'why': f'step 2 did not get to the end of its rules '
                        f'in run.{PAIR}.sqlite'}
+        r['warnings']['step2'] = {
+            'state': 'not reported',
+            'why': f'step 2 did not get to the end of its `!!` in '
+                   f'run.{PAIR}.sqlite'}
         return self.loaded(r)
 
     def on_cv_unknown(self):
@@ -7964,12 +8041,16 @@ class TheSummaryPage(_Folder):
         self.assertIn('sv_SE which characters is not known: a copy names no '
                       'file Other changes the run found', self.page(r))
         # Step 2 did not get to the end of its rules: the three parts not
-        # reported together, and no group drawn.
+        # reported together, its `!!` with them, and no group drawn.
         for part in ('rules', 'rules_characters', 'removed'):
             r['step2'][part] = {
                 'state': 'not reported',
                 'why': f'step 2 did not get to the end of its rules '
                        f'in run.{PAIR}.sqlite'}
+        r['warnings']['step2'] = {
+            'state': 'not reported',
+            'why': f'step 2 did not get to the end of its `!!` in '
+                   f'run.{PAIR}.sqlite'}
         text = self.page(r)
         self.assertIn("Sort rule changes in glibc's locale files (likely "
                       'cause, not measured) NOT REPORTED - step 2 did not get '
@@ -8026,6 +8107,10 @@ class TheSummaryPage(_Folder):
                 'state': 'not reported',
                 'why': f'step 2 did not get to the end of its rules '
                        f'in run.{PAIR}.sqlite'}
+        r['warnings']['step2'] = {
+            'state': 'not reported',
+            'why': f'step 2 did not get to the end of its `!!` in '
+                   f'run.{PAIR}.sqlite'}
         text = self.page(r)
         self.assertIn("Sort rule changes in glibc's locale files (likely "
                       'cause, not measured) NOT REPORTED - step 2 did not get '
@@ -8044,6 +8129,10 @@ class TheSummaryPage(_Folder):
             {'name': 'xx', 'why': ['a link on the old machine',
                                    'a link on the new machine'],
              'counted': False}]
+        # Not compared: the entry not read step 2 counted, one name more
+        # (load() holds the sum to step 2's warnings).
+        t = r['step2']['rules']['totals']
+        t.update(names=t['names'] + 1, not_compared=t['not_compared'] + 1)
         return self.loaded(r)
 
     def on_unread_none_gone(self):
@@ -8515,7 +8604,8 @@ class TheSummaryPage(_Folder):
              lambda m: 'read FILE new.out old.out', 'fixed sentence'),
             ('on_machines', r'(data-e="step11/verdicts:only old">)\(none\)',
              lambda m: m.group(1) + 'no change', 'empty, said'),
-            ('on_tags', r'(data-f="block step2">)step 2',
+            ("tags, not reported: step 2's rules",
+             r'(data-f="block step2">)step 2',
              lambda m: m.group(1) + 'step 11', 'fixed sentence'),
             ('on_builds', r', by its metadata of', lambda m: ', and its '
              'metadata gives', 'latest-elN said'),
@@ -9481,15 +9571,11 @@ class TheSummaryPage(_Folder):
     def test_what_not_compared_counts(self):
         """Under step 2's totals, what their "not compared" counts: the
         files of one side only and, the rest, the names step 2's
-        warnings give a reason for, a number only where those warnings
-        are reported (load() holds the sum), else said as named in
-        warnings NOT REPORTED."""
+        warnings give a reason for, a number (load() holds the sum: step
+        2's warnings are reported wherever its rules are)."""
         r = self.on_tags()
         t = r['step2']['rules']['totals']
         t.update(names=t['names'] + 1, not_compared=t['not_compared'] + 1)
-        self.assertIn('Of the 3 not compared: 2 only at glibc-2.28; any '
-                      'other, named in the warnings of step 2, which are NOT '
-                      'REPORTED. Not compared here', self.page(r))
         # As load() holds it: step 2's warnings name the one left.
         r['warnings']['step2'] = {'state': 'reported', 'items': [
             {'kind': 'rules_not_compared', 'class': 'not checked',
@@ -9856,15 +9942,15 @@ class TheSummaryPage(_Folder):
                 'charmaps', {'state': 'none', 'why': 'none in the file'}))
         add('machines, no SQL file', 'on_machines',
             lambda r: r['step11']['sql'].__setitem__('files', []))
-        for what, path in (('step 2 warnings', ['warnings', 'step2']),
-                           ('compared', ['compared']),
+        for what, path in (('compared', ['compared']),
                            ('latest', ['compared', 'latest'])):
             add('tags, not reported: ' + what, 'on_tags', setp(path, nr))
-        # Step 2's rules, their characters and Removed: not reported
-        # together (report_data.load).
+        # Step 2's rules, their characters and Removed, and its `!!`: not
+        # reported together (report_data.load).
         add("tags, not reported: step 2's rules", 'on_tags',
             lambda r: [setp(['step2', p], nr)(r)
-                       for p in ('rules', 'rules_characters', 'removed')])
+                       for p in ('rules', 'rules_characters', 'removed')]
+            + [setp(['warnings', 'step2'], nr)(r)])
         add('builds, latest with no date', 'on_builds',
             lambda r: r['compared']['latest']['resolved'][0].__setitem__(
                 'when', {'state': 'no date'}))
@@ -10254,7 +10340,9 @@ class EachPartOfThePageBroken(_Folder):
         # Counted on the pages fabricated() builds: a kind of part or an
         # element the pages no longer reach is red here, as is one they
         # newly do.
-        self.assertEqual((len(kinds), len(seen), cases), (110, 490, 2374))
+        # Every case of rama-29's (2374) and the 16 of a card of step 2's
+        # `!!`, which on_tags_added draws (29.5d phase 0, pagecases.py).
+        self.assertEqual((len(kinds), len(seen), cases), (111, 494, 2390))
 
 
 
@@ -10273,8 +10361,8 @@ def _early_report(step, kind, data, text, word='tags', step11=False):
 
 
 def _block(head, entries):
-    """A `!!` block of step 2 as _warn_block prints one: its head at `!! `
-    and three blanks, each entry at five blanks and seven."""
+    """A `!!` block of step 2 as node_charmaps.warn_text gives one: its
+    head at `!! ` and three blanks, each entry at five blanks and seven."""
     import textwrap
     return '\n'.join(
         [textwrap.fill(head, width=78, initial_indent='!! ',
@@ -10794,6 +10882,359 @@ class WhatWasComparedStored(unittest.TestCase):
                 self.assertEqual(out.getvalue(), '')
 
 
+class StepTwosWarningsStored(_Folder):
+    """Step 2's `!!` as rows of the run's database (table warning, step 2)
+    drawn back by the function step 2 printed them with
+    (filter_lc_collate_changes.step2_items), where the audit.sh runs of
+    the suite leave a case out: the kinds no console prints, drawn from
+    the rows that call for them and kept by the printer that gives them;
+    the order check's, drawn with step 1's row of its kind wherever step 1
+    wrote it; the C.UTF-8 `!!` naming each side with no file C, the names
+    not traced in their names' order, and the check's NOT RUN where it
+    compared no build; each refusal of a row step 2 does not write, with
+    its message behind report_data's prefix, and of a `!!` of the
+    character set check with no check, as step 2 draws it; a build named
+    in a `!!`, which report_data names as the screen does; and
+    step2_warn's own refusals, and what it prints: the block the database
+    draws, not the one it computed."""
+
+    def items(self, r):
+        return [(i['kind'], i['data'], _harness.flat(i['text']))
+                for i in r['warnings']['step2']['items']]
+
+    def refused(self, message, **over):
+        """report_data's refusal of the run's rows with MESSAGE, behind
+        the prefix it gives every refusal of step 2's `!!` and the run's
+        database; no report written."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            db = run_db(args(self.d, **over))
+            self.assertEqual(rd.main(['--db', db]), 1)
+        self.assertIn(f"step 2's `!!`: {db}: ", err.getvalue())
+        self.assertIn(message, err.getvalue())
+        self.assertEqual([n for n in os.listdir(self.d)
+                          if n.startswith('report.')], [])
+
+    def added(self, unread):
+        step2_files(self.d)
+        _STEP2_ROWS[self.d][0]['zz_NEW'] = rule('new', 'not compared')
+        step2_warnings(self.d, [('added_not_at_old', {}),
+                                ('added_rules_unknown', {'unread': unread})])
+
+    def test_the_rules_not_known_of_a_file_only_the_new_side_has(self):
+        self.added({'zz_NEW': 'localedef stops (x)'})
+        (_, _, _), (kind, data, text) = self.items(self.written())
+        self.assertEqual((kind, data), ('added_rules_unknown', {
+            'old': 'glibc-2.28', 'new': 'glibc-2.34',
+            'locales': [{'name': 'zz_NEW', 'why': 'localedef stops (x)'}]}))
+        self.assertEqual(text, '!! Sort rules not known, of the locale files '
+                         'at glibc-2.34 and not at glibc-2.28 (1), for the '
+                         'reason on each line: zz_NEW: localedef stops (x)')
+
+    def test_what_a_distro_can_build_and_the_charmaps_not_searched(self):
+        step2_files(self.d)
+        charmap_rows(self.d, {
+            'state': 'compared', 'builds': 2,
+            'charmaps': ['ISO-8859-15', 'KOI8-R'],
+            'changed': [{'old': 'ISO-8859-15', 'new': 'ISO-8859-15',
+                         'state': 'compared', 'added': 0, 'removed': 0,
+                         'other': 1},
+                        {'old': 'KOI8-R', 'new': 'KOI8-R',
+                         'state': 'not compared'}],
+            'listed': [], 'anyway': [],
+            'unsettled': [{'entry': 'ru_RU.KOI8-R', 'source': 'ru_RU',
+                           'old': 'KOI8-R', 'new': 'KOI8-R',
+                           'why': 'no file'}],
+            'distro': [{'entry': '-', 'source': 'en_US',
+                        'old': 'ISO-8859-15', 'new': 'ISO-8859-15',
+                        'codepoints': [164], 'via': ['en_US']}],
+            'unsearched': [{'charmap': 'KOI8-R', 'why': 'no file'}],
+            'not_compared': []},
+            {'state': 'compared', 'line': 'none', 'listed': [],
+             'unsettled': [], 'skipped': []})
+        step2_warnings(self.d, [('charmap_builds_unsettled', {}),
+                                ('charmap_distro_buildable', {}),
+                                ('charmap_search_not_run', {})])
+        got = self.items(self.written())[1:]
+        self.assertEqual([(k, d) for k, d, _ in got], [
+            ('charmap_distro_buildable',
+             {'locales': [{'source': 'en_US', 'charmap': 'ISO-8859-15'}]}),
+            ('charmap_search_not_run',
+             {'charmaps': [{'charmap': 'KOI8-R', 'why': 'no file'}]})])
+        self.assertTrue(got[0][2].startswith(
+            '!! 1 locale(s) that SUPPORTED never builds in a charmap that '
+            'changed name one of the characters it changed.'))
+        self.assertIn('en_US (ISO-8859-15): 1 character, named in en_US',
+                      got[0][2])
+        self.assertTrue(got[1][2].endswith('KOI8-R: no file'))
+
+    def test_the_direction_is_step_1s(self):
+        """The order check's `!!`, which step 1 gave first: drawn with
+        what step 1's row keeps (the direction's detail)."""
+        direction = ('direction_undetermined',
+                     {'detail': 'no tag holds both'})
+        for rows in ([direction, ('code_not_compared', {})],
+                     [('code_not_compared', {}), direction]):
+            with self.subTest(rows=rows):
+                step2_files(self.d)
+                step1_rows(self.d, rows)
+                step2_warnings(self.d, [('direction_undetermined', {})])
+                r = self.written(order_words='undetermined none tag tag tags')
+                (kind, data, _), = self.items(r)
+                self.assertEqual((kind, data), ('direction_undetermined', {
+                    'old': 'glibc-2.28', 'new': 'glibc-2.34',
+                    'detail': 'no tag holds both'}))
+                at = rows.index(direction)
+                self.assertEqual(r['warnings']['step2']['items'][0]['text'],
+                                 r['warnings']['step1']['items'][at]['text'])
+
+    def test_rows_step2_does_not_write_are_refused(self):
+        for rows, message in (
+                ([('same_build', {})],
+                 "is of kind 'same_build', which step 2 does not give"),
+                ([('c_utf8_differs', {'x': 1})],
+                 "c_utf8_differs, holds ['x'], not []"),
+                ([('added_not_at_old', {})],
+                 'added_not_at_old, which what the run holds calls for '
+                 'none of'),
+                ([('names_untraced', {'machine': 'm'})],
+                 "names not traced on 'm', not one side of the run"),
+                ([('names_untraced', {'machine': 'glibc-2.28'})],
+                 'a `!!` of names not traced, and no name measured'),
+                ([('same_commit', {})],
+                 "step 2 gave the order check's `!!` same_commit, and step "
+                 "1 gave 0"),
+                ([('charmaps_not_run', {})],
+                 'charmaps_not_run, which what the run holds calls for '
+                 'none of'),
+                ([('translit_unsettled', {})],
+                 'translit_unsettled, which what the run holds calls for '
+                 'none of')):
+            with self.subTest(rows=rows):
+                step2_files(self.d)
+                step2_warnings(self.d, rows)
+                self.refused(message)
+        for unread in ([], {}, ['zz_NEW'], {'zz': 'w'}, {'zz_NEW': ''}):
+            with self.subTest(unread=unread):
+                self.added(unread)
+                self.refused('rules not known of')
+        for cs, tr in (({'state': 'not run', 'why': 'x'}, None),
+                       (None, {'state': 'no change'})):
+            with self.subTest(rows='translit_unsettled, transliterations '
+                                   'not compared', cs=cs, tr=tr):
+                step2_files(self.d, **({'charmaps': cs} if cs else {}))
+                if tr is not None:
+                    charmap_rows(self.d, {
+                        'state': 'compared', 'builds': 1,
+                        'charmaps': ['UTF-8'], 'changed': [], 'listed': [],
+                        'anyway': [], 'unsettled': [], 'distro': [],
+                        'unsearched': [], 'not_compared': []}, tr)
+                step2_warnings(self.d, [('translit_unsettled', {})])
+                self.refused('translit_unsettled, which what the run holds '
+                             'calls for none of')
+        with self.subTest(rows='a check step 2 did not write'):
+            # step2_warn's drawing, as step 2 prints it: report_data
+            # refuses such a run before (its rules by name).
+            import filter_lc_collate_changes as flc
+            step2_files(self.d)
+            del _STEP2_CHARMAPS[self.d]
+            step2_warnings(self.d, [('charmaps_not_run', {})])
+            with self.assertRaisesRegex(
+                    rs.StoreError, 'a `!!` of the character set check, '
+                                   'and no check'):
+                flc.step2_items(run_db(args(self.d)), during=True)
+        with self.subTest(rows='a file only the new side has, under a '
+                               'build'), pair_of(B8, B9):
+            self.added({})
+            step2_warnings(self.d, [('added_not_at_old', {})])
+            build_rows(self.d, [(B8, 'a' * 40), (B9, 'b' * 40)])
+            self.addCleanup(_BUILD_ROWS.pop, self.d, None)
+            self.refused('added_not_at_old, which what the run holds calls '
+                         'for none of', route='builds', old=B8, new=B9,
+                         order_words='forward none build build builds')
+        with self.subTest(rows='no name untraced on that machine'):
+            step2_files(self.d, **MACHINES)
+            step11_files(self.d)
+            step2_warnings(self.d, [('names_untraced',
+                                     {'machine': 'glibc-2.28'})])
+            self.refused('names_untraced, which what the run holds calls '
+                         'for none of', **ON_MACHINES)
+
+    def test_a_build_in_a_warning_is_named(self):
+        """A reason the check keeps names a build by its commit, as step 2
+        gives it to its stream; report_data names it in the `!!`'s text
+        and data, as the screen shows it (glibc_locale_data.named)."""
+        sha = 'a' * 40
+        with pair_of(B8, B9):
+            step2_files(self.d, charmaps={
+                'state': 'not run', 'why': f'no SUPPORTED at {sha}'})
+            build_rows(self.d, [(B8, sha), (B9, 'b' * 40)])
+            self.addCleanup(_BUILD_ROWS.pop, self.d, None)
+            step2_warnings(self.d, [('charmaps_not_run', {})])
+            r = self.written(route='builds', old=B8, new=B9,
+                             order_words='forward none build build builds')
+        (kind, data, text), = self.items(r)
+        self.assertEqual(data, {'why': f'no SUPPORTED at {B8}'})
+        self.assertIn(f'no SUPPORTED at {B8}.', text)
+        self.assertNotIn(sha, json.dumps(r['warnings']))
+
+    def test_c_utf8_names_each_side_without_its_file(self):
+        """The C.UTF-8 `!!` names each side that is no build and whose
+        tree holds no C: under a tag and a build without one, the tag
+        alone; under two tags, C only at the old one, the new one alone."""
+        for over, c, want in (
+                (dict(route='sides', tag_side='old',
+                      order_words='forward none tag build sides'),
+                 None, ['glibc-2.28']),
+                ({}, rule('old', 'not compared'), ['glibc-2.34'])):
+            with self.subTest(over=over):
+                step2_files(self.d)
+                if c is not None:
+                    _STEP2_ROWS[self.d][0]['C'] = c
+                step2_warnings(self.d, [('c_utf8_no_source', {})])
+                (kind, data, _), = self.items(self.written(**over))
+                self.assertEqual((kind, data),
+                                 ('c_utf8_no_source', {'sides': want}))
+
+    def test_names_not_traced_in_name_order(self):
+        """The names measured on a machine and not traced to their charmap,
+        in the order of their names, however they were stored."""
+        locales = dict(MACHINES['locales'])
+        for name in ('zz_ZZ', 'aa_AA'):
+            locales[name] = [name, 'same', '', 'not compared', name]
+        step2_files(self.d, **dict(MACHINES, locales=locales))
+        step11_files(self.d)
+        step2_warnings(self.d, [('names_untraced',
+                                 {'machine': 'glibc-2.28'})])
+        (kind, data, _), = self.items(self.written(**ON_MACHINES))
+        self.assertEqual((kind, [n['name'] for n in data['names']]),
+                         ('names_untraced', ['aa_AA', 'zz_ZZ']))
+
+    def test_none_compared_is_the_second_sentence(self):
+        """The check's NOT RUN where its reason is its own words for no
+        build compared: the sentence of compare() that compared none, not
+        the one of a check stopped before it compared."""
+        import node_charmaps as nc
+        why = nc.STEP2_WORDS.none_compared
+        step2_files(self.d, charmaps={'state': 'not run', 'why': why})
+        step2_warnings(self.d, [('charmaps_not_run', {})])
+        (kind, data, text), = self.items(self.written())
+        self.assertEqual((kind, data), ('charmaps_not_run', {'why': why}))
+        self.assertEqual(text, _harness.flat(
+            '!! NOT RUN: the comparison of the character sets locales are '
+            'built with, and of the collating elements they build out of '
+            'transliterations. ' + why))
+
+    def kept(self, call, db):
+        """CALL, a printer of step 2, under the run's database DB: the
+        kinds of the rows it kept, and whether it printed the blocks the
+        database draws of them, each on lines of its own, in their order,
+        among its other lines."""
+        import filter_lc_collate_changes as flc
+        import glibc_locale_data as g
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stdout(out):
+            call()
+        drawn = flc.step2_items(db, during=True)
+        at, printed = 0, out.getvalue()
+        for _, _, b in drawn:
+            at = printed.find('\n' + b + '\n', at)
+            if at < 0:
+                break
+            at += len(b) + 2
+        return [k for k, _ in rs.warnings(db, 2)], at >= 0
+
+    def test_each_kind_no_run_reaches_is_kept_by_its_printer(self):
+        """The four kinds no console prints, each through the printer that
+        gives it, under a run's database: its row is written, and what is
+        printed is what the database draws of it."""
+        import collation_keys as ck
+        import filter_lc_collate_changes as flc
+        db = run_db(args(self.d))
+        rows = {'xx_YY': rule('both', 'not compared'),
+                'zz_NEW': rule('new', 'not compared')}
+        rs.write_rules(db, rows)
+        self.assertEqual(self.kept(
+            lambda: flc.print_listed(rows, ['xx_YY']), db),
+            (['rules_not_compared'], True))
+        drawn = flc.rules_from_db(db, during=True)
+        db = run_db(args(self.d))
+        rs.write_rules(db, rows)
+        self.assertEqual(self.kept(lambda: flc.print_added(
+            drawn, 'glibc-2.28', {'zz_NEW': 'localedef stops (x)'},
+            'glibc-2.34'), db),
+            (['added_not_at_old', 'added_rules_unknown'], True))
+        self.assertEqual(rs.warnings(db, 2)[1][1],
+                         {'unread': {'zz_NEW': 'localedef stops (x)'}})
+        db = run_db(args(self.d))
+        found = [ck.Found('c', None, ('UTF-8', 'ISO-8859-15'), {0xe9},
+                          ['c'], None)]
+        report = ck.Report(
+            not_run=None, builds=2, charmaps=['UTF-8'],
+            changed=[('UTF-8', 'ISO-8859-15'), ('KOI8-R', 'KOI8-R')],
+            sizes={('UTF-8', 'ISO-8859-15'): (1, 1, 0),
+                   ('KOI8-R', 'KOI8-R'): None},
+            found=found + [ck.Found('r', 'r.KOI8-R', ('KOI8-R', 'KOI8-R'),
+                                    set(), ['r'], 'why k')],
+            skipped=[], not_compared=[], unsearched=[('KOI8-R', 'why k')],
+            translit=None, translit_skipped=[])
+
+        def draw(cm):
+            rs.write_charmaps(db, cm)
+            return flc.charmaps_from_db(db, commits=True)
+        self.assertEqual(self.kept(lambda: flc.print_charmap_report(
+            report, 'glibc-2.28', 'glibc-2.34', draw=draw,
+            bang=flc.step2_warn), db),
+            (['charmap_builds_unsettled', 'charmap_distro_buildable',
+              'charmap_search_not_run'], True))
+
+    def test_step2_warn_refusals(self):
+        """A database that cannot take the row stops step 2 with its
+        reason, nothing printed; a row that is not the last drawn, too."""
+        import filter_lc_collate_changes as flc
+        import glibc_locale_data as g
+        made = lambda: ({}, '!! x')
+        for db, patch, message in (
+                (os.path.join(self.d, 'never.sqlite'), None,
+                 "cannot record step 2's `!!`"),
+                (run_db(args(self.d)), [('c', {}, '!! a'), ('c', {}, '!! b')],
+                 "step 2's `!!` 0 of c_utf8_differs is not its last")):
+            with self.subTest(message=message):
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                        mock.patch.object(flc, 'step2_items',
+                                          return_value=patch) \
+                        if patch else contextlib.nullcontext(), \
+                        contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit) as cm:
+                    flc.step2_warn('c_utf8_differs', {}, made)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertIn(message, err.getvalue())
+                self.assertEqual(out.getvalue(), '')
+
+    def test_printed_as_the_database_draws_it(self):
+        """Under audit.sh step 2 prints what the run's database draws, not
+        what it computed: no machines' files, so the C.UTF-8 `!!` says no
+        step 11, whatever the env of a hand run says."""
+        import filter_lc_collate_changes as flc
+        import glibc_locale_data as g
+        db = run_db(args(self.d))
+        rs.write_rules(db, {'C': rule('both', 'differs', chars=[65])})
+        made = lambda: flc.c_utf8_bang('c_utf8_differs', [], True, True)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db,
+                                          g.STEP11_ENV: '1'}), \
+                contextlib.redirect_stdout(out):
+            flc.step2_warn('c_utf8_differs', {}, made)
+        drawn = flc.step2_items(db, during=True)
+        self.assertEqual(out.getvalue(), '\n' + drawn[0][2] + '\n')
+        self.assertTrue(_harness.flat(drawn[0][2]).endswith(
+            _harness.flat(flc.C_NO_VERSION)))
+        self.assertNotEqual(drawn[0][2], made()[1])
+
+
 class StepOnesWarningsStored(unittest.TestCase):
     """run_store's table warning, a row for each `!!` step 1 prints
     (glibc_locale_data.step1_warn), and what draws them back
@@ -10837,9 +11278,9 @@ class StepOnesWarningsStored(unittest.TestCase):
         that is not a JSON object: refused, no row written."""
         db = self.made()
         for what, call, message in (
-                ('step 2', lambda: rs.write_warning(
-                    db, 2, 'code_not_compared', {}),
-                 'step 2 is none of (1,)'),
+                ('step 3', lambda: rs.write_warning(
+                    db, 3, 'code_not_compared', {}),
+                 'step 3 is none of (1, 2)'),
                 ('no kind', lambda: rs.write_warning(db, 1, '', {}),
                  "warning kind '' is not a name"),
                 ('a list', lambda: rs.write_warning(

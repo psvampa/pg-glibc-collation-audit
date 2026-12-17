@@ -1874,15 +1874,13 @@ def page_rules_trees(r):
         n_new, n_old = len(ru['added']['rows']), len(ru['removed'])
         n_un = len([u for u in ru['unread'] if u['counted']])
         n_rest = t['not_compared'] - n_new - n_old - n_un
-        told = r['warnings']['step2']['state'] == 'reported'
+        # Step 2's `!!` are reported wherever its rules are (load).
         said = [w for k, w in (
             (n_new, f'{n_new:,} only at {pair["new"]}'),
             (n_old, f'{n_old:,} only at {pair["old"]}'),
             (n_un, f"{n_un:,} not read among a machine's sources"),
             (n_rest > 0, f'{n_rest:,} not compared, each with its reason '
-                         'under Not verified' if told else 'any other, '
-                         'named in the warnings of step 2, which are NOT '
-                         'REPORTED')) if k]
+                         'under Not verified')) if k]
         out.append(('not compared', _e(
             'p', f'Of the {t["not_compared"]:,} not compared: '
             + '; '.join(said) + '.', c='hint')))
@@ -4612,7 +4610,10 @@ def check_warnings(r, out_dir, path):
     each one's data is held to its text (data_in_text). The data and text
     of steps 0 and 1 are drawn from the run's database by the function
     that printed them (glibc_locale_data.step0_draw, step1_items), so only
-    their state is checked here."""
+    their state is checked here; step 2's are drawn the same way
+    (filter_lc_collate_changes.step2_items), and are held to its log all
+    the same, which sees a `!!` it printed and did not keep, or kept and
+    did not print."""
     slug = os.path.basename(path)[len('report.'):-len('.json')]
     for step in ('step0', 'step1', 'step2'):
         w = r['warnings'][step]
@@ -5365,11 +5366,11 @@ def data_in_text(kind, data, text):
 
 def written_warnings(call):
     """call() under glibc_locale_data.WARNINGS_ENV, as audit.sh runs
-    steps 2 and 11 (a printer of step 1, called here with no run's
-    database, prints through warn() and writes there too): (what it
-    printed, each `!!` it wrote as data). Each one written
-    is a block it printed, read by report_data.step_warnings, and its data
-    is in its text (data_in_text)."""
+    step 11 (a printer of steps 1 and 2, called here with no run's
+    database, prints through warn() or node_charmaps.by_hand and writes
+    there too): (what it printed, each `!!` it wrote as data). Each one
+    written is a block it printed, as report_data.step_warnings reads it,
+    and its data is in its text (data_in_text)."""
     import contextlib
     import tempfile
     from unittest import mock
@@ -7408,9 +7409,10 @@ def reports_alike(a, a_dir, b, b_dir):
 # `sides`, gives each of its own through step1_warn, of the kinds
 # glibc_locale_data.STEP1_KINDS names (the order check's among them,
 # pair_given); step 2, filter_lc_collate_changes.py, runs the order check
-# again (pair_check, of the kinds ORDER_SPLIT names). Every `!!` of
-# filter_lc_collate_changes.py and of node_charmaps.py, which step 2 runs,
-# is step 2's.
+# again (pair_check, of the kinds ORDER_SPLIT names, each given to
+# step2_warn). Every `!!` that
+# filter_lc_collate_changes.py and node_charmaps.py, which step 2 runs,
+# give step2_warn, bang or warned is step 2's.
 EARLY_FUNCTIONS = {
     'step0_draw': ('step0',),
     'step1_warn': ('step1',),
@@ -7423,10 +7425,10 @@ def early_kinds(step):
     """The kinds of `!!` STEP ('step0', 'step1' or 'step2') can write,
     read from the calls that print them, each in the function it is
     written in: glibc_locale_data.py's warn() by EARLY_FUNCTIONS (a call
-    in a function it does not name raises), every warn(), _warn_block()
-    and _bang() of filter_lc_collate_changes.py and node_charmaps.py for
-    step 2. A kind that is not a literal raises, but the one _warn_block
-    hands on from its caller."""
+    in a function it does not name raises), every step2_warn(), bang()
+    and warned() of filter_lc_collate_changes.py and node_charmaps.py for
+    step 2. A kind that is not a literal raises, but the one warned and
+    step2_warn hand on from their caller."""
     if not _EARLY_KINDS:
         import ast
         import glibc_locale_data as g
@@ -7438,7 +7440,7 @@ def early_kinds(step):
         for fn, kinds in tables.items():
             for st in EARLY_FUNCTIONS[fn]:
                 found[st] |= set(kinds)
-        at = {'warn': 1, '_warn_block': 2, '_bang': 0}
+        at = {'warn': 1, 'step2_warn': 0, 'bang': 0, 'warned': 0}
         for name in ('glibc_locale_data.py', 'filter_lc_collate_changes.py',
                      'node_charmaps.py'):
             with open(os.path.join(SCRIPTS_DIR, name), encoding='utf-8') as f:
@@ -7459,8 +7461,8 @@ def early_kinds(step):
                                      or fn == 'warn'):
                         k = n.args[at[fn]] if len(n.args) > at[fn] else None
                         if not isinstance(k, ast.Constant):
-                            if here not in ('_warn_block', 'step1_warn',
-                                            'pair_check'):
+                            if here not in ('warned', 'step2_warn',
+                                            'step1_warn', 'pair_check'):
                                 raise AssertionError(
                                     f'{name}:{n.lineno}: a `!!` whose kind '
                                     f'is not a literal')
@@ -8015,9 +8017,10 @@ def early_held(r, path):
     """Each `!!` of step 2 against what its data and the run's own
     facts decide in its words (early_phrases), and the values of the data
     of each `!!` of steps 1 and 2 that early_facts takes from the run's own
-    facts. Step 0's `!!` holds none of those, and its words, like step
-    1's, are drawn from its data by the function that printed them
-    (glibc_locale_data.step0_draw, step1_items)."""
+    facts. Step 0's `!!` holds none of those, and its words, like those of
+    steps 1 and 2, are drawn from the run's database by the function that
+    printed them (glibc_locale_data.step0_draw, step1_items;
+    filter_lc_collate_changes.step2_items)."""
     for step in ('step1', 'step2'):
         w = r['warnings'][step]
         if w['state'] != 'reported':
@@ -8063,8 +8066,9 @@ def printed_held(out, r, out_dir, path):
     from PATH or, where audit.sh copies a file a step wrote, that file, in
     this file's own words (a `!!` of step 2 through the report's copy of it,
     which check_warnings and check_summary_warnings hold to the printed text;
-    those of steps 0 and 1 are drawn from the run's database by the function
-    that printed them, glibc_locale_data.step0_draw and step1_items: step 0's
+    those of steps 0, 1 and 2 are drawn from the run's database by the
+    function that printed them, glibc_locale_data.step0_draw and
+    step1_items, filter_lc_collate_changes.step2_items: step 0's
     are held above 'What was compared' as the report draws them, copies_held,
     and of step 1's only their facts, early_facts); called by check_report on
     every run that printed its summary, and by the tests that plant one wrong

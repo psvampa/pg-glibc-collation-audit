@@ -462,13 +462,14 @@ def refuse_build_commits(repo, commits):
                 f"instead.")
 
 
-# The file audit.sh names for a step whose `!!` are all written as data
-# (run_step, WARNING_STEPS; the call of step 11), where every warn(), and
-# step 11's report (locale_order.report_warnings), also writes one line of
-# JSON a block: its kind, its data and the block as printed
-# (scripts/report_data.py reads those of steps 2 and 11; step 1's go into
-# the run's database instead, step1_warn, and step 0's are drawn from
-# what it writes there, step0_draw). Unset, nothing is written.
+# The file audit.sh names for step 11's `!!` (its call of step 11), where
+# step 11's report (locale_order.report_warnings), and every warn() and
+# node_charmaps.by_hand of a hand run that sets it, also writes one line
+# of JSON a block: its kind, its data and the block as printed
+# (scripts/report_data.py reads step 11's; steps 1 and 2 write theirs
+# into the run's database instead, step1_warn and
+# filter_lc_collate_changes.step2_warn, and step 0's are drawn from what
+# it writes there, step0_draw). Unset, nothing is written.
 WARNINGS_ENV = 'PG_GLIBC_AUDIT_WARNINGS'
 
 
@@ -483,18 +484,22 @@ def record_warning(kind, data, text):
     path = os.environ.get(WARNINGS_ENV)
     if not path:
         return
-
-    def by_name(v):
-        if isinstance(v, str):
-            return named(v)
-        if isinstance(v, dict):
-            return {k: by_name(x) for k, x in v.items()}
-        if isinstance(v, (list, tuple)):
-            return [by_name(x) for x in v]
-        return v
     with open(path, 'a', encoding='utf-8') as f:
-        f.write(json.dumps({'kind': kind, 'data': by_name(data),
+        f.write(json.dumps({'kind': kind, 'data': named_data(data),
                             'text': named(text)}) + '\n')
+
+
+def named_data(v, names=None):
+    """The data V of a `!!` with each build commit of NAMES (name_commits'
+    by default) in each of its strings replaced by its name (named): what
+    record_warning writes, and report_data draws of step 2's `!!`."""
+    if isinstance(v, str):
+        return named(v, names)
+    if isinstance(v, dict):
+        return {k: named_data(x, names) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [named_data(x, names) for x in v]
+    return v
 
 
 def warn(text, kind, data, split_words=True):
@@ -958,9 +963,10 @@ def is_machine(s):
 # Whether step 11 compared the two machines' measurements in this run:
 # audit.sh unsets it before any step runs and sets it to
 # '1' only once step 11's comparison has ended with no error (step 11 runs
-# before every other step). Unset, by hand: no. Step 1's `!!` under
-# audit.sh take it from the run's facts instead: step 11 compares, or ends
-# the run, exactly when the machines' files were given (step1_data). What
+# before every other step). Unset, by hand: no. The `!!` of steps 1 and 2
+# under audit.sh take it from the run's facts instead: step 11 compares, or
+# ends the run, exactly when the machines' files were given (step1_data,
+# filter_lc_collate_changes._bang_drawn). What
 # step 11 does is said in STEP11_MEASURES, one sentence for every `!!` that
 # names it.
 STEP11_ENV = 'PG_GLIBC_AUDIT_STEP11'
@@ -1002,20 +1008,30 @@ _NOTHING_COMPARED_REST_STEP11 = (
     "upstream tag unchanged. See docs/results.md.")
 
 
-def pair_check(repo, old, new, allow_reverse=False, commits=None):
+def pair_check(repo, old, new, allow_reverse=False, commits=None,
+               bang=None):
     """The pair's order, and what it found: (status,
     nothing_compared's answer). The steps that skip a read, or refuse a
     clean verdict, when nothing was compared take the second; the
-    direction is the first. Its `!!` (pair_given) printed by warn(), from
-    what pair_facts says of the run; step 1 gives its own through
-    step1_warn (compared_sides): under audit.sh, into the run's
-    database."""
+    direction is the first. Its `!!` (pair_given), from what pair_facts
+    says of the run, each given to BANG, step 2's
+    (filter_lc_collate_changes.step2_warn: under audit.sh a row of the
+    run's database that keeps its kind alone, drawn with step 1's row of
+    the kind, which keeps the direction's detail), or, with no BANG,
+    printed by warn(); step 1 gives its own through step1_warn
+    (compared_sides)."""
     status, nothing, given = pair_given(repo, old, new, allow_reverse,
                                         commits)
     facts = pair_facts(repo, old, new)
     for kind, data in given:
-        warn(order_text(kind, data, *facts), kind, data,
-             split_words=ORDER_SPLIT[kind])
+        if bang is None:
+            warn(order_text(kind, data, *facts), kind, data,
+                 split_words=ORDER_SPLIT[kind])
+        else:
+            bang(kind, {},
+                 lambda kind=kind, data=data: (data, bang_block(
+                     order_text(kind, data, *facts), ORDER_SPLIT[kind])),
+                 blank=False)
     return status, nothing
 
 
@@ -1928,7 +1944,9 @@ def _need_tags(repo, tags):
 # characters file and its Removed list from them
 # (filter_lc_collate_changes.rules_from_db), its character set check,
 # whose lines it prints from there (filter_lc_collate_changes.
-# charmaps_from_db), and each side's aliases and, for two machines' files,
+# charmaps_from_db), each of its `!!`, which it prints as drawn from there
+# (filter_lc_collate_changes.step2_warn, step2_items), and each side's
+# aliases and, for two machines' files,
 # the names measured on each, from which, with the rest, its list and its
 # rules for each measured name are drawn (filter_lc_collate_changes.
 # listed_from_db, by_name_from_db): audit.sh's summary draws the list
@@ -2365,8 +2383,8 @@ _NAMES = {}
 
 def named(text, names=None):
     """`text` with each build commit of `names` (name_commits' by default)
-    replaced by its name: what _Named prints, and what record_warning
-    writes."""
+    replaced by its name: what _Named prints, what record_warning writes,
+    and what report_data draws of step 2's `!!`."""
     for sha, name in (_NAMES if names is None else names).items():
         text = text.replace(sha, name)
     return text

@@ -1388,8 +1388,9 @@ class WrapperRefusesBadInput(unittest.TestCase):
         since step 9.5, for step2_keyed_locales.<pair>.txt since step
         12.4, for step2_rules.<pair>.json since 29.5a, for
         step2_character_sets.<pair>.json and step2_transliteration.<pair>.json
-        since 29.5b, and for step2_rules_by_name.<pair>.json and
-        step2_not_compared.<pair>.txt since 29.5c.
+        since 29.5b, for step2_rules_by_name.<pair>.json and
+        step2_not_compared.<pair>.txt since 29.5c, and for
+        step2.<pair>.warnings.jsonl since 29.5d.
         """
         os.makedirs(self.out_dir, exist_ok=True)
         stale = os.path.join(self.out_dir, 'step3_affected_locales.txt')
@@ -1412,6 +1413,12 @@ class WrapperRefusesBadInput(unittest.TestCase):
         for path in charmaps:
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write('{"state": "no_SUCH_locale"}\n')
+        # Step 2's `!!` as data, written until 29.5d; removed by audit.sh's
+        # glob of every step's warnings file.
+        warned = os.path.join(self.out_dir, 'step2.' + pair_slug(NEW, NEW)
+                              + '.warnings.jsonl')
+        with open(warned, 'w', encoding='utf-8') as fh:
+            fh.write('{"kind": "no_SUCH_locale"}\n')
         by_name = os.path.join(self.out_dir, 'step2_rules_by_name.'
                                + pair_slug(NEW, NEW) + '.json')
         with open(by_name, 'w', encoding='utf-8') as fh:
@@ -1454,6 +1461,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(changed))
         self.assertFalse(os.path.exists(keyed))
         self.assertFalse(os.path.exists(rules))
+        self.assertFalse(os.path.exists(warned))
         self.assertEqual([x for x in charmaps if os.path.exists(x)], [])
         self.assertFalse(os.path.exists(by_name))
         self.assertFalse(os.path.exists(apart))
@@ -3202,10 +3210,10 @@ class WrapperWarningsKeepEachBlockOnce(unittest.TestCase):
     block: two identical blocks are one warning, and two that open with the
     same line and go on otherwise are two (a key on the `!!` line alone
     would eat the second). No step prints such blocks on its own, so step
-    2's are injected by a sitecustomize on PYTHONPATH, each written as
-    data too, as step 2 writes its own (check_report holds the log to the
-    data file), each holding the sentence of its kind, c_utf8_differs, for
-    a run without step 11."""
+    1's are injected by a sitecustomize on PYTHONPATH, at the start of the
+    sides' output: check_report holds the summary to step 1's log
+    (check_summary_warnings), and step 2's to the `!!` it drew from its
+    rows, which no injected block can be."""
 
     @classmethod
     def setUpClass(cls):
@@ -3214,10 +3222,10 @@ class WrapperWarningsKeepEachBlockOnce(unittest.TestCase):
         os.makedirs(hook)
         with open(os.path.join(hook, 'sitecustomize.py'), 'w',
                   encoding='utf-8') as fh:
-            fh.write("import json, os, sys, textwrap\n"
+            fh.write("import sys, textwrap\n"
                      f"said = {step2.C_NO_VERSION!r}\n"
-                     "if sys.argv[0].endswith(\n"
-                     "        'filter_lc_collate_changes.py'):\n"
+                     "if sys.argv[0].endswith('glibc_locale_data.py') \\\n"
+                     "        and sys.argv[1:2] == ['sides']:\n"
                      "    for tail in ('tail A.', 'tail A.', 'tail B.'):\n"
                      "        text = ('!! Injected: one opening line.\\n'\n"
                      "                + textwrap.fill(\n"
@@ -3225,12 +3233,7 @@ class WrapperWarningsKeepEachBlockOnce(unittest.TestCase):
                      "                    initial_indent='   ',\n"
                      "                    subsequent_indent='   '))\n"
                      "        print(text)\n"
-                     "        print()\n"
-                     "        with open(os.environ["
-                     "'PG_GLIBC_AUDIT_WARNINGS'], 'a') as f:\n"
-                     "            f.write(json.dumps({'kind': "
-                     "'c_utf8_differs', 'data': {}, 'text': text}) "
-                     "+ '\\n')\n")
+                     "        print()\n")
         cls.rc, cls.out = run_wrapper(NEW, NEW, out_dir=cls.out_dir,
                                       env_extra={'PYTHONPATH': hook})
 
@@ -3240,7 +3243,7 @@ class WrapperWarningsKeepEachBlockOnce(unittest.TestCase):
 
     def test_identical_blocks_once_and_different_blocks_each(self):
         self.assertEqual(self.rc, 0, self.out[-2000:])
-        self.assertEqual(step_text(self.out, 2).count(
+        self.assertEqual(compared_text(self.out).count(
             '!! Injected: one opening line.'), 3)
         warnings = summary_warnings(self.out)
         self.assertEqual(warnings.count(
