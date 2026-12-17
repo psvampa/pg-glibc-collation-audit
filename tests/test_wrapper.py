@@ -439,12 +439,7 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         # An earlier run's facts, left in the folder on purpose
         # (test_an_earlier_runs_facts_are_not_read).
         earlier_run_with_machines(cls.out_dir, OLD, MID)
-        # Set as a reader's shell might have it: audit.sh unsets it, and
-        # only its own step 11 sets it, so the C.UTF-8 `!!` below must not
-        # say step 11 measured anything (test_C_UTF_8_is_flagged...).
-        cls.rc, cls.out = run_wrapper(
-            OLD, MID, out_dir=cls.out_dir,
-            env_extra={g.STEP11_ENV: '1'})
+        cls.rc, cls.out = run_wrapper(OLD, MID, out_dir=cls.out_dir)
 
     def test_an_earlier_runs_facts_are_not_read(self):
         """setUpClass left in the folder the facts of an earlier run of
@@ -468,9 +463,9 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
 
     def test_the_warnings_of_steps_0_to_2_as_data(self):
         """Step 0 did not run (no machine files); step 1's three `!!` and
-        step 2's two, each its kind and data. Step 11 set in the reader's
-        shell is not this run's: code_not_compared, drawn from the run's
-        facts (no machines' files), says it did not measure."""
+        step 2's two, each its kind and data: code_not_compared, drawn
+        from the run's facts (no machines' files), says step 11 did not
+        measure."""
         self.assertEqual(warnings_data(self.out_dir, 'step0'), 'not run')
         self.assertEqual(warnings_data(self.out_dir, 'step1'), [
             ('signatures_unchecked',
@@ -618,8 +613,7 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         r = run_report(self.out_dir)
         i = early_one(r, 'step2', 'c_utf8_no_source')
         self.assertEqual(i['data'], {'sides': [OLD, MID]})
-        # The form without step 11, which this run's shell set and audit.sh
-        # unset.
+        # The form without step 11: this run was given no machines' files.
         self.assertEqual(r['step11']['state'], 'not run')
         summary = flat(self.out.split('AUDIT SUMMARY')[1])
         self.assertEqual(summary.count(flat(i['text'])), 1, summary)
@@ -3344,8 +3338,7 @@ class WrapperRunFromInsideAnotherClone(unittest.TestCase):
         assert MID in newer, newer
         git('tag', '-d', *newer)
         cls.refs_before = git('for-each-ref')
-        env = dict(os.environ, PG_GLIBC_AUDIT_OUT=cls.out_dir,
-                   **{g.STEP11_ENV: '1'}, **NO_GPG)
+        env = dict(os.environ, PG_GLIBC_AUDIT_OUT=cls.out_dir, **NO_GPG)
         p = subprocess.run([os.path.join(REPO_ROOT, 'audit.sh'), OLD, MID],
                            cwd=cls.other, env=env, capture_output=True)
         cls.rc = p.returncode

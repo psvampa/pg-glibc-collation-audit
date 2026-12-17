@@ -830,7 +830,7 @@ def _build(x):
 
 
 def print_charmap_report(report, old, new, words=STEP2_WORDS, draw=None,
-                         bang=None):
+                         *, bang):
     """The character set check's lines in step 2's output, printed from
     its record, which it returns; the transliteration's lines are printed
     from theirs (print_translit_report). The two records are drawn from
@@ -838,9 +838,8 @@ def print_charmap_report(report, old, new, words=STEP2_WORDS, draw=None,
     (filter_lc_collate_changes: under audit.sh, from what it wrote of
     them into the run's database), else by charmap_drawn. Each `!!` is
     given to BANG, step 2's (filter_lc_collate_changes.step2_warn: under
-    audit.sh, into the run's database, and printed as it draws it), else
-    printed as found (by_hand); its block is charmap_bang's."""
-    bang = bang or by_hand
+    audit.sh, into the run's database, and printed as it draws it; by
+    hand, printed as found, by_hand); its block is charmap_bang's."""
     cm = charmap_facts(report, words, old, new)
     rec, tr = (draw(cm) if draw is not None
                else charmap_drawn(cm, words, old, new))
@@ -879,7 +878,7 @@ def print_charmap_report(report, old, new, words=STEP2_WORDS, draw=None,
     warned('charmap_builds_unsettled')
     warned('charmap_distro_buildable')
     warned('charmap_search_not_run')
-    print_translit_report(report, new, words, old, tr, bang)
+    print_translit_report(report, new, words, old, tr, bang=bang)
     warned('charmap_sources_missing')
     return rec
 
@@ -953,14 +952,14 @@ TRANSLIT_LINES = ('elements', 'unmoved', 'none', 'listed already',
 
 
 def print_translit_report(report, new, words=STEP2_WORDS, old=None,
-                          rec=None, bang=None):
+                          rec=None, *, bang):
     """Point 6 of collation_keys: the collating elements built out of
     transliterations, printed from their record, which it returns: REC,
     where print_charmap_report has drawn it, else drawn here
     (charmap_drawn of charmap_facts). Nothing where the character set
     check compared no build: its NOT RUN says the transliterations are
     not covered. Its `!!` is given to BANG, as print_charmap_report's
-    are, else printed as found (by_hand)."""
+    are."""
     if rec is None:
         rec = charmap_drawn(charmap_facts(report, words, old, new), words,
                             old, new)[1]
@@ -986,7 +985,6 @@ def print_translit_report(report, new, words=STEP2_WORDS, old=None,
     if unsettled:
         got = charmap_bang('translit_unsettled', None, rec, words, old,
                            new)
-        bang = bang or by_hand
         bang('translit_unsettled', {}, lambda: got)
     return rec
 

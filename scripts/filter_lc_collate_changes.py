@@ -624,11 +624,11 @@ C_NO_VERSION = (
     "mismatch warns about C.UTF-8; sql/c_utf8_probe.sql, run on both "
     "machines, compares its order inside PostgreSQL.")
 # The same once step 11 has compared the machines' measurements in this run
-# (c_utf8_bang's STEP11: under audit.sh from the run's facts, by hand
-# g.step11_compared): it says what step 11 measures, never what step 11
-# found for C.utf8, which its own report says; the probe stays, the one
-# check of C.UTF-8's order inside PostgreSQL wherever the SQL step 11 writes
-# tests none of it.
+# (c_utf8_bang's STEP11: under audit.sh from the run's facts; never by
+# hand, g.STEP11_MEASURES' comment): it says what step 11 measures, never
+# what step 11 found for C.utf8, which its own report says; the probe
+# stays, the one check of C.UTF-8's order inside PostgreSQL wherever the
+# SQL step 11 writes tests none of it.
 C_NO_VERSION_STEP11 = (
     "PostgreSQL records no collation version for a libc collation or "
     "database whose locale is C, C.<anything> or POSIX, so no version "
@@ -865,11 +865,12 @@ def print_c_utf8(sides, differs):
     (side, tree, name)), old first."""
     lacking = [name for sd, tree, name in sides
                if g._is_tag(sd) and 'C' not in tree.names]
-    step11 = g.step11_compared()
-    got = c_utf8_bang('c_utf8_no_source', lacking, 'C' in differs, step11)
+    # STEP11 as a hand run has it, no (g.STEP11_MEASURES' comment); under
+    # audit.sh step2_warn prints what the run's facts draw (_bang_drawn).
+    got = c_utf8_bang('c_utf8_no_source', lacking, 'C' in differs, False)
     if got is not None:
         step2_warn('c_utf8_no_source', {}, lambda: got)
-    got = c_utf8_bang('c_utf8_differs', lacking, 'C' in differs, step11)
+    got = c_utf8_bang('c_utf8_differs', lacking, 'C' in differs, False)
     if got is not None:
         step2_warn('c_utf8_differs', {}, lambda: got)
 

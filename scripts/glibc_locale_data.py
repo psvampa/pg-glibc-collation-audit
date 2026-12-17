@@ -960,31 +960,16 @@ def is_machine(s):
             and bool(s.prov.get('machine')))
 
 
-# Whether step 11 compared the two machines' measurements in this run:
-# audit.sh unsets it before any step runs and sets it to
-# '1' only once step 11's comparison has ended with no error (step 11 runs
-# before every other step). Unset, by hand: no. The `!!` of steps 1 and 2
-# under audit.sh take it from the run's facts instead: step 11 compares, or
-# ends the run, exactly when the machines' files were given (step1_data,
-# filter_lc_collate_changes._bang_drawn). What
-# step 11 does is said in STEP11_MEASURES, one sentence for every `!!` that
-# names it.
-STEP11_ENV = 'PG_GLIBC_AUDIT_STEP11'
+# What step 11 does, said in one sentence for every `!!` that names it.
+# Whether step 11 compared in this run, the `!!` of steps 1 and 2 under
+# audit.sh draw from the run's facts: step 11 compares, or ends the run,
+# exactly when the machines' files were given (step1_data,
+# filter_lc_collate_changes._bang_drawn). A hand run of them, with no
+# run's database, has no machine's side (machine_folders) and no step 11:
+# what it computes says step 11 did not compare (pair_facts,
+# compared_sides, filter_lc_collate_changes.print_c_utf8).
 STEP11_MEASURES = ("step 11 measures how each machine's glibc sorts every "
                    "locale its locale -a lists")
-
-
-def step11_compared():
-    """Did step 11 compare the machines' measurements in this run
-    (STEP11_ENV)? Any value but unset or '1' is refused, never read as
-    either answer."""
-    v = os.environ.get(STEP11_ENV)
-    if v is None:
-        return False
-    if v != '1':
-        die(f"{STEP11_ENV}={v!r} is not 1; audit.sh sets it to 1 once step 11 "
-            f"has compared, and leaves it unset otherwise.")
-    return True
 
 
 _NOTHING_COMPARED_REST = (
@@ -1008,8 +993,8 @@ _NOTHING_COMPARED_REST_STEP11 = (
     "upstream tag unchanged. See docs/results.md.")
 
 
-def pair_check(repo, old, new, allow_reverse=False, commits=None,
-               bang=None):
+def pair_check(repo, old, new, allow_reverse=False, commits=None, *,
+               bang):
     """The pair's order, and what it found: (status,
     nothing_compared's answer). The steps that skip a read, or refuse a
     clean verdict, when nothing was compared take the second; the
@@ -1017,25 +1002,22 @@ def pair_check(repo, old, new, allow_reverse=False, commits=None,
     says of the run, each given to BANG, step 2's
     (filter_lc_collate_changes.step2_warn: under audit.sh a row of the
     run's database that keeps its kind alone, drawn with step 1's row of
-    the kind, which keeps the direction's detail), or, with no BANG,
-    printed by warn(); step 1 gives its own through step1_warn
-    (compared_sides)."""
+    the kind, which keeps the direction's detail; by hand, printed as
+    found, node_charmaps.by_hand); step 1 gives its own through
+    step1_warn (compared_sides)."""
     status, nothing, given = pair_given(repo, old, new, allow_reverse,
                                         commits)
     facts = pair_facts(repo, old, new)
     for kind, data in given:
-        if bang is None:
-            warn(order_text(kind, data, *facts), kind, data,
-                 split_words=ORDER_SPLIT[kind])
-        else:
-            bang(kind, {},
-                 lambda kind=kind, data=data: (data, bang_block(
-                     order_text(kind, data, *facts), ORDER_SPLIT[kind])),
-                 blank=False)
+        bang(kind, {},
+             lambda kind=kind, data=data: (data, bang_block(
+                 order_text(kind, data, *facts), ORDER_SPLIT[kind])),
+             blank=False)
     return status, nothing
 
 
-# Whether the sentence of each `!!` of pair_check breaks a word (warn).
+# Whether the sentence of each `!!` of pair_check breaks a word
+# (bang_block).
 ORDER_SPLIT = {'same_commit': False, 'same_tree_machines': False,
                'same_tree': False, 'reversed_allowed': True,
                'direction_undetermined': True}
@@ -1043,21 +1025,21 @@ ORDER_SPLIT = {'same_commit': False, 'same_tree_machines': False,
 
 def pair_facts(repo, old, new):
     """What order_text reads of the run besides a `!!`'s data, from the
-    two sides: the route (pair_noun), the pair's word (pair_word),
-    whether step 11 compared (step11_compared), and, when both sides are
-    machines, whether both files hold charmaps this reads
-    (machines_charmaps), else None."""
-    machines = is_machine(old) and is_machine(new)
-    return (pair_noun(old, new), pair_word(repo, old, new),
-            step11_compared(),
-            machines_charmaps(old, new) if machines else None)
+    two sides, as a hand run has it, its one reader (under audit.sh each
+    `!!` is drawn from the run's database: step1_items,
+    filter_lc_collate_changes._Held.order): the route (pair_noun), the
+    pair's word (pair_word), whether step 11 compared and the machines'
+    charmaps (no step 11 and no machine's side: the comment of
+    STEP11_MEASURES)."""
+    return (pair_noun(old, new), pair_word(repo, old, new), False, None)
 
 
 def order_text(kind, d, route, word, step11, charmaps):
     """The sentence of pair_check's `!!` of KIND with the data D (its
     sides, old and new, as printed; the direction's and the reversed
     pair's detail), the run's ROUTE, WORD and STEP11 and the machines'
-    CHARMAPS (pair_facts)."""
+    CHARMAPS (by hand pair_facts; under audit.sh step1_items and
+    filter_lc_collate_changes._Held.order, from the run's database)."""
     old, new = d['old'], d['new']
     one = ONE[word]
     on = 'the tags' if word == 'tags' else 'upstream commits'
@@ -2803,7 +2785,8 @@ def compared_sides(here, old, new):
         step1_warn('sides_read_as_tags', {
             'refs': list(tags), 'classes': [side_class(repo, t) for t in tags],
             'ask': 'build'})
-    step1_warn('code_not_compared', {'step11': step11_compared()})
+    # A hand run's step 11 did not compare (STEP11_MEASURES' comment).
+    step1_warn('code_not_compared', {'step11': False})
     # The corpus floor: both tags must hold a real locale corpus, or the
     # diff is empty for a reason that has nothing to do with collation and
     # reads as "nothing changed". A build was held to it by build_side.
