@@ -35,11 +35,13 @@ are data: a file beside its log holds them
 (step11.<pair>.warnings.jsonl); those of steps 0, 1 and 2 are drawn from
 the run's database as they printed them (step0_warnings, step1_warnings,
 step2_warnings);
-and KINDS gives each kind its list and its short title. Step 11's counts are
-data too, and so is each group of locales it found changed, with what
-moved in it and its sort table, each check beside the order, and what
-it prints of the SQL files it wrote, each file's number of tests and
-each entry no file checks, with its reason and what it is about:
+and KINDS gives each kind its list and its short title. Step 11's
+verdicts and each machine as its measurement names it are rows of the
+run's database (run_store.step11). Its counts, each group of locales it
+found changed, with what moved in it and its sort table, each check
+beside the order, and what it prints of the SQL files it wrote, each
+file's number of tests and each entry no file checks, with its reason
+and what it is about, are data too:
 step11.<pair>.data.json,
 beside the `!!` of its warnings file.
 
@@ -416,22 +418,23 @@ def step11_section(a, drawn_by_name):
     summary = _file(d, f'measured_order_summary.{a.pair}.txt')
     if not os.path.isfile(summary) or not os.path.getsize(summary):
         return not_reported(summary)
-    vpath = _file(d, f'measured_order_verdicts.{a.pair}.json')
-    if not os.path.isfile(vpath):
-        return not_reported(vpath)
-    v = json.loads(_read(vpath))
-    if not isinstance(v, dict) or set(v) != {'locales', 'measurements',
-                                             'step'} or v['step'] != 11:
-        raise ReportError(f'{vpath} is not what step 11 writes')
-    verdicts = {}
-    for name, got in sorted(v['locales'].items()):
-        if not (isinstance(got, list) and len(got) == 2
-                and got[0] in VERDICTS):
-            raise ReportError(f'{vpath}: {name} has the verdict {got!r}')
-        verdicts[name] = {'verdict': got[0], 'words': got[1]}
+    # Step 11's machines and verdicts, from the run's database (run_store.
+    # step11): none there, step 11 never got to its report.
+    import run_store as rs
+    db = _file(d, f'run.{a.pair}.sqlite')
+    try:
+        s11 = rs.step11(db)
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's verdicts: {e}")
+    if s11 is None:
+        return {'state': 'not reported',
+                'why': f'step 11 wrote nothing in {os.path.basename(db)}'}
+    sides, got = s11
+    verdicts = {name: {'verdict': v, 'words': VERDICT_WORDS[v, basis]}
+                for name, (v, basis) in sorted(got.items())}
     dpath = _file(d, f'step11.{a.pair}.data.json')
-    counts = (step11_counts(dpath) if os.path.isfile(dpath)
-              else not_reported(dpath))
+    counts = (step11_counts(dpath, [m.label for m in sides])
+              if os.path.isfile(dpath) else not_reported(dpath))
     findings = (step11_findings(dpath) if os.path.isfile(dpath)
                 else not_reported(dpath))
     checks = (step11_checks(dpath) if os.path.isfile(dpath)
@@ -479,7 +482,7 @@ def step11_section(a, drawn_by_name):
                   'why': why or [f'no {os.path.basename(cross_log)}']}
     return {
         'state': 'reported',
-        'measurements': v['measurements'],
+        'measurements': [m.measurement_sha256 for m in sides],
         'verdicts': verdicts,
         'characters': characters,
         'sql': sql,
@@ -515,10 +518,17 @@ def step11_data(path):
     return got
 
 
-def step11_counts(path):
+def step11_counts(path, labels):
     """The counts step 11 wrote to PATH, as a block of the report: load()
-    checks every one of them."""
-    return {'state': 'reported', **step11_data(path)['counts']}
+    checks every one of them. LABELS, (old, new), each machine as step 11
+    wrote it into the run's database (run_store.step11): the file's
+    machines must be named so."""
+    c = step11_data(path)['counts']
+    got = [c['machines'][s]['label'] for s in ('old', 'new')]
+    if got != list(labels):
+        raise ReportError(f'{path} names the machines {got!r}, step 11 wrote '
+                          f"{list(labels)!r} into the run's database")
+    return {'state': 'reported', **c}
 
 
 def step11_findings(path):
@@ -5350,9 +5360,10 @@ def load(path):
                 ('set beside', 'not set beside', 'not reported'),
                 {'set beside': ['file'], 'not set beside': ['why', 'file'],
                  **nr})
-        # Two of the things locale_order.rules_beside refuses, held here
-        # too: the rules of every locale step 11 names, of the same two
-        # measurements.
+        # The rules of every locale step 11 names, of the same two
+        # measurements, held here too (locale_order.rules_beside refuses
+        # other measurements; run_store.write_traced, step 2's names other
+        # than step 11's).
         if o['rules_beside']['state'] == 'set beside':
             if rb['state'] != 'reported' or \
                     rb['locales']['state'] != 'reported':

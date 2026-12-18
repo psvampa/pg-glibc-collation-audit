@@ -52,9 +52,10 @@ def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
     to or None)), and no SUPPORTED on two machines. With LOCALES, its
     rules for the names measured on two machines ({name: [key, rules,
     why, charmap, source]}), each key's rule, each name measured on both
-    machines (C and POSIX built in), the alias of a name built from
-    another file, a name whose charmap is not compared untraced, and the
-    machines' rows of MEASUREMENTS."""
+    machines with step 11's verdict of it (step11_stored; C and POSIX
+    built in), the alias of a name built from another file, a name whose
+    charmap is not compared untraced, and the machines' rows of
+    MEASUREMENTS."""
     data = {
         'compared': 'tags', 'names': ['glibc-2.28', 'glibc-2.34'],
         'machines': False, 'nothing': None, 'what': None,
@@ -130,9 +131,11 @@ def step2_rows(d, rules, notes):
     _STEP2_ROWS[d] = (dict(rules), notes)
 
 
-# What step 2 stores of the names of what it compared, besides its rules,
-# of the run in a folder (step2_names): {folder: (aliases or None,
-# measured or None, machines' measurements or None)}.
+# What step 2 records of the names of what it compared, besides its
+# rules, of the run in a folder (step2_names): {folder: (aliases or None,
+# (the names measured on each machine, those not traced) or None,
+# machines' measurements or None)}; step2_stored writes step 11's verdicts
+# of the names (step11_stored) and step 2's names not traced.
 _STEP2_NAMES = {}
 
 
@@ -148,7 +151,8 @@ def step2_names(d, aliases, locales=None, measurements=None):
     compared nothing), as run_store.write_aliases; for two machines'
     files it compared, each name of LOCALES (its rules by name) measured
     on both machines, one whose charmap is not compared untraced on the
-    old one, as run_store.write_measured; and MEASUREMENTS, each
+    old one, as run_store.write_traced (with step 11's verdicts of those
+    names, step11_stored); and MEASUREMENTS, each
     machine's measurement's sha256, as the machines' rows hold them
     (run_store.write_machines), unless the test writes those rows
     itself (compared_stored)."""
@@ -294,10 +298,8 @@ def nothing_files(d, nothing='commit'):
 
 def step11_files(d):
     write(d, f'measured_order_summary.{PAIR}.txt', 'summary\n')
-    write(d, f'measured_order_verdicts.{PAIR}.json', json.dumps({
-        'step': 11, 'measurements': ['a' * 64, 'b' * 64],
-        'locales': {'C': ['firm', 'built into glibc'],
-                    'sv_SE': ['changed', 'the order changes']}}) + '\n')
+    # Its verdicts, which the run's database holds (step11_stored).
+    _STEP11[d] = {'C': ('firm', 'built in'), 'sv_SE': ('changed', '-')}
     write(d, f'measured_order_characters.{PAIR}.tsv',
           '# Step 11, x -> y: every character.\n'
           'locales\tfinding\tcharacters\thow\ttest\tbefore\tnow\tmeasured\n'
@@ -928,6 +930,54 @@ def run_db(a):
     return db
 
 
+# Step 11's verdicts of the run in a folder, as step11_files records them:
+# {folder: {name: (verdict, basis)}}, or None for none written.
+_STEP11 = {}
+# Each machine as step 11's measurement names it, as COUNTS has them.
+STEP11_LABELS = ('glibc-2.28-251.el8', 'glibc-2.34-100.el9')
+
+
+def step11_stored(db, d, measured, measurements):
+    """What step 11 of the run in the folder D wrote into the database DB
+    (run_store.write_step11), before step 2's names not traced: the
+    verdicts step11_files recorded, and, where step 2 measured names
+    (MEASURED, step2_names), one for each of the others that goes with the
+    machine it was measured on (measured_verdicts); nothing where a test
+    recorded None for the folder."""
+    v = _STEP11.get(d, ())
+    if v is None:
+        return
+    if measured is not None:
+        # Each name step 2 measured has a verdict: those step11_files
+        # recorded, the others' from the machines they were measured on.
+        v = {**measured_verdicts(measured[0]), **dict(v)}
+    rs.write_step11(db, list(zip(STEP11_LABELS,
+                                 measurements or ('a' * 64, 'b' * 64))), v)
+
+
+def measured_verdicts(names):
+    """{name: (verdict, basis)} for NAMES (old, new), the names measured
+    on each machine: a name on one machine only that, C and POSIX on
+    both built in, any other name on both unchanged by its sort table."""
+    old, new = map(set, names)
+    out = {}
+    for n in old | new:
+        out[n] = (('only old', '-') if n not in new else
+                  ('only new', '-') if n not in old else
+                  ('firm', 'built in') if n in ('C', 'POSIX') else
+                  ('firm', 'sort table'))
+    return out
+
+
+def measured_stored(db, names, untraced):
+    """NAMES and UNTRACED (run_store.write_traced's) written into DB as
+    step 11 and step 2 write them: step 11's verdicts of the names first
+    (measured_verdicts), then step 2's names not traced."""
+    rs.write_step11(db, [('o', 'a' * 64), ('n', 'b' * 64)],
+                    measured_verdicts(names))
+    rs.write_traced(db, names, untraced)
+
+
 def step2_stored(db, d, sides):
     """What step 2 of the run in the folder D wrote, recorded by
     step2_rows, step2_names and charmap_rows, written into the database
@@ -941,8 +991,10 @@ def step2_stored(db, d, sides):
                                for n, sha in zip(names, measurements)})
     if aliases is not None:
         rs.write_aliases(db, aliases)
+    if d in _STEP11 or measured is not None:
+        step11_stored(db, d, measured, measurements)
     if measured is not None:
-        rs.write_measured(db, *measured)
+        rs.write_traced(db, *measured)
     rules, notes = _STEP2_ROWS.get(d, ({}, None))
     if rules:
         rs.write_rules(db, rules)
@@ -1117,6 +1169,56 @@ class EveryFileWritten(_Folder):
                     'state': 'not set beside',
                     'why': 'step 2 compared nothing, ' + what,
                     'file': f'measured_order_rules.{PAIR}.txt'})
+
+    def test_step_11_wrote_nothing_in_the_database(self):
+        """Step 11 run (the machines' files given) and its summary written,
+        and no verdict in the run's database: not reported, naming the
+        database, never a step 11 of no locale."""
+        step2_files(self.d)
+        step11_files(self.d)
+        _STEP11[self.d] = None
+        self.addCleanup(_STEP11.pop, self.d, None)
+        s11 = self.written(old_node='/a', new_node='/b', step11=True)['step11']
+        self.assertEqual(s11, {'state': 'not reported',
+                               'why': 'step 11 wrote nothing in '
+                                      f'run.{PAIR}.sqlite'})
+
+    def test_the_data_file_names_the_machines_otherwise(self):
+        """Step 11's data file naming a machine otherwise than step 11
+        wrote it into the run's database: an error naming both, never a
+        report of either."""
+        step2_files(self.d)
+        step11_files(self.d)
+        path = os.path.join(self.d, f'step11.{PAIR}.data.json')
+        with open(path, encoding='utf-8') as f:
+            got = json.load(f)
+        got['counts']['machines']['new']['label'] = 'glibc-2.34-200.el9'
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(got, f)
+        a = args(self.d, old_node='/a', new_node='/b', step11=True)
+        run_db(a)
+        with self.assertRaisesRegex(rd.ReportError,
+                                    'names the machines .*glibc-2.34-200.el9'
+                                    '.*, step 11 wrote .*glibc-2.34-100.el9'):
+            rd.build(a)
+
+    def test_step_11s_rows_that_do_not_hold_together(self):
+        """Step 11's machines in the run's database and none of its
+        verdicts: an error naming step 11's verdicts, never 'not
+        reported'."""
+        import sqlite3
+        step2_files(self.d)
+        step11_files(self.d)
+        a = args(self.d, old_node='/a', new_node='/b', step11=True)
+        db = run_db(a)
+        c = sqlite3.connect(db)
+        c.execute('DELETE FROM verdict')
+        c.commit()
+        c.close()
+        with self.assertRaisesRegex(rd.ReportError,
+                                    "step 11's verdicts: .*its machines "
+                                    'and no verdict'):
+            rd.build(a)
 
     def test_rules_not_set_beside_on_the_tags(self):
         """Step 2 compared the tags (a machine's file without sources):
@@ -1933,7 +2035,6 @@ class AFileNotWritten(_Folder):
     def test_each_step11_file(self):
         for name, ext, part in (
                 ('measured_order_summary', '.txt', None),
-                ('measured_order_verdicts', '.json', None),
                 ('measured_order_characters', '.tsv', 'characters'),
                 ('step11', '.data.json', ('counts', 'findings', 'checks'))):
             with self.subTest(name=name):
@@ -3457,18 +3558,25 @@ class TheReaderIsStrict(_Folder):
 
     def test_the_closing_and_character_set_constants_are_locale_orders(
             self):
-        """The states of the line on the character sets, the verdicts'
-        words and the closings that the reader allows are those
-        locale_order writes by, and C and
-        POSIX are node_charmaps' built-in locales; locale_order refuses
-        to print outside them: one it added and the reader did not would
-        refuse a real run."""
+        """The states of the line on the character sets, the verdicts,
+        their words and the closings that the reader allows are those
+        locale_order writes by, the verdicts and what decides them that
+        the run's database allows (run_store.VERDICT_BASES) are
+        locale_order's, and C and POSIX, as the reader and the database
+        name them, are node_charmaps' built-in locales; locale_order
+        refuses to print outside them: one it added and the reader or
+        the database did not would refuse a real run."""
         import locale_order as lo
         import node_charmaps as nc
-        for name in ('CHARMAPS_LINE', 'VERDICT_WORDS'):
+        import run_store as rs
+        for name in ('CHARMAPS_LINE', 'VERDICTS', 'VERDICT_WORDS'):
             with self.subTest(name=name):
                 self.assertEqual(getattr(rd, name), getattr(lo, name))
+        self.assertEqual(sorted(rs.VERDICT_BASES), sorted(lo.VERDICT_WORDS))
+        self.assertEqual(len(set(rs.VERDICT_BASES)), len(rs.VERDICT_BASES))
         self.assertEqual(rd.BUILTIN, tuple(nc.BUILTIN))
+        self.assertEqual(rs.BUILT_IN,
+                         tuple(n.encode() for n in nc.BUILTIN))
         self.assertEqual(set(rd.CLOSING_TITLES), set(lo.CLOSINGS))
         for d in ({'state': 'not checked'}, {'state': 'x'},
                   {'state': 'checked', 'checked': 1, 'by_table': 0,
@@ -3477,7 +3585,7 @@ class TheReaderIsStrict(_Folder):
                 lo.charmaps_text(d)
         for args in (('firm',), ('firm', 'x'), ('refused', 'either')):
             with self.subTest(words=args), self.assertRaises(ValueError):
-                lo.verdict_words(*args)
+                lo.verdict_of(*args)
         with self.assertRaises(ValueError):
             lo.run_findings({}, {}, [], [], [], [], closing='x',
                             levels={})
@@ -5685,6 +5793,10 @@ class StepTwosTransliterationHangsTogether(_Folder):
                              'C']
         self.files(**dict(MACHINES, locales=locales))
         step11_files(self.d)
+        # Step 11's verdicts are of the three names step 2 measured
+        # (step11_stored); its data file, whose counts and checks are of
+        # two, is left out: what is held here is step 2's.
+        os.remove(os.path.join(self.d, f'step11.{PAIR}.data.json'))
         step0_rows(self.d, STEP0_READ)
         step1_rows(self.d, STEP1_EVERY_RUN)
         build_rows(self.d, [('glibc-2.28', 'a' * 40),
@@ -7291,10 +7403,11 @@ class TheSummaryPage(_Folder):
 
     def fresh(self):
         """The folder emptied of the files of the case before, and what
-        steps 0, 1 and 2 recorded for the folder forgotten (step0_rows,
-        step1_rows, step2_rows)."""
+        steps 0, 1, 2 and 11 recorded for the folder forgotten (step0_rows,
+        step1_rows, step2_rows, step11_files)."""
         for name in os.listdir(self.d):
             os.remove(os.path.join(self.d, name))
+        _STEP11.pop(self.d, None)
         _STEP0_ROWS.pop(self.d, None)
         _STEP1_ROWS.pop(self.d, None)
         _STEP2_ROWS.pop(self.d, None)
@@ -11001,7 +11114,7 @@ class StepTwosWarningsStored(_Folder):
                 ([('names_untraced', {'machine': 'm'})],
                  "names not traced on 'm', not one side of the run"),
                 ([('names_untraced', {'machine': 'glibc-2.28'})],
-                 'a `!!` of names not traced, and no name measured'),
+                 'a `!!` of names not traced, and step 2 recorded none'),
                 ([('same_commit', {})],
                  "step 2 gave the order check's `!!` same_commit, and step "
                  "1 gave 0"),
@@ -11103,8 +11216,10 @@ class StepTwosWarningsStored(_Folder):
         locales = dict(MACHINES['locales'])
         for name in ('zz_ZZ', 'aa_AA'):
             locales[name] = [name, 'same', '', 'not compared', name]
+        # Step 11's verdicts, of the four names step 2 measured
+        # (step11_stored), and no file of step 11 more: its counts and
+        # checks would count two.
         step2_files(self.d, **dict(MACHINES, locales=locales))
-        step11_files(self.d)
         step2_warnings(self.d, [('names_untraced',
                                  {'machine': 'glibc-2.28'})])
         (kind, data, _), = self.items(self.written(**ON_MACHINES))
@@ -12422,10 +12537,208 @@ class TheRunsFacts(unittest.TestCase):
                          PAIR, self.d))
 
 
+class StepElevensVerdictsStored(unittest.TestCase):
+    """run_store's step11 and verdict: written once by step 11 and read
+    back as written, a name not UTF-8 included; every refusal of the
+    writer, each CHECK of the two tables by a row only it refuses, and
+    every refusal of the reader."""
+
+    SIDES = [('glibc-2.28-251.el8', 'a' * 64),
+             ('glibc-2.34-100.el9', 'b' * 64)]
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step11-stored-')
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+
+    def made(self):
+        db = os.path.join(self.d, f'run{len(os.listdir(self.d))}.sqlite')
+        rs.create(db)
+        return db
+
+    def refused(self, call, message):
+        with self.assertRaisesRegex(rs.StoreError, message):
+            call()
+
+    def test_written_and_read_back(self):
+        db = self.made()
+        self.assertIsNone(rs.step11(db))
+        odd = b'caf\xe9'.decode('utf-8', 'surrogateescape')
+        # Every pair VERDICT_BASES allows, each at least once.
+        v = {'C': ('firm', 'built in'), 'POSIX': ('firm', 'built in'),
+             odd: ('changed', '-'), 'th_TH': ('refused', 'new'),
+             'sv_SE': ('firm', 'sort table, not measured'),
+             'x': ('only old', '-'), 'y': ('only new', '-'),
+             'C.utf8': ('firm', 'no levels'),
+             'en_US': ('firm', 'sort table'),
+             'zz_NL': ('firm', 'no levels, not measured'),
+             'xx_YY': ('far', '-'), 'ja_JP': ('unmeasured', '-'),
+             'ko_KR': ('refused', 'both'), 'zh_TW': ('refused', 'old')}
+        self.assertEqual(sorted(set(v.values())), sorted(rs.VERDICT_BASES))
+        rs.write_step11(db, self.SIDES, v)
+        sides, got = rs.step11(db)
+        self.assertEqual([tuple(x) for x in sides], self.SIDES)
+        self.assertEqual(got, v)
+        self.assertEqual(rs.measured(db), None)
+
+    def test_the_writer_refuses(self):
+        db = self.made()
+        odd = '\ud83d'
+        ok = {'a': ('changed', '-')}
+        for call, message in (
+                (lambda: rs.write_step11(db, self.SIDES[:1], ok),
+                 'gave the machines'),
+                (lambda: rs.write_step11(db, 'ab', ok), 'gave the machines'),
+                (lambda: rs.write_step11(db, [('o',), self.SIDES[1]], ok),
+                 'gave the old machine'),
+                (lambda: rs.write_step11(db, ['ab', self.SIDES[1]], ok),
+                 'gave the old machine'),
+                (lambda: rs.write_step11(db, [('', 'a' * 64), self.SIDES[1]],
+                                         ok), 'old machine label'),
+                (lambda: rs.write_step11(db, [('\udcff', 'a' * 64),
+                                              self.SIDES[1]], ok),
+                 'old machine label .* is not UTF-8'),
+                (lambda: rs.write_step11(db, [('o', 'A' * 64),
+                                              self.SIDES[1]], ok),
+                 'old measurement sha256 .* is not 64 lowercase hex'),
+                (lambda: rs.write_step11(db, [self.SIDES[0], ('n', 'b' * 63)],
+                                         ok),
+                 'new measurement sha256 .* is not 64 lowercase hex'),
+                (lambda: rs.write_step11(db, self.SIDES, {}),
+                 'gave the verdicts'),
+                (lambda: rs.write_step11(db, self.SIDES, [('a', 'changed')]),
+                 'gave the verdicts'),
+                (lambda: rs.write_step11(db, self.SIDES,
+                                         {'a': ('moved', '-')}),
+                 'none of VERDICT_BASES'),
+                (lambda: rs.write_step11(db, self.SIDES,
+                                         {'a': ('changed', 'both')}),
+                 'none of VERDICT_BASES'),
+                (lambda: rs.write_step11(db, self.SIDES, {'a': 'changed'}),
+                 'none of VERDICT_BASES'),
+                (lambda: rs.write_step11(db, self.SIDES,
+                                         {'a': {'changed': 0, '-': 0}}),
+                 'none of VERDICT_BASES'),
+                (lambda: rs.write_step11(db, self.SIDES,
+                                         {'C': ('firm', 'sort table')}),
+                 "gave 'C' the verdict"),
+                (lambda: rs.write_step11(db, self.SIDES,
+                                         {'a': ('firm', 'built in')}),
+                 "gave 'a' the verdict"),
+                (lambda: rs.write_step11(db, self.SIDES, {'': ok['a']}),
+                 'is not a name'),
+                (lambda: rs.write_step11(db, self.SIDES, {odd: ok['a']}),
+                 'is no name `locale -a` gives'),
+                (lambda: rs.write_step11(os.path.join(self.d, 'no'),
+                                         self.SIDES, ok), 'is not there')):
+            with self.subTest(message=message):
+                self.refused(call, message)
+        self.assertIsNone(rs.step11(db))
+        rs.write_step11(db, self.SIDES, ok)
+        self.refused(lambda: rs.write_step11(db, self.SIDES, ok),
+                     "step 11's machines written already")
+
+    def test_the_tables_refuse(self):
+        """A row the writer would refuse, put in by hand: each CHECK, a
+        row each refuses alone; and a key twice."""
+        import sqlite3
+        side = 'INSERT INTO step11 (side, label, measurement_sha256) ' \
+               'VALUES (?, ?, ?)'
+        verdict = 'INSERT INTO verdict (name, verdict, basis) VALUES (?, ?, ?)'
+        for sql, row in (
+                (side, ('mid', 'o', 'a' * 64)),
+                (side, ('old', '', 'a' * 64)),
+                (side, ('old', None, 'a' * 64)),
+                (side, ('old', 'o', 'A' * 64)),
+                (side, ('old', 'o', 'a' * 63)),
+                (side, ('old', 'o', 'g' * 64)),
+                (side, ('old', b'o', 'a' * 64)),
+                (side, ('old', 'o', b'a' * 64)),
+                (verdict, ('a', 'changed', '-')),
+                (verdict, (b'', 'changed', '-')),
+                (verdict, (None, 'changed', '-')),
+                (verdict, (b'a', 'moved', '-')),
+                (verdict, (b'a', 'changed', 'both')),
+                (verdict, (b'a', 'firm', '-')),
+                (verdict, (b'a', 'firm', 'built in')),
+                (verdict, (b'C', 'firm', 'sort table')),
+                (verdict, (b'POSIX', 'firm', 'no levels'))):
+            with self.subTest(row=row):
+                db = self.made()
+                c = sqlite3.connect(db, isolation_level=None)
+                try:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        c.execute(sql, row)
+                finally:
+                    c.close()
+        db = self.made()
+        c = sqlite3.connect(db, isolation_level=None)
+        try:
+            c.execute(side, ('old', 'o', 'a' * 64))
+            c.execute(verdict, (b'C', 'firm', 'built in'))
+            c.execute(verdict, (b'C.utf8', 'firm', 'sort table'))
+            c.execute(verdict, (b'POSIX', 'changed', '-'))
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute(side, ('old', 'n', 'b' * 64))
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute(verdict, (b'C', 'changed', '-'))
+        finally:
+            c.close()
+
+    def test_the_reader_refuses(self):
+        """Rows the tables hold but the reader refuses: other columns;
+        rows of one table and none of the other; a table made without its
+        CHECKs holding what they refuse."""
+        import sqlite3
+
+        def edited(*sql):
+            db = self.made()
+            c = sqlite3.connect(db)
+            for x in sql:
+                c.execute(x)
+            c.commit()
+            c.close()
+            return db
+        ok_s = ["INSERT INTO step11 VALUES ('old', 'o', '" + 'a' * 64 + "')",
+                "INSERT INTO step11 VALUES ('new', 'n', '" + 'b' * 64 + "')"]
+        ok_v = ["INSERT INTO verdict VALUES (x'61', 'changed', '-')"]
+        bare_s = ['DROP TABLE step11',
+                  'CREATE TABLE step11 (side, label, measurement_sha256)']
+        bare_v = ['DROP TABLE verdict',
+                  'CREATE TABLE verdict (name, verdict, basis)']
+        for sql, message in (
+                (['ALTER TABLE step11 ADD COLUMN x TEXT'],
+                 'the table step11 has the columns'),
+                (['ALTER TABLE verdict ADD COLUMN x TEXT'],
+                 'the table verdict has the columns'),
+                (ok_s, 'its machines and no verdict'),
+                (ok_v, 'its verdicts and no machine'),
+                (ok_s[:1] + ok_v, 'wrote the machines'),
+                (bare_s + ok_s + [
+                    "INSERT INTO step11 VALUES ('mid', 'm', '"
+                    + 'c' * 64 + "')"] + ok_v, 'step11 side'),
+                (bare_s + [ok_s[0], "INSERT INTO step11 VALUES ('new', '', '"
+                           + 'b' * 64 + "')"] + ok_v, 'new machine label'),
+                (bare_s + [ok_s[0], "INSERT INTO step11 VALUES ('new', 'n', "
+                           "'x')"] + ok_v,
+                 'new measurement sha256 .* is not 64 lowercase hex'),
+                (bare_v + ok_s + ["INSERT INTO verdict VALUES ('a', "
+                                  "'changed', '-')"], 'not a name'),
+                (bare_v + ok_s + ["INSERT INTO verdict VALUES (x'61', "
+                                  "'moved', '-')"], 'none of VERDICT_BASES'),
+                (bare_v + ok_s + ["INSERT INTO verdict VALUES (x'43', "
+                                  "'firm', 'sort table')"],
+                 "gave 'C' the verdict")):
+            with self.subTest(message=message):
+                self.refused(lambda: rs.step11(edited(*sql)), message)
+        self.refused(lambda: rs.step11(os.path.join(self.d, 'no.sqlite')),
+                     'is not there')
+
+
 class StepTwosNamesStored(unittest.TestCase):
     """run_store's tables of the names step 2 compared besides its rules
-    (alias, each side's locale.alias; measured, each name measured on
-    two machines with why it could not be traced), and what draws from
+    (alias, each side's locale.alias; traced, the names each of two
+    machines could not trace and why, the names measured on each drawn
+    from step 11's verdicts), and what draws from
     them step 2's list (filter_lc_collate_changes.listed_drawn,
     listed_from_db, summary_lines, summary_from_db; glibc_locale_data's
     step2-list) and its rules by name (by_name_drawn, by_name_from_db,
@@ -12501,8 +12814,8 @@ class StepTwosNamesStored(unittest.TestCase):
         # kept as its bytes and given back in the order Python sorts it.
         odd = b'caf\xe9'.decode('utf-8', 'surrogateescape')
         names = (['C', 'sv_SE.utf8', odd, 'été'], ['C', 'th_TH'])
-        rs.write_measured(db, names, ({odd: 'its encoding was not '
-                                             'measured'}, {}))
+        measured_stored(db, names, ({odd: 'its encoding was not '
+                                          'measured'}, {}))
         self.assertEqual(rs.measured(db), (
             (sorted(names[0]), names[1]),
             ({odd: 'its encoding was not measured'}, {})))
@@ -12529,64 +12842,83 @@ class StepTwosNamesStored(unittest.TestCase):
                  'is not UTF-8'),
                 (lambda: rs.write_aliases(os.path.join(self.d, 'no'),
                                           self.AL), 'is not there'),
-                (lambda: rs.write_measured(db, (['a'],), ({}, {})),
+                (lambda: rs.write_traced(db, (['a'],), ({}, {})),
                  'are not two sides'),
-                (lambda: rs.write_measured(db, 'ab', ({}, {})),
+                (lambda: rs.write_traced(db, 'ab', ({}, {})),
                  'are not two sides'),
-                (lambda: rs.write_measured(db, (['a'], ['b']), 'ab'),
+                (lambda: rs.write_traced(db, (['a'], ['b']), 'ab'),
                  'are not two sides'),
-                (lambda: rs.write_measured(db, ('ab', ['b']), ({}, {})),
+                (lambda: rs.write_traced(db, ('ab', ['b']), ({}, {})),
                  'the old machine measured'),
-                (lambda: rs.write_measured(db, ([1], ['b']), ({}, {})),
+                (lambda: rs.write_traced(db, ([1], ['b']), ({}, {})),
                  'old measured 1 is not a name'),
-                (lambda: rs.write_measured(db, (['a'], ['b']), ({},)),
+                (lambda: rs.write_traced(db, (['a'], ['b']), ({},)),
                  'are not two sides'),
-                (lambda: rs.write_measured(db, (['a'], []), ({}, {})),
+                (lambda: rs.write_traced(db, (['a'], []), ({}, {})),
                  'the new machine measured'),
-                (lambda: rs.write_measured(db, ([], ['a']), ({}, {})),
+                (lambda: rs.write_traced(db, ([], ['a']), ({}, {})),
                  'the old machine measured'),
-                (lambda: rs.write_measured(db, (['a'], ['b']), ({}, [])),
+                (lambda: rs.write_traced(db, (['a'], ['b']), ({}, [])),
                  'the new machine untraced'),
-                (lambda: rs.write_measured(db, (['a', 'a'], ['b']),
-                                           ({}, {})), 'a name twice'),
-                (lambda: rs.write_measured(db, (['a'], ['b']),
-                                           ({'b': 'w'}, {})),
+                (lambda: rs.write_traced(db, (['a', 'a'], ['b']),
+                                         ({}, {})), 'a name twice'),
+                (lambda: rs.write_traced(db, (['a'], ['b']),
+                                         ({'b': 'w'}, {})),
                  'could not trace .*b.*, which it did not measure'),
-                (lambda: rs.write_measured(db, (['a'], ['b']),
-                                           ({'a': ''}, {})),
+                (lambda: rs.write_traced(db, (['a'], ['b']),
+                                         ({'a': ''}, {})),
                  'why untraced .* is not a name'),
-                (lambda: rs.write_measured(db, ([''], ['b']), ({}, {})),
+                (lambda: rs.write_traced(db, ([''], ['b']), ({}, {})),
                  'old measured .* is not a name'),
-                (lambda: rs.write_measured(db, ([odd], ['b']), ({}, {})),
+                (lambda: rs.write_traced(db, ([odd], ['b']), ({}, {})),
                  'is no name `locale -a` gives'),
-                (lambda: rs.write_measured(os.path.join(self.d, 'no'),
-                                           (['a'], ['b']), ({}, {})),
-                 'is not there')):
+                (lambda: rs.write_traced(os.path.join(self.d, 'no'),
+                                         (['a'], ['b']), ({}, {})),
+                 'is not there'),
+                # Step 2's names are step 11's, which step 11 wrote first.
+                (lambda: rs.write_traced(db, (['a'], ['b']), ({}, {})),
+                 'step 11 wrote no verdicts')):
             with self.subTest(message=message):
                 self.refused(call, message)
         rs.write_aliases(db, self.AL)
         self.refused(lambda: rs.write_aliases(db, ({'x': 'y'}, {'x': 'y'})),
                      "step 2's aliases written already")
-        rs.write_measured(db, (['a'], ['b']), ({}, {}))
-        self.refused(lambda: rs.write_measured(db, (['c'], ['d']),
-                                               ({}, {})),
-                     'the names measured written already')
+        rs.write_step11(db, [('o', 'a' * 64), ('n', 'b' * 64)],
+                        measured_verdicts((['a', 'c'], ['b', 'c'])))
+        for names, message in (
+                ((['a', 'c', 'x'], ['b', 'c']),
+                 "on the old machine \\['x'\\], which step 11 did not"),
+                ((['a'], ['b', 'c']),
+                 "on the old machine none of \\['c'\\], which step 11 "
+                 'measured'),
+                ((['a', 'c'], ['b']),
+                 "on the new machine none of \\['c'\\]"),
+                ((['a', 'c'], ['a', 'b', 'c']),
+                 "on the new machine \\['a'\\], which step 11 did not")):
+            with self.subTest(names=names):
+                self.refused(lambda: rs.write_traced(db, names, ({}, {})),
+                             message)
+        rs.write_traced(db, (['a', 'c'], ['b', 'c']), ({}, {}))
+        self.refused(lambda: rs.write_traced(db, (['a', 'c'], ['b', 'c']),
+                                             ({}, {})),
+                     'the names not traced written already')
 
     def test_the_tables_refuse(self):
         """A row the writers would refuse, put in by hand: each CHECK, a
         row each refuses alone."""
         import sqlite3
         alias = 'INSERT INTO alias (side, name, target) VALUES (?, ?, ?)'
-        meas = 'INSERT INTO measured (side, name, untraced) VALUES (?, ?, ?)'
+        meas = 'INSERT INTO traced (side, untraced) VALUES (?, ?)'
         for sql, row in (
                 (alias, ('mid', 'a', 'b')),
                 (alias, ('old', '', 'b')),
                 (alias, ('old', 'a', '')),
                 (alias, ('old', None, 'b')),
-                (meas, ('mid', b'a', None)),
-                (meas, ('old', 'a', None)),
-                (meas, ('old', b'', None)),
-                (meas, ('old', b'a', ''))):
+                (meas, ('mid', '{}')),
+                (meas, ('old', None)),
+                (meas, ('old', '[]')),
+                (meas, ('old', b'{}')),
+                (meas, ('old', 'x'))):
             with self.subTest(row=row):
                 db = self.made()
                 c = sqlite3.connect(db, isolation_level=None)
@@ -12602,10 +12934,10 @@ class StepTwosNamesStored(unittest.TestCase):
             c.execute(alias, ('new', 'a', 'b'))
             with self.assertRaises(sqlite3.IntegrityError):
                 c.execute(alias, ('old', 'a', 'c'))
-            c.execute(meas, ('old', b'a', None))
-            c.execute(meas, ('new', b'a', 'w'))
+            c.execute(meas, ('old', '{}'))
+            c.execute(meas, ('new', '{"a": "w"}'))
             with self.assertRaises(sqlite3.IntegrityError):
-                c.execute(meas, ('old', b'a', 'w'))
+                c.execute(meas, ('old', '{}'))
         finally:
             c.close()
 
@@ -12625,15 +12957,19 @@ class StepTwosNamesStored(unittest.TestCase):
             return db
         bare_alias = ['DROP TABLE alias',
                       'CREATE TABLE alias (side, name, target)']
-        bare_meas = ['DROP TABLE measured',
-                     'CREATE TABLE measured (side, name, untraced)']
+        bare_meas = ['DROP TABLE traced',
+                     'CREATE TABLE traced (side, untraced)']
         ok_new = "INSERT INTO alias VALUES ('new', 'a', 'b')"
-        ok_m = "INSERT INTO measured VALUES ('new', x'61', NULL)"
+        # Step 11's verdict of a, on both machines, written first.
+        s11 = ["INSERT INTO step11 VALUES ('old', 'o', '" + 'a' * 64 + "')",
+               "INSERT INTO step11 VALUES ('new', 'n', '" + 'b' * 64 + "')",
+               "INSERT INTO verdict VALUES (x'61', 'far', '-')"]
+        ok_m = "INSERT INTO traced VALUES ('new', '{}')"
         for call, sql, message in (
                 (rs.aliases, ['ALTER TABLE alias ADD COLUMN x TEXT'],
                  'the table alias has the columns'),
-                (rs.measured, ['ALTER TABLE measured ADD COLUMN x TEXT'],
-                 'the table measured has the columns'),
+                (rs.measured, ['ALTER TABLE traced ADD COLUMN x TEXT'],
+                 'the table traced has the columns'),
                 (rs.aliases, bare_alias + [
                     "INSERT INTO alias VALUES ('mid', 'a', 'b')", ok_new],
                  'alias side'),
@@ -12645,28 +12981,34 @@ class StepTwosNamesStored(unittest.TestCase):
                  'old alias a: locale .* is not a name'),
                 (rs.aliases, ["INSERT INTO alias VALUES ('old', 'a', 'b')"],
                  "the new side's aliases"),
-                (rs.measured, bare_meas + [
-                    "INSERT INTO measured VALUES ('mid', x'61', NULL)",
-                    ok_m], 'measured side'),
-                (rs.measured, bare_meas + [
-                    "INSERT INTO measured VALUES ('old', 'a', NULL)", ok_m],
-                 "old measured 'a' is not a name"),
-                (rs.measured, bare_meas + [
-                    "INSERT INTO measured VALUES ('old', 1, NULL)", ok_m],
-                 'old measured 1 is not a name'),
-                (rs.measured, bare_meas + [
-                    "INSERT INTO measured VALUES ('old', x'', NULL)", ok_m],
-                 'old measured .* is not a name'),
-                (rs.measured, bare_meas + [
-                    "INSERT INTO measured VALUES ('old', x'61', '')", ok_m],
-                 'why untraced .* is not a name'),
-                (rs.measured, bare_meas + [
-                    "INSERT INTO measured VALUES ('old', x'61', NULL)",
-                    "INSERT INTO measured VALUES ('old', x'61', NULL)",
-                    ok_m], 'a name twice'),
+                (rs.measured, s11 + bare_meas + [
+                    "INSERT INTO traced VALUES ('mid', '{}')",
+                    ok_m], 'traced side'),
+                (rs.measured, s11 + bare_meas + [
+                    "INSERT INTO traced VALUES ('old', 'x')", ok_m],
+                 "the old names not traced 'x' are not JSON"),
+                (rs.measured, s11 + bare_meas + [
+                    "INSERT INTO traced VALUES ('old', '{\"a\": \"\"}')",
+                    ok_m], 'why untraced .* is not a name'),
+                (rs.measured, s11 + bare_meas + [
+                    "INSERT INTO traced VALUES ('old', '{\"b\": \"w\"}')",
+                    ok_m], 'could not trace .*b.*, which it did not measure'),
+                (rs.measured, s11 + bare_meas + [
+                    "INSERT INTO traced VALUES ('old', '[]')", ok_m],
+                 'the old machine untraced'),
+                (rs.measured, s11 + bare_meas + [
+                    "INSERT INTO traced VALUES ('old', '{}')",
+                    "INSERT INTO traced VALUES ('old', '{}')",
+                    ok_m], 'not of both machines'),
+                (rs.measured, s11 + bare_meas + [
+                    "INSERT INTO traced VALUES ('old', '{}')",
+                    "INSERT INTO traced VALUES ('old', '{}')"],
+                 'not of both machines'),
                 (rs.measured,
-                 ["INSERT INTO measured VALUES ('old', x'61', NULL)"],
-                 'the new machine measured')):
+                 s11 + ["INSERT INTO traced VALUES ('old', '{}')"],
+                 'not of both machines'),
+                (rs.measured, ["INSERT INTO traced VALUES ('old', '{}')",
+                               ok_m], 'step 11 wrote no verdicts')):
             with self.subTest(message=message):
                 self.refused(lambda: call(edited(*sql)), message)
         for call in (rs.aliases, rs.measured):
@@ -12833,9 +13175,10 @@ class StepTwosNamesStored(unittest.TestCase):
     def test_the_rules_by_name_from_the_run(self):
         """by_name_from_db: none before the notes, or, where step 2
         compared nothing, before its check; refused where it compared and
-        holds no check, or, on two machines, no machine row, no names
-        measured or no aliases; each measured name's rules drawn, an
-        untraced one not compared; and not_beside's three answers."""
+        holds no check, or, on two machines, no machine row, no record of
+        the names not traced or no aliases; each measured name's rules
+        drawn, an untraced one not compared; and not_beside's three
+        answers."""
         import filter_lc_collate_changes as f
         self.assertIsNone(f.by_name_from_db(self.compared(notes=False)))
         db = self.made(nothing='commit')
@@ -12867,10 +13210,10 @@ class StepTwosNamesStored(unittest.TestCase):
                 B9: ('w', 'b' * 64, 1, 1, None)}
         rs.write_machines(db, rows)
         self.refused(lambda: f.by_name_from_db(db),
-                     'holds no names measured')
-        rs.write_measured(db, (['C', 'sv_SE.utf8', 'swedish', 'mine'],
-                               ['th_TH.utf8', 'thai']),
-                          ({'mine': 'its encoding was not measured'}, {}))
+                     'holds no record of the names it could not trace')
+        measured_stored(db, (['C', 'sv_SE.utf8', 'swedish', 'mine'],
+                             ['th_TH.utf8', 'thai']),
+                        ({'mine': 'its encoding was not measured'}, {}))
         got = f.by_name_from_db(db)
         self.assertEqual(got['measurements'], ['a' * 64, 'b' * 64])
         self.assertEqual(got['locales'], {
@@ -12888,7 +13231,7 @@ class StepTwosNamesStored(unittest.TestCase):
         rs.write_rules(db, {'a': rule('both')})
         rs.write_charmaps(db, self.check())
         rs.write_rules_notes(db, None, None)
-        rs.write_measured(db, (['a'], ['a']), ({}, {}))
+        measured_stored(db, (['a'], ['a']), ({}, {}))
         self.refused(lambda: f.by_name_from_db(db), 'holds no aliases')
         self.assertEqual(f.not_beside(dict(tags, nothing='commit',
                                            what='one commit')),

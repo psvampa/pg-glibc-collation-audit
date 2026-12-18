@@ -1929,10 +1929,13 @@ def _need_tags(repo, tags):
 # charmaps_from_db), each of its `!!`, which it prints as drawn from there
 # (filter_lc_collate_changes.step2_warn, step2_items), and each side's
 # aliases and, for two machines' files,
-# the names measured on each, from which, with the rest, its list and its
-# rules for each measured name are drawn (filter_lc_collate_changes.
+# the names on each it could not trace to their charmap; with the rest,
+# and the names step 11 measured on each machine, its list and its rules
+# for each measured name are drawn from there (filter_lc_collate_changes.
 # listed_from_db, by_name_from_db): audit.sh's summary draws the list
-# from there too (step2-list).
+# from there too (step2-list). Step 11 records each machine's label and the
+# sha256 of its measurement and each locale's verdict
+# (run_store.write_step11).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
