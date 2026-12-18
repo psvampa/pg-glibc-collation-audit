@@ -166,23 +166,20 @@ where step 2 did not get to the check. The writers of `alias` and
 name or reason, a name measured twice on one side, names measured that
 are not step 11's, a name untraced that was not measured, a name that is
 no bytes `locale -a` gives, and a second write; their readers (aliases,
-measured) refuse other columns, a side outside its set, a side with no
-name, an empty name or reason, a name measured twice on one side, a name
-untraced that was not measured and a name that is no bytes `locale -a`
-gives, and give none where step 2 wrote none; measured refuses too the
-same rows, names not traced that are not JSON or not of both machines,
-and names not traced where step 11 wrote no verdicts. The writer of
-`step11` and `verdict` (write_step11) refuses anything but two machines,
-an empty label, a sha256 that is not 64 lowercase hex, no locale, a name
-that is no bytes `locale -a` gives, a verdict and what decided it that
-are not a pair of VERDICT_BASES, a firm C or POSIX not built in or a firm
-built-in locale that is neither, and a second write; their reader
-(step11) refuses other columns, the rows of one table without the
-other's, machines that are not the old and the new one, an empty label, a
-sha256 that is not 64 lowercase hex, a name that is not bytes or is no
-bytes `locale -a` gives, a verdict and what decided it that are not a
-pair of VERDICT_BASES and a firm C or POSIX not built in or a firm
-built-in locale that is neither, and gives none where step 11 wrote none.
+measured) refuse other columns and a side outside its set, run the
+writers' check of each row on what they read (_alias_rows, _traced_rows)
+and give none where step 2 wrote none; measured refuses too the same
+rows, names not traced that are not JSON or not of both machines, and
+names not traced where step 11 wrote no verdicts. The writer of `step11`
+and `verdict` (write_step11) refuses anything but two machines, an empty
+label, a sha256 that is not 64 lowercase hex, no locale, a name that is
+no bytes `locale -a` gives, a verdict and what decided it that are not a
+pair of VERDICT_BASES, a firm C or POSIX not built in or a firm built-in
+locale that is neither, and a second write; their reader (step11) refuses
+other columns, the rows of one table without the other's, machines that
+are not the old and the new one and a name that is not bytes, runs the
+writer's check of each row on what it read (_step11_rows, _verdict_rows)
+and gives none where step 11 wrote none.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW

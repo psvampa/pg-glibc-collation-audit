@@ -14748,8 +14748,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     routes = {x: table_route(old, new, x)[0] for x in firm
               if x not in ('C', 'POSIX')}
     # Each locale's verdict and what decided it (verdicts_by_name), which
-    # compare writes into the run's database (verdicts_stored): from the
-    # lists above, nothing worked out again.
+    # compare writes into the run's database under audit.sh
+    # (verdicts_stored): from the lists above, nothing worked out again.
     verdicts = verdicts_by_name(changed, same, firm, unmeasured, refused,
                                 only_old, only_new, table_found,
                                 {x for x, r in routes.items() if r == 'bytes'})
