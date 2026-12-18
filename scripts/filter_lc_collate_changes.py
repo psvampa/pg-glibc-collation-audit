@@ -44,8 +44,10 @@ by one function (listed_drawn), which audit.sh's summary
 (summary_from_db) and report_data draw it with too; so are, for step 11
 (locale_order --rules-beside) and report_data, what it compared and, for
 two machines' files whose sources it compared, the rules of every locale
-name measured on either machine (by_name_from_db), from the names
-measured on each machine, written there too (run_store.write_measured).
+name measured on either machine (by_name_from_db), from the names step 11
+measured on each machine, held to those step 2 read, and the names each
+machine could not trace to its charmap, written there too (run_store.
+write_traced).
 So is what it prints of
 its character set check and of the transliterations: drawn from what the
 check found, written there once wherever step 2 gets to the check,
@@ -1374,7 +1376,8 @@ def by_name_from_db(path):
         got = rs.measured(path)
         aliases = rs.aliases(path)
         if got is None or aliases is None:
-            missing = 'names measured' if got is None else 'aliases'
+            missing = ('record of the names it could not trace'
+                       if got is None else 'aliases')
             raise rs.StoreError(f'{path}: step 2 compared two machines\' '
                                 f'files, and holds no {missing}')
         (names, untraced) = got
@@ -1635,7 +1638,7 @@ class _Held:
         got = self._once('measured', lambda: rs.measured(self.path))
         if got is None:
             raise rs.StoreError(f'{self.path}: a `!!` of names not traced, '
-                                f'and no name measured')
+                                f'and step 2 recorded none')
         return got[1]
 
 
@@ -1983,18 +1986,19 @@ def _main(opts):
         if machine:
             measured, unmapped, why = machine_builds(
                 repo, (old_side, new_side), aliases)
-            # The names measured on each machine, with those it could not
-            # trace to its charmap, which the `!!` below names: what step
-            # 11's cross reads of step 2 (by_name_from_db).
+            # The names each machine could not trace to its charmap,
+            # which the `!!` below names, beside the names measured on each
+            # machine, which step 11 wrote (its verdicts) and these must be:
+            # what step 11's cross reads of step 2 (by_name_from_db).
             if db:
                 try:
-                    rs.write_measured(db, (_measured_names(old_side),
+                    rs.write_traced(db, (_measured_names(old_side),
                                            _measured_names(new_side)),
                                       untraced_by_side(
                                           unmapped, g.label(old_side),
                                           g.label(new_side)))
                 except (rs.StoreError, ValueError) as e:
-                    g.die(f"cannot record the names measured: {e}", 2)
+                    g.die(f"cannot record the names not traced: {e}", 2)
             for who, names_ in unmapped or ():
                 step2_warn('names_untraced', {'machine': who},
                            lambda who=who, names_=names_: untraced_bang(

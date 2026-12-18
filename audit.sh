@@ -395,6 +395,10 @@ OLD_STEP2_TRANSLITERATION="$OUT_DIR/step2_transliteration.$PAIR.json"
 # which the run's database holds now; removed below like the files above.
 OLD_STEP2_NOT_COMPARED="$OUT_DIR/step2_not_compared.$PAIR.txt"
 OLD_RULES_FILE="$OUT_DIR/step2_rules_by_name.$PAIR.json"
+# Written by step 11 until 29.6a-1: each locale's verdict and each
+# measurement's sha256, which the run's database holds now; removed below
+# like the files above.
+OLD_VERDICTS="$OUT_DIR/measured_order_verdicts.$PAIR.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
@@ -433,10 +437,11 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
-# the sides write, and step 2's aliases, rules, names measured, character
-# set check and `!!`, which step 2 writes and prints from; the sides,
-# the steps and this script's summary read it, and report_data.py at the
-# end, which draws the rest from it. Made above
+# the sides write, step 11's verdicts and each machine's label and the sha256
+# of its measurement, which step 11 writes, and step 2's aliases, rules,
+# names not traced, character set check and `!!`, which step 2 writes and
+# prints from; the sides, the steps and this script's summary read it, and
+# report_data.py at the end, which draws the rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
 # under the pair's name. Never one an earlier run left, nor its journal.
@@ -457,9 +462,11 @@ trap - TERM HUP
 # print under 'What was compared' (its `!!` included, drawn from what
 # it holds), and last the order check's words,
 # which this script reads back below; step 2 its aliases, its rules, the
-# names measured on each machine, its character set check and its `!!`,
-# which it prints and draws its list from there; the folder
-# each machine's file is laid out in, below, is drawn from the run's row.
+# names on each machine it could not trace, its character set check and
+# its `!!`, which it prints and draws its list from there; step 11 each
+# machine's label and the sha256 of its measurement and each locale's
+# verdict; the folder each machine's file is laid out in, below, is drawn
+# from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
@@ -519,7 +526,8 @@ rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
       "$OUT_DIR/step2_rules_characters.$PAIR.tsv" \
       "$OLD_STEP2_RULES" "$OLD_STEP2_CHARACTER_SETS" \
       "$OLD_STEP2_TRANSLITERATION" \
-      "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE"
+      "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE" \
+      "$OLD_VERDICTS"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
 # The run's data file (scripts/report_data.py), written at the end from the
@@ -562,14 +570,13 @@ ORDER_CHARACTERS="$OUT_DIR/measured_order_characters.$PAIR.tsv"
 # tests step 11 wrote; its report names each one and how to read the
 # two servers' outputs.
 ORDER_SQL="$OUT_DIR/measured_order_confirm.$PAIR"
-# Step 11's verdict for each locale, which the lines of CROSS set beside
-# step 2's rules once step 2 has run; CROSS_LOG holds why, if they could
-# not be.
-VERDICTS="$OUT_DIR/measured_order_verdicts.$PAIR.json"
+# Step 11's verdict for each locale, which it writes into the run's
+# database (RUN_DB) and the lines of CROSS set beside step 2's rules once
+# step 2 has run; CROSS_LOG holds why, if they could not be.
 CROSS="$OUT_DIR/measured_order_rules.$PAIR.txt"
 CROSS_LOG="$OUT_DIR/measured_order_rules.$PAIR.log"
 rm -f "$ORDER_LOG" "$ORDER_SUMMARY" "$ORDER_CHARACTERS" \
-      "$VERDICTS" "$CROSS" "$CROSS_LOG" "$STEP11_DATA" "$STEP11_DATA.partial"
+      "$CROSS" "$CROSS_LOG" "$STEP11_DATA" "$STEP11_DATA.partial"
 # This pair's SQL files, by the rule step 11 writes them with: not
 # "$ORDER_SQL".*.sql, which also took those of another pair of the same old
 # side whose new side is this one's with ".N" after it, as builds are named
@@ -582,7 +589,6 @@ if [ -n "$OLD_ORDER" ]; then
        python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
        --tags "$OLD_TAG" "$NEW_TAG" --summary-to "$ORDER_SUMMARY" \
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \
-       --verdicts-to "$VERDICTS" \
        ${ORDER_CM[@]+"${ORDER_CM[@]}"} \
        > "$ORDER_LOG" 2>&1; then
     cat "$ORDER_LOG" >&2
@@ -737,13 +743,13 @@ if [ ! -f "$STEP2_LIST" ]; then
   exit 1
 fi
 
-# Step 2's rules beside step 11's verdict, read from the run's database and
-# step 11's verdicts, never worked out again (locale_order.rules_beside).
+# Step 2's rules beside step 11's verdict, both read from the run's
+# database, never worked out again (locale_order.rules_beside).
 # Lines that cannot be made are said where they would stand, with why: never
 # step 11's answer alone as if they had been. Untested defence: both are of
 # the same measurements, so no run the suite makes reaches NOT REPORTED.
 if [ -n "$OLD_ORDER" ]; then
-  if ! python3 "$SCRIPTS/locale_order.py" --rules-beside "$VERDICTS" \
+  if ! python3 "$SCRIPTS/locale_order.py" --rules-beside \
        "$RUN_DB" "$CROSS" > "$CROSS_LOG" 2>&1; then
     rm -f "$CROSS"
   fi
@@ -942,7 +948,8 @@ if [ -n "$WARNINGS" ]; then
 fi
 
 # The run's data file, beside the text, from the files the steps wrote and
-# the run's facts this script, the sides and step 2 stored (RUN_DB, above).
+# the run's facts this script, step 0, latest-elN, the sides and steps 2
+# and 11 stored (RUN_DB, above).
 # Prints nothing when it is written; when it cannot be, says why on stderr
 # and the run fails, so that a run never ends with no data file and exit 0.
 python3 "$SCRIPTS/report_data.py" --db "$RUN_DB"

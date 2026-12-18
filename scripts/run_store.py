@@ -9,14 +9,14 @@ audit.sh alone knows of the run written first (place); then the commit
 made for each build, what 'What was compared' says, each side's class,
 step 1's `!!` and the order check's words, written by the sides
 (glibc_locale_data.compared_sides), then step 2's aliases, rules, names
-measured, character set check and `!!`, written by step 2
-(filter_lc_collate_changes); read
-by step 0, latest-elN, the sides, audit.sh (the order check's words), the
-steps after them and report_data.py, which draws everything else from
-them. This file holds the schema and the only code that writes or reads
-it.
+not traced, character set check and `!!`, written by step 2
+(filter_lc_collate_changes), and step 11's verdicts and machines,
+written by step 11 (locale_order.compare) before the sides; read by step
+0, latest-elN, the sides, audit.sh (the order check's words), the steps
+after them and report_data.py, which draws everything else from them.
+This file holds the schema and the only code that writes or reads it.
 
-Nineteen tables. `run`, one row:
+Twenty-one tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -102,15 +102,29 @@ four, the run's row, the build table, the machines' rows and step 2's
 notes (filter_lc_collate_changes.charmaps_from_db), never written.
 
 `alias`, each side's intl/locale.alias as step 2 read it, written where
-it compared, before its rules; and `measured`, where both sides are
-machines' files, each name measured on each machine (its bytes) with
-why that machine could not trace it to its charmap, NULL where it could
-(the comment above NAMES_SCHEMA). Step 2's list, its part not compared,
+it compared, before its rules; and `traced`, where both sides are
+machines' files, a row for each machine with the names step 2 could not
+trace to its charmap and why, {} where it traced them all (the comment
+above NAMES_SCHEMA). The names measured on each machine are step 11's
+(`verdict`), never written again. Step 2's list, its part not compared,
 and what it compared with its rules for each measured name are drawn
-from these two, step 2's rules and notes, its character set check, the
-run's row, the machines' rows and step 1's `!!` of the entries not read
-(filter_lc_collate_changes.listed_from_db and by_name_from_db), never
-written.
+from these two, step 11's verdicts, step 2's rules and notes, its
+character set check, the run's row, the machines' rows and step 1's `!!`
+of the entries not read (filter_lc_collate_changes.listed_from_db and
+by_name_from_db), never written.
+
+`step11`, a row for each machine, and `verdict`, a row for each locale of
+either machine, written by step 11 (locale_order.compare) once it has
+worked out its report and before it prints it: how its measurement names
+the machine (locale_order.machine_label) and the measurement's sha256; each
+locale's name (its bytes) with step 11's verdict and what decided it
+(locale_order.VERDICT_WORDS). The names measured on each machine, for
+which step 2's rules by name are drawn, are drawn from these (measured),
+and each verdict's words from what decided it, never written; step 11's
+counts, with each machine's label, are in its data file, whose labels
+are held to these
+(report_data.step11_counts). A run has none where step 11 did not run (no
+machines' files) or stopped before its report.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -148,12 +162,24 @@ or with the list it is in, a pair given twice and a second write; their
 reader (charmaps) refuses other columns, rows out of order, the same
 rows, and rows of the other three tables with no check, and gives none
 where step 2 did not get to the check. The writers of `alias` and
-`measured` refuse anything but two sides, a side with no name, an empty
-name or reason, a name measured twice on one side, a name untraced that
-was not measured, a name that is no bytes `locale -a` gives, and a
-second write; their readers (aliases, measured) refuse other columns,
-a side outside its set, the same rows, and a measured name that is not
-bytes, and give none where step 2 wrote none.
+`traced` refuse anything but two sides, a side with no name, an empty
+name or reason, a name measured twice on one side, names measured that
+are not step 11's, a name untraced that was not measured, a name that is
+no bytes `locale -a` gives, and a second write; their readers (aliases,
+measured) refuse other columns and a side outside its set, run the
+writers' check of each row on what they read (_alias_rows, _traced_rows)
+and give none where step 2 wrote none; measured refuses too the same
+rows, names not traced that are not JSON or not of both machines, and
+names not traced where step 11 wrote no verdicts. The writer of `step11`
+and `verdict` (write_step11) refuses anything but two machines, an empty
+label, a sha256 that is not 64 lowercase hex, no locale, a name that is
+no bytes `locale -a` gives, a verdict and what decided it that are not a
+pair of VERDICT_BASES, a firm C or POSIX not built in or a firm built-in
+locale that is neither, and a second write; their reader (step11) refuses
+other columns, the rows of one table without the other's, machines that
+are not the old and the new one and a name that is not bytes, runs the
+writer's check of each row on what it read (_step11_rows, _verdict_rows)
+and gives none where step 11 wrote none.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
@@ -510,16 +536,18 @@ CREATE TABLE charmap_unsearched (
 # (glibc_locale_data.locale_aliases: compare_rules answers for every alias
 # too, and the list adds those built from a file the character set check
 # lists); and, where both sides are machines' files, each name `locale -a`
-# gave on each machine (its measurement's locale_order.out), its bytes,
-# with why that machine could not trace it to the charmap it is built
-# with where step 2 said so (names_untraced). Step 2's list, its part not
-# compared and its rules for each measured name, which step 11 sets
-# beside its verdict, are drawn from these, step 2's rules and its
-# character set check (filter_lc_collate_changes.listed_from_db and
-# by_name_from_db), never written.
+# gave on each machine (its measurement's locale_order.out) is step 11's
+# (`verdict`), and step 2 writes, for each machine, the names it could not
+# trace to the charmap they are built with and why (names_untraced), as a
+# JSON object of name to reason, {} where it traced them all. Step 2's
+# list, its part not compared and its rules for each measured name, which
+# step 11 sets beside its verdict, are drawn from these, step 11's
+# verdicts, step 2's rules and its character set check
+# (filter_lc_collate_changes.listed_from_db and by_name_from_db), never
+# written.
 SIDES = ('old', 'new')
 ALIAS_COLUMNS = ('side', 'name', 'target')
-MEASURED_COLUMNS = ('side', 'name', 'untraced')
+TRACED_COLUMNS = ('side', 'untraced')
 
 NAMES_SCHEMA = (f"""
 CREATE TABLE alias (
@@ -528,11 +556,49 @@ CREATE TABLE alias (
   target TEXT NOT NULL CHECK ({_name('target')}),
   PRIMARY KEY (side, name)
 )""", f"""
-CREATE TABLE measured (
-  side TEXT NOT NULL CHECK ({_in('side', SIDES)}),
-  name BLOB NOT NULL CHECK (typeof(name) = 'blob' AND length(name) > 0),
-  untraced TEXT CHECK (untraced IS NULL OR ({_name('untraced')})),
-  PRIMARY KEY (side, name)
+CREATE TABLE traced (
+  side TEXT PRIMARY KEY NOT NULL CHECK ({_in('side', SIDES)}),
+  untraced TEXT NOT NULL CHECK (typeof(untraced) = 'text'
+                                AND untraced GLOB '{{*}}')
+)""")
+
+# Step 11's verdicts (locale_order.compare): each machine's measurement as
+# step 11 read it, how it names the machine (locale_order.machine_label)
+# and its sha256, by side; and each locale of either machine, its bytes,
+# with the verdict step 11 gives it and what decided it (locale_order.
+# VERDICT_WORDS, whose words are drawn from the pair). The names
+# measured on each machine, for which step 2's rules by name are drawn,
+# are drawn from these, never written.
+VERDICT_BASES = (('changed', '-'), ('firm', 'built in'),
+                 ('firm', 'no levels'), ('firm', 'no levels, not measured'),
+                 ('firm', 'sort table'), ('firm', 'sort table, not measured'),
+                 ('far', '-'), ('unmeasured', '-'), ('refused', 'both'),
+                 ('refused', 'old'), ('refused', 'new'), ('only old', '-'),
+                 ('only new', '-'))
+# glibc's built-in locales, as the table holds their names.
+BUILT_IN = (b'C', b'POSIX')
+STEP11_COLUMNS = ('side', 'label', 'measurement_sha256')
+VERDICT_COLUMNS = ('name', 'verdict', 'basis')
+
+
+def _pair(v, b):
+    return f"(verdict = '{v}' AND basis = '{b}')"
+
+
+STEP11_SCHEMA = (f"""
+CREATE TABLE step11 (
+  side TEXT PRIMARY KEY NOT NULL CHECK ({_in('side', SIDES)}),
+  label TEXT NOT NULL CHECK ({_name('label')}),
+  measurement_sha256 TEXT NOT NULL CHECK ({_hex('measurement_sha256', 64)})
+)""", f"""
+CREATE TABLE verdict (
+  name BLOB PRIMARY KEY NOT NULL CHECK (typeof(name) = 'blob'
+                                        AND length(name) > 0),
+  verdict TEXT NOT NULL,
+  basis TEXT NOT NULL CHECK ({' OR '.join(_pair(v, b)
+                                          for v, b in VERDICT_BASES)}),
+  CHECK (verdict <> 'firm' OR (basis = 'built in') = (name IN (
+         {', '.join("X'" + n.hex() + "'" for n in BUILT_IN)})))
 )""")
 
 LATEST_COLUMNS = ('major', 'folder', 'stamp')
@@ -619,6 +685,8 @@ def create(path):
             for table in CHARMAP_SCHEMA:
                 c.execute(table)
             for table in NAMES_SCHEMA:
+                c.execute(table)
+            for table in STEP11_SCHEMA:
                 c.execute(table)
             c.execute('COMMIT')
         except sqlite3.Error as e:
@@ -1447,7 +1515,7 @@ def aliases(path):
 
 
 def _measured_name(what, name):
-    """NAME, a name `locale -a` gave, as the table holds it: its bytes
+    """NAME, a name `locale -a` gave, as the table verdict holds it: its bytes
     (a name not UTF-8 is read with surrogateescape, as locale_order
     writes it)."""
     if not isinstance(name, str) or name == '':
@@ -1458,12 +1526,20 @@ def _measured_name(what, name):
         raise StoreError(f'{what} {name!r} is no name `locale -a` gives')
 
 
-def _measured_rows(where, names, untraced):
-    """NAMES, (old, new), the names measured on each machine, and
-    UNTRACED, (old, new), each {name: why} of the names that machine could
-    not trace to its charmap, as the table holds them: two sides, none
-    without a name, a name once per side, each untraced name one measured
-    there with a reason."""
+def _side_names(verdicts):
+    """(old, new), the names measured on each machine, sorted, drawn from
+    VERDICTS ({name: (verdict, basis)}): the old machine holds every
+    locale but those only on the new one, the new machine every locale
+    but those only on the old one."""
+    return (sorted(n for n, (v, _) in verdicts.items() if v != 'only new'),
+            sorted(n for n, (v, _) in verdicts.items() if v != 'only old'))
+
+
+def _traced_rows(where, names, untraced):
+    """UNTRACED, (old, new), each {name: why} of the names that machine
+    could not trace to its charmap, as the table holds them, held to
+    NAMES, (old, new), the names measured on each machine: two sides,
+    each untraced name one measured there with a reason."""
     if not (isinstance(names, (list, tuple)) and len(names) == 2
             and isinstance(untraced, (list, tuple)) and len(untraced) == 2):
         raise StoreError(f'{where}measured names {names!r} and untraced '
@@ -1482,68 +1558,203 @@ def _measured_rows(where, names, untraced):
             raise StoreError(f'{where}the {side} machine could not trace '
                              f'{stray[:3]!r}, which it did not measure')
         for name in got:
-            b = _measured_name(f'{where}{side} measured', name)
-            why = un.get(name)
-            if why is not None:
-                _text(f'{where}{side} {name!r}: why untraced', why)
-            rows.append((side, b, why))
+            _measured_name(f'{where}{side} measured', name)
+        for name, why in un.items():
+            _text(f'{where}{side} {name!r}: why untraced', why)
+        rows.append((side, json.dumps(un, sort_keys=True)))
     return rows
 
 
-def write_measured(path, names, untraced):
-    """Once, where step 2 compared two machines' files: NAMES, (old, new),
-    the names measured on each machine, and UNTRACED, (old, new), each
-    {name: why} of those it could not trace to its charmap where step 2
-    said so (names_untraced), else {}."""
-    rows = _measured_rows('', names, untraced)
-    if not os.path.isfile(path):
-        raise StoreError(f'{path} is not there: the run was never created')
+def write_traced(path, names, untraced):
+    """Once, where step 2 compared two machines' files: UNTRACED, (old,
+    new), each {name: why} of the names that machine could not trace to
+    its charmap where step 2 said so (names_untraced), else {}; NAMES,
+    (old, new), the names step 2 read of each machine (its measurement),
+    must be those step 11 wrote (step11), whose verdicts are drawn as each
+    machine's names."""
+    rows = _traced_rows('', names, untraced)
+    got = step11(path)
+    if got is None:
+        raise StoreError(f'{path}: step 2 read names measured, and step 11 '
+                         f'wrote no verdicts')
+    drawn = _side_names(got[1])
+    for side, mine, its in zip(SIDES, names, drawn):
+        if sorted(mine) != its:
+            extra = sorted(set(mine) - set(its))
+            gone = sorted(set(its) - set(mine))
+            raise StoreError(
+                f'{path}: step 2 read on the {side} machine '
+                + (f'{extra[:3]!r}, which step 11 did not' if extra else
+                   f'none of {gone[:3]!r}, which step 11 measured'))
     with contextlib.closing(_connect(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
-            _empty(c, 'measured', path, "the names measured")
-            c.executemany('INSERT INTO measured (side, name, untraced) '
-                          'VALUES (?, ?, ?)', rows)
+            _empty(c, 'traced', path, "the names not traced")
+            c.executemany('INSERT INTO traced (side, untraced) '
+                          'VALUES (?, ?)', rows)
             c.execute('COMMIT')
         except sqlite3.Error as e:
-            raise StoreError(f'{path}: cannot write the names measured: {e}')
+            raise StoreError(f'{path}: cannot write the names not traced: '
+                             f'{e}')
 
 
 def measured(path):
     """((old, new), (old, new)): the names measured on each machine,
-    sorted, and each {name: why} of those it could not trace to its
-    charmap, as step 2 wrote them into the run PATH holds, every row
-    checked; None where it wrote none; a StoreError otherwise."""
+    sorted, drawn from step 11's verdicts (step11), and each {name: why}
+    of those it could not trace to its charmap, as step 2 wrote them into
+    the run PATH holds, every row checked; None where step 2 wrote none;
+    a StoreError otherwise, and where step 2 wrote them and step 11 wrote
+    no verdicts."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
     with contextlib.closing(_connect(path, 'ro')) as c:
         try:
             cols = tuple(r[1] for r in
-                         c.execute('PRAGMA table_info(measured)'))
-            if sorted(cols) != sorted(MEASURED_COLUMNS):
-                raise StoreError(f'{path}: the table measured has the '
+                         c.execute('PRAGMA table_info(traced)'))
+            if sorted(cols) != sorted(TRACED_COLUMNS):
+                raise StoreError(f'{path}: the table traced has the '
                                  f'columns {cols}')
-            rows = c.execute('SELECT side, name, untraced FROM measured'
-                             ).fetchall()
+            rows = c.execute('SELECT side, untraced FROM traced').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     if not rows:
         return None
-    names = {side: [] for side in SIDES}
-    un = {side: {} for side in SIDES}
-    for side, b, why in rows:
-        _one_of(f'{path}: measured side', side, SIDES)
-        if not isinstance(b, bytes):
-            raise StoreError(f'{path}: {side} measured {b!r} is not a name')
-        name = b.decode('utf-8', 'surrogateescape')
-        names[side].append(name)
-        if why is not None:
-            un[side][name] = why
-    got = (sorted(names['old']), sorted(names['new']))
+    un = {}
+    for side, text in rows:
+        _one_of(f'{path}: traced side', side, SIDES)
+        try:
+            got = json.loads(text)
+        except ValueError as e:
+            raise StoreError(f'{path}: the {side} names not traced '
+                             f'{text!r} are not JSON: {e}')
+        un[side] = got
+    if sorted(un) != sorted(SIDES) or len(rows) != 2:
+        raise StoreError(f'{path}: names not traced of {sorted(un)}, not of '
+                         f'both machines')
+    s11 = step11(path)
+    if s11 is None:
+        raise StoreError(f'{path}: step 2 wrote the names not traced, and '
+                         f'step 11 wrote no verdicts')
+    got = _side_names(s11[1])
     traced = (un['old'], un['new'])
     # Each name and reason, held as the writer holds them.
-    _measured_rows(f'{path}: ', got, traced)
+    _traced_rows(f'{path}: ', got, traced)
     return got, traced
+
+
+def _verdict_rows(where, verdicts):
+    """VERDICTS, {name: (verdict, basis)}, as the table holds them: at
+    least one, each name a name `locale -a` gives, each pair one of
+    VERDICT_BASES, a firm locale built in exactly when it is C or
+    POSIX."""
+    if not isinstance(verdicts, dict) or not verdicts:
+        raise StoreError(f'{where}step 11 gave the verdicts {verdicts!r}')
+    rows = []
+    for name, got in verdicts.items():
+        b = _measured_name(f'{where}verdict of', name)
+        if not (isinstance(got, (list, tuple))
+                and tuple(got) in VERDICT_BASES):
+            raise StoreError(f'{where}step 11 gave {name!r} the verdict '
+                             f'{got!r}, which is none of VERDICT_BASES')
+        if got[0] == 'firm' and (got[1] == 'built in') != (b in BUILT_IN):
+            raise StoreError(f'{where}step 11 gave {name!r} the verdict '
+                             f'{tuple(got)!r}')
+        rows.append((b, got[0], got[1]))
+    return rows
+
+
+def _step11_rows(where, sides):
+    """SIDES, (old, new), each (label, measurement's sha256), as the table
+    holds them."""
+    if not (isinstance(sides, (list, tuple)) and len(sides) == 2):
+        raise StoreError(f'{where}step 11 gave the machines {sides!r}')
+    rows = []
+    for side, got in zip(SIDES, sides):
+        if not (isinstance(got, (list, tuple)) and len(got) == 2):
+            raise StoreError(f'{where}step 11 gave the {side} machine '
+                             f'{got!r}')
+        label, sha = got
+        _text(f'{where}{side} machine label', label)
+        if not _is_hex(sha, 64):
+            raise StoreError(f'{where}the {side} measurement sha256 {sha!r} '
+                             f'is not 64 lowercase hex')
+        rows.append((side, label, sha))
+    return rows
+
+
+def write_step11(path, sides, verdicts):
+    """Once, before step 11 prints its report: SIDES, (old, new), each
+    machine as its measurement names it and the measurement's sha256, and
+    VERDICTS, {name: (verdict, basis)}, step 11's verdict for each locale
+    of either machine and what decided it (VERDICT_BASES)."""
+    srows = _step11_rows('', sides)
+    vrows = _verdict_rows('', verdicts)
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            # Both tables are written here, together: the machines' rows
+            # say whether they were.
+            _empty(c, 'step11', path, "step 11's machines")
+            c.executemany('INSERT INTO step11 (side, label, '
+                          'measurement_sha256) VALUES (?, ?, ?)', srows)
+            c.executemany('INSERT INTO verdict (name, verdict, basis) '
+                          'VALUES (?, ?, ?)', vrows)
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write step 11\'s verdicts: '
+                             f'{e}')
+
+
+Step11 = collections.namedtuple('Step11', ['label', 'measurement_sha256'])
+
+
+def step11(path):
+    """((old, new), {name: (verdict, basis)}): each machine as step 11's
+    measurement names it (Step11) and step 11's verdict for each locale of
+    either machine, as step 11 wrote them into the run PATH holds, every
+    row checked; None where it wrote none; a StoreError otherwise, and
+    where one table holds rows and the other none."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            for table, want in (('step11', STEP11_COLUMNS),
+                                ('verdict', VERDICT_COLUMNS)):
+                cols = tuple(r[1] for r in
+                             c.execute(f'PRAGMA table_info({table})'))
+                if sorted(cols) != sorted(want):
+                    raise StoreError(f'{path}: the table {table} has the '
+                                     f'columns {cols}')
+            srows = c.execute('SELECT side, label, measurement_sha256 '
+                              'FROM step11').fetchall()
+            vrows = c.execute('SELECT name, verdict, basis FROM verdict '
+                              'ORDER BY name').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    if not srows and not vrows:
+        return None
+    if not srows or not vrows:
+        raise StoreError(f'{path}: step 11 wrote '
+                         + ('its verdicts and no machine' if vrows else
+                            'its machines and no verdict'))
+    by = {}
+    for side, label, sha in srows:
+        _one_of(f'{path}: step11 side', side, SIDES)
+        by[side] = Step11(label, sha)
+    if len(by) != 2:
+        raise StoreError(f'{path}: step 11 wrote the machines {sorted(by)}')
+    sides = (by['old'], by['new'])
+    verdicts = {}
+    for b, v, basis in vrows:
+        if not isinstance(b, bytes):
+            raise StoreError(f'{path}: the verdict of {b!r}: not a name')
+        verdicts[b.decode('utf-8', 'surrogateescape')] = (v, basis)
+    # Each row held as the writer holds it.
+    _step11_rows(f'{path}: ', sides)
+    _verdict_rows(f'{path}: ', verdicts)
+    return sides, verdicts
 
 
 def _warning_data(what, data):

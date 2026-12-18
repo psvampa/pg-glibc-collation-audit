@@ -14153,11 +14153,11 @@ VERDICTS = ('changed', 'firm', 'far', 'unmeasured', 'refused', 'only old',
             'only new')
 
 
-# The words of each verdict (verdicts_by_name), by the verdict and what
-# decided it: a firm locale is built into glibc (C and POSIX), has no
-# levels on either machine, or has the same sort table on both, and step
-# 11 measured it or could not ('tables only'); a refused one names the
-# machines that refused it.
+# The words of each verdict, by the verdict and what decided it (the
+# pairs verdicts_by_name gives): a firm locale is built into glibc (C and
+# POSIX), has no levels on either machine, or has the same sort table on
+# both, and step 11 measured it or could not ('tables only'); a refused
+# one names the machines that refused it.
 VERDICT_WORDS = {
     ('changed', '-'): 'the order changes',
     ('firm', 'built in'): 'built into glibc',
@@ -14181,47 +14181,71 @@ VERDICT_WORDS = {
 }
 
 
-def verdict_words(verdict, basis='-'):
-    """[verdict, its words] of VERDICT_WORDS; a pair not there is an
-    error."""
+def verdicts_stored(old_raw, new_raw, old, new, verdicts):
+    """Write each machine (as its measurement names it, machine_label, and
+    the measurement's sha256) and VERDICTS (verdicts_by_name) into the
+    run's database, under audit.sh (glibc_locale_data.RUN_DB_ENV): what
+    rules_beside and the run's data file read of step 11, and what step
+    2's names measured are drawn from. By hand, nothing is written.
+    Returns an error, or None."""
+    import glibc_locale_data as g
+    db = os.environ.get(g.RUN_DB_ENV)
+    if not db:
+        return None
+    import run_store as rs
+    try:
+        rs.write_step11(db, [(machine_label(d),
+                              hashlib.sha256(raw).hexdigest())
+                             for d, raw in ((old, old_raw), (new, new_raw))],
+                        verdicts)
+    except rs.StoreError as e:
+        return f"cannot record step 11's verdicts: {e}"
+    return None
+
+
+def verdict_of(verdict, basis='-'):
+    """(verdict, what decided it), a pair of VERDICT_WORDS; a pair that
+    has no words there is an error."""
     if (verdict, basis) not in VERDICT_WORDS:
         raise ValueError(f'no words for {verdict!r} by {basis!r}')
-    return [verdict, VERDICT_WORDS[verdict, basis]]
+    return verdict, basis
 
 
 def verdicts_by_name(changed, same, firm, unmeasured, refused, only_old,
                      only_new, table_found, by_bytes):
-    """{locale: [state, words]}: compare()'s verdict for every locale of
-    either machine, taken from the lists its report is printed from, for
-    the cross with step 2's rules (rules_beside), which reads it and never
-    works it out again. words are step 11's own: what its report says of
-    the locale. BY_BYTES: the firm locales other than C and POSIX that
-    have no levels on either machine (table_route's 'bytes'), which read
-    no table, so their words never name one (16.189)."""
+    """{locale: (verdict, what decided it)}: compare()'s verdict for every
+    locale of either machine (a pair of VERDICT_WORDS, whose words its
+    report says of the locale), taken from the lists its report is printed
+    from, which compare writes into the run's database (verdicts_stored)
+    for the cross with step 2's rules (rules_beside) and the run's data
+    file, which read it and never work it out again. BY_BYTES: the firm
+    locales other than C and POSIX that have no levels on either machine
+    (table_route's 'bytes'), which read no table, so none of them is
+    decided by one (16.189)."""
     only = {x for kind, d in table_found if kind == 'tables only'
             for x in d['names']}
     out = {}
     for name in changed:
-        out[name] = verdict_words('changed')
+        out[name] = verdict_of('changed')
     for name in same:
         unread = ', not measured' if name in only else ''
         if name in firm and name in ('C', 'POSIX'):
-            out[name] = verdict_words('firm', 'built in')
+            out[name] = verdict_of('firm', 'built in')
         elif name in firm and name in by_bytes:
-            out[name] = verdict_words('firm', 'no levels' + unread)
+            out[name] = verdict_of('firm', 'no levels' + unread)
         elif name in firm:
-            out[name] = verdict_words('firm', 'sort table' + unread)
+            out[name] = verdict_of('firm', 'sort table' + unread)
         else:
-            out[name] = verdict_words('far')
+            out[name] = verdict_of('far')
     for name in unmeasured:
-        out[name] = verdict_words('unmeasured')
+        out[name] = verdict_of('unmeasured')
     for name, sides in refused.items():
-        out[name] = verdict_words('refused', 'both' if len(sides) == 2
+        out[name] = verdict_of('refused', 'both' if len(sides) == 2
                                   else next(iter(sides)))
     for name in only_old:
-        out[name] = verdict_words('only old')
+        out[name] = verdict_of('only old')
     for name in only_new:
-        out[name] = verdict_words('only new')
+        out[name] = verdict_of('only new')
     return out
 
 
@@ -14344,14 +14368,15 @@ RULES_NONE = ('No locale of the old machine gets a line beside its rules '
               'and step 2 found none whose rules differ.')
 
 
-def rules_beside(verdicts_path, db_path, out_path):
+def rules_beside(db_path, out_path):
     """Write the lines that set step 2's rules beside step 11's verdict,
     one per group of locales with the same line, to OUT_PATH, for
     audit.sh to print under step 11 and in its summary. Reads step 11's
-    verdicts (compare's --verdicts-to) and step 2's rules by name, drawn
-    from the run's database DB_PATH (filter_lc_collate_changes.
-    by_name_from_db), refuses two that are not of the same two
-    measurements, and works neither answer out again.
+    verdicts (verdicts_stored) and step 2's rules by name, drawn from the
+    run's database DB_PATH (run_store.step11, filter_lc_collate_changes.
+    by_name_from_db), refuses the two where the machines' rows are not of
+    step 11's measurements, and works neither answer out again; step 2's
+    rules are for the names step 11 measured, which it draws them for.
 
     Not compared is asked first: where step 2 compared nothing, or not the
     two machines' own sources (the tags, when a file holds no sources or
@@ -14365,18 +14390,17 @@ def rules_beside(verdicts_path, db_path, out_path):
     machine gets none (no database made on the old machine uses it). No
     line names a cause: what no step compares is said elsewhere in the
     run, never on these lines."""
-    try:
-        with open(verdicts_path, encoding='utf-8') as f:
-            verdicts = json.load(f)
-    except (OSError, ValueError) as e:
-        die(f'cannot read step 11\'s answers in {verdicts_path}: {e}')
-    if not isinstance(verdicts, dict) or verdicts.get('step') != 11:
-        die(f'{verdicts_path} is not what step 11 writes')
     # Drawn from the run's database by the function report_data draws
     # step2.rules_by_name with; imported here only, so that --extract, run
     # on a machine with this file alone, never needs it.
     import filter_lc_collate_changes as flc
     import run_store as rs
+    try:
+        s11 = rs.step11(db_path)
+    except rs.StoreError as e:
+        die(f'cannot read step 11\'s answers in {db_path}: {e}')
+    if s11 is None:
+        die(f'step 11 wrote no verdicts in {db_path}')
     try:
         rules = flc.by_name_from_db(db_path)
     except (rs.StoreError, ValueError) as e:
@@ -14399,27 +14423,17 @@ def rules_beside(verdicts_path, db_path, out_path):
             lines.append((5, 'Character sets (step 2): not compared. '
                           + ' '.join(cm['why'])))
     else:
-        if rules['measurements'] != verdicts['measurements']:
-            die(f'{db_path} and {verdicts_path} are of different '
+        if rules['measurements'] != [m.measurement_sha256 for m in s11[0]]:
+            die(f'the machines\' rows in {db_path} are not of step 11\'s '
                 'measurements, so step 2\'s rules cannot be set beside step '
                 '11\'s verdict')
         said = {}
-        for name, (state, words) in sorted(verdicts['locales'].items()):
-            if state not in VERDICTS:
-                die(f'step 11 gave {name} the verdict {state!r}, which is '
-                    f'none of {", ".join(VERDICTS)}')
-            got = rules['locales'].get(name)
-            if got is None:
-                die(f'step 2 gave no rules for {name}, which step 11 '
-                    'measured')
-            key, rule, why, charmap, source = got
-            line = rule_line(state, words, rule, why, charmap)
+        for name, (state, basis) in sorted(s11[1].items()):
+            key, rule, why, charmap, source = rules['locales'][name]
+            line = rule_line(state, VERDICT_WORDS[state, basis], rule, why,
+                             charmap)
             if line:
                 said.setdefault(line, []).append(name)
-        missing = set(rules['locales']) - set(verdicts['locales'])
-        if missing:
-            die(f'step 2 gave rules for {", ".join(sorted(missing))}, which '
-                'step 11 did not measure')
         if said:
             lines.append((5, RULES_LEAD))
             for line, names in sorted(said.items(),
@@ -14495,15 +14509,13 @@ def rule_line(state, words, rule, why, charmap):
 
 
 def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
-            charmaps=(('why', ALONE), ('why', ALONE)), sql_to=None,
-            verdicts_to=None):
+            charmaps=(('why', ALONE), ('why', ALONE)), sql_to=None):
     if sql_to:
         try:
             remove_sql(sql_to)
         except OSError as e:
             die(f'cannot write {sql_to}.*.sql: {e}')
-    for path in (characters_to, verdicts_to,
-                 os.environ.get(STEP11_DATA_ENV)):
+    for path in (characters_to, os.environ.get(STEP11_DATA_ENV)):
         # An earlier run's file under this name would read as this run's
         # answer if this one is refused or gives up: it goes first.
         if not path:
@@ -14735,9 +14747,9 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # read no table (16.189), and an identical one picks the closing below.
     routes = {x: table_route(old, new, x)[0] for x in firm
               if x not in ('C', 'POSIX')}
-    # Each locale's verdict as the report states it, for the cross with
-    # step 2's rules (rules_beside): from the lists above, nothing worked
-    # out again.
+    # Each locale's verdict and what decided it (verdicts_by_name), which
+    # compare writes into the run's database under audit.sh
+    # (verdicts_stored): from the lists above, nothing worked out again.
     verdicts = verdicts_by_name(changed, same, firm, unmeasured, refused,
                                 only_old, only_new, table_found,
                                 {x for x, r in routes.items() if r == 'bytes'})
@@ -14960,21 +14972,6 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
                 f.write(text)
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
-    if verdicts_to:
-        # Each measurement's sha256, as the sides record it for a
-        # machine's file in the run's database (glibc_locale_data.
-        # machine_row), so that rules_beside never sets one run's rules
-        # beside another run's verdicts.
-        try:
-            with open(verdicts_to, 'w', encoding='utf-8') as f:
-                json.dump({'step': 11, 'measurements': [
-                    hashlib.sha256(raw).hexdigest()
-                    for raw in (old_raw, new_raw)], 'locales': verdicts},
-                    f, sort_keys=True)
-                f.write('\n')
-        except OSError as e:
-            give_up(f'cannot write {verdicts_to}: {e}')
-        written.append(verdicts_to)
     if summary_to:
         # Written before the report, so that a summary that cannot be written
         # stops the run with no report on the screen, like damage does.
@@ -14989,11 +14986,19 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
             os.replace(partial, characters_to)
         except OSError as e:
             give_up(f'cannot write {characters_to}: {e}')
+        written.append(characters_to)
     for part, final, text in sql_partials:
         try:
             os.replace(part, final)
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
+    # Each machine and each locale's verdict, into the run's database once
+    # the summary, the characters file and the SQL files are written and
+    # before the report is printed: a run that gives up above leaves none
+    # there.
+    failed = verdicts_stored(old_raw, new_raw, old, new, verdicts)
+    if failed:
+        give_up(failed)
 
     # Each `!!` block is written as data once it is printed, never before:
     # a run that stops before the report would have written a block it
@@ -15031,16 +15036,11 @@ def main():
                     help='with --compare: also write every character, other '
                          'string and pair found, by locale, to FILE '
                          '(tab-separated)')
-    ap.add_argument('--verdicts-to', metavar='FILE',
-                    help='with --compare: also write each locale\'s verdict '
-                         'to FILE (JSON), which --rules-beside sets beside '
-                         'step 2\'s rules')
-    ap.add_argument('--rules-beside', nargs=3,
-                    metavar=('VERDICTS', 'RUN_DB', 'OUT'),
+    ap.add_argument('--rules-beside', nargs=2,
+                    metavar=('RUN_DB', 'OUT'),
                     help='write to OUT the lines that set step 2\'s rules '
-                         '(from the run\'s database audit.sh made) beside '
-                         'the verdicts --verdicts-to wrote, as audit.sh '
-                         'prints them')
+                         'beside step 11\'s verdicts, both from the run\'s '
+                         'database audit.sh made, as audit.sh prints them')
     ap.add_argument('--sql-to', metavar='PREFIX',
                     help='with --compare: also write PREFIX.<ENCODING>.sql, '
                          'one SQL file per database encoding with the tests '
@@ -15081,8 +15081,8 @@ def main():
         charmaps.append(('dir', folder) if folder is not None
                         else ('why', why if why is not None else ALONE))
     if (args.tags or args.summary_to or args.characters_to or args.sql_to
-            or args.verdicts_to or given) and not args.compare:
-        die('--tags, --summary-to, --characters-to, --sql-to, --verdicts-to '
+            or given) and not args.compare:
+        die('--tags, --summary-to, --characters-to, --sql-to '
             'and the charmaps options go with --compare')
     if sum(map(bool, (args.extract, args.compare, args.unpack,
                       args.rules_beside, args.remove_sql))) > 1:
@@ -15102,8 +15102,7 @@ def main():
         return compare(*args.compare, tags=args.tags,
                        summary_to=args.summary_to,
                        characters_to=args.characters_to,
-                       charmaps=tuple(charmaps), sql_to=args.sql_to,
-                       verdicts_to=args.verdicts_to)
+                       charmaps=tuple(charmaps), sql_to=args.sql_to)
     if args.jobs is not None and args.jobs < 1:
         die('--jobs must be at least 1')
     jobs = args.jobs or default_jobs()

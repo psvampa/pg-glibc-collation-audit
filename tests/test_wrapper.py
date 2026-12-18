@@ -12,6 +12,7 @@ point. A wrapper that returns a plausible clean audit when a step crashed is
 worse than five commands.
 """
 import ast
+import copy
 import glob
 import json
 import os
@@ -1383,8 +1384,9 @@ class WrapperRefusesBadInput(unittest.TestCase):
         12.4, for step2_rules.<pair>.json since 29.5a, for
         step2_character_sets.<pair>.json and step2_transliteration.<pair>.json
         since 29.5b, for step2_rules_by_name.<pair>.json and
-        step2_not_compared.<pair>.txt since 29.5c, and for
-        step2.<pair>.warnings.jsonl since 29.5d.
+        step2_not_compared.<pair>.txt since 29.5c, for
+        step2.<pair>.warnings.jsonl since 29.5d, and for
+        measured_order_verdicts.<pair>.json since 29.6a-1.
         """
         os.makedirs(self.out_dir, exist_ok=True)
         stale = os.path.join(self.out_dir, 'step3_affected_locales.txt')
@@ -1431,7 +1433,11 @@ class WrapperRefusesBadInput(unittest.TestCase):
         # does).
         counts = os.path.join(self.out_dir, 'step11.' + pair_slug(NEW, NEW)
                               + '.data.json')
-        for path in (listed, counts, counts + '.partial'):
+        # And the verdicts file step 11 wrote until 29.6a-1, which nothing
+        # writes now: only audit.sh's removal up front clears it.
+        verdicts = os.path.join(self.out_dir, 'measured_order_verdicts.'
+                                + pair_slug(NEW, NEW) + '.json')
+        for path in (listed, counts, counts + '.partial', verdicts):
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write('left by an earlier run\n')
         # And its SQL files, one per database encoding, and one a run cut
@@ -1462,6 +1468,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(listed))
         self.assertFalse(os.path.exists(counts))
         self.assertFalse(os.path.exists(counts + '.partial'))
+        self.assertFalse(os.path.exists(verdicts))
         self.assertEqual([x for x in sql if os.path.exists(x)], [])
         self.assertEqual([x for x in other if os.path.exists(x)], other)
 
@@ -1534,6 +1541,56 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
     def test_prints_the_published_example_whole(self):
         self.assertEqual(self.rc, 0, self.out)
         assert_prints_the_example(self, self.out, self.out_dir, self.example)
+
+    def test_report_json_held_to_the_database(self):
+        """_harness.check_step11_counts, which check_report runs on every
+        audit.sh run: report.json's step 11 verdicts and measurements are
+        what the run's database holds, and its counts what the data file
+        holds, each refused changed; verdicts in a database whose run says
+        step 11 did not run, refused, and so is a report printed by a run
+        whose database holds no verdicts."""
+        import _harness
+        import report_data
+        [name] = [n for n in os.listdir(self.out_dir)
+                  if n.startswith('report.') and n.endswith('.json')]
+        path = os.path.join(self.out_dir, name)
+        r = report_data.load(path)
+        _harness.check_step11_counts(r, self.out_dir, path)
+        for part, change, holder in (
+                ('counts', lambda s: s['counts'].update(
+                    changed=s['counts']['changed'] + 1), 'data.json holds'),
+                ('counts', lambda s: s['counts']['machines']['old'].update(
+                    label='x'), 'data.json holds'),
+                ('verdicts', lambda s: s['verdicts'].popitem(),
+                 "the run's database holds"),
+                ('measurements', lambda s: s['measurements'].reverse(),
+                 "the run's database holds")):
+            bad = copy.deepcopy(r)
+            change(bad['step11'])
+            with self.subTest(part=part), self.assertRaisesRegex(
+                    AssertionError, f'step 11 {part} .*, .*{holder}'):
+                _harness.check_step11_counts(bad, self.out_dir, path)
+        slug = name[len('report.'):-len('.json')]
+        alone = tempfile.mkdtemp(prefix='pg-glibc-s11-')
+        self.addCleanup(shutil.rmtree, alone)
+        shutil.copy(os.path.join(self.out_dir, f'run.{slug}.sqlite'), alone)
+        with self.assertRaisesRegex(AssertionError, 'step 11 wrote its '
+                                    'verdicts, but did not run'):
+            _harness.check_step11_counts(
+                dict(r, step11={'state': 'not run'}), alone,
+                os.path.join(alone, name))
+        import sqlite3
+        bare = os.path.join(tempfile.mkdtemp(prefix='pg-glibc-s11-'), 'out')
+        self.addCleanup(shutil.rmtree, os.path.dirname(bare))
+        shutil.copytree(self.out_dir, bare)
+        c = sqlite3.connect(os.path.join(bare, f'run.{slug}.sqlite'))
+        c.execute('DELETE FROM verdict')
+        c.execute('DELETE FROM step11')
+        c.commit()
+        c.close()
+        with self.assertRaisesRegex(AssertionError, 'step 11 printed its '
+                                    'report and wrote no verdicts'):
+            _harness.check_step11_counts(r, bare, os.path.join(bare, name))
 
     def kept(self):
         """What the run wrote of step 11 (_harness.step11_kept), its one
@@ -1916,7 +1973,8 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
 
     def test_step_11_kept_as_the_run_wrote_it(self):
         """_harness.step11_kept: the run's step 11 data file, and the `!!`
-        and verdicts its report.json holds, which are its verdicts file's."""
+        and verdicts its report.json holds, the verdicts what step 11
+        wrote into the run's database."""
         import _harness
         import report_data
         k = _harness.step11_kept(self.out_dir, self.pair)
@@ -1926,8 +1984,9 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
         r = report_data.load(os.path.join(self.out_dir,
                                           f'report.{self.pair}.json'))
         self.assertEqual(k['warnings'], r['warnings']['step11'])
-        self.assertEqual(k['verdicts'], _harness._verdicts_of(os.path.join(
-            self.out_dir, f'measured_order_verdicts.{self.pair}.json')))
+        drawn = _harness.step11_drawn(os.path.join(
+            self.out_dir, f'run.{self.pair}.sqlite'))
+        self.assertEqual(k['verdicts'], drawn['verdicts'])
         self.assertTrue(k['verdicts'])
 
     def test_the_warnings_of_steps_0_and_1_as_data(self):
