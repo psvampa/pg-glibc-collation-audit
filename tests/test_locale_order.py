@@ -19572,7 +19572,7 @@ class RulesBesideTheVerdicts(unittest.TestCase):
     def lines(self, verdicts, rules, **more):
         """What rules_beside writes, as {names: line} below its lead, and
         the lines that stand alone, after writing VERDICTS ({name: [state,
-        words]}) into a run's database of its own."""
+        words]}) into a run's database of its own (verdicts_db)."""
         import filter_lc_collate_changes as flc
         db = self.verdicts_db(verdicts)
         r = {'compared': 'builds', 'names': ['o', 'n'],
@@ -19590,7 +19590,9 @@ class RulesBesideTheVerdicts(unittest.TestCase):
 
     def verdicts_db(self, verdicts):
         """A run's database of its own holding VERDICTS ({name: [state,
-        words]}) as compare writes them (locale_order.verdicts_stored)."""
+        words]}), each locale by its verdict and what decided it, the pair
+        of VERDICT_WORDS its words are of, as compare writes them
+        (locale_order.verdicts_stored)."""
         import run_store as rs
         fd, db = tempfile.mkstemp(dir=self.dir, suffix='.sqlite')
         os.close(fd)

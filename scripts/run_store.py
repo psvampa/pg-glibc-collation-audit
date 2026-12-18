@@ -118,10 +118,11 @@ either machine, written by step 11 (locale_order.compare) once it has
 worked out its report and before it prints it: how its measurement names
 the machine (locale_order.machine_label) and the measurement's sha256; each
 locale's name (its bytes) with step 11's verdict and what decided it
-(locale_order.VERDICT_WORDS). The verdicts' words and the names measured on
-each machine, for which step 2's rules by name are drawn, are drawn from
-these (step11, measured), never written; step 11's counts, with each
-machine's label, are in its data file, whose labels are held to these
+(locale_order.VERDICT_WORDS). The names measured on each machine, for
+which step 2's rules by name are drawn, are drawn from these (measured),
+and each verdict's words from what decided it, never written; step 11's
+counts, with each machine's label, are in its data file, whose labels
+are held to these
 (report_data.step11_counts). A run has none where step 11 did not run (no
 machines' files) or stopped before its report.
 
@@ -165,17 +166,23 @@ where step 2 did not get to the check. The writers of `alias` and
 name or reason, a name measured twice on one side, names measured that
 are not step 11's, a name untraced that was not measured, a name that is
 no bytes `locale -a` gives, and a second write; their readers (aliases,
-measured) refuse other columns, a side outside its set and what the writers
-refuse, and give none where step 2 wrote none; measured refuses too the
-same rows, names not traced that are not JSON or not of both machines, and
-names not traced where step 11 wrote no verdicts. The writer of `step11`
-and `verdict` (write_step11) refuses anything but two machines, an empty
-label, a sha256 that is not 64 lowercase hex, no locale, a name that is no
-bytes `locale -a` gives, a verdict and what decided it that are not a pair
-of VERDICT_BASES, a firm C or POSIX not built in or a firm built-in locale
-that is neither, and a second write; their reader (step11) refuses other
-columns, the rows of one table without the other's, a name that is not
-bytes and the same rows, and gives none where step 11 wrote none.
+measured) refuse other columns, a side outside its set, a side with no
+name, an empty name or reason, a name measured twice on one side, a name
+untraced that was not measured and a name that is no bytes `locale -a`
+gives, and give none where step 2 wrote none; measured refuses too the
+same rows, names not traced that are not JSON or not of both machines,
+and names not traced where step 11 wrote no verdicts. The writer of
+`step11` and `verdict` (write_step11) refuses anything but two machines,
+an empty label, a sha256 that is not 64 lowercase hex, no locale, a name
+that is no bytes `locale -a` gives, a verdict and what decided it that
+are not a pair of VERDICT_BASES, a firm C or POSIX not built in or a firm
+built-in locale that is neither, and a second write; their reader
+(step11) refuses other columns, the rows of one table without the
+other's, machines that are not the old and the new one, an empty label, a
+sha256 that is not 64 lowercase hex, a name that is not bytes or is no
+bytes `locale -a` gives, a verdict and what decided it that are not a
+pair of VERDICT_BASES and a firm C or POSIX not built in or a firm
+built-in locale that is neither, and gives none where step 11 wrote none.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
