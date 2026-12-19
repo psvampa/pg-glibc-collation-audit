@@ -315,8 +315,7 @@ def step11_files(d):
     write(d, f'measured_order_confirm.{PAIR}.1.UTF8.sql', 'select 1;\n')
     write(d, f'measured_order_rules.{PAIR}.txt', '     Each locale...\n')
     write(d, f'step11.{PAIR}.data.json',
-          json.dumps({'step': 11, 'counts': COUNTS,
-                      'findings': FINDINGS, 'checks': CHECKS,
+          json.dumps({'step': 11, 'findings': FINDINGS, 'checks': CHECKS,
                       'sql': SQL}) + '\n')
 
 
@@ -407,14 +406,14 @@ FINDINGS = {'state': 'reported', 'groups': [{
 
 
 # The counts of step11_files' two locales, C unchanged (firm, built into
-# glibc) and sv_SE changed, as locale_order.write_counts writes them.
+# glibc) and sv_SE changed, as report_data draws them from the verdicts.
 COUNTS = {'machines': {'old': {'label': 'glibc-2.28-251.el8', 'locales': 2},
                        'new': {'label': 'glibc-2.34-100.el9', 'locales': 2}},
           'changed': 1, 'unchanged': 1, 'unchanged_as_far_as_measured': 0,
           'not_measured': 0, 'refused': 0, 'only_old': 0, 'only_new': 0}
 
 
-# The checks of step11_files' two machines, as locale_order.write_counts
+# The checks of step11_files' two machines, as locale_order.write_data
 # writes them.
 _LIBC = {'state': 'checked', 'replaced': False, 'stale': 0, 'other': 0,
          'processes': 1, 'looked_for': ['postgres', 'postmaster'],
@@ -1182,25 +1181,6 @@ class EveryFileWritten(_Folder):
         self.assertEqual(s11, {'state': 'not reported',
                                'why': 'step 11 wrote nothing in '
                                       f'run.{PAIR}.sqlite'})
-
-    def test_the_data_file_names_the_machines_otherwise(self):
-        """Step 11's data file naming a machine otherwise than step 11
-        wrote it into the run's database: an error naming both, never a
-        report of either."""
-        step2_files(self.d)
-        step11_files(self.d)
-        path = os.path.join(self.d, f'step11.{PAIR}.data.json')
-        with open(path, encoding='utf-8') as f:
-            got = json.load(f)
-        got['counts']['machines']['new']['label'] = 'glibc-2.34-200.el9'
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(got, f)
-        a = args(self.d, old_node='/a', new_node='/b', step11=True)
-        run_db(a)
-        with self.assertRaisesRegex(rd.ReportError,
-                                    'names the machines .*glibc-2.34-200.el9'
-                                    '.*, step 11 wrote .*glibc-2.34-100.el9'):
-            rd.build(a)
 
     def test_step_11s_rows_that_do_not_hold_together(self):
         """Step 11's machines in the run's database and none of its
@@ -2036,7 +2016,7 @@ class AFileNotWritten(_Folder):
         for name, ext, part in (
                 ('measured_order_summary', '.txt', None),
                 ('measured_order_characters', '.tsv', 'characters'),
-                ('step11', '.data.json', ('counts', 'findings', 'checks'))):
+                ('step11', '.data.json', ('findings', 'checks'))):
             with self.subTest(name=name):
                 step2_files(self.d, **MACHINES)
                 step11_files(self.d)
@@ -2050,6 +2030,11 @@ class AFileNotWritten(_Folder):
                             else [s11[part] if part else s11]):
                     self.assertEqual(got['state'], 'not reported')
                     self.assertIn(name, got['why'])
+                if name == 'step11':
+                    # The counts, drawn from the run's database, are
+                    # there with no data file.
+                    self.assertEqual(s11['counts'],
+                                     {'state': 'reported', **COUNTS})
 
     def test_rules_beside_not_set(self):
         """No rules file: why is the log's lines, as audit.sh prints them;
@@ -3703,6 +3688,21 @@ class TheReaderIsStrict(_Folder):
                     x['state'] = 'clean'
                 self.refuses(change)
 
+    def test_counts_reported_wherever_step_11_is(self):
+        """Step 11's counts, drawn from its verdicts, are reported wherever
+        step 11 is: a report.json that says they are not, refused by their
+        state."""
+        r = copy.deepcopy(self.good)
+        self.assertEqual(r['step11']['state'], 'reported')
+        r['step11']['counts'] = {'state': 'not reported',
+                                 'why': 'the step wrote no step11.data.json'}
+        p = os.path.join(self.d, 'changed.json')
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        with self.assertRaisesRegex(rd.ReportError,
+                                    r'step11\.counts\.state'):
+            rd.load(p)
+
     def test_counts_that_do_not_add_up(self):
         """Step 11's counts, each written wrong alone: every count and
         each machine's number of locales, by one more, against the sums
@@ -3751,17 +3751,17 @@ class TheReaderIsStrict(_Folder):
             json.dump(r, f)
         self.assertEqual(rd.load(p), r)
 
-    def test_the_counts_file_is_read_whole(self):
+    def test_the_data_file_is_read_whole(self):
         """A data file step 11 did not write as it writes it, or one an
         audit.sh run cannot have left (SQL files not asked for, or not
         the folder's files in the folder's order): refused, never read
-        as counts, findings, checks or SQL files."""
-        whole = {'step': 11, 'counts': COUNTS, 'findings': FINDINGS,
-                 'checks': CHECKS, 'sql': SQL}
-        for text in ('{"step": 11}\n', '{"step": 2, "counts": {}}\n',
-                     '{"step": 11, "counts": {"state": "reported"}}\n',
-                     '{"step": 11, "counts": []}\n', '{"step": 11, "co',
-                     json.dumps({'step': 11, 'counts': COUNTS}),
+        as findings, checks or SQL files."""
+        whole = {'step': 11, 'findings': FINDINGS, 'checks': CHECKS,
+                 'sql': SQL}
+        for text in ('{"step": 11}\n', json.dumps({**whole, 'step': 2}),
+                     '{"step": 11, "fi',
+                     # The counts, which the run's database draws now.
+                     json.dumps({**whole, 'counts': COUNTS}),
                      json.dumps({**whole, 'findings': []}),
                      json.dumps({**whole, 'findings': NOT_YET}),
                      json.dumps({k: v for k, v in whole.items()
@@ -4954,16 +4954,13 @@ class TheReaderIsStrict(_Folder):
         early[0]['utf8']['names'] = []
         with self.assertRaisesRegex(rd.ReportError, r'utf8\.names are'):
             read(early)
-        # Counts or warnings step 11 did not report: the shape alone.
-        for k in (1, 2):
-            alone = list(copy.deepcopy(good))
-            alone[k] = {'state': 'not reported', 'why': ['x']}
-            alone[0]['lines']['zz_ZZ'] = 'refused'
-            if k == 1:
-                read(alone)
-            else:
-                with self.assertRaisesRegex(rd.ReportError, 'a line'):
-                    read(alone)
+        # Warnings step 11 did not report: the lines still held to the
+        # counts, which are reported wherever step 11 is.
+        alone = list(copy.deepcopy(good))
+        alone[2] = {'state': 'not reported', 'why': ['x']}
+        alone[0]['lines']['zz_ZZ'] = 'refused'
+        with self.assertRaisesRegex(rd.ReportError, 'a line'):
+            read(alone)
         for why, change in cases:
             with self.subTest(why=why, line=change.__code__.co_firstlineno):
                 r = copy.deepcopy(good)
@@ -5794,8 +5791,8 @@ class StepTwosTransliterationHangsTogether(_Folder):
         self.files(**dict(MACHINES, locales=locales))
         step11_files(self.d)
         # Step 11's verdicts are of the three names step 2 measured
-        # (step11_stored); its data file, whose counts and checks are of
-        # two, is left out: what is held here is step 2's.
+        # (step11_stored); its data file, whose checks are of two, is
+        # left out: what is held here is step 2's.
         os.remove(os.path.join(self.d, f'step11.{PAIR}.data.json'))
         step0_rows(self.d, STEP0_READ)
         step1_rows(self.d, STEP1_EVERY_RUN)
@@ -7586,10 +7583,6 @@ class TheSummaryPage(_Folder):
                 'state': 'not reported', 'why': 'no summary file'}),
              ['NOT REPORTED how many locales sort differently, are gone '
               'or new: no summary file', 'NOT REPORTED - no summary file']),
-            ('on_machines', lambda r: r['step11'].__setitem__('counts', {
-                'state': 'not reported', 'why': 'no data file'}),
-             ['NOT REPORTED how many locales sort differently, are gone '
-              'or new: no data file', 'NOT REPORTED - no data file']),
             ('on_machines', lambda r: r['compared']['machines'][0]
              .__setitem__('charmaps', {'state': 'none',
                                        'why': 'none in the file'}),
@@ -10005,7 +9998,6 @@ class TheSummaryPage(_Folder):
             add(base, base)
         add('on_every_kind', 'on_every_kind', load=False)
         for what, path in (('step11', ['step11']),
-                           ('counts', ['step11', 'counts']),
                            ('findings', ['step11', 'findings']),
                            ('characters', ['step11', 'characters']),
                            ('sql', ['step11', 'sql']),
@@ -10454,8 +10446,11 @@ class EachPartOfThePageBroken(_Folder):
         # element the pages no longer reach is red here, as is one they
         # newly do.
         # Every case of rama-29's (2374) and the 16 of a card of step 2's
-        # `!!`, which on_tags_added draws (29.5d phase 0, pagecases.py).
-        self.assertEqual((len(kinds), len(seen), cases), (111, 494, 2390))
+        # `!!`, which on_tags_added draws (29.5d phase 0, pagecases.py);
+        # less the page of step 11's counts not reported, which no run
+        # reaches since they are drawn from its verdicts (29.6a-2: one
+        # kind, five elements, 26 cases).
+        self.assertEqual((len(kinds), len(seen), cases), (110, 489, 2364))
 
 
 
@@ -11217,8 +11212,8 @@ class StepTwosWarningsStored(_Folder):
         for name in ('zz_ZZ', 'aa_AA'):
             locales[name] = [name, 'same', '', 'not compared', name]
         # Step 11's verdicts, of the four names step 2 measured
-        # (step11_stored), and no file of step 11 more: its counts and
-        # checks would count two.
+        # (step11_stored), and no file of step 11 more: its checks would
+        # count two.
         step2_files(self.d, **dict(MACHINES, locales=locales))
         step2_warnings(self.d, [('names_untraced',
                                  {'machine': 'glibc-2.28'})])

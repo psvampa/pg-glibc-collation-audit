@@ -120,11 +120,11 @@ the machine (locale_order.machine_label) and the measurement's sha256; each
 locale's name (its bytes) with step 11's verdict and what decided it
 (locale_order.VERDICT_WORDS). The names measured on each machine, for
 which step 2's rules by name are drawn, are drawn from these (measured),
-and each verdict's words from what decided it, never written; step 11's
-counts, with each machine's label, are in its data file, whose labels
-are held to these
-(report_data.step11_counts). A run has none where step 11 did not run (no
-machines' files) or stopped before its report.
+each verdict's words from what decided it, and report.json's step 11
+counts (each machine's label and how many locales fall under each
+verdict, report_data.step11_counts) from both tables: none of these is a
+row of its own. A run has none where step 11 did not run (no machines'
+files) or stopped before it wrote them.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the

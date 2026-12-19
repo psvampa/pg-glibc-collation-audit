@@ -37,13 +37,13 @@ the run's database as they printed them (step0_warnings, step1_warnings,
 step2_warnings);
 and KINDS gives each kind its list and its short title. Step 11's
 verdicts and each machine as its measurement names it are rows of the
-run's database (run_store.step11). Its counts, each group of locales it
-found changed, with what moved in it and its sort table, each check
-beside the order, and what it prints of the SQL files it wrote, each
-file's number of tests and each entry no file checks, with its reason
-and what it is about, are data too:
-step11.<pair>.data.json,
-beside the `!!` of its warnings file.
+run's database (run_store.step11), from which its counts are drawn
+(step11_counts). Each group of locales it found changed, with what
+moved in it and its sort table, each check beside the order, and what
+it prints of the SQL files it wrote, each file's number of tests and
+each entry no file checks, with its reason and what it is about, are
+data too: step11.<pair>.data.json, beside the `!!` of its warnings
+file.
 
 load() is the strict reader: a key missing or added, or a state outside
 its list, is an error, never a default.
@@ -432,9 +432,8 @@ def step11_section(a, drawn_by_name):
     sides, got = s11
     verdicts = {name: {'verdict': v, 'words': VERDICT_WORDS[v, basis]}
                 for name, (v, basis) in sorted(got.items())}
+    counts = step11_counts(sides, got)
     dpath = _file(d, f'step11.{a.pair}.data.json')
-    counts = (step11_counts(dpath, [m.label for m in sides])
-              if os.path.isfile(dpath) else not_reported(dpath))
     findings = (step11_findings(dpath) if os.path.isfile(dpath)
                 else not_reported(dpath))
     checks = (step11_checks(dpath) if os.path.isfile(dpath)
@@ -493,22 +492,21 @@ def step11_section(a, drawn_by_name):
     }
 
 
-# The counts step 11 writes (locale_order.step11_counts), beside the state.
+# Step 11's counts (locale_order.step11_counts), beside the state.
 COUNT_KEYS = ['changed', 'unchanged', 'unchanged_as_far_as_measured',
               'not_measured', 'refused', 'only_old', 'only_new']
 
 
 def step11_data(path):
-    """The file step 11 wrote to PATH (locale_order.write_counts): its
-    counts, its findings, its checks and what it says of the SQL files."""
+    """The file step 11 wrote to PATH (locale_order.write_data): its
+    findings, its checks and what it says of the SQL files."""
     try:
         got = json.loads(_read(path))
     except ValueError as e:
         raise ReportError(f'{path} is not what step 11 writes: {e}')
     if not (isinstance(got, dict)
-            and set(got) == {'step', 'counts', 'findings', 'checks', 'sql'}
-            and got['step'] == 11 and isinstance(got['counts'], dict)
-            and 'state' not in got['counts']
+            and set(got) == {'step', 'findings', 'checks', 'sql'}
+            and got['step'] == 11
             and isinstance(got['findings'], dict)
             and got['findings'].get('state') == 'reported'
             and isinstance(got['checks'], dict)
@@ -518,17 +516,32 @@ def step11_data(path):
     return got
 
 
-def step11_counts(path, labels):
-    """The counts step 11 wrote to PATH, as a block of the report: load()
-    checks every one of them. LABELS, (old, new), each machine as step 11
-    wrote it into the run's database (run_store.step11): the file's
-    machines must be named so."""
-    c = step11_data(path)['counts']
-    got = [c['machines'][s]['label'] for s in ('old', 'new')]
-    if got != list(labels):
-        raise ReportError(f'{path} names the machines {got!r}, step 11 wrote '
-                          f"{list(labels)!r} into the run's database")
-    return {'state': 'reported', **c}
+def step11_counts(sides, verdicts):
+    """Step 11's counts, as a block of the report, drawn from what it
+    wrote into the run's database (run_store.step11, SIDES and VERDICTS):
+    each machine as its measurement names it and how many locales it
+    holds (all but those only on the other machine), and how many fall
+    under each verdict, as the report counts them (locale_order.
+    step11_counts): unchanged is firm and far alike. load() checks every
+    one of them."""
+    tally = {v: 0 for v in VERDICTS}
+    for v, _ in verdicts.values():
+        tally[v] += 1
+    every = len(verdicts)
+    # 'state' first, then each key in the order of its name, as report.json
+    # has held them.
+    return {'state': 'reported',
+            'changed': tally['changed'],
+            'machines': {
+                'new': {'label': sides[1].label,
+                        'locales': every - tally['only old']},
+                'old': {'label': sides[0].label,
+                        'locales': every - tally['only new']}},
+            'not_measured': tally['unmeasured'],
+            'only_new': tally['only new'], 'only_old': tally['only old'],
+            'refused': tally['refused'],
+            'unchanged': tally['firm'] + tally['far'],
+            'unchanged_as_far_as_measured': tally['far']}
 
 
 def step11_findings(path):
@@ -575,7 +588,7 @@ def step11_sql(path, on_disk):
 
 
 def step11_checks(path):
-    """The checks step 11 wrote to PATH (locale_order.write_counts), as a
+    """The checks step 11 wrote to PATH (locale_order.write_data), as a
     block of the report: load() checks every one of them."""
     return {'state': 'reported', **step11_data(path)['checks']}
 
@@ -768,8 +781,8 @@ def _checks(where, c, counts, warned):
     those its reasons and its lines name; each result and the note as the
     data decide them; and the `!!` of step 11's warnings of the three
     checks exactly those the data print (_check_bangs), where step 11
-    reported its warnings, and the money compared only where it reported
-    its counts; upper(), lower() and ILIKE (use_texts), held by _use;
+    reported its warnings; upper(), lower() and ILIKE (use_texts), held
+    by _use;
     the character rules (ctype_texts, euc_texts, utf8_texts), held by
     _ctype, of the locales _use gives a line; and, where step 11
     compared the character rules, reported its warnings and checked
@@ -823,14 +836,13 @@ def _checks(where, c, counts, warned):
         if len(set(names)) != len(names) or len(set(pairs)) != len(pairs) \
                 or unread & set(names):
             raise ReportError(f'{w} names a locale twice')
-        if counts['state'] == 'reported':
-            both = (counts['machines']['old']['locales']
-                    - counts['only_old'])
-            if m['compared'] != both - len(unread):
-                raise ReportError(
-                    f'{w}.compared is {m["compared"]}, not the {both} '
-                    f'locale(s) on both machines less the {len(unread)} not '
-                    'checked')
+        both = (counts['machines']['old']['locales']
+                - counts['only_old'])
+        if m['compared'] != both - len(unread):
+            raise ReportError(
+                f'{w}.compared is {m["compared"]}, not the {both} '
+                f'locale(s) on both machines less the {len(unread)} not '
+                'checked')
     _stated(f'{where}.money', c['money'], ('compared', 'earlier format'),
             {'compared': money,
              'earlier format': lambda w, m: (
@@ -1246,13 +1258,12 @@ def _use_lines(where, u, counts):
 
     def of(line):
         return sorted(n for n, v in every.items() if v == line)
-    if counts['state'] == 'reported':
-        both = counts['machines']['old']['locales'] - counts['only_old']
-        if len(u['lines']) != both or len(u['added']) > counts['only_new']:
-            raise ReportError(
-                f'{where} gives {len(u["lines"])} locale(s) on both machines '
-                f'and {len(u["added"])} only on the new one a line, not the '
-                f'{both} and at most {counts["only_new"]} the counts give')
+    both = counts['machines']['old']['locales'] - counts['only_old']
+    if len(u['lines']) != both or len(u['added']) > counts['only_new']:
+        raise ReportError(
+            f'{where} gives {len(u["lines"])} locale(s) on both machines '
+            f'and {len(u["added"])} only on the new one a line, not the '
+            f'{both} and at most {counts["only_new"]} the counts give')
     rows = [x['name'] for x in u['rows'] if x['kind'] == 'error']
     tie('rows (errors)', sorted(rows), of('error'))
     unread = {x['name'] for x in u['rows'] if x['kind'] == 'not checked'}
@@ -1738,13 +1749,12 @@ def _ctype_change(at, x, unit, value):
 
 def _ctype(where, c, counts, warned):
     """step 11's data on the character rules (locale_order.ctype_texts):
-    its state; where compared, the line of
-    each locale on both machines (where step 11 reported its counts, as
-    many as they give, those glibc refuses as many as they count; C and
-    POSIX built in where glibc does not refuse them and no other), each
-    group's locales
-    once, in order, of the lines its kind compares, the groups in the
-    order printed and each change as _ctype_change reads it; in an EUC
+    its state; where compared, the line of each locale on both machines
+    (as many as the counts give, those glibc refuses as many as they
+    count; C and POSIX built in where glibc does not refuse them and no
+    other), each group's locales once, in order, of the lines its kind
+    compares, the groups in the order printed and each change as
+    _ctype_change reads it; in an EUC
     database, as _ctype_euc reads them; the locales of UTF-8 under the
     rows of the line on UTF-8's converter, as _ctype_utf8 reads them;
     and, where step 11 reported its warnings, the earlier format exactly
@@ -1789,14 +1799,13 @@ def _ctype(where, c, counts, warned):
             raise ReportError(f'{where}.lines give {sorted(builtin)} built '
                               'in, which are C and POSIX where glibc does '
                               'not refuse them')
-        if counts['state'] == 'reported':
-            both = counts['machines']['old']['locales'] - counts['only_old']
-            refused = sum(1 for v in lines.values() if v == 'refused')
-            if len(lines) != both or refused != counts['refused']:
-                raise ReportError(
-                    f'{where} gives {len(lines)} locale(s) a line, '
-                    f'{refused} refused, not the {both} on both machines '
-                    f'and the {counts["refused"]} refused the counts give')
+        both = counts['machines']['old']['locales'] - counts['only_old']
+        refused = sum(1 for v in lines.values() if v == 'refused')
+        if len(lines) != both or refused != counts['refused']:
+            raise ReportError(
+                f'{where} gives {len(lines)} locale(s) a line, '
+                f'{refused} refused, not the {both} on both machines '
+                f'and the {counts["refused"]} refused the counts give')
     _ctype_utf8(f'{where}.utf8', c['utf8'], c.get('lines'))
     if warned['state'] != 'reported':
         return
@@ -5377,10 +5386,12 @@ def load(path):
             if rb['measurements'] != o['measurements']:
                 raise ReportError('step 2 and step 11 are of different '
                                   'measurements')
+        # Drawn from step 11's machines and verdicts (step11_counts), so
+        # reported wherever step 11 is.
         def counts(w, c):
             _counts_held(w, c, o['verdicts'])
-        _stated(f'{where}.counts', o['counts'], ('reported', 'not reported'),
-                {'reported': counts, **nr})
+        _stated(f'{where}.counts', o['counts'], ('reported',),
+                {'reported': counts})
         _stated(f'{where}.findings', o['findings'],
                 ('reported', 'not reported'),
                 {'reported': lambda w, f: _findings(w, f, o['verdicts']),
