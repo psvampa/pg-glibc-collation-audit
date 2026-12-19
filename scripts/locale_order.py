@@ -13493,7 +13493,7 @@ def also_rows(names, pg_names, locales):
 
 def sql_data(files, not_checked, also=lambda names: None):
     """What step 11 says of the SQL files it wrote, as data
-    (write_counts), which sql_lines prints: FILES, confirm_groups' files,
+    (write_data), which sql_lines prints: FILES, confirm_groups' files,
     as each one's encoding and number of tests, in their order; and
     NOT_CHECKED, confirm_groups' not_checked, as each entry's names,
     reason and what it is about, in their order, and what else PostgreSQL
@@ -14181,26 +14181,34 @@ VERDICT_WORDS = {
 }
 
 
-def verdicts_stored(old_raw, new_raw, old, new, verdicts):
-    """Write each machine (as its measurement names it, machine_label, and
+def verdicts_stored(old_raw, new_raw, counts, verdicts):
+    """Write each machine (as its measurement names it, the label of
+    COUNTS, step11_counts, which the report and the summary print, and
     the measurement's sha256) and VERDICTS (verdicts_by_name) into the
     run's database, under audit.sh (glibc_locale_data.RUN_DB_ENV): what
     rules_beside and the run's data file read of step 11, and what step
-    2's names measured are drawn from. By hand, nothing is written.
-    Returns an error, or None."""
+    2's names measured and report.json's counts are drawn from; then read
+    them back and hold COUNTS to them (counts_held). By hand, nothing is
+    written or held. Returns an error, or None."""
     import glibc_locale_data as g
     db = os.environ.get(g.RUN_DB_ENV)
     if not db:
         return None
     import run_store as rs
     try:
-        rs.write_step11(db, [(machine_label(d),
+        rs.write_step11(db, [(counts['machines'][side]['label'],
                               hashlib.sha256(raw).hexdigest())
-                             for d, raw in ((old, old_raw), (new, new_raw))],
+                             for side, raw in (('old', old_raw),
+                                               ('new', new_raw))],
                         verdicts)
     except rs.StoreError as e:
         return f"cannot record step 11's verdicts: {e}"
-    return None
+    try:
+        sides, stored = rs.step11(db)
+    except rs.StoreError as e:
+        return f"cannot read back step 11's verdicts: {e}"
+    # What it prints, held to what report.json is drawn from (counts_held).
+    return counts_held(counts, stored, [m.label for m in sides])
 
 
 def verdict_of(verdict, basis='-'):
@@ -14255,8 +14263,9 @@ def step11_counts(old, new, changed, same, far, unmeasured, refused,
     compare()'s lists: the counts of the report's header, of its CHANGED,
     Unchanged and Only on the new machine lines and of its line of totals;
     of the summary's machines, sort differently, NOT known, Only on the new
-    machine and totals lines (summary_lines); and the data write_counts
-    writes. FAR is how many of SAME are unchanged only as far as step 11
+    machine and totals lines (summary_lines); the run's data file draws the
+    same counts from the verdicts (report_data.step11_counts). FAR is how
+    many of SAME are unchanged only as far as step 11
     measured them (their sort table did not decide)."""
     return {'machines': {side: {'label': machine_label(d),
                                 'locales': len(d['locales'])}
@@ -14278,6 +14287,36 @@ def totals_text(c):
             f'machine: {c["changed"]} changed, {c["unchanged"]} '
             f'unchanged{in_part}, {c["not_measured"]} not measured, '
             f'{in_refused}{c["only_old"]} not on the new machine.')
+
+
+def counts_held(counts, verdicts, labels):
+    """COUNTS (step11_counts, which the report and the summary print)
+    held to what step 11 wrote into the run's database, read back
+    (run_store.step11), from which report_data draws report.json's
+    counts: VERDICTS, {name: (verdict, what decided it)}, and LABELS,
+    each machine's label, old then new. Each count as many locales as
+    have its verdict (unchanged is firm and far alike), each machine's
+    locales all but those only on the other machine, and each machine
+    named as its label. An error naming both, or None: a count or a
+    machine the database gives otherwise would be printed one way and
+    shown another."""
+    printed = [counts['machines'][s]['label'] for s in ('old', 'new')]
+    if printed != list(labels):
+        return (f'step 11 names the machines {printed}, the run\'s '
+                f'database {list(labels)}')
+    tally = collections.Counter(v for v, _ in verdicts.values())
+    want = {'changed': tally['changed'],
+            'unchanged': tally['firm'] + tally['far'],
+            'unchanged_as_far_as_measured': tally['far'],
+            'not_measured': tally['unmeasured'], 'refused': tally['refused'],
+            'only_old': tally['only old'], 'only_new': tally['only new'],
+            'old': len(verdicts) - tally['only new'],
+            'new': len(verdicts) - tally['only old']}
+    got = {k: counts['machines'][k]['locales'] if k in ('old', 'new')
+           else counts[k] for k in want}
+    if got != want:
+        return f'step 11 counts {got}, its verdicts count {want}'
+    return None
 
 
 def change_locales(names, o, n, pg_names):
@@ -14340,9 +14379,9 @@ def change_groups(measured, groups, entries):
 STEP11_DATA_ENV = 'PG_GLIBC_AUDIT_STEP11_DATA'
 
 
-def write_counts(counts, findings, checks, sql):
-    """Write COUNTS, FINDINGS, CHECKS and SQL (sql_data) to the file
-    STEP11_DATA_ENV names, as {'step': 11, 'counts': ..., 'findings': ...,
+def write_data(findings, checks, sql):
+    """Write FINDINGS, CHECKS and SQL (sql_data) to the file
+    STEP11_DATA_ENV names, as {'step': 11, 'findings': ...,
     'checks': ..., 'sql': ...}: first under another
     name, then given its own, so that a file cut short is never there
     under it. A file that cannot be written ends the comparison: what was
@@ -14353,7 +14392,7 @@ def write_counts(counts, findings, checks, sql):
         return
     try:
         with open(path + '.partial', 'w', encoding='utf-8') as f:
-            json.dump({'step': 11, 'counts': counts, 'findings': findings,
+            json.dump({'step': 11, 'findings': findings,
                        'checks': checks, 'sql': sql}, f, sort_keys=True)
             f.write('\n')
         os.replace(path + '.partial', path)
@@ -14756,8 +14795,10 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # How many locales of each machine fall under each verdict: the report's
     # header, its CHANGED, Unchanged and Only on the new machine lines and
     # its line of totals, and the summary's machines, sort differently, NOT
-    # known, Only on the new machine and totals lines, are printed from it,
-    # and it is written as data once the report is printed (write_counts).
+    # known, Only on the new machine and totals lines, are printed from it;
+    # the run's data file draws the same counts from the verdicts and
+    # machines written with them (report_data.step11_counts), held to these
+    # once written (verdicts_stored).
     counts = step11_counts(old, new, changed, same, far, unmeasured, refused,
                            only_old, only_new)
     totals = totals_text(counts)
@@ -14850,7 +14891,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         if note:
             report += wrapped(note, 0, 0)
     # What the report says of the SQL files is printed from what is
-    # written of them as data (sql_data, write_counts).
+    # written of them as data (sql_data, write_data).
     sql = (sql_data(sql_files, sql_not_checked,
                     lambda names: also_of_written(names, pg_names, o))
            if sql_to else {'state': 'not asked'})
@@ -14996,7 +15037,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # the summary, the characters file and the SQL files are written and
     # before the report is printed: a run that gives up above leaves none
     # there.
-    failed = verdicts_stored(old_raw, new_raw, old, new, verdicts)
+    failed = verdicts_stored(old_raw, new_raw, counts, verdicts)
     if failed:
         give_up(failed)
 
@@ -15006,7 +15047,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     for line in report:
         print(line)
     report_warnings(blocks, g)
-    write_counts(counts, findings, check_data, sql)
+    write_data(findings, check_data, sql)
     return 0
 
 

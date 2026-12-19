@@ -1428,16 +1428,16 @@ class WrapperRefusesBadInput(unittest.TestCase):
         # locale_order.py, which removes it too, does not run.
         listed = os.path.join(self.out_dir, 'measured_order_characters.'
                               + pair_slug(NEW, NEW) + '.tsv')
-        # And its counts file, and one cut short (nothing in
-        # locale_order.py removes the counts file's .partial: only audit.sh
+        # And its data file, and one cut short (nothing in
+        # locale_order.py removes the data file's .partial: only audit.sh
         # does).
-        counts = os.path.join(self.out_dir, 'step11.' + pair_slug(NEW, NEW)
-                              + '.data.json')
+        data = os.path.join(self.out_dir, 'step11.' + pair_slug(NEW, NEW)
+                            + '.data.json')
         # And the verdicts file step 11 wrote until 29.6a-1, which nothing
         # writes now: only audit.sh's removal up front clears it.
         verdicts = os.path.join(self.out_dir, 'measured_order_verdicts.'
                                 + pair_slug(NEW, NEW) + '.json')
-        for path in (listed, counts, counts + '.partial', verdicts):
+        for path in (listed, data, data + '.partial', verdicts):
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write('left by an earlier run\n')
         # And its SQL files, one per database encoding, and one a run cut
@@ -1466,8 +1466,8 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(by_name))
         self.assertFalse(os.path.exists(apart))
         self.assertFalse(os.path.exists(listed))
-        self.assertFalse(os.path.exists(counts))
-        self.assertFalse(os.path.exists(counts + '.partial'))
+        self.assertFalse(os.path.exists(data))
+        self.assertFalse(os.path.exists(data + '.partial'))
         self.assertFalse(os.path.exists(verdicts))
         self.assertEqual([x for x in sql if os.path.exists(x)], [])
         self.assertEqual([x for x in other if os.path.exists(x)], other)
@@ -1544,11 +1544,14 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
 
     def test_report_json_held_to_the_database(self):
         """_harness.check_step11_counts, which check_report runs on every
-        audit.sh run: report.json's step 11 verdicts and measurements are
-        what the run's database holds, and its counts what the data file
-        holds, each refused changed; verdicts in a database whose run says
-        step 11 did not run, refused, and so is a report printed by a run
-        whose database holds no verdicts."""
+        audit.sh run that reaches its summary: report.json's step 11
+        verdicts, counts and measurements are what the run's database
+        gives (its rows, and the counts drawn from them), and its sql,
+        findings and checks what the data file holds, each refused
+        changed; step 11 not reported in a run that reached its summary,
+        refused; a data file, or verdicts in a database, of a run whose
+        report says step 11 did not run, refused; and so is a report
+        printed by a run whose database holds no verdicts."""
         import _harness
         import report_data
         [name] = [n for n in os.listdir(self.out_dir)
@@ -1558,19 +1561,51 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         _harness.check_step11_counts(r, self.out_dir, path)
         for part, change, holder in (
                 ('counts', lambda s: s['counts'].update(
-                    changed=s['counts']['changed'] + 1), 'data.json holds'),
+                    changed=s['counts']['changed'] + 1),
+                 "the run's database gives"),
                 ('counts', lambda s: s['counts']['machines']['old'].update(
-                    label='x'), 'data.json holds'),
+                    label='x'), "the run's database gives"),
                 ('verdicts', lambda s: s['verdicts'].popitem(),
-                 "the run's database holds"),
+                 "the run's database gives"),
                 ('measurements', lambda s: s['measurements'].reverse(),
-                 "the run's database holds")):
+                 "the run's database gives"),
+                ('sql', lambda s: s['sql']['files'][0].update(
+                    tests=s['sql']['files'][0]['tests'] + 1),
+                 'data.json holds'),
+                ('findings', lambda s: s['findings']['groups'].pop(),
+                 'data.json holds'),
+                ('checks', lambda s: s['checks'].pop('money'),
+                 'data.json holds')):
             bad = copy.deepcopy(r)
             change(bad['step11'])
-            with self.subTest(part=part), self.assertRaisesRegex(
-                    AssertionError, f'step 11 {part} .*, .*{holder}'):
-                _harness.check_step11_counts(bad, self.out_dir, path)
+            # The message quotes both sides, megabytes for the findings:
+            # read plainly, never by a pattern that backtracks over them.
+            with self.subTest(part=part):
+                with self.assertRaises(AssertionError) as e:
+                    _harness.check_step11_counts(bad, self.out_dir, path)
+                said = str(e.exception)
+                self.assertTrue(said.startswith(f'{path}: step 11 {part} '),
+                                said[:200])
+                self.assertIn(holder, said)
+        with self.assertRaisesRegex(AssertionError, "step 11 is 'not "
+                                    "reported', but audit.sh reached its "
+                                    'summary'):
+            _harness.check_step11_counts(
+                dict(r, step11={'state': 'not reported', 'why': 'x'}),
+                self.out_dir, path)
         slug = name[len('report.'):-len('.json')]
+        # A database with no row of step 11, and its data file left.
+        import run_store
+        left = tempfile.mkdtemp(prefix='pg-glibc-s11-')
+        self.addCleanup(shutil.rmtree, left)
+        run_store.create(os.path.join(left, f'run.{slug}.sqlite'))
+        shutil.copy(os.path.join(self.out_dir, f'step11.{slug}.data.json'),
+                    left)
+        with self.assertRaisesRegex(AssertionError, 'data.json written, but '
+                                    'step 11 did not run'):
+            _harness.check_step11_counts(
+                dict(r, step11={'state': 'not run'}), left,
+                os.path.join(left, name))
         alone = tempfile.mkdtemp(prefix='pg-glibc-s11-')
         self.addCleanup(shutil.rmtree, alone)
         shutil.copy(os.path.join(self.out_dir, f'run.{slug}.sqlite'), alone)
@@ -1615,8 +1650,8 @@ class PrintsTheRhel8ToRhel9Example(_PrintsTheMachinesExample,
         d = k['data']
         self.assertEqual(step11_verdicts(k, 'changed'), CHANGED_8_TO_9)
         self.assertEqual(set(step11_groups(k)), CHANGED_8_TO_9)
-        self.assertEqual({x: y for x, y in d['counts'].items()
-                          if x != 'machines'},
+        self.assertEqual({x: y for x, y in k['counts'].items()
+                          if x not in ('machines', 'state')},
                          {'changed': 14, 'unchanged': 851,
                           'unchanged_as_far_as_measured': 0,
                           'not_measured': 0, 'refused': 0, 'only_old': 2,
@@ -1696,8 +1731,8 @@ class PrintsTheRhel9ToRhel10Example(_PrintsTheMachinesExample,
         d = k['data']
         self.assertEqual(step11_verdicts(k, 'changed'), CHANGED_9_TO_10)
         self.assertEqual(set(step11_groups(k)), CHANGED_9_TO_10)
-        self.assertEqual({x: y for x, y in d['counts'].items()
-                          if x != 'machines'},
+        self.assertEqual({x: y for x, y in k['counts'].items()
+                          if x not in ('machines', 'state')},
                          {'changed': 4, 'unchanged': 863,
                           'unchanged_as_far_as_measured': 0,
                           'not_measured': 0, 'refused': 0, 'only_old': 2,
@@ -1972,13 +2007,15 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
 
 
     def test_step_11_kept_as_the_run_wrote_it(self):
-        """_harness.step11_kept: the run's step 11 data file, and the `!!`
-        and verdicts its report.json holds, the verdicts what step 11
-        wrote into the run's database."""
+        """_harness.step11_kept: the run's step 11 data file, and the `!!`,
+        verdicts and counts its report.json holds, the verdicts what step
+        11 wrote into the run's database and the counts those drawn from
+        it."""
         import _harness
         import report_data
         k = _harness.step11_kept(self.out_dir, self.pair)
-        self.assertEqual(sorted(k), ['data', 'verdicts', 'warnings'])
+        self.assertEqual(sorted(k), ['counts', 'data', 'verdicts',
+                                     'warnings'])
         self.assertEqual(k['data'], report_data.step11_data(os.path.join(
             self.out_dir, f'step11.{self.pair}.data.json')))
         r = report_data.load(os.path.join(self.out_dir,
@@ -1987,6 +2024,7 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
         drawn = _harness.step11_drawn(os.path.join(
             self.out_dir, f'run.{self.pair}.sqlite'))
         self.assertEqual(k['verdicts'], drawn['verdicts'])
+        self.assertEqual(k['counts'], drawn['counts'])
         self.assertTrue(k['verdicts'])
 
     def test_the_warnings_of_steps_0_and_1_as_data(self):
@@ -3174,19 +3212,19 @@ class WrapperNodeFileRefused(unittest.TestCase):
         self.assertIn("the new node's file could not be used", out)
 
     def test_the_same_file_twice(self):
-        """Step 11 refuses, and the characters file, SQL, data file and
-        counts file an earlier run left are gone: a refused run leaves
-        nothing that reads as its list."""
+        """Step 11 refuses, and the characters file, SQL, report.json and
+        step 11's data file an earlier run left are gone: a refused run
+        leaves nothing that reads as its list."""
         stale = os.path.join(self.out_dir, 'measured_order_characters.'
                              + pair_slug(OLD, OLD) + '.tsv')
         sql = os.path.join(self.out_dir, 'measured_order_confirm.'
                            + pair_slug(OLD, OLD) + '.UTF8.sql')
         report = os.path.join(self.out_dir,
                               'report.' + pair_slug(OLD, OLD) + '.json')
-        counts = os.path.join(self.out_dir,
-                              'step11.' + pair_slug(OLD, OLD) + '.data.json')
-        for path in (stale, sql, report, report + '.partial', counts,
-                     counts + '.partial'):
+        data = os.path.join(self.out_dir,
+                            'step11.' + pair_slug(OLD, OLD) + '.data.json')
+        for path in (stale, sql, report, report + '.partial', data,
+                     data + '.partial'):
             with open(path, 'w', encoding='utf-8') as f:
                 f.write('left by an earlier run\n')
         out = self.assertRefusedBeforeTheSides('--old-node', self.old,
@@ -3199,8 +3237,8 @@ class WrapperNodeFileRefused(unittest.TestCase):
         self.assertFalse(os.path.exists(sql))
         self.assertFalse(os.path.exists(report))
         self.assertFalse(os.path.exists(report + '.partial'))
-        self.assertFalse(os.path.exists(counts))
-        self.assertFalse(os.path.exists(counts + '.partial'))
+        self.assertFalse(os.path.exists(data))
+        self.assertFalse(os.path.exists(data + '.partial'))
 
     def test_latest_with_the_machines_files(self):
         """A side typed as latest-elN stands for a machine not installed

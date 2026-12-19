@@ -295,7 +295,6 @@ UNDER_STEP11 = ('run/machines', 'compared/note:not run', 'warnings/step0',
 # What each record the page reads is called in its own entry of Not
 # verified.
 RECORD_WORDS = {
-    'step11/counts': "Step 11's counts",
     'step11/findings': 'Which locales sort differently (step 11)',
     'step11/characters': "Step 11's file of every character found",
     'step11/sql': "Step 11's SQL files",
@@ -342,7 +341,7 @@ def nd_records(r):
     out = []
     s11, s2, c = r['step11'], r['step2'], r['compared']
     if s11['state'] == 'reported':
-        for k in ('counts', 'findings', 'characters', 'sql', 'checks'):
+        for k in ('findings', 'characters', 'sql', 'checks'):
             if s11[k]['state'] != 'reported':
                 out.append((f'step11/{k}', s11[k]['state']))
         if s11['checks']['state'] == 'reported' and \
@@ -617,12 +616,11 @@ def yellow_or_green(n):
 
 def tiles(r):
     """The boxes at the top: what step 11 counted, every count shown,
-    also at 0, or its state where its counts are not reported; then how
+    also at 0, or its state where step 11 is not reported; then how
     many entries Not verified has."""
     s11, c = r['step11'], r['step11'].get('counts')
-    if s11['state'] != 'reported' or c['state'] != 'reported':
-        block = s11 if s11['state'] != 'reported' else c
-        path = 'step11' if s11['state'] != 'reported' else 'step11/counts'
+    if s11['state'] != 'reported':
+        block, path = s11, 'step11'
         w = block.get('why')
         why = ('' if w is None else ' ' + mark(f'{path}/why', w)
                if not isinstance(w, list) else why_of(path, block))
@@ -2074,9 +2072,8 @@ def render(r, now=None):
         )),
         '<div class="sumh" data-part="summary">Summary</div>',
     ]
-    c = r['step11'].get('counts', {})
-    if r['step11']['state'] == 'reported' and c.get('state') == 'reported':
-        m = c['machines']
+    if r['step11']['state'] == 'reported':
+        m = r['step11']['counts']['machines']
         head.append(
             '<p class="sub0" data-f="sub measured" data-part="sub">'
             + label(
