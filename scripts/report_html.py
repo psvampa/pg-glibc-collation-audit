@@ -616,8 +616,8 @@ def yellow_or_green(n):
 
 def tiles(r):
     """The boxes at the top: what step 11 counted, every count shown,
-    also at 0, or its state where step 11 is not reported; then how
-    many entries Not verified has."""
+    also at 0, or its state where step 11 is not run or not reported;
+    then how many entries Not verified has."""
     s11, c = r['step11'], r['step11'].get('counts')
     if s11['state'] != 'reported':
         block, path = s11, 'step11'

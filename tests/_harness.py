@@ -2834,7 +2834,8 @@ def parts_called_for(r):
                          'not verify is listed under \u201cNot '
                          'verified\u201d.', c='disc'))
     # The boxes: a count over its words, an outline of the colour its
-    # count calls for; or step 11's state where it is not reported.
+    # count calls for; or step 11's state where it is not run or not
+    # reported.
     def red_or_green(n):
         return 'red' if n else 'green'
 
@@ -3332,7 +3333,7 @@ def report_page_held(path, r):
       or in another order is refused.
     - The labels the data calls for are there, as many times as it calls
       for each: when the page was written, every count or step 11's
-      state where it is not reported, the locales on one machine
+      state where it is not 'reported', the locales on one machine
       only, step 2's files gone and new, each machine, build, latest-elN,
       tag, SQL file and entry no SQL file checks (in each of its two
       places), those last kinds each entry once and in the data's order,
@@ -4549,7 +4550,8 @@ def report_page_held(path, r):
         fail(f'warnings placed {got_w}, the data gives {want_w}')
     if not measured and [m for m in p.marks if m['a'].get('data-p', '')
                          .startswith('step11/counts/')]:
-        fail('a count of step 11 shown where step 11 is not reported')
+        fail('a count of step 11 shown where step 11 is not run or not '
+             'reported')
     # 24.4-3a-2: the page's parts are the ones the data calls for, each
     # once, in order, in its section, each saying exactly its words.
     if p.outside:
@@ -5580,8 +5582,9 @@ def step11_counts_held(report, summary, path, where, *, warnings, verdicts,
     VERDICTS and COUNTS: the verdicts the run wrote into its database and
     the counts drawn from its rows, as report.json holds them (step11_drawn's
     verdicts and counts), which report_data's readers hold the data to;
-    None where it wrote none, refused once a report was printed, as
-    verdicts written with no report printed are.
+    None where it wrote none (the two come together): VERDICTS None
+    refused once a report was printed, as verdicts written with no
+    report printed are.
     SQL_TO: the run's --sql-to, None where it was given none; what step
     11 wrote of its SQL files is held to it on every comparison
     (step11_sql_files_held).
