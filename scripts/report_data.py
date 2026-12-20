@@ -1020,7 +1020,9 @@ def _tables_only_held(where, only, basis, control):
     from their verdict's words (step11_findings)."""
     firm = {n for n, (v, b) in basis.items() if v == 'firm'}
     if not set(only) & set(BUILTIN) <= firm:
-        raise ReportError(f'{where} names {sorted(only)[:5]}, not firm')
+        raise ReportError(f'{where} names '
+                          f'{sorted(set(only) & set(BUILTIN) - firm)}, '
+                          'not firm')
     # C and POSIX are built in, measured or not: their control says
     # whether step 11 measured them (control_data). One a machine could
     # not measure is not measured; one measured as byte order on both is.
@@ -4874,13 +4876,13 @@ def several_of(groups):
 
 
 def _findings(where, f, verdicts):
-    """step 11's findings as step11_findings draws them (its groups,
-    locale_order.change_groups', and what it draws beside them), each part
-    as step 11 writes it and the parts held to one another and to
-    VERDICTS: each changed locale of VERDICTS in one group and none other.
-    Which check holds which part is said by the code below, not here; C
-    and POSIX in tables_only are held to their control by load()
-    (_tables_only_held)."""
+    """step 11's findings as step11_findings draws them from what step 11
+    wrote into the run's database: its groups (locale_order.change_groups)
+    as it wrote them, and several and tables_only drawn beside them; the
+    groups held to VERDICTS: each changed locale of VERDICTS in one group
+    and none other. Which check holds which part is said by the code
+    below, not here; C and POSIX in tables_only are held to their control
+    by load() (_tables_only_held)."""
     _keys(where, f, ['state', 'groups', 'tables_only', 'several'])
     if not (_is_strs(f['tables_only']) or f['tables_only'] == []) or \
             len(set(f['tables_only'])) != len(f['tables_only']):

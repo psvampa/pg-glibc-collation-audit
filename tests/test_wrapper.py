@@ -2012,8 +2012,8 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
     def test_step_11_kept_as_the_run_wrote_it(self):
         """_harness.step11_kept: the run's step 11 data file, and the `!!`,
         verdicts, counts and findings its report.json holds, the verdicts
-        what step 11 wrote into the run's database and the counts those
-        drawn from it."""
+        what step 11 wrote into the run's database and the counts and the
+        findings those drawn from it."""
         import _harness
         import report_data
         k = _harness.step11_kept(self.out_dir, self.pair)
@@ -2029,6 +2029,7 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
             self.out_dir, f'run.{self.pair}.sqlite'))
         self.assertEqual(k['verdicts'], drawn['verdicts'])
         self.assertEqual(k['counts'], drawn['counts'])
+        self.assertEqual(k['findings'], drawn['findings'])
         self.assertTrue(k['verdicts'])
 
     def test_the_warnings_of_steps_0_and_1_as_data(self):

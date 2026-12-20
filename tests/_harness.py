@@ -2113,8 +2113,8 @@ _FILE = ("not on the summary page; the characters file gives each pair's "
 _ONE = ("one state, 'reported', wherever step 11 is: its counts are drawn "
         'from its verdicts; the page shows the counts, never the state')
 _GROUPS = ("one state, 'reported', wherever step 11 is: its findings are "
-           'drawn from the groups it wrote into the run\'s database; the '
-           'page shows the groups, never the state')
+           "drawn from what it wrote into the run's database; the page "
+           'shows the groups, never the state')
 PAGE_NOT_READ = {
     ('load', 'run.route'): _TEXT,
     ('load', 'run.order'): _TEXT,

@@ -344,9 +344,10 @@ def pg_of(*names):
 
 
 # The findings of step11_files' changed locale, sv_SE, as
-# report_data.step11_findings draws them from the groups
-# locale_order.change_groups gives: eight kinds of finding (no 'no test
-# text' and no 'proven'), and a pair named by its bytes.
+# report_data.step11_findings draws them from what step 11 wrote (the
+# groups locale_order.change_groups gives, and the verdicts): eight kinds
+# of finding (no 'no test text' and no 'proven'), and a pair named by its
+# bytes.
 FINDINGS = {'state': 'reported', 'groups': [{
     'locales': {'sv_SE': {
         'codeset': {'old': 'ISO-8859-1', 'new': 'ISO-8859-1'},
@@ -3414,8 +3415,9 @@ class TheReaderIsStrict(_Folder):
                 ('tables_disagree', {'names': ['b'], 'more': 0}),
                 ('closing', {'state': 'tables'}))), None),
             ('tables alone, C not firm', lambda: rd._tables_only_held(
-                't', ['C'], basis(C=('changed', '-')),
-                control(old='not measured')), "names ['C']"),
+                't', ['C', 'a'], basis(C=('changed', '-'),
+                                       a=('firm', 'sort table')),
+                control(old='not measured')), "names ['C'], not firm"),
             ('C not measured on a machine, not named', lambda:
              rd._tables_only_held('t', [], firm, control(
                  new='not measured')),
@@ -3683,9 +3685,9 @@ class TheReaderIsStrict(_Folder):
             rd.load(p)
 
     def test_findings_reported_wherever_step_11_is(self):
-        """Step 11's findings, drawn from the groups it wrote into the
-        run's database, are reported wherever step 11 is: a report.json
-        that says they are not, refused by their state."""
+        """Step 11's findings, drawn from what it wrote into the run's
+        database, are reported wherever step 11 is: a report.json that
+        says they are not, refused by their state."""
         r = copy.deepcopy(self.good)
         self.assertEqual(r['step11']['state'], 'reported')
         r['step11']['findings'] = {'state': 'not reported',
@@ -10424,8 +10426,8 @@ class EachPartOfThePageBroken(_Folder):
         # less the page of step 11's counts not reported, which no run
         # reaches since they are drawn from its verdicts (29.6a-2: one
         # kind, five elements, 26 cases); less the page of its findings
-        # not reported, which no run reaches since they are drawn from the
-        # groups it wrote into the run's database (29.6b: two kinds, eight
+        # not reported, which no run reaches since they are drawn from
+        # what it wrote into the run's database (29.6b: two kinds, eight
         # elements, 41 cases).
         self.assertEqual((len(kinds), len(seen), cases), (108, 481, 2323))
 
