@@ -344,10 +344,9 @@ def pg_of(*names):
 
 
 # The findings of step11_files' changed locale, sv_SE, as
-# report_data.step11_findings draws them from what step 11 wrote (the
-# groups locale_order.change_groups gives, and the verdicts): eight kinds
-# of finding (no 'no test text' and no 'proven'), and a pair named by its
-# bytes.
+# report_data.step11_findings draws them from what step 11 wrote into the
+# run's database: eight kinds of finding (no 'no test text' and no
+# 'proven'), and a pair named by its bytes.
 FINDINGS = {'state': 'reported', 'groups': [{
     'locales': {'sv_SE': {
         'codeset': {'old': 'ISO-8859-1', 'new': 'ISO-8859-1'},
