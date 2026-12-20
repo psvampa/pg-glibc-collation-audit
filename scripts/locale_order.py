@@ -14146,18 +14146,19 @@ def remove_sql(prefix):
             os.remove(os.path.join(folder, entry))
 
 
-# Step 11's verdict for each locale, as its report states it: the states
-# verdicts_by_name gives, and the one that names no locale by name (a
-# locale its table or its bytes leave unchanged for any text is counted).
+# Step 11's verdict for each locale, as its report states it: 'changed',
+# which its groups give (change_groups), the states verdicts_by_name
+# gives, and the one that names no locale by name (a locale its table or
+# its bytes leave unchanged for any text is counted).
 VERDICTS = ('changed', 'firm', 'far', 'unmeasured', 'refused', 'only old',
             'only new')
 
 
 # The words of each verdict, by the verdict and what decided it (the
-# pairs verdicts_by_name gives): a firm locale is built into glibc (C and
-# POSIX), has no levels on either machine, or has the same sort table on
-# both, and step 11 measured it or could not ('tables only'); a refused
-# one names the machines that refused it.
+# pairs verdicts_by_name gives, and the changed ones'): a firm locale is
+# built into glibc (C and POSIX), has no levels on either machine, or has
+# the same sort table on both, and step 11 measured it or could not
+# ('tables only'); a refused one names the machines that refused it.
 VERDICT_WORDS = {
     ('changed', '-'): 'the order changes',
     ('firm', 'built in'): 'built into glibc',
@@ -14181,15 +14182,22 @@ VERDICT_WORDS = {
 }
 
 
-def verdicts_stored(old_raw, new_raw, counts, verdicts):
+def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
+                    built_in, several):
     """Write each machine (as its measurement names it, the label of
     COUNTS, step11_counts, which the report and the summary print, and
-    the measurement's sha256) and VERDICTS (verdicts_by_name) into the
-    run's database, under audit.sh (glibc_locale_data.RUN_DB_ENV): what
+    the measurement's sha256), VERDICTS (verdicts_by_name: every locale
+    but the changed ones), GROUPS (change_groups, whose locales are the
+    changed ones) and BUILT_IN (C or POSIX where its table alone
+    found it unchanged, step 11 not measuring it) into the run's
+    database, under audit.sh (glibc_locale_data.RUN_DB_ENV): what
     rules_beside and the run's data file read of step 11, and what step
-    2's names measured and report.json's counts are drawn from; then read
-    them back and hold COUNTS to them (counts_held). By hand, nothing is
-    written or held. Returns an error, or None."""
+    2's names measured and report.json's counts and findings are drawn
+    from; then read them back and hold COUNTS to them (counts_held), and
+    SEVERAL, whether the note under the changes says how a name of
+    several code points reads, to what the groups read back call for
+    (report_data.several_of). By hand, nothing is written or held.
+    Returns an error, or None."""
     import glibc_locale_data as g
     db = os.environ.get(g.RUN_DB_ENV)
     if not db:
@@ -14200,15 +14208,24 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts):
                               hashlib.sha256(raw).hexdigest())
                              for side, raw in (('old', old_raw),
                                                ('new', new_raw))],
-                        verdicts)
+                        verdicts, groups, built_in)
     except rs.StoreError as e:
-        return f"cannot record step 11's verdicts: {e}"
+        return f"cannot record step 11's verdicts and groups: {e}"
     try:
         sides, stored = rs.step11(db)
+        back, _ = rs.step11_groups(db)
     except rs.StoreError as e:
-        return f"cannot read back step 11's verdicts: {e}"
+        return f"cannot read back step 11's verdicts and groups: {e}"
     # What it prints, held to what report.json is drawn from (counts_held).
-    return counts_held(counts, stored, [m.label for m in sides])
+    failed = counts_held(counts, stored, [m.label for m in sides])
+    if failed:
+        return failed
+    import report_data as rd
+    if rd.several_of(back) != several:
+        return (f'step 11 says a name of several code points is named: '
+                f'{several}; its groups in the run\'s database: '
+                f'{rd.several_of(back)}')
+    return None
 
 
 def verdict_of(verdict, basis='-'):
@@ -14219,10 +14236,11 @@ def verdict_of(verdict, basis='-'):
     return verdict, basis
 
 
-def verdicts_by_name(changed, same, firm, unmeasured, refused, only_old,
+def verdicts_by_name(same, firm, unmeasured, refused, only_old,
                      only_new, table_found, by_bytes):
     """{locale: (verdict, what decided it)}: compare()'s verdict for every
-    locale of either machine (a pair of VERDICT_WORDS, whose words its
+    locale of either machine but the changed ones, whose verdict is their
+    group (change_groups) (a pair of VERDICT_WORDS, whose words its
     report says of the locale), taken from the lists its report is printed
     from, which compare writes into the run's database (verdicts_stored)
     for the cross with step 2's rules (rules_beside) and the run's data
@@ -14233,8 +14251,6 @@ def verdicts_by_name(changed, same, firm, unmeasured, refused, only_old,
     only = {x for kind, d in table_found if kind == 'tables only'
             for x in d['names']}
     out = {}
-    for name in changed:
-        out[name] = verdict_of('changed')
     for name in same:
         unread = ', not measured' if name in only else ''
         if name in firm and name in ('C', 'POSIX'):
@@ -14338,19 +14354,19 @@ def change_also(names, entries):
 
 
 def change_groups(measured, groups, entries):
-    """step 11's findings as data: one group per set of locales measured
-    alike, sorted by their names, each with its locales (their encodings
-    and PostgreSQL names, from ENTRIES), the heading it prints under
-    (printed_under: its place among GROUPS, the changes as the report
-    prints them, where groups that read alike share one), whether step 11
-    found it or its sort table alone, its findings (change_data), whether
-    they name a string by its bytes (names_bytes), and its sort table
-    (sort_table): table_data where its table changed, else {'state': 'no
-    line'}, its table the same or not compared, as the tables' `!!` say;
-    and how its pairs were compared (pairs_by: locale_findings' route,
-    'none' where its sort table alone found it). MEASURED is [(names,
-    names_bytes, data or None for a change its sort table alone found,
-    the lines it prints, its sort_table, pairs_by)]."""
+    """step 11's groups of what changed, as data: a list of one group per set
+    of locales measured alike, sorted by their names, each with its locales
+    (their encodings and PostgreSQL names, from ENTRIES), the heading it prints
+    under (printed_under: its place among GROUPS, the changes as the report
+    prints them, where groups that read alike share one), whether step 11 found
+    it or its sort table alone, its findings (change_data), whether they name a
+    string by its bytes (names_bytes), and its sort table (sort_table):
+    table_data where its table changed, else {'state': 'no line'}, its table
+    the same or not compared, as the tables' `!!` say; and how its pairs were
+    compared (pairs_by: locale_findings' route, 'none' where its sort table
+    alone found it). MEASURED is [(names, names_bytes, data or None for a
+    change its sort table alone found, the lines it prints, its sort_table,
+    pairs_by)]."""
     printed = {lines: k for k, (lines, names) in enumerate(groups)}
     out = []
     for names, named, data, lines, table, pairs_by in sorted(measured,
@@ -14370,7 +14386,7 @@ def change_groups(measured, groups, entries):
                     'findings': data if data is not None else [],
                     'names_bytes': named, 'sort_table': table,
                     'pairs_by': pairs_by})
-    return {'state': 'reported', 'groups': out}
+    return out
 
 
 # The file compare() writes its data to, once its report
@@ -14379,10 +14395,9 @@ def change_groups(measured, groups, entries):
 STEP11_DATA_ENV = 'PG_GLIBC_AUDIT_STEP11_DATA'
 
 
-def write_data(findings, checks, sql):
-    """Write FINDINGS, CHECKS and SQL (sql_data) to the file
-    STEP11_DATA_ENV names, as {'step': 11, 'findings': ...,
-    'checks': ..., 'sql': ...}: first under another
+def write_data(checks, sql):
+    """Write CHECKS and SQL (sql_data) to the file STEP11_DATA_ENV names,
+    as {'step': 11, 'checks': ..., 'sql': ...}: first under another
     name, then given its own, so that a file cut short is never there
     under it. A file that cannot be written ends the comparison: what was
     printed and not written would be a report the data file says nothing
@@ -14392,8 +14407,8 @@ def write_data(findings, checks, sql):
         return
     try:
         with open(path + '.partial', 'w', encoding='utf-8') as f:
-            json.dump({'step': 11, 'findings': findings,
-                       'checks': checks, 'sql': sql}, f, sort_keys=True)
+            json.dump({'step': 11, 'checks': checks, 'sql': sql}, f,
+                      sort_keys=True)
             f.write('\n')
         os.replace(path + '.partial', path)
     except OSError as e:
@@ -14753,15 +14768,12 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # heading of its change and the names under it print, and the data of
     # each group measured alike (change_groups).
     entries = change_locales(changed, o, n, pg_names)
-    findings = change_groups(measured, groups, entries)
-    # Whether the note under the changes says how a name of several code
-    # points reads (SEVERAL_CHARACTERS): from a table's items or a test
-    # text read from the tables, both of which the data holds.
-    findings['several'] = several
-    # The locales its table alone found unchanged, step 11 not measuring
-    # them (table_verdicts' 'tables only'), whose line prints these names.
-    findings['tables_only'] = [x for kind, d in table_found
-                               if kind == 'tables only' for x in d['names']]
+    groups_found = change_groups(measured, groups, entries)
+    # C and POSIX where their table alone found them unchanged, step 11
+    # not measuring them (table_verdicts' 'tables only'): the other
+    # locales of that line are drawn from their verdict's words.
+    built_in_only = [x for kind, d in table_found if kind == 'tables only'
+                     for x in d['names'] if x in ('C', 'POSIX')]
     # Unchanged only as far as it was measured: some neighbours were not
     # measured at every level (unclassified), so a change in how they are
     # told apart would not show.
@@ -14786,10 +14798,11 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # read no table (16.189), and an identical one picks the closing below.
     routes = {x: table_route(old, new, x)[0] for x in firm
               if x not in ('C', 'POSIX')}
-    # Each locale's verdict and what decided it (verdicts_by_name), which
-    # compare writes into the run's database under audit.sh
+    # Each locale's verdict and what decided it, the changed ones aside
+    # (verdicts_by_name), which compare writes into the run's database
+    # under audit.sh beside the groups of the changed ones
     # (verdicts_stored): from the lists above, nothing worked out again.
-    verdicts = verdicts_by_name(changed, same, firm, unmeasured, refused,
+    verdicts = verdicts_by_name(same, firm, unmeasured, refused,
                                 only_old, only_new, table_found,
                                 {x for x, r in routes.items() if r == 'bytes'})
     # How many locales of each machine fall under each verdict: the report's
@@ -15033,11 +15046,12 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
             os.replace(part, final)
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
-    # Each machine and each locale's verdict, into the run's database once
-    # the summary, the characters file and the SQL files are written and
-    # before the report is printed: a run that gives up above leaves none
-    # there.
-    failed = verdicts_stored(old_raw, new_raw, counts, verdicts)
+    # Each machine, each locale's verdict and the groups of what changed,
+    # into the run's database once the summary, the characters file and
+    # the SQL files are written and before the report is printed: a run
+    # that gives up above leaves none there.
+    failed = verdicts_stored(old_raw, new_raw, counts, verdicts,
+                             groups_found, built_in_only, several)
     if failed:
         give_up(failed)
 
@@ -15047,7 +15061,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     for line in report:
         print(line)
     report_warnings(blocks, g)
-    write_data(findings, check_data, sql)
+    write_data(check_data, sql)
     return 0
 
 

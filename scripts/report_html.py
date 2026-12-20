@@ -295,7 +295,6 @@ UNDER_STEP11 = ('run/machines', 'compared/note:not run', 'warnings/step0',
 # What each record the page reads is called in its own entry of Not
 # verified.
 RECORD_WORDS = {
-    'step11/findings': 'Which locales sort differently (step 11)',
     'step11/characters': "Step 11's file of every character found",
     'step11/sql': "Step 11's SQL files",
     'step11/checks': "Step 11's checks of the character rules, of upper(), "
@@ -341,7 +340,7 @@ def nd_records(r):
     out = []
     s11, s2, c = r['step11'], r['step2'], r['compared']
     if s11['state'] == 'reported':
-        for k in ('findings', 'characters', 'sql', 'checks'):
+        for k in ('characters', 'sql', 'checks'):
             if s11[k]['state'] != 'reported':
                 out.append((f'step11/{k}', s11[k]['state']))
         if s11['checks']['state'] == 'reported' and \
@@ -456,8 +455,7 @@ def not_verified(r):
     for place, state in nd_records(r):
         if not covered(r, place, state, cards):
             out.append(('nd', place, state))
-    if s11['state'] == 'reported' and \
-            s11['findings']['state'] == 'reported':
+    if s11['state'] == 'reported':
         for i, g in enumerate(s11['findings']['groups']):
             if unsettled(g):
                 out.append(('settled', i, g))
@@ -1562,8 +1560,7 @@ def changed_order(r):
     alike at a time, in step 11's order, then each locale step 11 could
     not measure (unmeasured_line), each glibc refused (refused_line) and
     each unchanged only as far as step 11 measured it (far_line); or why
-    the run does not know: step 11 not run or not reported, its findings
-    not reported."""
+    the run does not know: step 11 not run or not reported."""
     s11 = r['step11']
     out = ['<details class="sec" open><summary><h2>'
            + esc(CHANGED_TITLE) + '</h2></summary><div class="secb">']
@@ -1575,10 +1572,6 @@ def changed_order(r):
                          'two machines show which locales sort differently. '
                          "The sort rule changes in glibc's locale files are "
                          'under their own heading below.', 'p', 'hint')))
-    elif s11['findings']['state'] != 'reported':
-        fi = s11['findings']
-        out.append(part('changed:nd:step11/findings', not_done(
-            fi['state'], 'step11/findings', why_of('step11/findings', fi))))
     elif not s11['findings']['groups']:
         # A locale step 11 could not measure, glibc refused, or measured
         # unchanged only in part, is not known to be unchanged: the list is

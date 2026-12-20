@@ -38,12 +38,13 @@ step2_warnings);
 and KINDS gives each kind its list and its short title. Step 11's
 verdicts and each machine as its measurement names it are rows of the
 run's database (run_store.step11), from which its counts are drawn
-(step11_counts). Each group of locales it found changed, with what
-moved in it and its sort table, each check beside the order, and what
-it prints of the SQL files it wrote, each file's number of tests and
-each entry no file checks, with its reason and what it is about, are
-data too: step11.<pair>.data.json, beside the `!!` of its warnings
-file.
+(step11_counts), and so is each group of locales it found changed, with
+what moved in it and its sort table (run_store.step11_groups), from
+which its findings are drawn (step11_findings). Each check beside the
+order, and what it prints of the SQL files it wrote, each file's number
+of tests and each entry no file checks, with its reason and what it is
+about, are data too: step11.<pair>.data.json, beside the `!!` of its
+warnings file.
 
 load() is the strict reader: a key missing or added, or a state outside
 its list, is an error, never a default.
@@ -433,9 +434,8 @@ def step11_section(a, drawn_by_name):
     verdicts = {name: {'verdict': v, 'words': VERDICT_WORDS[v, basis]}
                 for name, (v, basis) in sorted(got.items())}
     counts = step11_counts(sides, got)
+    findings = step11_findings(db)
     dpath = _file(d, f'step11.{a.pair}.data.json')
-    findings = (step11_findings(dpath) if os.path.isfile(dpath)
-                else not_reported(dpath))
     checks = (step11_checks(dpath) if os.path.isfile(dpath)
               else not_reported(dpath))
     cpath = _file(d, f'measured_order_characters.{a.pair}.tsv')
@@ -499,16 +499,14 @@ COUNT_KEYS = ['changed', 'unchanged', 'unchanged_as_far_as_measured',
 
 def step11_data(path):
     """The file step 11 wrote to PATH (locale_order.write_data): its
-    findings, its checks and what it says of the SQL files."""
+    checks and what it says of the SQL files."""
     try:
         got = json.loads(_read(path))
     except ValueError as e:
         raise ReportError(f'{path} is not what step 11 writes: {e}')
     if not (isinstance(got, dict)
-            and set(got) == {'step', 'findings', 'checks', 'sql'}
+            and set(got) == {'step', 'checks', 'sql'}
             and got['step'] == 11
-            and isinstance(got['findings'], dict)
-            and got['findings'].get('state') == 'reported'
             and isinstance(got['checks'], dict)
             and 'state' not in got['checks']
             and isinstance(got['sql'], dict)):
@@ -544,11 +542,29 @@ def step11_counts(sides, verdicts):
             'unchanged_as_far_as_measured': tally['far']}
 
 
-def step11_findings(path):
-    """The findings step 11 wrote to PATH (locale_order.change_groups,
-    and compare()'s tables_only), as a block of the report: load() checks
-    every one of them."""
-    return step11_data(path)['findings']
+def step11_findings(db):
+    """Step 11's findings, as a block of the report, drawn from what it
+    wrote into the run's database DB (run_store.step11_groups and step11):
+    its groups of what changed (locale_order.change_groups) as it wrote
+    them; several, whether a name of several code points is named
+    (several_of); and tables_only, the locales whose sort table alone
+    found them unchanged, step 11 not measuring them: the firm ones whose
+    words say so, and C or POSIX as step 11 wrote them, in the order of
+    their names."""
+    import run_store as rs
+    try:
+        got = rs.step11_groups(db)
+        s11 = rs.step11(db)
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's groups: {e}")
+    groups, built_in = got
+    only = {n for n, (v, b) in s11[1].items()
+            if b.endswith(', not measured')}
+    # 'groups', 'several', 'state', 'tables_only': in the order of their
+    # names, as report.json has held them.
+    return {'groups': groups, 'several': several_of(groups),
+            'state': 'reported',
+            'tables_only': sorted(only | set(built_in))}
 
 
 def step11_sql(path, on_disk):
@@ -998,17 +1014,13 @@ def _verdicts_held(where, verdicts, warned):
 
 
 def _tables_only_held(where, only, basis, control):
-    """The locales step 11 could not measure that their sort table alone
-    found unchanged (locale_order.table_verdicts' 'tables only'): each one
-    firm, and, C and POSIX aside, exactly the firm ones whose words say
-    step 11 could not measure them."""
+    """C and POSIX among the locales step 11 could not measure that their
+    sort table alone found unchanged (locale_order.table_verdicts' 'tables
+    only'), held to their control: each one firm. The others are drawn
+    from their verdict's words (step11_findings)."""
     firm = {n for n, (v, b) in basis.items() if v == 'firm'}
-    unread = {n for n, (v, b) in basis.items()
-              if b.endswith(', not measured')}
-    if not set(only) <= firm or set(only) - set(BUILTIN) != unread:
-        raise ReportError(f'{where} names {sorted(only)[:5]}, the verdicts '
-                          f'say step 11 could not measure '
-                          f'{sorted(unread)[:5]}')
+    if not set(only) & set(BUILTIN) <= firm:
+        raise ReportError(f'{where} names {sorted(only)[:5]}, not firm')
     # C and POSIX are built in, measured or not: their control says
     # whether step 11 measured them (control_data). One a machine could
     # not measure is not measured; one measured as byte order on both is.
@@ -4843,15 +4855,13 @@ def _several(tok):
     return tok.startswith('U+') and ' ' in tok
 
 
-def _several_held(where, f):
-    """findings.several, a bool, is whether the note under the changes
-    says how a name of several code points reads (locale_order.
-    SEVERAL_CHARACTERS): exactly where a changed table's items or a test
-    text read from the sort tables name one (compare())."""
-    if not _is_bool(f.get('several')):
-        raise ReportError(f'{where}.several is {f.get("several")!r}')
+def several_of(groups):
+    """Whether the note under the changes says how a name of several code
+    points reads (locale_order.SEVERAL_CHARACTERS): exactly where a
+    changed table's items or a test text read from the sort tables of
+    GROUPS name one (compare())."""
     named = False
-    for g in f['groups']:
+    for g in groups:
         nm = g['sort_table'].get('naming', {})
         named = named or any(_several(tok) for kind, tok in
                              nm.get('items', []))
@@ -4860,18 +4870,17 @@ def _several_held(where, f):
                 named = named or any(
                     _several(h) for c in x['chains']
                     for h in c['test'].get('text', []))
-    if named != f['several']:
-        raise ReportError(f'{where}.several is {f["several"]}, and a name '
-                          f'of several code points is named: {named}')
+    return named
 
 
 def _findings(where, f, verdicts):
-    """step 11's findings (locale_order.change_groups, and what
-    compare() adds to them), each part written as step 11 writes it and
-    the parts held to one another and to VERDICTS: each changed locale
-    of VERDICTS in one group and none other. Which check holds which
-    part is said by the code below, not here; tables_only is held to the
-    verdicts and the control by load() (_tables_only_held)."""
+    """step 11's findings as step11_findings draws them (its groups,
+    locale_order.change_groups', and what it draws beside them), each part
+    as step 11 writes it and the parts held to one another and to
+    VERDICTS: each changed locale of VERDICTS in one group and none other.
+    Which check holds which part is said by the code below, not here; C
+    and POSIX in tables_only are held to their control by load()
+    (_tables_only_held)."""
     _keys(where, f, ['state', 'groups', 'tables_only', 'several'])
     if not (_is_strs(f['tables_only']) or f['tables_only'] == []) or \
             len(set(f['tables_only'])) != len(f['tables_only']):
@@ -4953,7 +4962,6 @@ def _findings(where, f, verdicts):
                     _spans(w, dn['runs'] if dn else []):
                 raise ReportError(f'{w}: what did not move is not the strings '
                                   'of the chains that did not move')
-    _several_held(where, f)
     changed = {n for n, v in verdicts.items() if v['verdict'] == 'changed'}
     if seen != changed:
         raise ReportError(f'{where} groups {sorted(seen ^ changed)[:5]} '
@@ -5093,8 +5101,7 @@ def _warned_held(where, verdicts, groups, warned):
     measured;
     tables_disagree only changed ones, and no more than there are;
     tables_not_compared only changed ones whose sort table printed no line
-    (GROUPS, step 11's findings' groups; None where they were not
-    reported, and then any changed one), those unchanged as far as
+    (GROUPS, step 11's findings' groups), those unchanged as far as
     measured and those not measured, and no more than those; and no more
     of those unchanged as far as measured left out of its names than its
     cut lists count (which ones a list cuts is not written).
@@ -5149,9 +5156,8 @@ def _warned_held(where, verdicts, groups, warned):
     listed = {x for g in nc for x in g['names']}
     cut = sum(g['more'] for g in nc)
     total = len(listed) + cut
-    noline = by['changed'] if groups is None else {
-        n for g in groups if g['sort_table']['state'] == 'no line'
-        for n in g['locales']}
+    noline = {n for g in groups if g['sort_table']['state'] == 'no line'
+              for n in g['locales']}
     allowed = by['far'] | (noline & by['changed']) | by['unmeasured']
     if not listed <= allowed:
         refuse(f'tables_not_compared names {sorted(listed - allowed)[:5]}, '
@@ -5392,19 +5398,15 @@ def load(path):
             _counts_held(w, c, o['verdicts'])
         _stated(f'{where}.counts', o['counts'], ('reported',),
                 {'reported': counts})
-        _stated(f'{where}.findings', o['findings'],
-                ('reported', 'not reported'),
-                {'reported': lambda w, f: _findings(w, f, o['verdicts']),
-                 **nr})
-        if o['findings']['state'] == 'reported' and \
-                o['characters']['state'] == 'reported':
+        _stated(f'{where}.findings', o['findings'], ('reported',),
+                {'reported': lambda w, f: _findings(w, f, o['verdicts'])})
+        if o['characters']['state'] == 'reported':
             _table_rows_held(f'{where}.characters', o['findings']['groups'],
                              o['characters']['rows'])
-        if o['findings']['state'] == 'reported':
-            _tables_held(f'{where}.findings', o['findings']['groups'],
-                         r['warnings']['step11'])
-            _table_route_held(f'{where}.findings', o['findings']['groups'],
-                              r['warnings']['step11'])
+        _tables_held(f'{where}.findings', o['findings']['groups'],
+                     r['warnings']['step11'])
+        _table_route_held(f'{where}.findings', o['findings']['groups'],
+                          r['warnings']['step11'])
         _stated(f'{where}.checks', o['checks'],
                 ('reported', 'not reported'),
                 {'reported': lambda w, c: _checks(
@@ -5418,24 +5420,19 @@ def load(path):
         basis = _verdicts_held(f'{where}.verdicts', o['verdicts'],
                                r['warnings']['step11'])
         _closing_held(where, basis, r['warnings']['step11'])
-        _warned_held(where, o['verdicts'],
-                     o['findings']['groups']
-                     if o['findings']['state'] == 'reported' else None,
+        _warned_held(where, o['verdicts'], o['findings']['groups'],
                      r['warnings']['step11'])
-        if o['findings']['state'] == 'reported' and \
-                o['checks']['state'] == 'reported':
+        if o['checks']['state'] == 'reported':
             _tables_only_held(f'{where}.findings.tables_only',
                               o['findings']['tables_only'], basis,
                               o['checks']['control'])
-        if o['findings']['state'] == 'reported' and \
-                o['sql']['state'] == 'reported':
+        if o['sql']['state'] == 'reported':
             _sql_groups_held(f'{where}.sql.not_checked',
                              o['sql']['not_checked'], o['findings']['groups'])
             _sql_also_held(f'{where}.sql.not_checked',
                            o['sql']['not_checked'], o['findings']['groups'],
                            r['warnings']['step11'])
-        if o['findings']['state'] == 'reported' and \
-                o['checks']['state'] == 'reported':
+        if o['checks']['state'] == 'reported':
             _charmaps_held(f'{where}.checks.charmaps',
                            o['checks']['charmaps'], o['findings']['groups'],
                            basis, r['warnings']['step11'])

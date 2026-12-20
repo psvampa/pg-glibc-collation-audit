@@ -1934,8 +1934,8 @@ def _need_tags(repo, tags):
 # for each measured name are drawn from there (filter_lc_collate_changes.
 # listed_from_db, by_name_from_db): audit.sh's summary draws the list
 # from there too (step2-list). Step 11 records each machine's label and the
-# sha256 of its measurement and each locale's verdict
-# (run_store.write_step11).
+# sha256 of its measurement, each locale's verdict and its groups of what
+# changed (run_store.write_step11).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
