@@ -1545,10 +1545,11 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
     def test_report_json_held_to_the_database(self):
         """_harness.check_step11_counts, which check_report runs on every
         audit.sh run that reaches its summary: report.json's step 11
-        verdicts, counts and measurements are what the run's database
-        gives (its rows, and the counts drawn from them), and its sql,
-        findings and checks what the data file holds, each refused
-        changed; step 11 not reported in a run that reached its summary,
+        verdicts, counts, measurements and findings are what the run's
+        database gives (its rows, and the counts and findings drawn from
+        them), and
+        its sql and checks what the data file holds, each refused changed;
+        step 11 not reported in a run that reached its summary,
         refused; a data file, or verdicts in a database, of a run whose
         report says step 11 did not run, refused; and so is a report
         printed by a run whose database holds no verdicts."""
@@ -1573,7 +1574,7 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
                     tests=s['sql']['files'][0]['tests'] + 1),
                  'data.json holds'),
                 ('findings', lambda s: s['findings']['groups'].pop(),
-                 'data.json holds'),
+                 "the run's database gives"),
                 ('checks', lambda s: s['checks'].pop('money'),
                  'data.json holds')):
             bad = copy.deepcopy(r)
@@ -1619,8 +1620,10 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         self.addCleanup(shutil.rmtree, os.path.dirname(bare))
         shutil.copytree(self.out_dir, bare)
         c = sqlite3.connect(os.path.join(bare, f'run.{slug}.sqlite'))
-        c.execute('DELETE FROM verdict')
-        c.execute('DELETE FROM step11')
+        for table in ('verdict', 'step11', 'change_group',
+                      'change_locale', 'change_finding',
+                      'tables_only_built_in'):
+            c.execute(f'DELETE FROM {table}')
         c.commit()
         c.close()
         with self.assertRaisesRegex(AssertionError, 'step 11 printed its '
@@ -2008,13 +2011,14 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
 
     def test_step_11_kept_as_the_run_wrote_it(self):
         """_harness.step11_kept: the run's step 11 data file, and the `!!`,
-        verdicts and counts its report.json holds, the verdicts what step
-        11 wrote into the run's database and the counts those drawn from
-        it."""
+        verdicts, counts and findings its report.json holds, the verdicts
+        what step 11 wrote into the run's database and the counts and the
+        findings those drawn from it."""
         import _harness
         import report_data
         k = _harness.step11_kept(self.out_dir, self.pair)
-        self.assertEqual(sorted(k), ['counts', 'data', 'verdicts',
+        self.assertEqual(sorted(k), ['counts', 'data', 'findings',
+                                     'verdicts',
                                      'warnings'])
         self.assertEqual(k['data'], report_data.step11_data(os.path.join(
             self.out_dir, f'step11.{self.pair}.data.json')))
@@ -2025,6 +2029,7 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
             self.out_dir, f'run.{self.pair}.sqlite'))
         self.assertEqual(k['verdicts'], drawn['verdicts'])
         self.assertEqual(k['counts'], drawn['counts'])
+        self.assertEqual(k['findings'], drawn['findings'])
         self.assertTrue(k['verdicts'])
 
     def test_the_warnings_of_steps_0_and_1_as_data(self):

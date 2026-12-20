@@ -1999,7 +1999,6 @@ PAGE_STATES = {
                                'not reported': ['why']},
     'step11': {'reported': 'done', 'not run': ['why', 'not_done'],
                'not reported': ['why']},
-    'step11/findings': {'reported': 'done', 'not reported': ['why']},
     'step11/characters': {'reported': 'done', 'not reported': ['why']},
     'step11/sql': {'reported': 'done', 'not reported': ['why']},
     # Read since 24.4-3b-2 (the LC_CTYPE section).
@@ -2075,7 +2074,6 @@ PAGE_STATE_SITES = {
     'step2/rules/differ#/characters': ('_rules', "f'{at}.characters'"),
     'step2/rules_characters': ('load', "'step2.rules_characters'"),
     'step11': ('load', "'step11'"),
-    'step11/findings': ('s11', "f'{where}.findings'"),
     'step11/characters': ('s11', "f'{where}.characters'"),
     'step11/sql': ('s11', "f'{where}.sql'"),
     'step11/checks': ('s11', "f'{where}.checks'"),
@@ -2105,15 +2103,18 @@ PAGE_STATE_SITES = {
 # Every other _stated/_one_of of report_data: a record the summary page
 # does not read (measured: no render of the pages of
 # test_the_state_table_is_closed reads it, and report_html names none of
-# them but step 11's counts, whose values it shows and whose one state it
-# never reads), and, where the text or the characters file shows it,
-# which.
+# them but step 11's counts and findings, whose values it shows and whose
+# one state it never reads), and, where the text or the characters file
+# shows it, which.
 _LATER = 'not on the summary page'
 _TEXT = 'not on the summary page; the text and its warnings say it'
 _FILE = ("not on the summary page; the characters file gives each pair's "
          'relation and reasons')
 _ONE = ("one state, 'reported', wherever step 11 is: its counts are drawn "
         'from its verdicts; the page shows the counts, never the state')
+_GROUPS = ("one state, 'reported', wherever step 11 is: its findings are "
+           "drawn from what it wrote into the run's database; the page "
+           'shows the groups, never the state')
 PAGE_NOT_READ = {
     ('load', 'run.route'): _TEXT,
     ('load', 'run.order'): _TEXT,
@@ -2135,6 +2136,7 @@ PAGE_NOT_READ = {
     ('_transliteration', 'at'): _LATER,
     ('s11', "f'{where}.rules_beside'"): _TEXT,
     ('s11', "f'{where}.counts'"): _ONE,
+    ('s11', "f'{where}.findings'"): _GROUPS,
     ('_checks', "f'{at}.state'"): _LATER,
     ('_checks', "f'{where}.money'"): _LATER,
     ('_checks', "f'{w}.side'"): _LATER,
@@ -2277,7 +2279,7 @@ def page_not_done(r):
     for st in ('step1', 'step2'):
         one(f'warnings/{st}', f'warnings/{st}', r['warnings'][st]['state'])
     if s11['state'] == 'reported':
-        for k in ('findings', 'characters', 'sql', 'checks'):
+        for k in ('characters', 'sql', 'checks'):
             one(f'step11/{k}', f'step11/{k}', s11[k]['state'])
         if s11['checks']['state'] == 'reported':
             one('step11/checks/ctype', 'step11/checks/ctype',
@@ -2285,42 +2287,41 @@ def page_not_done(r):
         for k, v in s11['verdicts'].items():
             one('step11/verdicts#/verdict', f'step11/verdicts/{k}',
                 v['verdict'])
-        if s11['findings']['state'] == 'reported':
-            for g, x in enumerate(s11['findings']['groups']):
-                gp = f'step11/findings/groups#{g}'
-                one('step11/findings/groups#/found_by', gp + '/found_by',
-                    x['found_by'])
-                st = x['sort_table']
-                one('step11/findings/groups#/sort_table/state',
-                    gp + '/sort_table', st['state'])
-                for k in ('step11', 'reason'):
-                    if k in st:
-                        one(f'step11/findings/groups#/sort_table/{k}',
-                            f'{gp}/sort_table/{k}', st[k])
-                if 'naming' in st:
-                    one('step11/findings/groups#/sort_table/naming',
-                        gp + '/sort_table/naming', st['naming']['state'])
-                for f, y in enumerate(x['findings']):
-                    one('step11/findings/groups#/findings#/kind',
-                        f'{gp}/findings#{f}/kind', y['kind'])
-                    if y['kind'] in ('moved', 'told apart'):
-                        one('step11/findings/groups#/findings#/listed:'
-                            + y['kind'], f'{gp}/findings#{f}/listed',
-                            y['listed'])
-                    if y['kind'] == 'undecided':
-                        one('step11/findings/groups#/findings#/why:'
-                            'undecided', f'{gp}/findings#{f}/why', y['why'])
-                    # The probe pairs of each machine where they changed,
-                    # and those told apart carries, which measure it
-                    # where it is not read from the sort tables (its
-                    # levels left out are its group's "NOT COMPARED
-                    # here").
-                    for k in {'probes changed': ('before', 'now'),
-                              'told apart': ('probes',)}.get(y['kind'], ()):
-                        for i, z in enumerate(y[k]):
-                            one('step11/findings/groups#/findings#/probes#',
-                                f'step11/findings/groups#{g}/findings#{f}/'
-                                f'{k}#{i}', z['state'])
+        for g, x in enumerate(s11['findings']['groups']):
+            gp = f'step11/findings/groups#{g}'
+            one('step11/findings/groups#/found_by', gp + '/found_by',
+                x['found_by'])
+            st = x['sort_table']
+            one('step11/findings/groups#/sort_table/state',
+                gp + '/sort_table', st['state'])
+            for k in ('step11', 'reason'):
+                if k in st:
+                    one(f'step11/findings/groups#/sort_table/{k}',
+                        f'{gp}/sort_table/{k}', st[k])
+            if 'naming' in st:
+                one('step11/findings/groups#/sort_table/naming',
+                    gp + '/sort_table/naming', st['naming']['state'])
+            for f, y in enumerate(x['findings']):
+                one('step11/findings/groups#/findings#/kind',
+                    f'{gp}/findings#{f}/kind', y['kind'])
+                if y['kind'] in ('moved', 'told apart'):
+                    one('step11/findings/groups#/findings#/listed:'
+                        + y['kind'], f'{gp}/findings#{f}/listed',
+                        y['listed'])
+                if y['kind'] == 'undecided':
+                    one('step11/findings/groups#/findings#/why:'
+                        'undecided', f'{gp}/findings#{f}/why', y['why'])
+                # The probe pairs of each machine where they changed,
+                # and those told apart carries, which measure it
+                # where it is not read from the sort tables (its
+                # levels left out are its group's "NOT COMPARED
+                # here").
+                for k in {'probes changed': ('before', 'now'),
+                          'told apart': ('probes',)}.get(y['kind'], ()):
+                    for i, z in enumerate(y[k]):
+                        one('step11/findings/groups#/findings#/probes#',
+                            f'step11/findings/groups#{g}/findings#{f}/'
+                            f'{k}#{i}', z['state'])
     one('step2/removed', 'step2/removed', s2['removed']['state'])
     if s2['removed']['state'] == 'reported':
         one('step2/removed/source', 'step2/removed/source',
@@ -2368,7 +2369,6 @@ def page_not_done(r):
 # What an entry of Not verified of its own calls each record, in this
 # check's words.
 PAGE_ND_WORDS = {
-    'step11/findings': 'Which locales sort differently (step 11)',
     'step11/characters': "Step 11's file of every character found",
     'step11/sql': "Step 11's SQL files",
     'step11/checks': "Step 11's checks of the character rules, of upper(), "
@@ -2603,8 +2603,7 @@ def page_nv_called_for(r):
         else:
             body = entry(_e('b', words), _nd_box(r, place))
         out.append((f'nv:nd:{place}', body))
-    if s11['state'] == 'reported' and \
-            s11['findings']['state'] == 'reported':
+    if s11['state'] == 'reported':
         for i, g in enumerate(s11['findings']['groups']):
             gaps = page_unsettled(g)
             if bool(gaps) != (i in settled):
@@ -2684,7 +2683,7 @@ def page_unchecked(p, g):
 EMPTY_SOURCES = {
     'added:only old': ('step11',), 'added:only new': ('step11',),
     'added:gone': ('step2/removed',), 'added:new': ('step2/rules',),
-    'changed:none': ('step11', 'step11/findings'),
+    'changed:none': ('step11',),
     's2:differ none': ('step2/rules',),
     'other:none': ('warnings/step0', 'warnings/step1', 'warnings/step2',
                    'warnings/step11'),
@@ -3003,9 +3002,6 @@ def parts_called_for(r):
             'p', 'Only the measurements of the two machines show which '
             "locales sort differently. The sort rule changes in glibc's "
             'locale files are under their own heading below.', c='hint'))
-    elif s11['findings']['state'] != 'reported':
-        add('changed:nd:step11/findings', sec,
-            _nd_box(r, 'step11/findings'))
     elif not s11['findings']['groups']:
         add('changed:none', sec, none(
             '(none among the locales measured)'
@@ -4161,7 +4157,7 @@ def report_page_held(path, r):
         need += ['not checked'] * len(s11['sql']['not_checked'])
         need += ['nv not checked'] * len(s11['sql']['not_checked'])
     groups = (s11['findings']['groups'] if s11['state'] == 'reported'
-              and s11['findings']['state'] == 'reported' else [])
+              else [])
     if groups:
         need.append('characters file')
     if r['step2']['rules']['state'] == 'reported' and \
@@ -4409,9 +4405,7 @@ def report_page_held(path, r):
     else:
         if s11['sql']['state'] != 'reported':
             states.append(('step11/sql/state', 'Confirm in PostgreSQL'))
-        if s11['findings']['state'] != 'reported':
-            states.append(('step11/findings/state', _CHANGED))
-        elif groups and s11['characters']['state'] != 'reported':
+        if groups and s11['characters']['state'] != 'reported':
             states.append(('step11/characters/state', _CHANGED))
     # The LC_CTYPE section's box, where its route is a record not done.
     if page_ctype_route(r) in ('step11/checks', 'warnings/step11'):
@@ -4472,7 +4466,7 @@ def report_page_held(path, r):
                 gaps.append('step11/verdicts:' + verdict)
         if s11['sql']['state'] == 'reported' and not s11['sql']['files']:
             gaps.append('step11/sql/files')
-        if s11['findings']['state'] == 'reported' and not groups:
+        if not groups:
             gaps.append('step11/findings/groups')
     if rm['state'] == 'reported' and not rm['rows']:
         gaps.append('step2/removed/rows')
@@ -5475,9 +5469,9 @@ def check_step11_counts(r, out_dir, path):
     and what it wrote into the run's database (step11_drawn) hold what its
     log and its summary print and what its SQL files hold
     (step11_counts_held, given the --sql-to audit.sh always gives), and
-    the report's step11.verdicts, step11.counts and step11.measurements
-    are what step11_drawn gives from the database (its rows, and the
-    counts drawn from them), and its step11.findings, step11.checks and
+    the report's step11.verdicts, step11.counts, step11.measurements and
+    step11.findings are what step11_drawn gives from the database (its
+    rows, and what is drawn from them), and its step11.checks and
     step11.sql the data file's, each SQL file named as in the run's
     folder; no file and no verdicts where step 11 did not run."""
     import report_data as rd
@@ -5510,7 +5504,7 @@ def check_step11_counts(r, out_dir, path):
     if drawn is None:
         raise AssertionError(f'{out_dir}: step 11 printed its report and '
                              'wrote no verdicts')
-    for k in ('verdicts', 'counts', 'measurements'):
+    for k in ('verdicts', 'counts', 'measurements', 'findings'):
         if s11[k] != drawn[k]:
             raise AssertionError(f'{path}: step 11 {k} {s11[k]!r}, the '
                                  f'run\'s database gives {drawn[k]!r}')
@@ -5524,24 +5518,22 @@ def check_step11_counts(r, out_dir, path):
             'not_checked': sql['not_checked']}:
         raise AssertionError(f'{path}: step 11 sql {s11["sql"]!r}, {f} '
                              f'holds {sql!r}')
-    if s11['findings'] != rd.step11_findings(f):
-        raise AssertionError(f'{path}: step 11 findings '
-                             f'{s11["findings"]!r}, {f} holds '
-                             f'{rd.step11_findings(f)!r}')
     if s11['checks'] != rd.step11_checks(f):
         raise AssertionError(f'{path}: step 11 checks {s11["checks"]!r}, '
                              f'{f} holds {rd.step11_checks(f)!r}')
     step11_counts_held(report, brief, f, log, characters=text,
                        warnings=r['warnings']['step11'],
                        verdicts=drawn['verdicts'], counts=drawn['counts'],
-                       sql_to=prefix)
+                       findings=drawn['findings'], sql_to=prefix,
+                       db=os.path.join(out_dir, f'run.{slug}.sqlite'))
 
 
 def step11_drawn(db):
-    """What step 11 wrote into the run's database DB (run_store.step11),
-    as report_data draws it into report.json: {'verdicts': {locale:
-    {'verdict', 'words'}}, 'counts': report_data.step11_counts,
-    'measurements': each machine's sha256}; None where it wrote none."""
+    """What step 11 wrote into the run's database DB (run_store.step11
+    and step11_groups), as report_data draws it into report.json:
+    {'verdicts': {locale: {'verdict', 'words'}}, 'counts':
+    report_data.step11_counts, 'measurements': each machine's sha256,
+    'findings': report_data.step11_findings}; None where it wrote none."""
     import report_data as rd
     import run_store as rs
     got = rs.step11(db)
@@ -5551,7 +5543,44 @@ def step11_drawn(db):
     return {'verdicts': {n: {'verdict': x, 'words': rd.VERDICT_WORDS[x, b]}
                          for n, (x, b) in sorted(v.items())},
             'counts': rd.step11_counts(sides, v),
-            'measurements': [m.measurement_sha256 for m in sides]}
+            'measurements': [m.measurement_sha256 for m in sides],
+            'findings': rd.step11_findings(db)}
+
+
+def table_alone_group(names, k):
+    """A group of what changed (locale_order.change_groups) of NAMES that
+    its sort table alone found, printed under K: no finding of step 11,
+    its table changed with no levels on one machine; each locale's
+    encodings not known, and no other name PostgreSQL gives it."""
+    return {'findings': [], 'found_by': 'its sort table alone',
+            'locales': {n: {'codeset': {'new': 'unknown', 'old': 'unknown'},
+                            'postgres': {'alias': 'none',
+                                         'reach': 'anywhere',
+                                         'spelling': 'none'}}
+                        for n in sorted(names)},
+            'names_bytes': False, 'pairs_by': 'none', 'printed_under': k,
+            'sort_table': {'reason': 'no levels on one machine',
+                           'state': 'changed', 'step11': 'same'}}
+
+
+def write_step11(db, sides, verdicts, groups=()):
+    """SIDES and VERDICTS, {name: (verdict, basis)} as a test gives them,
+    written into DB as step 11 writes them (run_store.write_step11): each
+    changed locale a locale of the one group of GROUPS that holds it, or,
+    where none does, of a group of its own that its sort table alone
+    found (table_alone_group); a group of GROUPS that holds no changed
+    locale is left out (one that holds a locale not changed besides,
+    run_store's writer refuses); no C or POSIX its table alone found
+    (tables_only_built_in)."""
+    import run_store as rs
+    changed = sorted(n for n, x in verdicts.items()
+                     if tuple(x) == rs.CHANGED)
+    out = [g for g in groups if set(g['locales']) & set(changed)]
+    held = {n for g in out for n in g['locales']}
+    out += [table_alone_group([n], len(out) + i) for i, n in
+            enumerate(n for n in changed if n not in held)]
+    rs.write_step11(db, sides, {n: x for n, x in verdicts.items()
+                                if n not in changed}, out, [])
 
 
 def _with_db(tmp):
@@ -5566,7 +5595,8 @@ def _with_db(tmp):
 
 
 def step11_counts_held(report, summary, path, where, *, warnings, verdicts,
-                       counts, unread=None, characters=None, sql_to=None):
+                       counts, findings, db, unread=None,
+                       characters=None, sql_to=None):
     """What step 11 wrote to `path`, its data file, held on every
     comparison in two halves. report_data's readers, which audit.sh
     runs on the data at the end of a run, read it here too, against the
@@ -5579,12 +5609,14 @@ def step11_counts_held(report, summary, path, where, *, warnings, verdicts,
     summary (`summary`, None where it wrote none). Which part each
     function below holds is said in its own docstring, not here, so that
     a check added below leaves nothing here to correct.
-    VERDICTS and COUNTS: the verdicts the run wrote into its database and
-    the counts drawn from its rows, as report.json holds them (step11_drawn's
-    verdicts and counts), which report_data's readers hold the data to;
-    None where it wrote none (the two come together): VERDICTS None
-    refused once a report was printed, as verdicts written with no
-    report printed are.
+    VERDICTS, COUNTS and FINDINGS: the verdicts and the groups of what
+    changed the run wrote into its database, and the counts and the
+    findings drawn from its rows, as report.json holds them
+    (step11_drawn's verdicts, counts and findings), which report_data's
+    readers hold the data to; None where it wrote none (the three come
+    together): VERDICTS None refused once a report was printed, as
+    verdicts written with no report printed are. DB: that database, which
+    the holders of the groups name.
     SQL_TO: the run's --sql-to, None where it was given none; what step
     11 wrote of its SQL files is held to it on every comparison
     (step11_sql_files_held).
@@ -5616,7 +5648,7 @@ def step11_counts_held(report, summary, path, where, *, warnings, verdicts,
                warnings)
     # report_data's reader of each group's rows in the characters file,
     # on every comparison too (its sort tables through _findings below).
-    fnd = rd.step11_findings(path)
+    fnd = findings
     if characters is not None:
         rows = [ln.split('\t') for ln in characters.split('\n')[2:]
                 if ln and not ln.startswith('# ')]
@@ -5696,9 +5728,9 @@ def step11_counts_held(report, summary, path, where, *, warnings, verdicts,
                       warnings, path, where)
     files = (t.parse_characters(characters) if characters is not None
              else None)
-    step11_groups_held(r, s if summary is not None else None, fnd, path,
+    step11_groups_held(r, s if summary is not None else None, fnd, db,
                        where, files, characters)
-    step11_table_held(r, s if summary is not None else None, fnd, path,
+    step11_table_held(r, s if summary is not None else None, fnd, db,
                       where, files)
     step11_checks_held(r, s if summary is not None else None, files,
                        rd.step11_data(path)['checks'], path, where)
@@ -5711,7 +5743,7 @@ def step11_counts_held(report, summary, path, where, *, warnings, verdicts,
     step11_charmaps_held(r, s if summary is not None else None, files, cm,
                          warnings, path, where)
     step11_tables_only_held(r, s if summary is not None else None, files,
-                            fnd['tables_only'], path, where)
+                            fnd['tables_only'], db, where)
     step11_sql_held(r, sql, sql_to, path, where)
     if summary is not None:
         step11_summary_bangs_held(r, s, warnings, path, where)
@@ -5994,10 +6026,11 @@ def step11_sql_held(r, sql, sql_to, path, where):
                              f'{path} holds {want!r}')
 
 
-def step11_tables_only_held(r, s, files, only, path, where):
+def step11_tables_only_held(r, s, files, only, db, where):
     """The line on the locales step 11 could not measure that their sort
-    table alone found unchanged, as step 11 wrote its names to PATH
-    (findings['tables_only']), against the names the readers take from the
+    table alone found unchanged, ONLY as drawn from what step 11 wrote into
+    the run's database DB (findings['tables_only']), against the names the
+    readers take from the
     report and the summary (the first LIST_LIMIT; the count the report
     prints is held to its names by parse_report, not to the data) and from
     the characters file's note (every one)."""
@@ -6013,7 +6046,7 @@ def step11_tables_only_held(r, s, files, only, path, where):
         want = names if what == 'characters file' else shown
         if got != want:
             raise AssertionError(f'{where}: the {what} names {got!r} '
-                                 f'unchanged by their tables alone, {path} '
+                                 f'unchanged by their tables alone, {db} '
                                  f'holds {want!r}')
 
 
@@ -6838,9 +6871,10 @@ def _table_said(t):
     return (why, said), {'counts': None, 'more': 0, 'unnamed': unnamed}
 
 
-def step11_table_held(r, s, findings, path, where, files=None):
-    """Each group's sort_table, as step 11 wrote it to PATH
-    (change_groups), against the line the readers take from the report
+def step11_table_held(r, s, findings, db, where, files=None):
+    """Each group's sort_table, as step 11 wrote it into the run's
+    database DB (change_groups), against the line the readers take from
+    the report
     (parse_details), the summary (parse_brief) and the characters file's
     row of it (parse_characters): no line where the data says none, else
     why, what step 11 said, and what the table names, its counts and how
@@ -6859,7 +6893,7 @@ def step11_table_held(r, s, findings, path, where, files=None):
                 k: v for k, v in ch['named'].items() if k != 'items'})
         if got != want:
             raise AssertionError(f'{where}: the report prints the sort table '
-                                 f'of {names} as {got!r}, {path} holds '
+                                 f'of {names} as {got!r}, {db} holds '
                                  f'{want!r}')
         if s is not None:
             b = t.parse_brief(s['changes'][names[0]]['brief'])
@@ -6868,7 +6902,7 @@ def step11_table_held(r, s, findings, path, where, files=None):
                     k: v for k, v in b['named'].items() if k != 'items'})
             if sgot != want:
                 raise AssertionError(f'{where}: the summary prints the sort '
-                                     f'table of {names} as {sgot!r}, {path} '
+                                     f'table of {names} as {sgot!r}, {db} '
                                      f'holds {want!r}')
             if want and want[1] and b['named']['items'] != \
                     ch['named']['items']:
@@ -6890,7 +6924,7 @@ def step11_table_held(r, s, findings, path, where, files=None):
         if len(heads) > 1 or fgot != fwant:
             raise AssertionError(f'{where}: the characters file holds the '
                                  f'sort table of {names} as {fgot!r}, '
-                                 f'{path} holds {want!r}')
+                                 f'{db} holds {want!r}')
         if want and want[1] and want[1]['counts'] is not None:
             items = ch['named']['items']
             listed = [x['chars'] for x in rows if 'kind' in x]
@@ -6905,9 +6939,10 @@ def step11_table_held(r, s, findings, path, where, files=None):
                                      f'file {listed[:3]} ...')
 
 
-def step11_groups_held(r, s, findings, path, where, files=None,
+def step11_groups_held(r, s, findings, db, where, files=None,
                        text=None):
-    """step 11's findings, as it wrote them to PATH (change_groups), against
+    """step 11's findings, as drawn from what it wrote into the run's
+    database DB (change_groups), against
     what test_locale_order's readers take from the text: each group's
     locales under one heading of the report (parse_report), the summary's
     changed locales by name exactly the groups' (parse_summary), with the
@@ -6950,7 +6985,7 @@ def step11_groups_held(r, s, findings, path, where, files=None,
         names = sorted(g['locales'])
         heads = {id(by.get(x)) for x in names}
         if any(x not in by for x in names) or len(heads) != 1:
-            raise AssertionError(f'{where}: {path} groups {names}, which the '
+            raise AssertionError(f'{where}: {db} groups {names}, which the '
                                  'report does not print under one heading')
         printed.setdefault(g['printed_under'], set()).update(heads)
     # The summary's changed locales by name: every one the groups hold,
@@ -6961,11 +6996,11 @@ def step11_groups_held(r, s, findings, path, where, files=None,
             raise AssertionError(
                 f'{where}: the summary lists '
                 f'{sorted(set(s["changes"]) ^ named)!r} otherwise than '
-                f'{path}')
+                f'{db}')
     if any(len(v) != 1 for v in printed.values()) or \
             len({next(iter(v)) for v in printed.values()}) != len(printed) \
             or len(printed) != len(r['changes']):
-        raise AssertionError(f'{where}: {path} puts its groups under '
+        raise AssertionError(f'{where}: {db} puts its groups under '
                              f'{len(printed)} heading(s), the report prints '
                              f'{len(r["changes"])}')
     for g in groups:
@@ -6973,7 +7008,7 @@ def step11_groups_held(r, s, findings, path, where, files=None,
         ch = by[names[0]]
         k = g['printed_under']
         if k >= len(r['changes']) or r['changes'][k] is not ch:
-            raise AssertionError(f'{where}: {path} puts {names} under '
+            raise AssertionError(f'{where}: {db} puts {names} under '
                                  f'heading {k}, the report under another')
         union = sorted(x for h in groups
                        if h['printed_under'] == g['printed_under']
@@ -6984,22 +7019,22 @@ def step11_groups_held(r, s, findings, path, where, files=None,
         got = {x: ch['names'][x] for x in names}
         if got != want:
             raise AssertionError(f'{where}: the heading of {names} prints '
-                                 f'{got!r}, {path} holds {want!r}')
+                                 f'{got!r}, {db} holds {want!r}')
         also = _also_of(union, locales)
         if ch['also'] != also:
             raise AssertionError(f'{where}: the PostgreSQL names of {union} '
-                                 f'print {ch["also"]!r}, {path} holds '
+                                 f'print {ch["also"]!r}, {db} holds '
                                  f'{also!r}')
         if s is not None:
             sa = s['changes'][names[0]]['also']
             if sa != also:
                 raise AssertionError(f'{where}: the summary prints the '
                                      f'PostgreSQL names of {union} as '
-                                     f'{sa!r}, {path} holds {also!r}')
+                                     f'{sa!r}, {db} holds {also!r}')
         if g['found_by'] == 'its sort table alone':
             if ch['moved'] is not None or ch['moved_count'] is not None:
                 raise AssertionError(f'{where}: the report prints what moved '
-                                     f'in {names}, which {path} says its '
+                                     f'in {names}, which {db} says its '
                                      'sort table alone found')
             continue
         f = {x['kind']: x for x in g['findings']}
@@ -7059,10 +7094,10 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                     m['other_strings']:
                 raise AssertionError(f'{where}: the report names other '
                                      f'strings that moved in {names} '
-                                     f'otherwise than {path}')
+                                     f'otherwise than {db}')
         if got != want:
             raise AssertionError(f'{where}: the report prints what changed in '
-                                 f'{names} as {got!r}, {path} holds {want!r}')
+                                 f'{names} as {got!r}, {db} holds {want!r}')
         if files is not None:
             rows = files.get(tuple(names), [])
 
@@ -7122,7 +7157,7 @@ def step11_groups_held(r, s, findings, path, where, files=None,
             if in_rows != in_data:
                 raise AssertionError(f'{where}: the characters file names '
                                      f'what changed in {names} otherwise '
-                                     f'than {path}')
+                                     f'than {db}')
             # Asked only where something moved (locale_findings).
             moved = set(strings(m))
             still = sorted({e for r_ in rows
@@ -7133,10 +7168,10 @@ def step11_groups_held(r, s, findings, path, where, files=None,
             if still != (strings(dn) if dn else []):
                 raise AssertionError(f'{where}: the chains of the characters '
                                      f'file leave {len(still)} string(s) of '
-                                     f'{names} that did not move, {path} '
+                                     f'{names} that did not move, {db} '
                                      'says otherwise')
             if g['names_bytes'] != in_bytes.get(','.join(names), False):
-                raise AssertionError(f'{where}: {path} says {names} name a '
+                raise AssertionError(f'{where}: {db} says {names} name a '
                                      f'string by its bytes: '
                                      f'{g["names_bytes"]}, its rows say '
                                      'otherwise')
@@ -7158,20 +7193,20 @@ def step11_groups_held(r, s, findings, path, where, files=None,
                 got['unfit'] = flat(got['unfit'])
             if got != want:
                 raise AssertionError(f'{where}: the summary prints what '
-                                     f'changed in {names} as {got!r}, {path} '
+                                     f'changed in {names} as {got!r}, {db} '
                                      f'holds {want!r}')
         codesets = {e['codeset']['old'] for e in g['locales'].values()}
         step11_levels_held(
             f, ch, t.parse_brief(s['changes'][names[0]]['brief'])
             if s is not None else None,
             files.get(tuple(names), []) if files is not None else None,
-            f'{where}: {names} in {path}',
+            f'{where}: {names} in {db}',
             codesets.pop() if len(codesets) == 1 else None)
     # The note under the changes, whole: how a string named by its bytes
     # reads where a group or its table names one, and how a name of
-    # several code points reads where the data says one is named
-    # (findings.several, which report_data holds to the items and test
-    # texts).
+    # several code points reads where the groups name one (findings.
+    # several, which report_data draws from their items and test texts,
+    # several_of).
     want = lo.names_note(any(
         g['names_bytes']
         or g['sort_table'].get('naming', {}).get('others', False)
@@ -7182,7 +7217,7 @@ def step11_groups_held(r, s, findings, path, where, files=None,
             continue
         if said != want:
             raise AssertionError(f'{where}: the {text} notes {said!r} on '
-                                 f'how names read, {path} calls for '
+                                 f'how names read, {db} calls for '
                                  f'{want!r}')
 
 
@@ -7235,11 +7270,11 @@ def held_main(main, stdout, kept=None):
     from the --summary-to and --characters-to of sys.argv, its SQL files
     from its --sql-to), on a refusal too; the
     run given a database of its own in its temporary folder (_with_db),
-    whose verdicts, and the counts drawn from its rows,
-    step11_counts_held holds the data to. KEPT,
-    where given, a dict filled with the run's step 11 data, `!!`,
-    verdicts, counts and measurements (_keep), which fails where the run
-    wrote no data file (compare writes its verdicts before it).
+    whose verdicts and groups, and the counts and findings drawn from its
+    rows, step11_counts_held holds the data to. KEPT, where given, a dict
+    filled with the run's step 11 data, `!!`, verdicts, counts,
+    measurements and findings (_keep), which fails where the run wrote no
+    data file (compare writes its verdicts before it).
     Returns what main() returns."""
     import tempfile
     from unittest import mock
@@ -7262,12 +7297,13 @@ def held_main(main, stdout, kept=None):
                 recs = step11_written(out, path, 'main()')
                 drawn = step11_drawn(db) or {}
                 step11_counts_held(out, _summary_of(argv, out, 'main()'),
-                                   data, 'main()',
+                                   data, 'main()', db=db,
                                    characters=_characters_of(argv, out),
                                    warnings={'state': 'reported',
                                              'items': recs},
                                    verdicts=drawn.get('verdicts'),
                                    counts=drawn.get('counts'),
+                                   findings=drawn.get('findings'),
                                    sql_to=_sql_to_of(argv))
                 if kept is not None:
                     _keep(kept, data, recs, drawn)
@@ -7284,14 +7320,15 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
     the characters file of its --characters-to and the SQL files of its
     --sql-to), on a refusal too. ARGV is run
     with a database of its own in its temporary folder (_with_db), whose
-    verdicts, and the counts drawn from its rows, step11_counts_held
-    holds the data to.
+    verdicts and groups, and the counts and findings drawn from its rows,
+    step11_counts_held holds the data to.
     COUNTS_UNREAD is why the readers cannot read its report
     (step11_counts_held's unread); DATA_TO, where to keep a copy of the
     data file it wrote; KEPT, where given, a dict filled with its step 11
-    data, `!!`, verdicts, counts and measurements (_keep), which fails
-    where the comparison wrote no data file (compare writes its verdicts
-    before it). Returns the CompletedProcess, whose args are those run."""
+    data, `!!`, verdicts, counts, measurements and findings (_keep), which
+    fails where the comparison wrote no data file (compare writes its
+    verdicts before it). Returns the CompletedProcess, whose args are those
+    run."""
     import tempfile
     import glibc_locale_data as g
     import locale_order
@@ -7312,11 +7349,12 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
         recs = step11_written(out, path, where)
         drawn = step11_drawn(db) or {}
         step11_counts_held(out, _summary_of(argv, out, where), data, where,
-                           unread=counts_unread,
+                           db=db, unread=counts_unread,
                            characters=_characters_of(argv, out),
                            warnings={'state': 'reported', 'items': recs},
                            verdicts=drawn.get('verdicts'),
                            counts=drawn.get('counts'),
+                           findings=drawn.get('findings'),
                            sql_to=_sql_to_of(argv))
         if data_to is not None:
             shutil.copy(data, data_to)
@@ -7328,8 +7366,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
 def _keep(kept, data, recs, drawn):
     """Fill KEPT with what a comparison wrote of step 11: its data file
     (report_data.step11_data), its `!!` as report.json holds them, and its
-    verdicts, counts and measurements as drawn from its database (DRAWN,
-    step11_drawn). A comparison that wrote no data file fails here
+    verdicts, counts, measurements and findings as drawn from its database
+    (DRAWN, step11_drawn). A comparison that wrote no data file fails here
     (compare writes its verdicts before it), rather than leave a test that
     asks for them nothing to read; KEPT is then left as it was."""
     import report_data as rd
@@ -7342,9 +7380,9 @@ def _keep(kept, data, recs, drawn):
 
 def step11_kept(out_dir, slug):
     """What an audit.sh run in OUT_DIR wrote of step 11 for the pair SLUG:
-    its data file, and its `!!`, verdicts and counts as its report.json
-    holds them (report_data.load), each in the form _keep gives a
-    comparison's. Step 11 not run, or step 11 or its warnings not
+    its data file, and its `!!`, verdicts, counts and findings as its
+    report.json holds them (report_data.load), each in the form _keep
+    gives a comparison's. Step 11 not run, or step 11 or its warnings not
     reported, fails here."""
     import report_data as rd
     r = rd.load(os.path.join(out_dir, f'report.{slug}.json'))
@@ -7357,7 +7395,8 @@ def step11_kept(out_dir, slug):
                 out_dir, f'step11.{slug}.data.json')),
             'warnings': r['warnings']['step11'],
             'verdicts': r['step11']['verdicts'],
-            'counts': r['step11']['counts']}
+            'counts': r['step11']['counts'],
+            'findings': r['step11']['findings']}
 
 
 # The report check_report read for the last run in each output folder that

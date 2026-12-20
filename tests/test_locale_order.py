@@ -2811,8 +2811,9 @@ def by_name(report):
 # step11_warned the run's, to compare with one written out.
 
 def step11_groups(kept):
-    """{locale: its group of the data's findings}."""
-    return {n: g for g in kept['data']['findings']['groups']
+    """{locale: its group of the findings drawn from the run's
+    database}."""
+    return {n: g for g in kept['findings']['groups']
             for n in g['locales']}
 
 
@@ -3098,7 +3099,7 @@ def sql_from(kept):
 
 def others_note_from(kept):
     """The note under the changes on how strings are named, or None."""
-    f = kept['data']['findings']
+    f = kept['findings']
     if not f['groups']:
         return None
     note = m.names_note(
@@ -3183,8 +3184,9 @@ class Rhel8ToRhel9(unittest.TestCase):
     no character moving at all, and C.utf8 changes although no upgrade tag
     carries the C file RHEL8 builds it from.
 
-    Read from what the comparison wrote of step 11 (its data, `!!` and
-    verdicts); what it printed is held to that by _harness.held_compare.
+    Read from what the comparison wrote of step 11 (its data, `!!`,
+    verdicts and groups); what it printed is held to that by
+    _harness.held_compare.
     """
 
     @classmethod
@@ -3230,7 +3232,7 @@ class Rhel8ToRhel9(unittest.TestCase):
         # Every locale on both machines is compared by its sort table, so
         # none is unchanged only as far as measured.
         self.assertFalse(step11_warns(self.kept, 'tables_not_compared'))
-        self.assertEqual(self.kept['data']['findings']['tables_only'], [])
+        self.assertEqual(self.kept['findings']['tables_only'], [])
 
     def test_ko_KR_utf8_moves_one_character(self):
         """U+D7A3 moved while ko_KR's source did not change: localedef did.
@@ -3376,8 +3378,9 @@ class Rhel9ToRhel10(unittest.TestCase):
     kab_DZ's sources swapped their rules between these versions, so a check of
     the files flags both, and measured they sort exactly as before.
 
-    Read from what the comparison wrote of step 11 (its data, `!!` and
-    verdicts); what it printed is held to that by _harness.held_compare.
+    Read from what the comparison wrote of step 11 (its data, `!!`,
+    verdicts and groups); what it printed is held to that by
+    _harness.held_compare.
     """
 
     @classmethod
@@ -3419,7 +3422,7 @@ class Rhel9ToRhel10(unittest.TestCase):
                          c['machines']['old']['locales'])
         # Every locale on both machines is compared by its sort table.
         self.assertFalse(step11_warns(self.kept, 'tables_not_compared'))
-        self.assertEqual(self.kept['data']['findings']['tables_only'], [])
+        self.assertEqual(self.kept['findings']['tables_only'], [])
 
     def test_thai_moves(self):
         tis = self.groups['th_TH']
@@ -4263,7 +4266,7 @@ class SummaryForTheAudit(unittest.TestCase):
                 cls.files[key] = parse_characters(f.read())
 
     def group(self, key, name):
-        """The group of step 11's data that holds NAME."""
+        """The group of step 11's findings that holds NAME."""
         return step11_groups(self.kept[key])[name]
 
     def summary_and_report(self, key):
@@ -4349,7 +4352,7 @@ class SummaryForTheAudit(unittest.TestCase):
         # name strings of several: the note on how both are named is under
         # both.
         self.assertTrue(self.group('8-9', 'C.utf8')['names_bytes'])
-        self.assertTrue(k['data']['findings']['several'])
+        self.assertTrue(k['findings']['several'])
         self.assertEqual(k['counts']['not_measured'], 0)
 
     def test_rhel9_to_rhel10(self):
@@ -5260,7 +5263,8 @@ class TheDataFile(SmallFiles, Variants):
                            capture_output=True, env=env, text=True)
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertEqual(p.stdout, '')
-        self.assertIn("cannot record step 11's verdicts", p.stderr)
+        self.assertIn("cannot record step 11's verdicts and groups",
+                      p.stderr)
         self.assertIn('the run was never created', p.stderr)
         self.assertEqual(os.listdir(out), [])
         self.assertFalse(os.path.exists(db))
@@ -5306,11 +5310,13 @@ class TheDataFile(SmallFiles, Variants):
 class CountsHeldToTheVerdicts(unittest.TestCase):
     """compare, under a run's database, holds the counts it prints
     (step11_counts) to the verdicts and machines it wrote there, read back
-    (counts_held), from which report.json's counts are drawn: one locale
-    given another verdict than its list, or the machines read back the
-    other way round, stops the comparison before a line is printed (the
-    first-format files of RHEL8 and RHEL9, whose changed locales are
-    counted from their list)."""
+    (counts_held), from which report.json's counts are drawn: a changed
+    locale left out of its group, a verdict or the machines read back
+    otherwise than written, stops the comparison before a line is printed
+    (the first-format files of RHEL8 and RHEL9, whose changed locales are
+    counted from their list); and so does a note on names of several code
+    points its groups read back call for otherwise, the groups or the note
+    changed."""
 
     def stopped(self, *patches):
         import glibc_locale_data as g
@@ -5334,15 +5340,18 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
         return err.getvalue()
 
     def test_a_verdict_its_list_counts_otherwise_stops_the_run(self):
-        real = m.verdicts_by_name
+        """A changed locale left out of its group, which the run's
+        database draws the verdict changed from: 14 counted changed, 13
+        read back, and nothing printed."""
+        real = m.change_groups
 
-        def one_far(*a):
-            v = real(*a)
-            name = min(n for n, x in v.items() if x[0] == 'changed')
-            v[name] = m.verdict_of('far')
-            return v
+        def one_less(*a):
+            got = real(*a)
+            g = next(g for g in got if len(g['locales']) > 1)
+            del g['locales'][min(g['locales'])]
+            return got
         err = self.stopped(unittest.mock.patch.object(
-            m, 'verdicts_by_name', one_far))
+            m, 'change_groups', one_less))
         self.assertIn("'changed': 14", err)
         self.assertIn("its verdicts count {'changed': 13", err)
 
@@ -5355,7 +5364,8 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
             raise rs.StoreError('planted')
         err = self.stopped(unittest.mock.patch.object(rs, 'step11',
                                                       refused))
-        self.assertIn("cannot read back step 11's verdicts: planted", err)
+        self.assertIn("cannot read back step 11's verdicts and groups: "
+                      'planted', err)
 
     def test_machines_read_back_the_other_way_round_stop_the_run(self):
         import run_store as rs
@@ -5368,6 +5378,62 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
                                                       swapped))
         self.assertIn('step 11 names the machines', err)
         self.assertIn("the run's database", err)
+
+    def test_a_verdict_read_back_otherwise_stops_the_run(self):
+        """A changed locale written and not read back: the counts printed
+        held to the verdicts read back, not to those in memory (14
+        counted changed, 13 read back)."""
+        import run_store as rs
+        real = rs.step11
+
+        def one_less(db):
+            sides, v = real(db)
+            v = dict(v)
+            del v[min(n for n, (x, b) in v.items() if x == 'changed')]
+            return sides, v
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11',
+                                                      one_less))
+        self.assertIn("'changed': 14", err)
+        self.assertIn("its verdicts count {'changed': 13", err)
+
+    def test_groups_read_back_otherwise_stop_the_run(self):
+        """The groups written and read back calling for the other note on
+        names of several code points: the note held to the groups read
+        back, not to those in memory."""
+        import report_data as rd
+        import run_store as rs
+        real = rs.step11_groups
+
+        def otherwise(db):
+            groups, built_in = real(db)
+            was = rd.several_of(groups)
+            groups = copy.deepcopy(groups)
+            for g in groups:
+                g['sort_table'].setdefault('naming', {})['items'] = (
+                    [] if was else [['char', 'U+0063 U+0068']])
+                if was:
+                    g['findings'] = [x for x in g['findings']
+                                     if x['kind'] != 'told apart']
+            self.assertNotEqual(rd.several_of(groups), was)
+            return groups, built_in
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11_groups',
+                                                      otherwise))
+        self.assertIn('step 11 says a name of several code points is '
+                      'named: ', err)
+        self.assertIn("its groups in the run's database: ", err)
+
+    def test_a_note_its_groups_call_for_otherwise_stops_the_run(self):
+        """The note on names of several code points, which compare decides
+        from the tables' items and test texts it prints, held to what the
+        groups read back call for (report_data.several_of): drawn the
+        other way, the comparison stops, naming both."""
+        import report_data as rd
+        real = rd.several_of
+        err = self.stopped(unittest.mock.patch.object(
+            rd, 'several_of', lambda groups: not real(groups)))
+        self.assertIn('step 11 says a name of several code points is '
+                      'named: ', err)
+        self.assertIn("its groups in the run's database: ", err)
 
     def test_counts_held_reads_every_count(self):
         """Each count, and each machine's locales, one off: refused,
@@ -5667,8 +5733,8 @@ class Reports(Variants):
     both machines, measured only in part, or missing on the new machine is
     listed as not known to be unchanged, never counted as unchanged, and two
     machines on one glibc are named as such. Each is read from what the
-    comparison wrote of step 11 (its data, `!!` and verdicts), which
-    _harness.held_compare holds what it printed to.
+    comparison wrote of step 11 (its data, `!!`, verdicts and groups),
+    which _harness.held_compare holds what it printed to.
     """
 
     def kept(self, old, new):
@@ -18622,7 +18688,7 @@ class SortTablesCompared(Checks):
         self.firm((r, s, f))
         self.assertEqual(unmeasured_from(self.kept), {})
         self.assertEqual([m.shown(x) for x in
-                          self.kept['data']['findings']['tables_only']],
+                          self.kept['findings']['tables_only']],
                          ['de_DE.utf8'])
         self.assertEqual(f.tables_only, ['de_DE.utf8'])
 
@@ -19622,13 +19688,13 @@ def parse_rules_beside(text):
 
 class VerdictsByName(unittest.TestCase):
     """verdicts_by_name gives each locale the verdict of the list compare()
-    printed it from, every state once, with what decided it; the pairs
+    printed it from, every state but 'changed' once (a changed locale's is
+    its group's), with what decided it; the pairs
     recorded in today's format have none unchanged only as far as
     measured, none refused and none not measured, so each is injected."""
 
     def test_each_list_its_verdict(self):
         got = m.verdicts_by_name(
-            changed=['or_IN'],
             same=['C', 'en_US', 'th_TH', 'xx_YY', 'C.utf8', 'zz_NL'],
             firm={'C', 'en_US', 'th_TH', 'C.utf8', 'zz_NL'},
             unmeasured=['ja_JP'],
@@ -19639,7 +19705,6 @@ class VerdictsByName(unittest.TestCase):
                          ('tables disagree', {'names': ['xx_YY']})],
             by_bytes={'C.utf8', 'zz_NL'})
         self.assertEqual(got, {
-            'or_IN': ('changed', '-'),
             'C': ('firm', 'built in'),
             'en_US': ('firm', 'sort table'),
             'th_TH': ('firm', 'sort table, not measured'),
@@ -19692,9 +19757,9 @@ class RulesBesideTheVerdicts(unittest.TestCase):
 
     def verdicts_db(self, verdicts):
         """A run's database of its own holding VERDICTS ({name: [state,
-        words]}), each locale by its verdict and what decided it, the pair
-        of VERDICT_WORDS its words are of, as compare writes them
-        (locale_order.verdicts_stored)."""
+        words]}), each locale but the changed ones by its verdict and what
+        decided it, the pair of VERDICT_WORDS its words are of, and each
+        changed one in a group of its own (_harness.write_step11)."""
         import run_store as rs
         fd, db = tempfile.mkstemp(dir=self.dir, suffix='.sqlite')
         os.close(fd)
@@ -19706,8 +19771,8 @@ class RulesBesideTheVerdicts(unittest.TestCase):
             stored[n] = basis[w]
             self.assertEqual(stored[n][0], v, f'{n}: {v!r} is not the '
                              f'verdict of {w!r}')
-        rs.write_step11(db, [('o', self.SHA[0]), ('n', self.SHA[1])],
-                        stored)
+        _harness.write_step11(db, [('o', self.SHA[0]),
+                                   ('n', self.SHA[1])], stored)
         return db
 
     def refused(self, verdicts, rules, words, **more):
@@ -22749,12 +22814,12 @@ class TablePairsPrinted(Checks):
                 for p in patches:
                     stack.enter_context(p)
                 self.raw(*edits)
-            g, = got[-1]['groups']
+            g, = got[-1]
             self.assertEqual(sorted(g['locales']), ['de_DE.utf8'])
             self.assertEqual(
                 step11_groups(self.kept)['de_DE.utf8']['names_bytes'],
                 g['names_bytes'])
-            return self.kept['data']['findings']['several'], g['names_bytes']
+            return self.kept['findings']['several'], g['names_bytes']
 
         # Without the chain, nothing calls for the note on names of
         # several code points (findings.several).
@@ -23123,7 +23188,8 @@ class Step11NamesHeldByName(Checks):
                 "the report says 'de_DE' is also")):
             _harness.step11_counts_held(
                 moved, None, data, 'moved', warnings=kept0['warnings'],
-                verdicts=kept0['verdicts'], counts=kept0['counts'])
+                verdicts=kept0['verdicts'], counts=kept0['counts'],
+                findings=kept0['findings'], db='run.sqlite')
 
     def test_the_note_on_names_held_whole(self):
         """The note under the changes is what the data calls for, whole:
@@ -23131,9 +23197,9 @@ class Step11NamesHeldByName(Checks):
         the note of names in bytes printed, or the data saying a name of
         several code points is named, each refused."""
         out, r, s, kept = self.run_refused()
-        f = kept['data']['findings']
+        f = kept['findings']
         self.assertEqual((r.get('others_note'), f['several']), (None, False))
-        _harness.step11_groups_held(r, s, f, 'data.json', 'this test')
+        _harness.step11_groups_held(r, s, f, 'run.sqlite', 'this test')
         for name, change, msg in (
                 ('the bytes note printed', lambda r, s, f: r.update(
                     others_note=m.OTHER_STRINGS), 'the report notes'),
@@ -23145,7 +23211,7 @@ class Step11NamesHeldByName(Checks):
                 rr, ss, ff = (copy.deepcopy(x) for x in (r, s, f))
                 change(rr, ss, ff)
                 with self.assertRaisesRegex(AssertionError, re.escape(msg)):
-                    _harness.step11_groups_held(rr, ss, ff, 'data.json',
+                    _harness.step11_groups_held(rr, ss, ff, 'run.sqlite',
                                                 'this test')
 
 
@@ -23184,7 +23250,8 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
     def test_kept_is_what_the_comparison_wrote(self):
         import report_data as rd
         self.assertEqual(self.rc, 0)
-        self.assertEqual(sorted(self.kept), ['counts', 'data', 'measurements',
+        self.assertEqual(sorted(self.kept), ['counts', 'data', 'findings',
+                                             'measurements',
                                              'verdicts', 'warnings'])
         self.assertEqual(self.kept['data'], rd.step11_data(self.data))
         self.assertEqual(self.kept['warnings']['state'], 'reported')
@@ -23207,7 +23274,7 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
         self.assertEqual(kept, {'left': 'over'})
 
     def held(self, verdicts=None, warnings=None, characters=None,
-             data=None):
+             data=None, findings=None):
         """step11_counts_held of the run, with what is given in place of
         its own; CHARACTERS '' for none."""
         _harness.step11_counts_held(
@@ -23217,7 +23284,9 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
             characters=(self.characters if characters is None
                         else characters or None),
             verdicts=verdicts or self.kept['verdicts'],
-            counts=self.kept['counts'], sql_to=self.sql)
+            counts=self.kept['counts'],
+            findings=findings or self.kept['findings'], sql_to=self.sql,
+            db='run.sqlite')
 
     def test_the_holder_hands_the_groups_to_the_warnings(self):
         """_warned_held gets the groups of the run's findings: a changed
@@ -23229,20 +23298,16 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
         listed = {x for i in self.kept['warnings']['items']
                   if i['kind'] == 'tables_not_compared'
                   for g in i['data']['groups'] for x in g['names']}
-        with open(self.data, encoding='utf-8') as f:
-            d = json.load(f)
-        g = next(g for g in d['findings']['groups']
+        d = copy.deepcopy(self.kept['findings'])
+        g = next(g for g in d['groups']
                  if g['sort_table']['state'] == 'no line'
                  and not set(g['locales']) & listed)
         g['sort_table'] = {'state': 'changed', 'step11': 'changed',
                            'reason': 'no levels on one machine'}
-        p = os.path.join(self.tmp, 'a-line.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(d, f)
         with self.assertRaisesRegex(rd.ReportError,
                                     'tables_not_compared counts 863, more '
                                     'than the 862 it can name'):
-            self.held(data=p, characters='')
+            self.held(findings=d, characters='')
 
     def test_the_holder_reads_the_pair_as_written(self):
         self.held()
@@ -23271,8 +23336,10 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                     report, summary, self.data, 'this test',
                     warnings=self.kept['warnings'],
                     verdicts=self.kept['verdicts'],
-                    counts=self.kept['counts'], characters=self.characters,
-                    sql_to=self.sql)
+                    counts=self.kept['counts'],
+                    findings=self.kept['findings'],
+                    characters=self.characters, sql_to=self.sql,
+                    db='run.sqlite')
 
     def test_the_holder_refuses_a_data_file_and_a_report_apart(self):
         """A data file written by a comparison that printed no report, a
@@ -23282,13 +23349,15 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                                     'printed no report'):
             _harness.step11_counts_held(
                 '', None, self.data, 'this test',
-                warnings=self.kept['warnings'], verdicts=None, counts=None)
+                warnings=self.kept['warnings'], verdicts=None, counts=None,
+                findings=None, db='run.sqlite')
         with self.assertRaisesRegex(AssertionError, 'this test printed a '
                                     'report and wrote no .*absent.json'):
             _harness.step11_counts_held(
                 self.out, None, os.path.join(self.tmp, 'absent.json'),
                 'this test', warnings=self.kept['warnings'],
-                verdicts=self.kept['verdicts'], counts=self.kept['counts'])
+                verdicts=self.kept['verdicts'], counts=self.kept['counts'],
+                findings=self.kept['findings'], db='run.sqlite')
         with self.assertRaisesRegex(AssertionError,
                                     'no reason why this test is not read'):
             _harness.step11_counts_held(
@@ -23296,7 +23365,8 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                 warnings=self.kept['warnings'], unread='',
                 characters=self.characters,
                 verdicts=self.kept['verdicts'], counts=self.kept['counts'],
-                sql_to=self.sql)
+                findings=self.kept['findings'], sql_to=self.sql,
+                db='run.sqlite')
 
     def test_the_holder_refuses_verdicts_and_a_report_apart(self):
         """Verdicts written into the run's database by a comparison that
@@ -23306,12 +23376,14 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
             _harness.step11_counts_held(
                 '', None, self.data, 'this test',
                 warnings=self.kept['warnings'],
-                verdicts=self.kept['verdicts'], counts=self.kept['counts'])
+                verdicts=self.kept['verdicts'], counts=self.kept['counts'],
+                findings=self.kept['findings'], db='run.sqlite')
         with self.assertRaisesRegex(AssertionError, 'printed a report and '
                                     'wrote no verdicts'):
             _harness.step11_counts_held(
                 self.out, None, self.data, 'this test',
-                warnings=self.kept['warnings'], verdicts=None, counts=None)
+                warnings=self.kept['warnings'], verdicts=None, counts=None,
+                findings=None, db='run.sqlite')
 
     def test_the_holder_refuses_what_is_changed_by_hand(self):
         import report_data as rd

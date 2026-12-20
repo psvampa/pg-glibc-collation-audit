@@ -437,11 +437,12 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
-# the sides write, step 11's verdicts and each machine's label and the sha256
-# of its measurement, which step 11 writes, and step 2's aliases, rules,
-# names not traced, character set check and `!!`, which step 2 writes and
-# prints from; the sides, the steps and this script's summary read it, and
-# report_data.py at the end, which draws the rest from it. Made above
+# the sides write, step 11's verdicts, its groups of what changed and each
+# machine's label and the sha256 of its measurement, which step 11 writes,
+# and step 2's aliases, rules, names not traced, character set check and
+# `!!`, which step 2 writes and prints from; the sides, the steps and this
+# script's summary read it, and report_data.py at the end, which draws the
+# rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
 # under the pair's name. Never one an earlier run left, nor its journal.
@@ -464,9 +465,9 @@ trap - TERM HUP
 # which this script reads back below; step 2 its aliases, its rules, the
 # names on each machine it could not trace, its character set check and
 # its `!!`, which it prints and draws its list from there; step 11 each
-# machine's label and the sha256 of its measurement and each locale's
-# verdict; the folder each machine's file is laid out in, below, is drawn
-# from the run's row.
+# machine's label and the sha256 of its measurement, each locale's verdict
+# and its groups of what changed; the folder each machine's file is laid
+# out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
