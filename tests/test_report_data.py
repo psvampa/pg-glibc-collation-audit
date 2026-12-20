@@ -2583,11 +2583,14 @@ class TheReaderIsStrict(_Folder):
                 lambda r: chain(r, 0)['test'].update(
                     text=['U+00e4', 'U+00E5'])),
              ".test.text is ['U+00e4', 'U+00E5']"),
-            # findings.several, a key load() asks for.
+            # findings.several, a key load() asks for, and a bool.
             ('several left out',
              lambda r: r['step11']['findings'].pop('several'),
              "has the keys ['groups', 'state', 'tables_only'], not "
              "['groups', 'several', 'state', 'tables_only']"),
+            ('several not a bool',
+             lambda r: r['step11']['findings'].update(several=1),
+             '.several is 1'),
 
             # undecided from the tables: relations and reasons
             ('undecided from the tables, no reasons', on_tables(

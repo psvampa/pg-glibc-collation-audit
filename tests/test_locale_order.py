@@ -5311,11 +5311,12 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
     """compare, under a run's database, holds the counts it prints
     (step11_counts) to the verdicts and machines it wrote there, read back
     (counts_held), from which report.json's counts are drawn: a changed
-    locale left out of its group, or the machines read back the other way
-    round, stops the comparison before a line is printed (the first-format
-    files of RHEL8 and RHEL9, whose changed locales are counted from their
-    list); and so does a note on names of several code points its groups
-    read back call for otherwise."""
+    locale left out of its group, a verdict or the machines read back
+    otherwise than written, stops the comparison before a line is printed
+    (the first-format files of RHEL8 and RHEL9, whose changed locales are
+    counted from their list); and so does a note on names of several code
+    points its groups read back call for otherwise, the groups or the note
+    changed."""
 
     def stopped(self, *patches):
         import glibc_locale_data as g
@@ -5377,6 +5378,49 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
                                                       swapped))
         self.assertIn('step 11 names the machines', err)
         self.assertIn("the run's database", err)
+
+    def test_a_verdict_read_back_otherwise_stops_the_run(self):
+        """A changed locale written and not read back: the counts printed
+        held to the verdicts read back, not to those in memory (14
+        counted changed, 13 read back)."""
+        import run_store as rs
+        real = rs.step11
+
+        def one_less(db):
+            sides, v = real(db)
+            v = dict(v)
+            del v[min(n for n, (x, b) in v.items() if x == 'changed')]
+            return sides, v
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11',
+                                                      one_less))
+        self.assertIn("'changed': 14", err)
+        self.assertIn("its verdicts count {'changed': 13", err)
+
+    def test_groups_read_back_otherwise_stop_the_run(self):
+        """The groups written and read back calling for the other note on
+        names of several code points: the note held to the groups read
+        back, not to those in memory."""
+        import report_data as rd
+        import run_store as rs
+        real = rs.step11_groups
+
+        def otherwise(db):
+            groups, built_in = real(db)
+            was = rd.several_of(groups)
+            groups = copy.deepcopy(groups)
+            for g in groups:
+                g['sort_table'].setdefault('naming', {})['items'] = (
+                    [] if was else [['char', 'U+0063 U+0068']])
+                if was:
+                    g['findings'] = [x for x in g['findings']
+                                     if x['kind'] != 'told apart']
+            self.assertNotEqual(rd.several_of(groups), was)
+            return groups, built_in
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11_groups',
+                                                      otherwise))
+        self.assertIn('step 11 says a name of several code points is '
+                      'named: ', err)
+        self.assertIn("its groups in the run's database: ", err)
 
     def test_a_note_its_groups_call_for_otherwise_stops_the_run(self):
         """The note on names of several code points, which compare decides

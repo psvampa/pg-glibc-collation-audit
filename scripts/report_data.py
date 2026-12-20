@@ -4884,6 +4884,8 @@ def _findings(where, f, verdicts):
     below, not here; C and POSIX in tables_only are held to their control
     by load() (_tables_only_held)."""
     _keys(where, f, ['state', 'groups', 'tables_only', 'several'])
+    if not _is_bool(f['several']):
+        raise ReportError(f'{where}.several is {f["several"]!r}')
     if not (_is_strs(f['tables_only']) or f['tables_only'] == []) or \
             len(set(f['tables_only'])) != len(f['tables_only']):
         raise ReportError(f'{where}.tables_only is {f["tables_only"]!r}')
