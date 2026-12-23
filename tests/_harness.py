@@ -5496,8 +5496,13 @@ def check_step11_counts(r, out_dir, path):
         raise AssertionError(f'{path}: step 11 sql {s11["sql"]!r}, the '
                              f'files of this run are {named!r}')
     # report.json's checks and SQL, whole, against what the run's database
-    # gives: the code between the drawing and report.json is held too.
-    if s11['checks'] != {'state': 'reported', **data['checks']}:
+    # gives: the code between the drawing and report.json is held too. Each
+    # as its JSON text, so a value of another type (2.0, True) is not taken
+    # for it (as locale_order.drawn_apart compares).
+    def as_json(x):
+        return json.dumps(x, sort_keys=True)
+    if as_json(s11['checks']) != as_json({'state': 'reported',
+                                          **data['checks']}):
         raise AssertionError(f'{path}: step 11 checks {s11["checks"]!r}, '
                              f"the run's database gives {data['checks']!r}")
     sql = data['sql']
@@ -5510,7 +5515,7 @@ def check_step11_counts(r, out_dir, path):
                        + f'.{x["encoding"]}.sql', 'tests': x['tests']}
                       for x in sql['files']],
             'not_checked': sql['not_checked']}
-    if s11['sql'] != want:
+    if as_json(s11['sql']) != as_json(want):
         raise AssertionError(f'{path}: step 11 sql {s11["sql"]!r}, the '
                              f"run's database gives {want!r}")
     step11_counts_held(report, brief, data, log, characters=text,

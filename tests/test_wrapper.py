@@ -1548,10 +1548,11 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         audit.sh run that reaches its summary: report.json's step 11 verdicts,
         counts, measurements, findings, checks and sql are what the run's
         database gives (its rows, and what is drawn from them), each refused
-        changed; SQL files not asked for, refused; step 11 not reported in a
-        run that reached its summary, refused; verdicts in a database of a run
-        whose report says step 11 did not run, refused; and so is a report
-        printed by a run whose database holds no verdicts."""
+        changed, a count changed to a number of another type too; SQL files
+        not asked for, refused; step 11 not reported in a run that reached its
+        summary, refused; verdicts in a database of a run whose report says
+        step 11 did not run, refused; and so is a report printed by a run
+        whose database holds no verdicts."""
         import _harness
         import report_data
         [name] = [n for n in os.listdir(self.out_dir)
@@ -1572,9 +1573,16 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
                 ('sql', lambda s: s['sql']['files'][0].update(
                     tests=s['sql']['files'][0]['tests'] + 1),
                  "the run's database gives"),
+                ('sql', lambda s: s['sql']['not_checked'].pop(),
+                 "the run's database gives"),
                 ('findings', lambda s: s['findings']['groups'].pop(),
                  "the run's database gives"),
-                ('checks', lambda s: s['checks'].pop('money'),
+                ('checks', lambda s: s['checks']['money'].update(
+                    compared=s['checks']['money']['compared'] + 1),
+                 "the run's database gives"),
+                # The same count, as a number of another type.
+                ('checks', lambda s: s['checks']['money'].update(
+                    compared=float(s['checks']['money']['compared'])),
                  "the run's database gives")):
             bad = copy.deepcopy(r)
             change(bad['step11'])
