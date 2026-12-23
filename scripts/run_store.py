@@ -10,14 +10,14 @@ made for each build, what 'What was compared' says, each side's class,
 step 1's `!!` and the order check's words, written by the sides
 (glibc_locale_data.compared_sides), then step 2's aliases, rules, names
 not traced, character set check and `!!`, written by step 2
-(filter_lc_collate_changes), and step 11's verdicts, machines and groups
-of what changed, written by step 11 (locale_order.compare) before the
-sides; read by step 0, latest-elN, the sides, audit.sh (the order check's
-words), the steps after them and report_data.py, which draws everything
-else from them.
+(filter_lc_collate_changes), and step 11's verdicts, machines, groups of
+what changed, checks and what it says of its SQL files, written by step
+11 (locale_order.compare) before the sides; read by step 0, latest-elN,
+the sides, audit.sh (the order check's words), the steps after them and
+report_data.py, which draws everything else from them.
 This file holds the schema and the only code that writes or reads it.
 
-Twenty-five tables. `run`, one row:
+Thirty tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -116,86 +116,100 @@ of the entries not read (filter_lc_collate_changes.listed_from_db and
 by_name_from_db), never written.
 
 `step11`, a row for each machine, `verdict`, a row for each locale of
-either machine but the changed ones, and the groups of what changed
-(change_group, change_locale, change_finding) with tables_only_built_in,
-written by step 11 (locale_order.compare) once it has worked out its
-report and before it prints it: how its measurement names the machine
-(locale_order.machine_label) and the measurement's sha256; each other
-locale's name (its bytes) with step 11's verdict and what decided it
-(locale_order.VERDICT_WORDS); each group of what changed
+either machine but the changed ones, the groups of what changed
+(change_group, change_locale, change_finding), and its checks and what it
+says of its SQL files (check_part, check_line, sql_state, sql_file,
+sql_entry, sql_unknown_also), written by step 11 (locale_order.compare)
+in one transaction once it has worked out its report and before it prints
+it: how its measurement names the machine (locale_order.machine_label)
+and the measurement's sha256; each other locale's name (its bytes) with
+step 11's verdict and what decided it (locale_order.VERDICT_WORDS); each
+group of what changed
 (locale_order.change_groups), a row for each of its locales and one for
-each of its findings; and C or POSIX where its sort table alone found it
-unchanged, step 11 not measuring it. A changed locale's verdict is its
+each of its findings; each check part less what is drawn (CHECK_DRAWN),
+each locale's line of the character rules and of upper(), lower() and
+ILIKE, and the SQL files' state, files, entries and also, as
+locale_order.stored_checks gives them. A changed locale's verdict is its
 row of change_locale (step11). The names measured on each machine, for
 which step 2's rules by name are drawn, are drawn from these (measured),
 each verdict's words from what decided it, report.json's step 11 counts
 (each machine's label and how many locales fall under each verdict,
-report_data.step11_counts) and what its findings hold beside the groups
-(report_data.step11_findings: several, and tables_only but C and POSIX)
-from these tables: none of these is a row of its own. A run has none
-where step 11 did not run (no machines' files) or stopped before it
-wrote them.
+report_data.step11_counts), what its findings hold beside the groups
+(report_data.step11_findings: several, and tables_only, C and POSIX
+from their verdict and control) and what its checks and SQL hold beside
+these rows (report_data.step11_stored) from these tables: none of these
+is a row of its own. A run has none where step 11 did not run (no
+machines' files) or stopped before it wrote them.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
 classes or of the order words, order words whose classes are not those
-written, a commit that is not 40 or 64 lowercase hex, and a build already
-written (one given twice in one write, with one commit, is one row). The
-reader refuses a file that is missing or not a database, without its table
-or with other columns, a `run` with no row or more than one, a NULL where
-a value is required, a value outside its set, a build named twice or whose
-commit is not one, and the order words not written yet (unless asked for
-during the run, read_run): never a default. The six tables' writers
-refuse a value outside its type or set, no tag, files other than none or
-the three packages in order, a file metadata does not list that is not
-the SRPM, more patches applied than the SRPM has, and a row already
-written; their reader (compared) refuses other columns, a position
-missing, a file or a line of no rebuilt build and a value outside its
-set. The writer of `warning` refuses a step it does not hold, an empty
-kind and data that is not a JSON object; its reader (warnings) refuses
-other columns, a position missing and data that is not an object. The
-writer of `step0` refuses anything but two sides, an empty value and a
-second write; its reader (step0) refuses other columns and one side
-without the other. The writer of `latest` refuses no N, an N that is not
-a whole number, an empty folder or date, and an N written twice; its
-reader (latest) refuses other columns, an N that is not a whole number
-and an empty folder or date, and gives {} when no N was written. The
-writers of `rule` and `rules_notes` refuse an answer outside
-compare_rules' (_rule_row), no rule, notes that do not go with whether
-step 2 compared, a name written twice and the notes written twice; their
-reader (rules) refuses other
-columns, the same rows, and a list of names whose item is not a name, and
-gives no notes where step 2 did not get there. The writer of the
-character set check's four tables (write_charmaps) refuses a value
-outside its type or set, a fact that does not go with the check's state
-or with the list it is in, a pair given twice and a second write; their
-reader (charmaps) refuses other columns, rows out of order, the same
-rows, and rows of the other three tables with no check, and gives none
-where step 2 did not get to the check. The writers of `alias` and
-`traced` refuse anything but two sides, a side with no name, an empty
-name or reason, a name measured twice on one side, names measured that
-are not step 11's, a name untraced that was not measured, a name that is
-no bytes `locale -a` gives, and a second write; their readers (aliases,
-measured) refuse other columns and a side outside its set, run the
-writers' check of each row on what they read (_alias_rows, _traced_rows)
-and give none where step 2 wrote none; measured refuses too the same
-rows, names not traced that are not JSON or not of both machines, and
-names not traced where step 11 wrote no verdicts. The writer of step
-11's tables (write_step11) refuses anything but two machines, an empty
-label, a sha256 that is not 64 lowercase hex, no locale, a name that is
-no bytes `locale -a` gives, a verdict and what decided it that are not a
-pair of VERDICT_BASES, a firm C or POSIX not built in or a firm built-in
-locale that is neither, a group or a finding that is not of its shape, a
-locale in two groups or with a verdict too, a built-in name that is not
-C or POSIX, and a second write; their readers (step11, step11_groups)
-refuse other columns, the rows of the machines without a locale's or the
-other way round, machines that are not the old and the new one, a name
-that is not bytes, a name with two verdicts, groups not numbered in
-order, a locale or a finding of no group or out of its place, a finding
-that names its kind twice, a group with no locale, and details that are
-not JSON; they run the writer's check of each row on what they read
-(_step11_rows, _verdict_rows, _group_rows, _built_in_rows) and give none
-where step 11 wrote none.
+written, a commit that is not 40 or 64 lowercase hex, and a build
+already written (one given twice in one write, with one commit, is one
+row). The reader refuses a file that is missing or not a database,
+without its table or with other columns, a `run` with no row or more
+than one, a NULL where a value is required, a value outside its set, a
+build named twice or whose commit is not one, and the order words not
+written yet (unless asked for during the run, read_run): never a
+default. The six tables' writers refuse a value outside its type or set,
+no tag, files other than none or the three packages in order, a file
+metadata does not list that is not the SRPM, more patches applied than
+the SRPM has, and a row already written; their reader (compared) refuses
+other columns, a position missing, a file or a line of no rebuilt build
+and a value outside its set. The writer of `warning` refuses a step it
+does not hold, an empty kind and data that is not a JSON object; its
+reader (warnings) refuses other columns, a position missing and data
+that is not an object. The writer of `step0` refuses anything but two
+sides, an empty value and a second write; its reader (step0) refuses
+other columns and one side without the other. The writer of `latest`
+refuses no N, an N that is not a whole number, an empty folder or date,
+and an N written twice; its reader (latest) refuses other columns, an N
+that is not a whole number and an empty folder or date, and gives {}
+when no N was written. The writers of `rule` and `rules_notes` refuse an
+answer outside compare_rules' (_rule_row), no rule, notes that do not go
+with whether step 2 compared, a name written twice and the notes written
+twice; their reader (rules) refuses other columns, the same rows, and a
+list of names whose item is not a name, and gives no notes where step 2
+did not get there. The writer of the character set check's four tables
+(write_charmaps) refuses a value outside its type or set, a fact that
+does not go with the check's state or with the list it is in, a pair
+given twice and a second write; their reader (charmaps) refuses other
+columns, rows out of order, the same rows, and rows of the other three
+tables with no check, and gives none where step 2 did not get to the
+check. The writers of `alias` and `traced` refuse anything but two
+sides, a side with no name, an empty name or reason, a name measured
+twice on one side, names measured that are not step 11's, a name
+untraced that was not measured, a name that is no bytes `locale -a`
+gives, and a second write; their readers (aliases, measured) refuse
+other columns and a side outside its set, run the writers' check of each
+row on what they read (_alias_rows, _traced_rows) and give none where
+step 2 wrote none; measured refuses too the same rows, names not traced
+that are not JSON or not of both machines, and names not traced where
+step 11 wrote no verdicts. The writer of step 11's tables (write_step11)
+refuses anything but two machines, an empty label, a sha256 that is not
+64 lowercase hex, no locale, a name that is no bytes `locale -a` gives,
+a verdict and what decided it that are not a pair of VERDICT_BASES, a
+firm C or POSIX not built in or a firm built-in locale that is neither,
+a group or a finding that is not of its shape, a locale in two groups or
+with a verdict too, checks or SQL not of the form stored_checks gives
+(_stored_rows: a part missing or holding what is drawn, a state outside
+its set, a line missing, of no locale on both machines or holding what
+is drawn, an SQL file or entry not of its shape, the entry of the
+locales whose character rules step 11 could not compare where no line
+names one or the other way round, an also no verdict gives), and a
+second write; the readers of the machines, the verdicts and the groups
+(step11, step11_groups) refuse other columns, the rows of the machines
+without a locale's or the other way round, machines that are not the old
+and the new one, a name that is not bytes, a name with two verdicts,
+groups not numbered in order, a locale or a finding of no group or out
+of its place, a finding that names its kind twice, a group with no
+locale and details that are not JSON; they run the writer's check of
+each row on what they read (_step11_rows, _verdict_rows, _group_rows)
+and give none where step 11 wrote none. The reader of the checks and the
+SQL (step11_checks) reads its six tables as the writer wrote them, its
+rows checked by the writer before it wrote them, in the same call, and
+held by the tables' CHECKs and keys, and gives none where step 11 wrote
+none.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
@@ -207,6 +221,7 @@ import collections
 import contextlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import urllib.parse
@@ -605,9 +620,9 @@ VERDICT_COLUMNS = ('name', 'verdict', 'basis')
 # names are made from it, the encodings read by nl_langinfo), a row per
 # finding of a group (its
 # kind, and its details as compact JSON, read by report_data's readers of
-# each kind), and C or POSIX where its sort table alone found it
-# unchanged, step 11 not measuring it (the other locales of that line are
-# drawn from their verdict's words).
+# each kind). C or POSIX where its sort table alone found it unchanged,
+# step 11 not measuring it, is drawn from its verdict and its control
+# (report_data.step11_findings), never written.
 FOUND_BY = ('step 11', 'its sort table alone')
 PAIRS_BY = ('tables', 'measured', 'run', 'none')
 REACHES = ('imported', 'anywhere', 'superuser')
@@ -619,9 +634,92 @@ GROUP_COLUMNS = ('grp', 'printed_under', 'found_by', 'names_bytes',
 LOCALE_COLUMNS = ('name', 'grp', 'codeset_old', 'codeset_new', 'alias',
                   'spelling', 'reach')
 FINDING_COLUMNS = ('grp', 'pos', 'kind', 'data')
-BUILT_IN_COLUMNS = ('name',)
 GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
               'printed_under', 'sort_table')
+# Step 11's checks beside the order and what it says of its SQL files
+# (locale_order.compare's check_data and sql_data), each value once, in
+# the form locale_order.stored_checks gives them: each check part as
+# compact JSON, less what is drawn from the rows of step 11
+# (report_data.step11_stored): money's count compared, the counts of the
+# line on the character sets and its C and POSIX, three counts of the
+# lines of upper(), lower() and ILIKE, each line of a locale, and a
+# control's 'not in the file'; a row for each locale on both machines
+# with its line of each, where either part has lines (NULL for the
+# character rules of a locale glibc refuses and of C and POSIX, drawn
+# from the verdicts, for the line of upper(), lower() and ILIKE of a
+# locale of the list of those left out, drawn from it, and for a part
+# with no lines); whether the SQL files were asked for, each file with
+# its encoding and number of tests, each entry no file checks about the
+# order of a group (its group's number; its names and also drawn from the
+# group) or about the character rules (the names, but those of the
+# locales whose rules step 11 could not compare, drawn from their lines),
+# by position, and the also of each entry of locales not known to be
+# unchanged, by its reason (its names drawn from the verdicts).
+# locale_order.compare's check_data keys; CHECK_DRAWN, the keys of each
+# part drawn, never written.
+CHECK_PARTS = ('control', 'money', 'postgres_libc', 'charmaps',
+               'postgres_use', 'ctype')
+CHECK_DRAWN = {'money': ('compared',),
+               'charmaps': ('by_table', 'builtin', 'checked'),
+               'postgres_use': ('lines', 'converts', 'one_byte', 'elsewhere'),
+               'ctype': ('lines',)}
+# These lists of step 11's values are written only here. locale_order
+# checks what it writes against USE_STATES, USE_LINES, CTYPE_STATES,
+# CTYPE_LINES and CONTROL_STATES (use_held, ctype_held, control_data)
+# and writes UNKNOWN_WHYS and CTYPE_UNKNOWN (compare, confirm_groups);
+# report_data reads USE_LINES and UNKNOWN_VERDICTS; the tables below
+# hold what a part stores.
+# What step 11 could check of upper(), lower() and ILIKE: on both
+# machines, on one (the other's file is of an earlier format), or on
+# neither.
+USE_STATES = ('checked', 'partly', 'not checked')
+# The line each locale goes to (locale_order.use_texts, from
+# TextModel.use_records' 'line'; 'none' where only another line names
+# it), which the counts of the line on what converts are counted from.
+USE_LINES = ('one byte', 'left out', 'error', 'unknown', 'elsewhere',
+             'converts', 'back unknown', 'none')
+# What step 11 could compare of the character rules: the tables of both
+# machines, or not, a file being of a format before them
+# (locale_order.ctype_texts).
+CTYPE_STATES = ('compared', 'earlier format')
+# The line each locale on both machines goes to (locale_order.ctype_texts):
+# its characters and its bytes compared, a UTF8 database can use it
+# ('utf8'); its bytes alone, of an encoding no UTF8 database can use
+# ('other encoding', or 'euc' where an EUC database can, which the line
+# on EUC says); C and POSIX, not compared ('built in'); one glibc refuses
+# on either side, named among those ('refused'); one whose rules either
+# side could not measure ('not checked'). A row holds the line less
+# 'built in' and 'refused', drawn from the name and from the verdicts.
+CTYPE_LINES = ('utf8', 'other encoding', 'euc', 'built in', 'refused',
+               'not checked')
+CTYPE_STORED = tuple(x for x in CTYPE_LINES
+                     if x not in ('built in', 'refused'))
+# The states of the line on the character sets
+# (locale_order.charmaps_data), and money_data's.
+CHARMAPS_STATES11 = ('checked', 'not needed', 'not checked')
+MONEY_STATES = ('compared', 'earlier format')
+# What C or POSIX measured on one machine against
+# locale_order.control_fingerprint(): byte order, something else, not in
+# its file, or not measured there (with the error the machine recorded).
+# A part holds them less 'not in the file', drawn from the verdicts.
+CONTROL_STATES = ('byte order', 'not byte order', 'not in the file',
+                  'not measured')
+CONTROL_STORED = tuple(x for x in CONTROL_STATES if x != 'not in the file')
+# Whether compare was given --sql-to; what an entry no file checks is
+# about, the entries of locales not known to be unchanged drawn; their
+# three reasons (locale_order.compare); and the reason of the entry of the
+# locales whose character rules step 11 could not compare
+# (locale_order.confirm_groups).
+SQL_STATES = ('written', 'not asked')
+SQL_STORED_ABOUT = ('order', 'ctype')
+UNKNOWN_WHYS = ('glibc refuses it on at least one machine',
+                'step 11 could not measure it on both machines',
+                'it is not on the new machine')
+# The verdict of the locales each of those reasons is about.
+UNKNOWN_VERDICTS = dict(zip(UNKNOWN_WHYS,
+                            ('refused', 'unmeasured', 'only old')))
+CTYPE_UNKNOWN = ('its character rules (LC_CTYPE): step 11 could not '
+                 'compare them on both machines')
 
 
 def _pair(v, b):
@@ -676,9 +774,42 @@ CREATE TABLE change_finding (
   data TEXT NOT NULL CHECK (typeof(data) = 'text' AND data GLOB '{{*}}'),
   PRIMARY KEY (grp, pos)
 )""", f"""
-CREATE TABLE tables_only_built_in (
-  name BLOB PRIMARY KEY NOT NULL CHECK (typeof(name) = 'blob' AND name IN (
-         {', '.join("X'" + n.hex() + "'" for n in BUILT_IN)}))
+CREATE TABLE check_part (
+  part TEXT PRIMARY KEY NOT NULL CHECK ({_in('part', CHECK_PARTS)}),
+  data TEXT NOT NULL CHECK (typeof(data) = 'text' AND data GLOB '{{*}}')
+)""", f"""
+CREATE TABLE check_line (
+  name BLOB PRIMARY KEY NOT NULL CHECK (typeof(name) = 'blob'
+                                        AND length(name) > 0),
+  ctype_line TEXT CHECK (ctype_line IS NULL OR
+                         {_in('ctype_line', CTYPE_STORED)}),
+  use_line TEXT CHECK (use_line IS NULL OR {_in('use_line', USE_LINES)})
+)""", f"""
+CREATE TABLE sql_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  state TEXT NOT NULL CHECK ({_in('state', SQL_STATES)})
+)""", f"""
+CREATE TABLE sql_file (
+  pos INTEGER PRIMARY KEY CHECK ({_count('pos')}),
+  encoding TEXT NOT NULL CHECK ({_name('encoding')}
+                                AND encoding NOT GLOB '*[^A-Z0-9_]*'),
+  tests INTEGER NOT NULL CHECK (typeof(tests) = 'integer' AND tests > 0)
+)""", f"""
+CREATE TABLE sql_entry (
+  pos INTEGER PRIMARY KEY CHECK ({_count('pos')}),
+  about TEXT NOT NULL CHECK ({_in('about', SQL_STORED_ABOUT)}),
+  why TEXT NOT NULL CHECK ({_name('why')}),
+  grp INTEGER CHECK (grp IS NULL OR ({_count('grp')})),
+  names TEXT CHECK (names IS NULL OR (typeof(names) = 'text'
+                                      AND names GLOB '[[]*]')),
+  also TEXT CHECK (also IS NULL OR ({_name('also')})),
+  CHECK ((about = 'order') = (grp IS NOT NULL)),
+  CHECK (about <> 'order' OR (names IS NULL AND also IS NULL)),
+  CHECK (about <> 'ctype' OR (names IS NULL) = (why IS {CTYPE_UNKNOWN!r}))
+)""", f"""
+CREATE TABLE sql_unknown_also (
+  why TEXT PRIMARY KEY NOT NULL CHECK ({_in('why', UNKNOWN_WHYS)}),
+  also TEXT NOT NULL CHECK ({_name('also')})
 )""")
 
 LATEST_COLUMNS = ('major', 'folder', 'stamp')
@@ -1833,35 +1964,230 @@ def _group_rows(where, groups, verdicts):
     return grows, lrows, frows
 
 
-def _built_in_rows(where, names):
-    """NAMES, C or POSIX where its sort table alone found it unchanged and
-    step 11 did not measure it, as the table holds them."""
-    if not (isinstance(names, (list, tuple))
-            and len(set(names)) == len(names)):
-        raise StoreError(f'{where}step 11 gave the built-in locales its '
-                         f'table alone found {names!r}')
+def _part_rows(where, parts):
+    """PARTS, {part: object}, each check part as the table holds it:
+    every part of CHECK_PARTS, each an object less its keys drawn
+    (CHECK_DRAWN), with the state each draw is told by, and a control
+    whose 'not in the file' is drawn."""
+    if not (isinstance(parts, dict) and sorted(parts) == sorted(CHECK_PARTS)):
+        gave = sorted(parts) if isinstance(parts, dict) else parts
+        raise StoreError(f'{where}step 11 gave the check parts {gave!r}')
     rows = []
-    for name in names:
-        b = _measured_name(f'{where}built in', name)
-        if b not in BUILT_IN:
-            raise StoreError(f'{where}{name!r} is not built in')
-        rows.append((b,))
+    for part in CHECK_PARTS:
+        p = parts[part]
+        data = _compact(f'{where}the check part {part}', p)
+        drawn = [k for k in CHECK_DRAWN.get(part, ()) if k in p]
+        if drawn:
+            raise StoreError(f'{where}the check part {part} holds {drawn}, '
+                             'which are drawn')
+        rows.append((part, data))
+    for part, states in (('money', MONEY_STATES),
+                         ('charmaps', CHARMAPS_STATES11),
+                         ('postgres_use', USE_STATES),
+                         ('ctype', CTYPE_STATES)):
+        _one_of(f'{where}the state of {part}', parts[part].get('state'),
+                states)
+    if set(parts['charmaps']) != {'state'}:
+        raise StoreError(f'{where}the check part charmaps is '
+                         f'{parts["charmaps"]!r}')
+    c = parts['control']
+    if not (isinstance(c, dict) and sorted(c) == sorted(SIDES)):
+        raise StoreError(f'{where}the control is {c!r}')
+    for side in SIDES:
+        if not (isinstance(c[side], dict)
+                and set(c[side]) <= {'C', 'POSIX'}):
+            raise StoreError(f'{where}the control of {side} is {c[side]!r}')
+        for name, x in c[side].items():
+            if not isinstance(x, dict):
+                raise StoreError(f'{where}the control of {name} on {side} '
+                                 f'is {x!r}')
+            _one_of(f'{where}the control of {name} on {side}',
+                    x.get('state'), CONTROL_STORED)
     return rows
 
 
-def write_step11(path, sides, verdicts, groups, built_in):
+def _line_rows(where, lines, parts, verdicts):
+    """LINES, {name: (its line of the character rules, its line of
+    upper(), lower() and ILIKE)}, as the table holds them: where either
+    part has lines (PARTS' states), a row for each locale on both machines
+    (VERDICTS, {name: (verdict, basis)}, the changed ones CHANGED), none
+    otherwise; a part with no lines NULL in each; the character rules of
+    a locale glibc refuses, and of C and POSIX where glibc does not, NULL
+    (drawn), and of every other locale one of CTYPE_STORED; upper(),
+    lower() and ILIKE one of USE_LINES, but NULL (drawn) for each locale of
+    the list of those left out, where they are checked wholly, and never
+    'left out' there otherwise."""
+    has_ctype = parts['ctype']['state'] != 'earlier format'
+    has_use = parts['postgres_use']['state'] != 'not checked'
+    left_out = _left_out(where, parts['postgres_use'])
+    both = sorted(n for n, (v, _) in verdicts.items()
+                  if v not in ('only old', 'only new'))
+    if not isinstance(lines, dict):
+        raise StoreError(f'{where}step 11 gave the lines {lines!r}')
+    want = both if has_ctype or has_use else []
+    if sorted(lines) != want:
+        raise StoreError(f'{where}step 11 gave a line to '
+                         f'{len(lines)} locale(s), not to the {len(want)} '
+                         'on both machines')
+    if not left_out <= set(want):
+        raise StoreError(f'{where}step 11 left out '
+                         f'{sorted(left_out - set(want))[:5]}, of no line')
+    rows = []
+    for name in want:
+        got = lines[name]
+        if not (isinstance(got, (list, tuple)) and len(got) == 2):
+            raise StoreError(f'{where}the lines of {name!r} are {got!r}')
+        ctype, use = got
+        drawn = (verdicts[name][0] == 'refused'
+                 or name.encode('utf-8', 'surrogateescape') in BUILT_IN)
+        if not has_ctype or drawn:
+            if ctype is not None:
+                raise StoreError(f'{where}the character rules of {name!r} '
+                                 f'are {ctype!r}, which is drawn')
+        else:
+            _one_of(f'{where}the character rules of {name!r}', ctype,
+                    CTYPE_STORED)
+        if not has_use or name in left_out:
+            if use is not None:
+                raise StoreError(f'{where}upper(), lower() and ILIKE of '
+                                 f'{name!r} are {use!r}, which is '
+                                 + ('drawn' if has_use else 'no line'))
+        else:
+            _one_of(f'{where}upper(), lower() and ILIKE of {name!r}', use,
+                    USE_LINES)
+            if use == 'left out' and 'left_out' in parts['postgres_use']:
+                raise StoreError(f'{where}upper(), lower() and ILIKE of '
+                                 f'{name!r} are left out, and the list of '
+                                 'those left out does not name it')
+        rows.append((_measured_name(f'{where}line of', name), ctype, use))
+    return rows
+
+
+def _left_out(where, use):
+    """The names of USE's list of the locales left out (locale_order.
+    use_texts' left_out, where upper(), lower() and ILIKE are checked
+    wholly: by encoding, each name once), a set; empty where it has
+    none."""
+    groups = use.get('left_out', [])
+    if not (isinstance(groups, list)
+            and all(isinstance(g, dict) and isinstance(g.get('names'), list)
+                    and all(isinstance(n, str) and n for n in g['names'])
+                    for g in groups)):
+        raise StoreError(f'{where}postgres_use.left_out is {groups!r}')
+    names = [n for g in groups for n in g['names']]
+    if len(set(names)) != len(names):
+        raise StoreError(f'{where}postgres_use.left_out names a locale '
+                         'twice')
+    return set(names)
+
+
+def _sql_rows(where, sql, lines, verdicts, ngroups):
+    """SQL, {'state', 'files', 'entries', 'also'}, what step 11 says of
+    its SQL files, as the four tables hold it: whether it was asked for
+    them (SQL_STATES), nothing else where not; each file, (encoding,
+    tests), its encoding a name of capitals, digits and _, one test or
+    more; each entry no file checks but those of locales not known to be
+    unchanged, (about, why, group, names, also), about the order of a
+    group of NGROUPS (its group only) or about character rules, its names
+    drawn where they are those whose rules step 11 could not compare and a
+    list of names otherwise; and the also of the entries of locales not
+    known to be unchanged, {why: also}, each of an entry the VERDICTS
+    give; the entry of the locales whose character rules step 11 could not
+    compare exactly where LINES name one."""
+    if not (isinstance(sql, dict)
+            and sorted(sql) == ['also', 'entries', 'files', 'state']):
+        raise StoreError(f'{where}step 11 gave the SQL {sql!r}')
+    _one_of(f'{where}the SQL files', sql['state'], SQL_STATES)
+    if not (isinstance(sql['files'], list) and isinstance(sql['entries'], list)
+            and isinstance(sql['also'], dict)):
+        raise StoreError(f'{where}step 11 gave the SQL {sql!r}')
+    if sql['state'] == 'not asked':
+        if sql['files'] or sql['entries'] or sql['also']:
+            raise StoreError(f'{where}step 11 was not asked for SQL files '
+                             f'and gave {sql!r}')
+        return ('not asked',), [], [], []
+    frows, erows, arows = [], [], []
+    for pos, f in enumerate(sql['files']):
+        if not (isinstance(f, (list, tuple)) and len(f) == 2
+                and isinstance(f[0], str)
+                and re.fullmatch(r'[A-Z0-9_]+', f[0])
+                and isinstance(f[1], int) and not isinstance(f[1], bool)
+                and f[1] > 0):
+            raise StoreError(f'{where}SQL file {pos} is {f!r}')
+        frows.append((pos, f[0], f[1]))
+    unread = 0
+    for pos, e in enumerate(sql['entries']):
+        w = f'{where}SQL entry {pos}'
+        if not (isinstance(e, (list, tuple)) and len(e) == 5):
+            raise StoreError(f'{w} is {e!r}')
+        about, why, grp, names, also = e
+        _one_of(f'{w}: about', about, SQL_STORED_ABOUT)
+        _text(f'{w}: why', why)
+        if also is not None:
+            _text(f'{w}: also', also)
+        if about == 'order':
+            if not (isinstance(grp, int) and not isinstance(grp, bool)
+                    and 0 <= grp < ngroups) or names is not None \
+                    or also is not None:
+                raise StoreError(f'{w} is {e!r}')
+        elif grp is not None:
+            raise StoreError(f'{w} is {e!r}')
+        elif why == CTYPE_UNKNOWN:
+            unread += 1
+            if names is not None:
+                raise StoreError(f'{w} names {names!r}, which are drawn')
+        elif not (isinstance(names, list) and names
+                  and all(isinstance(x, str) and x for x in names)):
+            raise StoreError(f'{w}: its names are {names!r}')
+        erows.append((pos, about, why, grp,
+                      None if names is None else
+                      json.dumps(names, separators=(',', ':')), also))
+    if unread != int(any(c == 'not checked' for c, _ in lines.values())):
+        named = sum(1 for c, _ in lines.values() if c == 'not checked')
+        raise StoreError(f'{where}{unread} SQL entry(ies) of the locales '
+                         'whose character rules step 11 could not compare, '
+                         f'for the lines that name {named}')
+    for why, also in sorted(sql['also'].items()):
+        _one_of(f'{where}the also of', why, UNKNOWN_WHYS)
+        _text(f'{where}the also of {why!r}', also)
+        if not any(v == UNKNOWN_VERDICTS[why]
+                   for v, _ in verdicts.values()):
+            raise StoreError(f'{where}the also of {why!r}, which no '
+                             'verdict gives')
+        arows.append((why, also))
+    return ('written',), frows, erows, arows
+
+
+def _stored_rows(where, stored, verdicts, ngroups):
+    """STORED, {'parts', 'lines', 'sql'} (locale_order.stored_checks),
+    as the six tables hold it (_part_rows, _line_rows, _sql_rows)."""
+    if not (isinstance(stored, dict)
+            and sorted(stored) == ['lines', 'parts', 'sql']):
+        raise StoreError(f'{where}step 11 gave the checks {stored!r}')
+    prows = _part_rows(where, stored['parts'])
+    lrows = _line_rows(where, stored['lines'], stored['parts'], verdicts)
+    lines = {r[0]: (r[1], r[2]) for r in lrows}
+    return (prows, lrows,
+            *_sql_rows(where, stored['sql'], lines, verdicts, ngroups))
+
+
+def write_step11(path, sides, verdicts, groups, checks):
     """Once, before step 11 prints its report: SIDES, (old, new), each
     machine as its measurement names it and the measurement's sha256;
     VERDICTS, {name: (verdict, basis)}, step 11's verdict for each locale
     of either machine but the changed ones and what decided it
     (VERDICT_BASES); GROUPS, its groups of what changed (locale_order.
-    change_groups), whose locales are the changed ones; and
-    BUILT_IN, C or POSIX where its sort table alone found it unchanged,
-    step 11 not measuring it. At least one locale."""
+    change_groups), whose locales are the changed ones; and CHECKS, its
+    checks beside the order and what it says of its SQL files, as
+    locale_order.stored_checks gives them (_stored_rows). At least one
+    locale."""
     srows = _step11_rows('', sides)
     vrows = _verdict_rows('', verdicts)
     grows, lrows, frows = _group_rows('', groups, verdicts)
-    brows = _built_in_rows('', built_in)
+    every = dict(verdicts)
+    every.update((name, CHANGED) for g in groups for name in g['locales'])
+    prows, crows, qrow, qfrows, qerows, qarows = _stored_rows(
+        '', checks, every, len(groups))
     if not vrows and not lrows:
         raise StoreError('step 11 gave no locale')
     if not os.path.isfile(path):
@@ -1884,12 +2210,22 @@ def write_step11(path, sides, verdicts, groups, built_in):
                           'reach) VALUES (?, ?, ?, ?, ?, ?, ?)', lrows)
             c.executemany('INSERT INTO change_finding (grp, pos, kind, '
                           'data) VALUES (?, ?, ?, ?)', frows)
-            c.executemany('INSERT INTO tables_only_built_in (name) '
-                          'VALUES (?)', brows)
+            c.executemany('INSERT INTO check_part (part, data) '
+                          'VALUES (?, ?)', prows)
+            c.executemany('INSERT INTO check_line (name, ctype_line, '
+                          'use_line) VALUES (?, ?, ?)', crows)
+            c.execute('INSERT INTO sql_state (id, state) VALUES (1, ?)',
+                      qrow)
+            c.executemany('INSERT INTO sql_file (pos, encoding, tests) '
+                          'VALUES (?, ?, ?)', qfrows)
+            c.executemany('INSERT INTO sql_entry (pos, about, why, grp, '
+                          'names, also) VALUES (?, ?, ?, ?, ?, ?)', qerows)
+            c.executemany('INSERT INTO sql_unknown_also (why, also) '
+                          'VALUES (?, ?)', qarows)
             c.execute('COMMIT')
         except sqlite3.Error as e:
-            raise StoreError(f'{path}: cannot write step 11\'s verdicts '
-                             f'and groups: {e}')
+            raise StoreError(f'{path}: cannot write step 11\'s verdicts, '
+                             f'groups and checks: {e}')
 
 
 Step11 = collections.namedtuple('Step11', ['label', 'measurement_sha256'])
@@ -1967,12 +2303,11 @@ def _json_back(what, text):
 
 
 def step11_groups(path):
-    """(groups, built_in): step 11's groups of what changed as it wrote
-    them into the run PATH holds (write_step11), each a dict with its keys
-    in the order of their names as change_groups gives them, the groups in
-    their order and each group's locales in the order of their names; and
-    the built-in locales its table alone found (tables_only_built_in), in
-    order. None where step 11 wrote no machines (step11); a StoreError
+    """Step 11's groups of what changed as it wrote them into the run
+    PATH holds (write_step11), each a dict with its keys in the order of
+    their names as change_groups gives them, the groups in their order and
+    each group's locales in the order of their names. None where step 11
+    wrote no machines (step11); a StoreError
     otherwise, and where a locale, a finding or no locale is of no group,
     a group's findings are not in their places, or a finding names its
     kind twice."""
@@ -1982,8 +2317,7 @@ def step11_groups(path):
     with contextlib.closing(_connect(path, 'ro')) as c:
         try:
             for table, want in (('change_group', GROUP_COLUMNS),
-                                ('change_finding', FINDING_COLUMNS),
-                                ('tables_only_built_in', BUILT_IN_COLUMNS)):
+                                ('change_finding', FINDING_COLUMNS)):
                 cols = tuple(r[1] for r in
                              c.execute(f'PRAGMA table_info({table})'))
                 if sorted(cols) != sorted(want):
@@ -1997,8 +2331,6 @@ def step11_groups(path):
                               'ORDER BY name').fetchall()
             frows = c.execute('SELECT grp, pos, kind, data FROM '
                               'change_finding ORDER BY grp, pos').fetchall()
-            brows = c.execute('SELECT name FROM tables_only_built_in '
-                              'ORDER BY name').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     if [r[0] for r in grows] != list(range(len(grows))):
@@ -2045,11 +2377,45 @@ def step11_groups(path):
         if not g['locales']:
             raise StoreError(f'{path}: the group {k} has no locale')
     # Each row held as the writer holds it.
-    built_in = [b.decode('utf-8', 'surrogateescape') for b, in brows]
     _group_rows(f'{path}: ', groups, {n: vb for n, vb in s11[1].items()
                                      if vb != CHANGED})
-    _built_in_rows(f'{path}: ', built_in)
-    return groups, built_in
+    return groups
+
+
+def step11_checks(path):
+    """Step 11's checks beside the order and what it says of its SQL
+    files as it wrote them into the run PATH holds (write_step11), in the
+    form it gave them (_stored_rows: {'parts', 'lines', 'sql'}). The rows
+    are not checked again here: the writer checked each one before it
+    wrote them, in the same call, and the tables' CHECKs and keys hold
+    them. None where step 11 wrote no machines (step11); a StoreError
+    where step11 refuses the run or the tables cannot be read."""
+    if step11(path) is None:
+        return None
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            prows = c.execute('SELECT part, data FROM check_part').fetchall()
+            lrows = c.execute('SELECT name, ctype_line, use_line FROM '
+                              'check_line ORDER BY name').fetchall()
+            qrows = c.execute('SELECT id, state FROM sql_state').fetchall()
+            frows = c.execute('SELECT pos, encoding, tests FROM sql_file '
+                              'ORDER BY pos').fetchall()
+            erows = c.execute('SELECT pos, about, why, grp, names, also '
+                              'FROM sql_entry ORDER BY pos').fetchall()
+            arows = c.execute('SELECT why, also FROM sql_unknown_also '
+                              'ORDER BY why').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    return {'parts': {p: json.loads(d) for p, d in prows},
+            'lines': {b.decode('utf-8', 'surrogateescape'): (ctype, use)
+                      for b, ctype, use in lrows},
+            'sql': {'state': qrows[0][1],
+                    'files': [(enc, tests) for _, enc, tests in frows],
+                    'entries': [(about, why, grp,
+                                 None if names is None else json.loads(names),
+                                 also)
+                                for _, about, why, grp, names, also in erows],
+                    'also': dict(arows)}}
 
 
 def _warning_data(what, data):

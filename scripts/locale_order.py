@@ -6425,19 +6425,13 @@ def side_of(sides):
     return 'both' if len(sides) == 2 else sides[0].lower()
 
 
-# What C or POSIX measured on one machine against control_fingerprint():
-# byte order, something else, not in its file, or not measured there (with
-# the error the machine recorded).
-CONTROL_STATES = ('byte order', 'not byte order', 'not in the file',
-                  'not measured')
-
-
 def control_data(old, new):
     """{side: {name: {'state'[, 'error']}}}: C and POSIX on each machine
-    against control_fingerprint(), one of CONTROL_STATES, with the error
-    the machine recorded where it could not measure one. A file of any
-    format holds them, so this needs nothing a file of an earlier format
-    lacks. control_texts prints from it."""
+    against control_fingerprint(), one of run_store.CONTROL_STATES, with
+    the error the machine recorded where it could not measure one. A file
+    of any format holds them, so this needs nothing a file of an earlier
+    format lacks. control_texts prints from it."""
+    import run_store as rs
     order, pairs, probes = control_fingerprint()
     out = {}
     for side, data in (('old', old), ('new', new)):
@@ -6454,7 +6448,7 @@ def control_data(old, new):
                 got = {'state': 'not byte order'}
             else:
                 got = {'state': 'byte order'}
-            if got['state'] not in CONTROL_STATES:
+            if got['state'] not in rs.CONTROL_STATES:
                 raise ValueError(f'a control state not in CONTROL_STATES: '
                                  f'{got!r}')
             out[side][name] = got
@@ -7381,15 +7375,6 @@ def back_side_said(x):
 # why it is not checked (the reason the line on what is not checked
 # gives).
 USE_LOCALE_KINDS = ('error', 'not checked')
-# What step 11 could check of upper(), lower() and ILIKE: on both
-# machines, on one (the other's file is of an earlier format), or on
-# neither.
-USE_STATES = ('checked', 'partly', 'not checked')
-# The line each locale goes to (TextModel.use_records' 'line'; 'none'
-# where only another line names it), which the counts of the line on
-# what converts are counted from.
-USE_LINES = ('one byte', 'left out', 'error', 'unknown', 'elsewhere',
-             'converts', 'back unknown', 'none')
 
 
 def use_row(cp, hexed, before, now):
@@ -7403,11 +7388,13 @@ def use_row(cp, hexed, before, now):
 
 
 def use_held(d):
-    """D, use_texts' data, after checking each state, kind and line it
-    holds is one of its constants (USE_STATES, USE_LOCALE_KINDS,
-    USE_LINES, SEQUENCE_STATES, BACK_STATES): a value written outside them
-    would refuse the run in report_data, or pass where it reads the
-    constant."""
+    """D, use_texts' data, after checking each state, kind and line it holds
+    is one of its constants (run_store.USE_STATES and USE_LINES, and its
+    own USE_LOCALE_KINDS, SEQUENCE_STATES and BACK_STATES): a value
+    written outside them would refuse the run where step 11 writes it
+    (run_store.write_step11) or in report_data, or pass where it reads
+    the constant."""
+    import run_store as rs
     got = {('state', d['state'])}
     got |= {('line', v) for k in ('lines', 'added') for v in d.get(k, {}).values()}
     for x in d.get('rows', ()):
@@ -7418,7 +7405,7 @@ def use_held(d):
             for q in g['sequences'] for k in ('before', 'now')}
     got |= {('back', c[k]) for g in d.get('back_groups', ())
             for c in g['characters'] for k in ('before', 'now')}
-    allowed = {'state': USE_STATES, 'line': USE_LINES,
+    allowed = {'state': rs.USE_STATES, 'line': rs.USE_LINES,
                'kind': USE_LOCALE_KINDS, 'sequence': SEQUENCE_STATES,
                'back': BACK_STATES}
     bad = sorted((k, v) for k, v in got if v not in allowed[k])
@@ -8020,7 +8007,8 @@ def use_texts(model):
     PostgreSQL does not know. A `!!` is a Bang with its kind and data
     (report_warnings), its lists printed from that data; the rest, and the
     characters file's rows, are data too (the third value: state, one of
-    USE_STATES, and what the lines and rows print), printed from it."""
+    run_store.USE_STATES, and what the lines and rows print), printed
+    from it."""
     old, new = model.old.data, model.new.data
     earlier = [side for side, data in zip(('OLD', 'NEW'), (old, new))
                if 'postgres_use' not in data['held']]
@@ -8664,18 +8652,6 @@ def code_point(u):
     return int(u[2:], 16)
 
 
-# What step 11 could compare of the character rules: the tables of both
-# machines, or not, a file being of a format before them (ctype_texts).
-CTYPE_DATA_STATES = ('compared', 'earlier format')
-# The line each locale on both machines goes to (ctype_texts): its
-# characters and its bytes compared, a UTF8 database can use it ('utf8');
-# its bytes alone, of an encoding no UTF8 database can use ('other
-# encoding', or 'euc' where an EUC database can, which the line on EUC
-# says); C and POSIX, not compared ('built in'); one glibc refuses on
-# either side, named among those ('refused'); one whose rules either
-# side could not measure ('not checked').
-CTYPE_LINES = ('utf8', 'other encoding', 'euc', 'built in', 'refused',
-               'not checked')
 # The lines whose locales each kind of group compares: the characters where
 # a UTF8 database can use the locale, the bytes in every locale compared.
 CTYPE_COMPARED = {'character_groups': ('utf8',),
@@ -8686,10 +8662,13 @@ CTYPE_SIDES = ('both', 'old', 'new')
 
 
 def ctype_held(d):
-    """D, ctype_texts' data, after checking each state, line, class and
-    side it holds is one of its constants (CTYPE_DATA_STATES, CTYPE_LINES,
-    CTYPE_CLASSES, CTYPE_SIDES): a value written outside them would refuse
-    the run in report_data, or pass where it reads the constant."""
+    """D, ctype_texts' data, after checking each state, line, class and side
+    it holds is one of its constants (run_store.CTYPE_STATES and
+    CTYPE_LINES, and its own CTYPE_CLASSES and CTYPE_SIDES): a value
+    written outside them would refuse the run where step 11 writes it
+    (run_store.write_step11) or in report_data, or pass where it reads
+    the constant."""
+    import run_store as rs
     got = {('state', d['state'])}
     got |= {('line', v) for v in d.get('lines', {}).values()}
     e = d.get('euc', {})
@@ -8700,7 +8679,7 @@ def ctype_held(d):
             for side in x.get('classes', {}).values() for k in side}
     got |= {('side', x['side']) for key in ('ascii_alone', 'not_checked')
             for x in e.get(key, ())}
-    allowed = {'state': CTYPE_DATA_STATES, 'line': CTYPE_LINES,
+    allowed = {'state': rs.CTYPE_STATES, 'line': rs.CTYPE_LINES,
                'class': CTYPE_CLASSES, 'side': CTYPE_SIDES}
     bad = sorted((k, v) for k, v in got if v not in allowed[k])
     if bad:
@@ -8780,9 +8759,9 @@ def ctype_texts(old, new, names, refused, model):
     locales a UTF8 database can use whose characters change, a group per
     set of changes; 'why': why no character was compared, or None;
     'unknown': [locales whose rules either side could not measure]}.
-    The data: {'state'} of CTYPE_DATA_STATES and 'utf8', utf8_texts'
+    The data: {'state'} of run_store.CTYPE_STATES and 'utf8', utf8_texts'
     data; where compared, also {'lines': {each locale of names: its line
-    of CTYPE_LINES}, 'character_groups' and 'byte_groups': [{'names',
+    of run_store.CTYPE_LINES}, 'character_groups' and 'byte_groups': [{'names',
     'changes'}] a group of locales per set of changes, in the order
     printed, its changes as ctype_grouped writes them; 'euc', euc_texts'
     data}. The lines on what was the same and on what was not compared,
@@ -13493,7 +13472,8 @@ def also_rows(names, pg_names, locales):
 
 def sql_data(files, not_checked, also=lambda names: None):
     """What step 11 says of the SQL files it wrote, as data
-    (write_data), which sql_lines prints: FILES, confirm_groups' files,
+    (verdicts_stored writes it into the run's database once, stored_checks),
+    which sql_lines prints: FILES, confirm_groups' files,
     as each one's encoding and number of tests, in their order; and
     NOT_CHECKED, confirm_groups' not_checked, as each entry's names,
     reason and what it is about, in their order, and what else PostgreSQL
@@ -13874,12 +13854,6 @@ def charmap_findings(old, new, charmaps, compared, firm=(), named=()):
     return lacking, found
 
 
-# What the line without `!!` on the character sets says (charmap_findings):
-# the check ran and found nothing, or was not needed; or it is not printed,
-# because a `!!` on the character sets is (charmaps_data).
-CHARMAPS_LINE = ('checked', 'not needed', 'not checked')
-
-
 def charmaps_text(d):
     """The line without `!!` on the character sets, from its data: how
     many locales were checked (where the check ran), how many the sort
@@ -14060,9 +14034,9 @@ def confirm_groups(groups, pg_names, old, new, only_old, unknown=(),
         not_checked.append((['the character rules (LC_CTYPE) of every '
                              'locale'], ctype['why'], 'ctype'))
     if ctype['unknown']:
+        import run_store as rs
         not_checked.append(([ascii_name(x) for x in ctype['unknown']],
-                            'its character rules (LC_CTYPE): step 11 could '
-                            'not compare them on both machines', 'ctype'))
+                            rs.CTYPE_UNKNOWN, 'ctype'))
     taken = {x for g in by_encoding.get('UTF8', ()) for x in g['collations']}
     for members, tables in ctype['groups']:
         shown_members = [ascii_name(x) for x in members]
@@ -14183,21 +14157,25 @@ VERDICT_WORDS = {
 
 
 def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
-                    built_in, several):
+                    built_in, several, checks, sql):
     """Write each machine (as its measurement names it, the label of
     COUNTS, step11_counts, which the report and the summary print, and
     the measurement's sha256), VERDICTS (verdicts_by_name: every locale
     but the changed ones), GROUPS (change_groups, whose locales are the
-    changed ones) and BUILT_IN (C or POSIX where its table alone
-    found it unchanged, step 11 not measuring it) into the run's
-    database, under audit.sh (glibc_locale_data.RUN_DB_ENV): what
-    rules_beside and the run's data file read of step 11, and what step
-    2's names measured and report.json's counts and findings are drawn
-    from; then read them back and hold COUNTS to them (counts_held), and
-    SEVERAL, whether the note under the changes says how a name of
-    several code points reads, to what the groups read back call for
-    (report_data.several_of). By hand, nothing is written or held.
-    Returns an error, or None."""
+    changed ones), and CHECKS (check_data) and SQL (sql_data), each
+    value once (stored_checks), into the run's database, under audit.sh
+    (glibc_locale_data.RUN_DB_ENV): what rules_beside reads of step 11,
+    and what step 2's names measured and report.json's counts, findings,
+    checks and SQL are drawn from; then read them back and hold COUNTS to
+    them (counts_held); SEVERAL, whether the note under the changes says
+    how a name of several code points reads, to what the groups read
+    back call for (report_data.several_of); CHECKS and SQL, from which
+    the report prints them, to what report_data draws back of them
+    (report_data.step11_stored); and BUILT_IN (C or POSIX where its table
+    alone found it unchanged, step 11 not measuring it) to the C and
+    POSIX report_data draws among the locales its table alone found
+    (report_data.step11_findings, from their verdicts and their control).
+    By hand, nothing is written or held. Returns an error, or None."""
     import glibc_locale_data as g
     db = os.environ.get(g.RUN_DB_ENV)
     if not db:
@@ -14208,12 +14186,12 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
                               hashlib.sha256(raw).hexdigest())
                              for side, raw in (('old', old_raw),
                                                ('new', new_raw))],
-                        verdicts, groups, built_in)
+                        verdicts, groups, stored_checks(checks, sql, groups))
     except rs.StoreError as e:
-        return f"cannot record step 11's verdicts and groups: {e}"
+        return f"cannot record step 11's verdicts, groups and checks: {e}"
     try:
         sides, stored = rs.step11(db)
-        back, _ = rs.step11_groups(db)
+        back = rs.step11_groups(db)
     except rs.StoreError as e:
         return f"cannot read back step 11's verdicts and groups: {e}"
     # What it prints, held to what report.json is drawn from (counts_held).
@@ -14225,6 +14203,23 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
         return (f'step 11 says a name of several code points is named: '
                 f'{several}; its groups in the run\'s database: '
                 f'{rd.several_of(back)}')
+    # What it prints of its checks and SQL files, held to what report.json
+    # draws of them from the run's database.
+    try:
+        drawn = rd.step11_stored(db)
+        only = rd.step11_findings(db)['tables_only']
+    except rd.ReportError as e:
+        return f"cannot read back step 11's checks: {e}"
+    apart = drawn_apart(drawn, json.loads(json.dumps(
+        {'checks': checks, 'sql': sql})))
+    if apart:
+        return (f"step 11 prints {', '.join(apart)} otherwise than the "
+                "run's database gives them")
+    drawn_in = [x for x in only if x in ('C', 'POSIX')]
+    if drawn_in != sorted(built_in):
+        return (f'step 11 says its sort table alone found {sorted(built_in)} '
+                f"of C and POSIX unchanged; the run's database gives "
+                f'{drawn_in}')
     return None
 
 
@@ -14389,30 +14384,80 @@ def change_groups(measured, groups, entries):
     return out
 
 
-# The file compare() writes its data to, once its report
-# is printed, for the run's data file (scripts/report_data.py); unset,
-# nothing is written.
-STEP11_DATA_ENV = 'PG_GLIBC_AUDIT_STEP11_DATA'
+def stored_checks(checks, sql, groups):
+    """CHECKS (compare's check_data) and SQL (sql_data) in the form the
+    run's database holds them (run_store.write_step11), each value once:
+    {'parts': each check part less what report_data.step11_stored draws
+    from step 11's rows (run_store.CHECK_DRAWN, a control's 'not in the
+    file', the line on the character sets but its state), 'lines': {each
+    locale with a line: (its line of the character rules, None where it
+    is drawn: refused, built in, or no lines; its line of upper(), lower()
+    and ILIKE, None where there are none or it is drawn: a locale of
+    postgres_use.left_out)}, 'sql': {'state', 'files':
+    [(encoding, tests)], 'entries': [(about, why, the number of the group
+    of GROUPS (change_groups) it names, or None; its names, None where
+    drawn; its also, None where none or drawn)] of every entry but those
+    of locales not known to be unchanged, 'also': {why: also} of those}}.
+    A value the database cannot draw back as CHECKS and SQL hold it is
+    refused when it is read back (verdicts_stored)."""
+    import run_store as rs
+    parts = json.loads(json.dumps(checks))
+    ctype = parts['ctype'].get('lines', {})
+    use = parts['postgres_use'].get('lines', {})
+    for part, keys in rs.CHECK_DRAWN.items():
+        for key in keys:
+            parts[part].pop(key, None)
+    for side in parts['control'].values():
+        for name in [n for n, x in side.items()
+                     if x.get('state') == 'not in the file']:
+            del side[name]
+    # A locale left out, where upper(), lower() and ILIKE are checked
+    # wholly, is a name of postgres_use.left_out, from which its line is
+    # drawn.
+    left = {n for g in parts['postgres_use'].get('left_out', [])
+            for n in g['names']}
+    lines = {name: (None if ctype.get(name) in (None, 'refused', 'built in')
+                    else ctype[name],
+                    None if name in left else use.get(name))
+             for name in sorted(set(ctype) | set(use))}
+    if sql['state'] != 'written':
+        return {'parts': parts, 'lines': lines,
+                'sql': {'state': sql['state'], 'files': [], 'entries': [],
+                        'also': {}}}
+    named = [[ascii_name(x) for x in g['locales']] for g in groups]
+    entries, also = [], {}
+    for e in sql['not_checked']:
+        if e['about'] == 'unknown':
+            if 'also' in e:
+                also[e['why']] = e['also']
+        elif e['about'] == 'order':
+            entries.append(('order', e['why'],
+                            named.index(e['names']) if e['names'] in named
+                            else -1, None, None))
+        else:
+            entries.append(('ctype', e['why'], None,
+                            None if e['why'] == rs.CTYPE_UNKNOWN
+                            else e['names'], e.get('also')))
+    return {'parts': parts, 'lines': lines,
+            'sql': {'state': 'written',
+                    'files': [(f['encoding'], f['tests'])
+                              for f in sql['files']],
+                    'entries': entries, 'also': also}}
 
 
-def write_data(checks, sql):
-    """Write CHECKS and SQL (sql_data) to the file STEP11_DATA_ENV names,
-    as {'step': 11, 'checks': ..., 'sql': ...}: first under another
-    name, then given its own, so that a file cut short is never there
-    under it. A file that cannot be written ends the comparison: what was
-    printed and not written would be a report the data file says nothing
-    of."""
-    path = os.environ.get(STEP11_DATA_ENV)
-    if not path:
-        return
-    try:
-        with open(path + '.partial', 'w', encoding='utf-8') as f:
-            json.dump({'step': 11, 'checks': checks, 'sql': sql}, f,
-                      sort_keys=True)
-            f.write('\n')
-        os.replace(path + '.partial', path)
-    except OSError as e:
-        die(f'cannot write {path}: {e}')
+def drawn_apart(drawn, want):
+    """The places where DRAWN, what report_data draws back of step 11's
+    checks and SQL, and WANT, what compare prints them from, differ, as
+    'checks.money' or 'sql.not_checked'; [] where none does. Each part is
+    compared as its JSON text, so a count drawn as 2.0 or True differs from
+    the 2 or 1 compare counted."""
+    out = []
+    for top in ('checks', 'sql'):
+        a, b = drawn[top], want[top]
+        out += [f'{top}.{k}' for k in sorted(set(a) | set(b))
+                if json.dumps(a.get(k), sort_keys=True)
+                != json.dumps(b.get(k), sort_keys=True)]
+    return out
 
 
 RULES_LEAD = ('Each locale of the old machine step 11 names, beside its '
@@ -14569,17 +14614,15 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
             remove_sql(sql_to)
         except OSError as e:
             die(f'cannot write {sql_to}.*.sql: {e}')
-    for path in (characters_to, os.environ.get(STEP11_DATA_ENV)):
+    if characters_to:
         # An earlier run's file under this name would read as this run's
         # answer if this one is refused or gives up: it goes first.
-        if not path:
-            continue
         try:
-            os.remove(path)
+            os.remove(characters_to)
         except FileNotFoundError:
             pass
         except OSError as e:
-            die(f'cannot write {path}: {e}')
+            die(f'cannot write {characters_to}: {e}')
     digest = corpus_digest()
     old, old_raw = load(old_path, digest)
     new, new_raw = load(new_path, digest)
@@ -14846,13 +14889,13 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     ctype, ctype_rows, ctype_sql, check_data['ctype'] = ctype_texts(
         old, new, both, refused, model)
     # A locale that could not be measured takes part as well: whether
-    # PostgreSQL imported it does not depend on the measurement.
+    # PostgreSQL imported it does not depend on the measurement. Each
+    # list with its reason, run_store's.
+    import run_store as rs
     sql_files, sql_not_checked = (confirm_groups(
         confirm, pg_names, old, new, only_old,
-        [(sorted(refused), 'glibc refuses it on at least one machine'),
-         (sorted(unmeasured), 'step 11 could not measure it on both '
-                              'machines'),
-         (only_old, 'it is not on the new machine')], ctype_sql)
+        list(zip((sorted(refused), sorted(unmeasured), only_old),
+                 rs.UNKNOWN_WHYS)), ctype_sql)
         if sql_to else ([], []))
     beside += [('postgres use rows', d) for d in use_rows]
     beside += [('ctype', d) for d in ctype]
@@ -14904,7 +14947,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         if note:
             report += wrapped(note, 0, 0)
     # What the report says of the SQL files is printed from what is
-    # written of them as data (sql_data, write_data).
+    # written of them into the run's database (sql_data, verdicts_stored).
     sql = (sql_data(sql_files, sql_not_checked,
                     lambda names: also_of_written(names, pg_names, o))
            if sql_to else {'state': 'not asked'})
@@ -15046,12 +15089,14 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
             os.replace(part, final)
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
-    # Each machine, each locale's verdict and the groups of what changed,
-    # into the run's database once the summary, the characters file and
-    # the SQL files are written and before the report is printed: a run
-    # that gives up above leaves none there.
+    # Each machine, each locale's verdict, the groups of what changed, the
+    # checks and what is said of the SQL files, into the run's database
+    # once the summary, the characters file and the SQL files are written
+    # and before the report is printed: a run that gives up above leaves
+    # none there.
     failed = verdicts_stored(old_raw, new_raw, counts, verdicts,
-                             groups_found, built_in_only, several)
+                             groups_found, built_in_only, several,
+                             check_data, sql)
     if failed:
         give_up(failed)
 
@@ -15061,7 +15106,6 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     for line in report:
         print(line)
     report_warnings(blocks, g)
-    write_data(check_data, sql)
     return 0
 
 
