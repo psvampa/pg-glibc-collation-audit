@@ -5450,9 +5450,10 @@ def check_step11_counts(r, out_dir, path):
     them, step11_stored) holds what its log and its summary print and what
     its SQL files hold (step11_counts_held, given the --sql-to audit.sh
     always gives); the report's step11.verdicts, step11.counts,
-    step11.measurements and step11.findings are what the database gives (its
-    rows, and what is drawn from them), and each SQL file of step11.sql is
-    named as in the run's folder; no verdicts where step 11 did not run."""
+    step11.measurements, step11.findings, step11.checks and step11.sql are
+    what the database gives (its rows, and what is drawn from them), each
+    SQL file named as in the run's folder; no verdicts where step 11 did not
+    run."""
     import report_data as rd
     slug = os.path.basename(path)[len('report.'):-len('.json')]
     db = os.path.join(out_dir, f'run.{slug}.sqlite')
@@ -5494,6 +5495,24 @@ def check_step11_counts(r, out_dir, path):
     if [x['file'] for x in s11['sql']['files']] != named:
         raise AssertionError(f'{path}: step 11 sql {s11["sql"]!r}, the '
                              f'files of this run are {named!r}')
+    # report.json's checks and SQL, whole, against what the run's database
+    # gives: the code between the drawing and report.json is held too.
+    if s11['checks'] != {'state': 'reported', **data['checks']}:
+        raise AssertionError(f'{path}: step 11 checks {s11["checks"]!r}, '
+                             f"the run's database gives {data['checks']!r}")
+    sql = data['sql']
+    if sql['state'] != 'written':
+        raise AssertionError(f"{db}: step 11's SQL files {sql['state']!r}, "
+                             'but audit.sh always asks for them')
+    want = {'state': 'reported',
+            'files': [{'encoding': x['encoding'],
+                       'file': os.path.basename(prefix)
+                       + f'.{x["encoding"]}.sql', 'tests': x['tests']}
+                      for x in sql['files']],
+            'not_checked': sql['not_checked']}
+    if s11['sql'] != want:
+        raise AssertionError(f'{path}: step 11 sql {s11["sql"]!r}, the '
+                             f"run's database gives {want!r}")
     step11_counts_held(report, brief, data, log, characters=text,
                        warnings=r['warnings']['step11'],
                        verdicts=drawn['verdicts'], counts=drawn['counts'],

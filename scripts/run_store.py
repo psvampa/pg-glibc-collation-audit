@@ -645,18 +645,18 @@ GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
 # lines of upper(), lower() and ILIKE, each line of a locale, and a
 # control's 'not in the file'; a row for each locale on both machines
 # with its line of each, where either part has lines (NULL for the
-# character rules of a locale glibc refuses and of C and POSIX, drawn
-# from the verdicts, for the line of upper(), lower() and ILIKE of a
-# locale of the list of those left out, drawn from it, and for a part
-# with no lines); whether the SQL files were asked for, each file with
-# its encoding and number of tests, each entry no file checks about the
-# order of a group (its group's number; its names and also drawn from the
-# group) or about the character rules (the names, but those of the
-# locales whose rules step 11 could not compare, drawn from their lines),
-# by position, and the also of each entry of locales not known to be
-# unchanged, by its reason (its names drawn from the verdicts).
-# locale_order.compare's check_data keys; CHECK_DRAWN, the keys of each
-# part drawn, never written.
+# character rules of a locale glibc refuses, drawn from the verdicts, and
+# of C and POSIX, drawn from the name, for the line of upper(), lower()
+# and ILIKE of a locale of the list of those left out, drawn from it, and
+# for a part with no lines); whether the SQL files were asked for, each
+# file with its encoding and number of tests, each entry no file checks
+# about the order of a group (its group's number; its names and also
+# drawn from the group) or about the character rules (the names, but
+# those of the locales whose rules step 11 could not compare, drawn from
+# their lines), by position, and the also of each entry of locales not
+# known to be unchanged, by its reason (its names drawn from the
+# verdicts). locale_order.compare's check_data keys; CHECK_DRAWN, the
+# keys of each part drawn, never written.
 CHECK_PARTS = ('control', 'money', 'postgres_libc', 'charmaps',
                'postgres_use', 'ctype')
 CHECK_DRAWN = {'money': ('compared',),

@@ -1545,13 +1545,13 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
 
     def test_report_json_held_to_the_database(self):
         """_harness.check_step11_counts, which check_report runs on every
-        audit.sh run that reaches its summary: report.json's step 11
-        verdicts, counts, measurements and findings are what the run's
-        database gives (its rows, and the counts and findings drawn from
-        them), each refused changed; step 11 not reported in a run that
-        reached its summary, refused; verdicts in a database of a run whose
-        report says step 11 did not run, refused; and so is a report printed
-        by a run whose database holds no verdicts."""
+        audit.sh run that reaches its summary: report.json's step 11 verdicts,
+        counts, measurements, findings, checks and sql are what the run's
+        database gives (its rows, and what is drawn from them), each refused
+        changed; SQL files not asked for, refused; step 11 not reported in a
+        run that reached its summary, refused; verdicts in a database of a run
+        whose report says step 11 did not run, refused; and so is a report
+        printed by a run whose database holds no verdicts."""
         import _harness
         import report_data
         [name] = [n for n in os.listdir(self.out_dir)
@@ -1569,7 +1569,12 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
                  "the run's database gives"),
                 ('measurements', lambda s: s['measurements'].reverse(),
                  "the run's database gives"),
+                ('sql', lambda s: s['sql']['files'][0].update(
+                    tests=s['sql']['files'][0]['tests'] + 1),
+                 "the run's database gives"),
                 ('findings', lambda s: s['findings']['groups'].pop(),
+                 "the run's database gives"),
+                ('checks', lambda s: s['checks'].pop('money'),
                  "the run's database gives")):
             bad = copy.deepcopy(r)
             change(bad['step11'])
@@ -1588,6 +1593,15 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
             _harness.check_step11_counts(
                 dict(r, step11={'state': 'not reported', 'why': 'x'}),
                 self.out_dir, path)
+        from unittest import mock
+        real = report_data.step11_stored
+        with mock.patch.object(
+                report_data, 'step11_stored',
+                lambda db: dict(real(db), sql={'state': 'not asked'})):
+            with self.assertRaisesRegex(AssertionError, "step 11's SQL files "
+                                        "'not asked', but audit.sh always "
+                                        'asks for them'):
+                _harness.check_step11_counts(r, self.out_dir, path)
         slug = name[len('report.'):-len('.json')]
         alone = tempfile.mkdtemp(prefix='pg-glibc-s11-')
         self.addCleanup(shutil.rmtree, alone)

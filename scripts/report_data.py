@@ -508,15 +508,15 @@ def step11_stored(db):
     POSIX, as _charmaps_drawn draws them; the lines of upper(), lower() and
     ILIKE (a locale of the list of those left out, that line) and the three
     counts drawn from them (_use_drawn); the lines of the character rules,
-    a refused locale's 'refused' and C's and POSIX's 'built in' drawn from
-    the verdicts; each entry no SQL file checks of the locales glibc
-    refuses, step 11 could not measure or the new machine lacks, from their
-    verdicts, with its also as written; each entry about a group's order,
-    from its group (_sql_order_drawn); and the names of the entry of the
-    locales whose character rules step 11 could not compare, from their
-    lines. The checks and each entry no SQL file checks with their keys
-    sorted (_sorted). None where step 11 wrote nothing; a ReportError
-    where what is written cannot be drawn back."""
+    a refused locale's 'refused', drawn from the verdicts, and C's and
+    POSIX's 'built in', drawn from the name; each entry no SQL file checks
+    of the locales glibc refuses, step 11 could not measure or the new
+    machine lacks, from their verdicts, with its also as written; each
+    entry about a group's order, from its group (_sql_order_drawn); and the
+    names of the entry of the locales whose character rules step 11 could
+    not compare, from their lines. The checks and each entry no SQL file
+    checks with their keys sorted (_sorted). None where step 11 wrote
+    nothing; a ReportError where what is written cannot be drawn back."""
     import locale_order
     import run_store as rs
     try:
