@@ -13158,7 +13158,7 @@ class StepElevensChecksStored(unittest.TestCase):
 
     def test_the_tables_refuse(self):
         """A row the writer would refuse, put in by hand: each CHECK, a
-        row each refuses alone (each NOT NULL too); and a key twice."""
+        row each refuses alone; and a key twice."""
         import sqlite3
         part = 'INSERT INTO check_part (part, data) VALUES (?, ?)'
         line = ('INSERT INTO check_line (name, ctype_line, use_line) '
