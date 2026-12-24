@@ -22781,8 +22781,8 @@ class StepElevensDrawingHeld(Checks):
                           'POSIX', {'state': 'byte order'})))
         # The entries no SQL file checks whose names, and for a group's order
         # and the locales not known to be unchanged whose also, are drawn:
-        # two of locales not known (the also of one, POSIX's, said), one of
-        # an order, one of the locales whose character rules were not
+        # two of locales not known (the also of one, ja_JP.utf8's, said), one
+        # of an order, one of the locales whose character rules were not
         # compared.
         entries = d['sql']['not_checked']
         drawn = [i for i, x in enumerate(entries)
