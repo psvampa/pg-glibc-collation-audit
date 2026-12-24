@@ -5217,12 +5217,12 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
 
 
 class WhatStep11Writes(SmallFiles, Variants):
-    """The run's database compare writes its verdicts, groups and checks
-    into, which every comparison of the suite holds to what it printed
-    (_harness.step11_counts_held): one that is not there ends the run
-    with a message before its report; one test alone says why the readers
-    do not read its report; and a note on names in bytes the rule misses
-    stops the run."""
+    """The run's database compare writes its verdicts, groups, checks and
+    `!!` into, which every comparison of the suite holds to what it printed
+    (_harness.step11_counts_held): one that is not there ends the run with a
+    message before its report; one test alone says why the readers do not
+    read its report; and a note on names in bytes the rule misses stops the
+    run."""
 
     def test_a_database_that_cannot_be_written(self):
         """The run's database step 11 writes its verdicts into, not there
@@ -5242,8 +5242,8 @@ class WhatStep11Writes(SmallFiles, Variants):
                            capture_output=True, env=env, text=True)
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertEqual(p.stdout, '')
-        self.assertIn("cannot record step 11's verdicts, groups and checks",
-                      p.stderr)
+        self.assertIn("cannot record step 11's verdicts, groups, checks and "
+                      '`!!`', p.stderr)
         self.assertIn('the run was never created', p.stderr)
         self.assertEqual(os.listdir(out), [])
         self.assertFalse(os.path.exists(db))
@@ -5282,10 +5282,10 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
     wrote there, read back (verdicts_stored): its counts to the verdicts
     and machines (counts_held), its note on names of several code points
     to its groups, its checks and SQL to what report_data draws of them,
-    and C and POSIX of tables only to the drawing; each read back
-    otherwise stops the comparison before a line is printed (the
-    first-format files of RHEL8 and RHEL9, whose changed locales are
-    counted from their list)."""
+    C and POSIX of tables only to the drawing, and its `!!` to what
+    report_data draws of them; each read back otherwise stops the
+    comparison before a line is printed (the first-format files of RHEL8
+    and RHEL9, whose changed locales are counted from their list)."""
 
     def stopped(self, *patches):
         import glibc_locale_data as g
@@ -5391,6 +5391,77 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
         err = self.stopped(unittest.mock.patch.object(rd, 'step11_stored',
                                                       refused))
         self.assertIn("cannot read back step 11's checks: planted", err)
+
+    def test_bangs_read_back_otherwise_stop_the_run(self):
+        """Its `!!` as it prints them held to what report_data draws back
+        of them from the run's database, each one's kind, data and text,
+        in their order: one drawn otherwise (its data, its text, its
+        kind), one less, one more, two in another order, is refused,
+        naming the `!!`, and one that cannot be drawn back, saying so; the
+        first stops the comparison. The others call the one comparison's
+        verdicts_stored again, each into a database of its own, unchanged
+        held (one comparison is the cost of the run, the rest of writing a
+        database)."""
+        import glibc_locale_data as g
+        import report_data as rd
+        import run_store as rs
+        real = rd.step11_warnings
+        cases = (
+            ('data', lambda w: w[-1]['data'].update(state='x'),
+             r"its `!!` (\d+) as \('closing'"),
+            ('text', lambda w: w[0].update(text=w[0]['text'] + ' '),
+             r'its `!!` 0 as'),
+            ('kind', lambda w: w[-1].update(kind='same_build'),
+             r"its `!!` \d+ as \('closing'.*gives \('same_build'"),
+            ('one less', lambda w: w.pop(),
+             r"its `!!` \d+ as .*gives None$"),
+            ('one more', lambda w: w.append(dict(w[-1])),
+             r'its `!!` \d+ as None, the'),
+            ('order', lambda w: w.insert(0, w.pop()), r'its `!!` 0 as'))
+
+        def otherwise(change):
+            def drawn(db):
+                w = real(db)
+                change(w)
+                return w
+            return drawn
+        what, change, said = cases[0]
+        err = self.stopped(unittest.mock.patch.object(
+            rd, 'step11_warnings', otherwise(change)))
+        self.assertRegex(err.strip(), 'step 11 prints ' + said)
+        self.assertIn("the run's database gives", err)
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-held-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        kept, stored = [], m.verdicts_stored
+
+        def keep(*a):
+            kept.append(a)
+            return stored(*a)
+
+        def again(drawn):
+            db = os.path.join(tmp, f'run{len(os.listdir(tmp))}.sqlite')
+            rs.create(db)
+            with unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                    unittest.mock.patch.object(rd, 'step11_warnings', drawn):
+                return stored(*kept[0])
+        db = os.path.join(tmp, 'run.sqlite')
+        rs.create(db)
+        with unittest.mock.patch.object(m, 'verdicts_stored', keep), \
+                unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(m.compare(RHEL8_V1, RHEL9_V1), 0)
+        self.assertEqual(len(kept), 1)
+        self.assertIsNone(again(real))
+        for what, change, said in cases[1:]:
+            with self.subTest(what=what):
+                err = again(otherwise(change))
+                self.assertRegex(err, 'step 11 prints ' + said)
+                self.assertIn("the run's database gives", err)
+
+        def refused(db):
+            raise rd.ReportError('planted')
+        self.assertEqual(again(refused),
+                         "cannot read back step 11's `!!`: planted")
 
     def test_c_or_posix_its_table_alone_found_drawn_otherwise(self):
         """C or POSIX among the locales report_data draws as found by
@@ -20236,6 +20307,54 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, bang.kind):
                         _harness.data_in_text(bang.kind, bang.data, printed)
 
+    def test_by_hand_each_block_is_written_to_the_file_named(self):
+        """By hand, with no run's database, each `!!` block of the report
+        is written to the file the caller names (glibc_locale_data.
+        WARNINGS_ENV) once it is printed, as that file's reader reads it
+        (_harness.step_warnings): the blocks printed, one by one and in
+        order, each with its kind and data (step11_written), the closing
+        last. Under a run's database none is written there
+        (_harness.held_main and held_compare hold that of every comparison
+        they run, check_step11_warnings of every audit.sh run). The
+        first-format files of RHEL8 and RHEL9, which print several."""
+        import glibc_locale_data as g
+        tmp = tempfile.mkdtemp(prefix='locale_order_byhand_')
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, 'w.jsonl')
+        env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
+        env[g.WARNINGS_ENV] = path
+        out = io.StringIO()
+        # Held under the stdout it printed to, whose encoding decides how
+        # a character prints (glyph).
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(m.compare(RHEL8_V1, RHEL9_V1), 0)
+            recs = _harness.step_warnings(path)['items']
+            _harness.step11_written(out.getvalue(), recs, 'compare', path)
+        self.assertGreater(len(recs), 1)
+        self.assertEqual(recs[-1]['kind'], 'closing')
+
+    def test_a_file_written_beside_the_database_is_refused(self):
+        """Under a run's database a comparison writes its `!!` there and
+        nothing to the file a caller names (glibc_locale_data.
+        WARNINGS_ENV): held_main and held_compare, which name one for
+        every comparison they run, refuse a run that writes it
+        (_harness.no_warnings_file), before they hold anything else of
+        the run."""
+        import glibc_locale_data as g
+
+        def writes():
+            with open(os.environ[g.WARNINGS_ENV], 'w', encoding='utf-8'):
+                pass
+            return 0
+        said = r" wrote its `!!` to \S+ too, with the run's database given$"
+        with self.assertRaisesRegex(AssertionError, r'^main\(\)' + said):
+            _harness.held_main(writes, io.StringIO())
+        script = (f'open(__import__("os").environ[{g.WARNINGS_ENV!r}], '
+                  '"w").close()')
+        with self.assertRaisesRegex(AssertionError, said):
+            _harness.held_compare([sys.executable, '-c', script])
+
     def test_a_block_with_no_kind_leaves_no_file(self):
         """A `!!` block printed with no kind stops the comparison before
         it writes its summary, characters file, SQL files or verdicts
@@ -22553,13 +22672,14 @@ class TableGate(unittest.TestCase):
 class StepElevensDrawingHeld(Checks):
     """What report_data draws of step 11's checks and SQL from the run's
     database rather than reads (step11_stored: each key of
-    run_store.CHECK_DRAWN, a control's 'not in the file', the names of the
-    entries no SQL file checks of locales not known to be unchanged, of a
-    group's order and of the locales whose character rules step 11 could
-    not compare, and the also of a group's order), held to what compare
-    prints them from (drawn_apart, which verdicts_stored runs on every
-    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW with
-    every one of them drawn.
+    run_store.CHECK_DRAWN, a control's 'not in the file', the line on the
+    character sets whole, the names of the entries no SQL file checks of
+    locales not known to be unchanged, of a group's order and of the
+    locales whose character rules step 11 could not compare, and the also
+    of a group's order and of the locales not known to be unchanged), held
+    to what compare prints them from (drawn_apart, which verdicts_stored
+    runs on every comparison under a run's database), on RHEL9 -> RHEL10
+    cut to FEW with every one of them drawn.
 
     Freezes: a value drawn otherwise left unseen because it is drawn, not
     written; a count drawn as a number of another type (2.0, True) taken
@@ -22616,8 +22736,8 @@ class StepElevensDrawingHeld(Checks):
         import run_store as rs
         d = self.drawn_run()
         cases = []
-        # Every key the run's database draws, present in this run: the
-        # family is run_store's, not a list of this test's.
+        # Every key the run's database draws of a check part, present in
+        # this run: the family is run_store's, not a list of this test's.
         for part, keys in rs.CHECK_DRAWN.items():
             for key in keys:
                 self.assertIn(key, d['checks'][part], f'{part}.{key}')
@@ -22636,14 +22756,34 @@ class StepElevensDrawingHeld(Checks):
                     cases.append((f'{part}.{key} = {new!r}', f'checks.{part}',
                                   lambda x, part=part, key=key, new=new:
                                   x['checks'][part].__setitem__(key, new)))
+        # The line on the character sets, drawn whole from the verdicts,
+        # the groups and step 11's `!!` (no part of run_store's): each of
+        # its keys moved alone, its state to the other state it can be
+        # drawn in.
+        cm = d['checks']['charmaps']
+        self.assertEqual(sorted(cm), ['builtin', 'by_table', 'checked',
+                                      'state'])
+        self.assertEqual(cm['state'], 'checked')
+        for key, new in (('state', 'not needed'),
+                         ('by_table', cm['by_table'] + 1),
+                         ('by_table', float(cm['by_table'])),
+                         ('checked', cm['checked'] + 1),
+                         ('checked', float(cm['checked'])),
+                         ('builtin', cm['builtin'][:-1] if cm['builtin']
+                          else ['C'])):
+            cases.append((f'charmaps.{key} = {new!r}', 'checks.charmaps',
+                          lambda x, key=key, new=new:
+                          x['checks']['charmaps'].__setitem__(key, new)))
         self.assertEqual(d['checks']['control']['new']['POSIX'],
                          {'state': 'not in the file'})
         cases.append(('control.new.POSIX', 'checks.control',
                       lambda x: x['checks']['control']['new'].__setitem__(
                           'POSIX', {'state': 'byte order'})))
         # The entries no SQL file checks whose names, and for a group's order
-        # whose also, are drawn: two of locales not known, one of an order,
-        # one of the locales whose character rules were not compared.
+        # and the locales not known to be unchanged whose also, are drawn:
+        # two of locales not known (the also of one, POSIX's, said), one of
+        # an order, one of the locales whose character rules were not
+        # compared.
         entries = d['sql']['not_checked']
         drawn = [i for i, x in enumerate(entries)
                  if x['about'] in ('unknown', 'order')
@@ -22656,9 +22796,12 @@ class StepElevensDrawingHeld(Checks):
                               'names'].append('moved')))
             if entries[i]['about'] == 'order':
                 self.assertIn('also', entries[i])
+            if 'also' in entries[i]:
                 cases.append((f'not_checked[{i}].also', 'sql.not_checked',
                               lambda x, i=i: x['sql']['not_checked'][i]
                               .__setitem__('also', 'moved')))
+        self.assertEqual(sum('also' in entries[i] for i in drawn
+                             if entries[i]['about'] == 'unknown'), 1)
         self.assertEqual(m.drawn_apart(copy.deepcopy(d), d), [])
         for name, part, change in cases:
             with self.subTest(case=name):

@@ -1386,8 +1386,9 @@ class WrapperRefusesBadInput(unittest.TestCase):
         since 29.5b, for step2_rules_by_name.<pair>.json and
         step2_not_compared.<pair>.txt since 29.5c, for
         step2.<pair>.warnings.jsonl since 29.5d, for
-        measured_order_verdicts.<pair>.json since 29.6a-1, and for
-        step11.<pair>.data.json and its .partial since 29.6c.
+        measured_order_verdicts.<pair>.json since 29.6a-1, for
+        step11.<pair>.data.json and its .partial since 29.6c, and for
+        step11.<pair>.warnings.jsonl since 29.6d.
         """
         os.makedirs(self.out_dir, exist_ok=True)
         stale = os.path.join(self.out_dir, 'step3_affected_locales.txt')
@@ -1415,6 +1416,12 @@ class WrapperRefusesBadInput(unittest.TestCase):
         warned = os.path.join(self.out_dir, 'step2.' + pair_slug(NEW, NEW)
                               + '.warnings.jsonl')
         with open(warned, 'w', encoding='utf-8') as fh:
+            fh.write('{"kind": "no_SUCH_locale"}\n')
+        # Step 11's, written until 29.6d, which audit.sh no longer names:
+        # removed by the same glob.
+        warned11 = os.path.join(self.out_dir, 'step11.'
+                                + pair_slug(NEW, NEW) + '.warnings.jsonl')
+        with open(warned11, 'w', encoding='utf-8') as fh:
             fh.write('{"kind": "no_SUCH_locale"}\n')
         by_name = os.path.join(self.out_dir, 'step2_rules_by_name.'
                                + pair_slug(NEW, NEW) + '.json')
@@ -1463,6 +1470,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(keyed))
         self.assertFalse(os.path.exists(rules))
         self.assertFalse(os.path.exists(warned))
+        self.assertFalse(os.path.exists(warned11))
         self.assertEqual([x for x in charmaps if os.path.exists(x)], [])
         self.assertFalse(os.path.exists(by_name))
         self.assertFalse(os.path.exists(apart))
@@ -1626,14 +1634,39 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         c = sqlite3.connect(os.path.join(bare, f'run.{slug}.sqlite'))
         for table in ('verdict', 'step11', 'change_group',
                       'change_locale', 'change_finding', 'check_part',
-                      'check_line', 'sql_state', 'sql_file', 'sql_entry',
-                      'sql_unknown_also'):
+                      'check_line', 'sql_state', 'sql_file', 'sql_entry'):
             c.execute(f'DELETE FROM {table}')
+        # Its `!!`, rows of `warning` beside steps 1 and 2's.
+        c.execute('DELETE FROM warning WHERE step = 11')
         c.commit()
         c.close()
         with self.assertRaisesRegex(AssertionError, 'step 11 printed its '
                                     'report and wrote no verdicts'):
             _harness.check_step11_counts(r, bare, os.path.join(bare, name))
+
+    def test_a_step_11_warnings_file_in_the_folder_is_refused(self):
+        """_harness.check_step11_warnings, which check_report runs on every
+        audit.sh run that reaches its summary: audit.sh names no file for
+        step 11's `!!` (they are rows of the run's database), so one in
+        the run's folder, empty as `: >` leaves it, is refused; the same
+        folder without it is not."""
+        import _harness
+        import report_data
+        [name] = [n for n in os.listdir(self.out_dir)
+                  if n.startswith('report.') and n.endswith('.json')]
+        r = report_data.load(os.path.join(self.out_dir, name))
+        slug = name[len('report.'):-len('.json')]
+        folder = os.path.join(tempfile.mkdtemp(prefix='pg-glibc-s11w-'),
+                              'out')
+        self.addCleanup(shutil.rmtree, os.path.dirname(folder))
+        shutil.copytree(self.out_dir, folder)
+        path = os.path.join(folder, name)
+        _harness.check_step11_warnings(r, folder, path)
+        f = os.path.join(folder, f'step11.{slug}.warnings.jsonl')
+        open(f, 'w', encoding='utf-8').close()
+        with self.assertRaisesRegex(AssertionError, f'^{re.escape(f)} is '
+                                    'there: audit.sh names no such file$'):
+            _harness.check_step11_warnings(r, folder, path)
 
     def kept(self):
         """What the run wrote of step 11 (_harness.step11_kept), its one

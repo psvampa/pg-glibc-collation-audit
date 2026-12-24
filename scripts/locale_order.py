@@ -6458,7 +6458,7 @@ def control_data(old, new):
 def control_texts(c):
     """[(text, is a warning)]: the control's lines, printed from
     control_data's C. A `!!` is a Bang with its kind and data
-    (report_warnings)."""
+    (report_blocks)."""
     unknown, absent, unmeasured = [], [], []
     for side in ('old', 'new'):
         for name in ('C', 'POSIX'):
@@ -6534,7 +6534,7 @@ def money_data(old, new, both):
 def money_texts(m):
     """[(text, is a warning)]: the decimals of money's lines, printed from
     money_data's M. A `!!` is a Bang with its kind and data
-    (report_warnings)."""
+    (report_blocks)."""
     if m['state'] == 'earlier format':
         sides, files = earlier_files(m['side'])
         return [(Bang(f'!! Decimals of money NOT checked: {files} '
@@ -6622,7 +6622,7 @@ def libc_texts(lc):
     even after a restart), and a side whose glibc was replaced while it was
     measured. The NEW machine's PostgreSQL still on the replaced glibc is
     not above: the list is what changes when it restarts. A `!!` is a
-    Bang with its kind and data (report_warnings)."""
+    Bang with its kind and data (report_blocks)."""
     out = []
     earlier = [side for side in ('old', 'new')
                if lc[side]['state'] == 'earlier format']
@@ -8005,7 +8005,7 @@ def use_texts(model):
     new one; a locale only on the new machine only where its databases
     made there give an error, were not checked, or are of an encoding
     PostgreSQL does not know. A `!!` is a Bang with its kind and data
-    (report_warnings), its lists printed from that data; the rest, and the
+    (report_blocks), its lists printed from that data; the rest, and the
     characters file's rows, are data too (the third value: state, one of
     run_store.USE_STATES, and what the lines and rows print), printed
     from it."""
@@ -12995,8 +12995,9 @@ def filled(text, indent=0, more=3):
 
 class Bang(str):
     """A `!!` line of the report, the first of its block, with the kind
-    and the data the block is written under as data (report_warnings).
-    A str, so that it prints and joins as the text it is."""
+    and the data the block is written under as data (verdicts_stored,
+    report_warnings). A str, so that it prints and joins as the text it
+    is."""
 
     def __new__(cls, text, kind, data):
         s = str.__new__(cls, text)
@@ -13039,8 +13040,11 @@ def report_blocks(report):
 
 
 def report_warnings(blocks, g):
-    """Write each block of report_blocks as data (g.record_warning), once
-    the report is printed, under its Bang's kind and data."""
+    """Write each block of report_blocks as data (g.record_warning) to the
+    file the caller names (glibc_locale_data.WARNINGS_ENV), once the
+    report is printed, under its Bang's kind and data: a comparison run by
+    hand, with no run's database. Under audit.sh they are rows of the
+    run's database instead (verdicts_stored)."""
     for bang, text in blocks:
         g.record_warning(bang.kind, bang.data, text)
 
@@ -14157,38 +14161,50 @@ VERDICT_WORDS = {
 
 
 def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
-                    built_in, several, checks, sql):
+                    built_in, several, checks, sql, blocks):
     """Write each machine (as its measurement names it, the label of
     COUNTS, step11_counts, which the report and the summary print, and
     the measurement's sha256), VERDICTS (verdicts_by_name: every locale
     but the changed ones), GROUPS (change_groups, whose locales are the
-    changed ones), and CHECKS (check_data) and SQL (sql_data), each
-    value once (stored_checks), into the run's database, under audit.sh
-    (glibc_locale_data.RUN_DB_ENV): what rules_beside reads of step 11,
-    and what step 2's names measured and report.json's counts, findings,
-    checks and SQL are drawn from; then read them back and hold COUNTS to
-    them (counts_held); SEVERAL, whether the note under the changes says
-    how a name of several code points reads, to what the groups read
-    back call for (report_data.several_of); CHECKS and SQL, from which
-    the report prints them, to what report_data draws back of them
-    (report_data.step11_stored); and BUILT_IN (C or POSIX where its table
-    alone found it unchanged, step 11 not measuring it) to the C and
-    POSIX report_data draws among the locales its table alone found
-    (report_data.step11_findings, from their verdicts and their control).
-    By hand, nothing is written or held. Returns an error, or None."""
+    changed ones), CHECKS (check_data) and SQL (sql_data), each value
+    once (stored_checks), and BLOCKS, the report's `!!` blocks
+    (report_blocks), each with its kind, what of its data no other table
+    holds (report_data.stored11) and its text, into the run's database,
+    under audit.sh (glibc_locale_data.RUN_DB_ENV): what rules_beside
+    reads of step 11, and what step 2's names measured and report.json's
+    counts, findings, checks, SQL and `!!` are drawn from; then read them
+    back and hold COUNTS to them (counts_held); SEVERAL, whether the note
+    under the changes says how a name of several code points reads, to
+    what the groups read back call for (report_data.several_of); CHECKS
+    and SQL, from which the report prints them, to what report_data
+    draws back of them (report_data.step11_stored); BUILT_IN (C or POSIX
+    where its table alone found it unchanged, step 11 not measuring it)
+    to the C and POSIX report_data draws among the locales its table
+    alone found (report_data.step11_findings, from their verdicts and
+    their control); and BLOCKS, which the report prints, to what
+    report_data draws back of them, each one's kind, data and text, in
+    their order (report_data.step11_warnings). By hand, nothing is
+    written or held. Returns an error, or None."""
     import glibc_locale_data as g
     db = os.environ.get(g.RUN_DB_ENV)
     if not db:
         return None
+    import report_data as rd
     import run_store as rs
+    # Each block as its data is drawn back: JSON (a tuple is a list).
+    bangs = [(b.kind, json.loads(json.dumps(b.data)), text)
+             for b, text in blocks]
     try:
         rs.write_step11(db, [(counts['machines'][side]['label'],
                               hashlib.sha256(raw).hexdigest())
                              for side, raw in (('old', old_raw),
                                                ('new', new_raw))],
-                        verdicts, groups, stored_checks(checks, sql, groups))
+                        verdicts, groups, stored_checks(checks, sql, groups),
+                        [(kind, rd.stored11(kind, data), text)
+                         for kind, data, text in bangs])
     except rs.StoreError as e:
-        return f"cannot record step 11's verdicts, groups and checks: {e}"
+        return (f"cannot record step 11's verdicts, groups, checks and "
+                f"`!!`: {e}")
     try:
         sides, stored = rs.step11(db)
         back = rs.step11_groups(db)
@@ -14198,7 +14214,6 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
     failed = counts_held(counts, stored, [m.label for m in sides])
     if failed:
         return failed
-    import report_data as rd
     if rd.several_of(back) != several:
         return (f'step 11 says a name of several code points is named: '
                 f'{several}; its groups in the run\'s database: '
@@ -14220,6 +14235,20 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
         return (f'step 11 says its sort table alone found {sorted(built_in)} '
                 f"of C and POSIX unchanged; the run's database gives "
                 f'{drawn_in}')
+    # Its `!!` as it prints them, held to what report.json draws of them
+    # from the run's database, each as its JSON text with its keys in
+    # their order (report.json keeps it).
+    try:
+        back = rd.step11_warnings(db)
+    except rd.ReportError as e:
+        return f"cannot read back step 11's `!!`: {e}"
+    got = [(w['kind'], w['data'], w['text']) for w in back]
+    for i in range(max(len(got), len(bangs))):
+        a = got[i] if i < len(got) else None
+        b = bangs[i] if i < len(bangs) else None
+        if json.dumps(a) != json.dumps(b):
+            return (f"step 11 prints its `!!` {i} as {b!r}, the run's "
+                    f'database gives {a!r}')
     return None
 
 
@@ -14389,19 +14418,21 @@ def stored_checks(checks, sql, groups):
     run's database holds them (run_store.write_step11), each value once:
     {'parts': each check part less what report_data.step11_stored draws
     from step 11's rows (run_store.CHECK_DRAWN, a control's 'not in the
-    file', the line on the character sets but its state), 'lines': {each
-    locale with a line: (its line of the character rules, None where it
-    is drawn: refused, built in, or no lines; its line of upper(), lower()
-    and ILIKE, None where there are none or it is drawn: a locale of
-    postgres_use.left_out)}, 'sql': {'state', 'files':
-    [(encoding, tests)], 'entries': [(about, why, the number of the group
-    of GROUPS (change_groups) it names, or None; its names, None where
-    drawn; its also, None where none or drawn)] of every entry but those
-    of locales not known to be unchanged, 'also': {why: also} of those}}.
-    A value the database cannot draw back as CHECKS and SQL hold it is
-    refused when it is read back (verdicts_stored)."""
+    file'), but the line on the character sets, drawn whole from them and
+    from step 11's `!!`; 'lines': {each locale with a line: (its line of
+    the character rules, None where it is drawn: refused, built in, or no
+    lines; its line of upper(), lower() and ILIKE, None where there are
+    none or it is drawn: a locale of postgres_use.left_out)}, 'sql':
+    {'state', 'files': [(encoding, tests)], 'entries': [(about, why, the
+    number of the group of GROUPS (change_groups) it names, or None; its
+    names, None where drawn; its also, None where none or drawn)] of
+    every entry but those of locales not known to be unchanged, drawn
+    whole from the verdicts and from step 11's `!!`}}. A value the
+    database cannot draw back as CHECKS and SQL hold it is refused when
+    it is read back (verdicts_stored)."""
     import run_store as rs
     parts = json.loads(json.dumps(checks))
+    del parts['charmaps']
     ctype = parts['ctype'].get('lines', {})
     use = parts['postgres_use'].get('lines', {})
     for part, keys in rs.CHECK_DRAWN.items():
@@ -14422,14 +14453,12 @@ def stored_checks(checks, sql, groups):
              for name in sorted(set(ctype) | set(use))}
     if sql['state'] != 'written':
         return {'parts': parts, 'lines': lines,
-                'sql': {'state': sql['state'], 'files': [], 'entries': [],
-                        'also': {}}}
+                'sql': {'state': sql['state'], 'files': [], 'entries': []}}
     named = [[ascii_name(x) for x in g['locales']] for g in groups]
-    entries, also = [], {}
+    entries = []
     for e in sql['not_checked']:
         if e['about'] == 'unknown':
-            if 'also' in e:
-                also[e['why']] = e['also']
+            continue
         elif e['about'] == 'order':
             entries.append(('order', e['why'],
                             named.index(e['names']) if e['names'] in named
@@ -14442,7 +14471,7 @@ def stored_checks(checks, sql, groups):
             'sql': {'state': 'written',
                     'files': [(f['encoding'], f['tests'])
                               for f in sql['files']],
-                    'entries': entries, 'also': also}}
+                    'entries': entries}}
 
 
 def drawn_apart(drawn, want):
@@ -14858,7 +14887,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     counts = step11_counts(old, new, changed, same, far, unmeasured, refused,
                            only_old, only_new)
     totals = totals_text(counts)
-    # (text, wrapped in the report, kind, data: report_warnings)
+    # (text, wrapped in the report, kind, data: report_blocks)
     warnings = []
     if direction == 'same':
         warnings.append(('!! Both machines run the same glibc build. This '
@@ -14977,7 +15006,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     run.done()
     # Its `!!` blocks, each with its kind (report_blocks), cut before any
     # file is written, so that a block with no kind stops the comparison
-    # with none written.
+    # with none written; under audit.sh they are written with the
+    # verdicts (verdicts_stored), by hand once printed (report_warnings).
     blocks = report_blocks(report)
     brief = None
     if summary_to:
@@ -15090,22 +15120,24 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
     # Each machine, each locale's verdict, the groups of what changed, the
-    # checks and what is said of the SQL files, into the run's database
-    # once the summary, the characters file and the SQL files are written
-    # and before the report is printed: a run that gives up above leaves
-    # none there.
+    # checks, what is said of the SQL files and each `!!` block, into the
+    # run's database once the summary, the characters file and the SQL
+    # files are written and before the report is printed: a run that gives
+    # up above leaves none there.
     failed = verdicts_stored(old_raw, new_raw, counts, verdicts,
                              groups_found, built_in_only, several,
-                             check_data, sql)
+                             check_data, sql, blocks)
     if failed:
         give_up(failed)
 
-    # Each `!!` block is written as data once it is printed, never before:
-    # a run that stops before the report would have written a block it
-    # never printed.
     for line in report:
         print(line)
-    report_warnings(blocks, g)
+    # By hand, with no run's database, each `!!` block is written as data
+    # to the file the caller names once it is printed, never before: a run
+    # that stops before the report would have written a block it never
+    # printed. Under audit.sh they are rows of its database, above.
+    if not os.environ.get(g.RUN_DB_ENV):
+        report_warnings(blocks, g)
     return 0
 
 

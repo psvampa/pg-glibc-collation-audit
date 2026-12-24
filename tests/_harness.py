@@ -5333,25 +5333,47 @@ def data_in_text(kind, data, text):
                                  f'{second} {data[second]!r} in {text!r}')
 
 
+def step_warnings(path):
+    """The `!!` a run by hand wrote to the file it named (glibc_locale_data.
+    WARNINGS_ENV, record_warning), one JSON object a line, each read by
+    report_data.warning_item; no file is 'not reported'. A line that is not
+    JSON or not a warning, a file cut short, is a report_data.ReportError:
+    audit.sh names no such file, every step's `!!` being rows of the run's
+    database or drawn from them."""
+    import report_data as rd
+    if not os.path.isfile(path):
+        return rd.not_reported(path)
+    items = []
+    for i, line in enumerate(rd._lines(path), 1):
+        where = f'{path}:{i}'
+        try:
+            w = json.loads(line)
+        except ValueError as e:
+            raise rd.ReportError(f'{where}: not JSON: {e}')
+        if not isinstance(w, dict) or set(w) != {'kind', 'data', 'text'}:
+            raise rd.ReportError(f'{where}: not a warning: {line!r}')
+        items.append(rd.warning_item(where, w['kind'], w['data'], w['text']))
+    return {'state': 'reported', 'items': items}
+
+
 def written_warnings(call):
-    """call() under glibc_locale_data.WARNINGS_ENV, as audit.sh runs
-    step 11 (a printer of steps 1 and 2, called here with no run's
-    database, prints through warn() or node_charmaps.by_hand and writes
-    there too): (what it printed, each `!!` it wrote as data). Each one
-    written is a block it printed, as report_data.step_warnings reads it,
-    and its data is in its text (data_in_text)."""
+    """call() under glibc_locale_data.WARNINGS_ENV, as a hand run names a
+    file for its `!!` (a printer of steps 1 and 2, called here with no
+    run's database, prints through warn() or node_charmaps.by_hand and
+    writes there too): (what it printed, each `!!` it wrote as data). Each
+    one written is a block it printed, as step_warnings reads it, and its
+    data is in its text (data_in_text)."""
     import contextlib
     import tempfile
     from unittest import mock
     import glibc_locale_data as g
-    import report_data as rd
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, 'w.jsonl')
         out = io.StringIO()
         with mock.patch.dict(os.environ, {g.WARNINGS_ENV: path}), \
                 contextlib.redirect_stdout(out):
             call()
-        recs = (rd.step_warnings(path)['items'] if os.path.exists(path)
+        recs = (step_warnings(path)['items'] if os.path.exists(path)
                 else [])
     for w in recs:
         assert w['text'] + '\n' in out.getvalue(), w['text']
@@ -5392,54 +5414,80 @@ def step11_blocks(text):
     return blocks
 
 
-def step11_written(text, path, where):
-    """The `!!` step 11 printed in `text` against what it wrote to the
-    warnings file `path`, one by one and in order, with the same text;
-    each one is read by report_data.warning_item (a kind it does not know
-    is refused) and its data is in its text (data_in_text). A file that
-    is not there holds none. Returns the records."""
+def step11_written(text, recs, where, whence):
+    """The `!!` step 11 printed in `text` against RECS, what it wrote of
+    them ({'kind', 'data', 'text'}, drawn back from the run's database by
+    report_data.step11_warnings: step11_recs, check_step11_warnings; or
+    those with their class and title too, read from the file a hand run
+    names, step_warnings; WHENCE says which), one by one and in order, with
+    the same text; each one is read by report_data.warning_item (a kind it
+    does not know is refused) and its data is in its text (data_in_text).
+    Returns RECS."""
     import report_data as rd
-    recs = []
-    if os.path.exists(path):
-        with open(path, encoding='utf-8') as f:
-            recs = [json.loads(ln) for ln in f.read().split('\n') if ln]
     texts = [w['text'] for w in recs]
     blocks = step11_blocks(text)
     if blocks != texts:
         raise AssertionError(f'{where} prints the !! blocks {blocks!r}, '
-                             f'{path} holds {texts!r}')
+                             f'{whence} holds {texts!r}')
     for w in recs:
-        if set(w) != {'kind', 'data', 'text'}:
-            raise AssertionError(f'{path}: not a warning: {w!r}')
-        rd.warning_item(path, w['kind'], w['data'], w['text'])
+        if set(w) - {'class', 'title'} != {'kind', 'data', 'text'}:
+            raise AssertionError(f'{whence}: not a warning: {w!r}')
+        rd.warning_item(whence, w['kind'], w['data'], w['text'])
         data_in_text(w['kind'], w['data'], w['text'])
     return recs
 
 
+def step11_recs(db, out):
+    """What step 11 wrote of its `!!` into the run's database DB, each
+    {'kind', 'data', 'text'} as report_data draws it back
+    (report_data.step11_warnings), where it printed its report (OUT, its
+    stdout); none where it printed none: refused before its report, the
+    rows it may have written with its verdicts were never printed."""
+    import report_data as rd
+    if not any(ln.startswith('Old machine: ') for ln in out.split('\n')):
+        return []
+    return rd.step11_warnings(db) or []
+
+
+def no_warnings_file(path, where):
+    """A comparison under the run's database (glibc_locale_data.
+    RUN_DB_ENV) writes its `!!` there, never to the file a caller names
+    (WARNINGS_ENV, set to PATH)."""
+    if os.path.exists(path):
+        raise AssertionError(f'{where} wrote its `!!` to {path} too, with '
+                             "the run's database given")
+
+
 def check_step11_warnings(r, out_dir, path):
-    """Step 11's `!!` in the run of the report `r` read from `path`: its
-    log's blocks are the warnings file's, one by one (step11_written), and
-    the report's warnings of step 11 are that file's, one by one; no file,
-    and no warnings, where step 11 did not run."""
+    """Step 11's `!!` in the run of the report `r` read from `path`: no
+    warnings file of step 11 in the folder (audit.sh names none: an older
+    run's is removed); its log's blocks are what step 11 wrote of them
+    into the run's database, one by one (step11_written), and the
+    report's warnings of step 11 are those, one by one; no warnings where
+    step 11 did not run."""
+    import report_data as rd
     slug = os.path.basename(path)[len('report.'):-len('.json')]
     f = os.path.join(out_dir, f'step11.{slug}.warnings.jsonl')
+    if os.path.exists(f):
+        raise AssertionError(f'{f} is there: audit.sh names no such file')
     w = r['warnings']['step11']
     if r['step11']['state'] == 'not run':
-        if os.path.exists(f):
-            raise AssertionError(f'{f} written, but step 11 did not run')
         if w['state'] != 'not run':
             raise AssertionError(f'{path}: step 11 did not run, its '
                                  f'warnings are {w!r}')
         return
-    if not os.path.exists(f):
-        raise AssertionError(f'step 11 ran and wrote no {f}')
+    db = os.path.join(out_dir, f'run.{slug}.sqlite')
+    recs = rd.step11_warnings(db)
+    if not recs:
+        raise AssertionError(f'step 11 ran and wrote none of its `!!` in '
+                             f'{db}')
     log = os.path.join(out_dir, f'measured_order.{slug}.log')
     with open(log, encoding='utf-8') as fh:
-        recs = step11_written(fh.read(), f, log)
+        step11_written(fh.read(), recs, log, db)
     if w['state'] != 'reported' or [(i['kind'], i['data'], i['text'])
                                      for i in w['items']] != [
             (x['kind'], x['data'], x['text']) for x in recs]:
-        raise AssertionError(f'{path}: step 11 warnings {w!r}, {f} holds '
+        raise AssertionError(f'{path}: step 11 warnings {w!r}, {db} holds '
                              f'{recs!r}')
 
 
@@ -5565,8 +5613,9 @@ def bare_checks(verdicts):
     (verdict, basis)} as step 11 writes them, are all a test writes: C
     and POSIX measured as byte order on each machine that holds them,
     money, the C library's processes, upper(), lower() and ILIKE and the
-    character rules of files of an earlier format, the character sets not
-    checked, and no SQL file asked for: no line of any locale."""
+    character rules of files of an earlier format, and no SQL file asked
+    for: no line of any locale (the character sets are drawn from the
+    verdicts, the groups and step 11's `!!`)."""
     on = {'old': {n for n, (v, _) in verdicts.items() if v != 'only new'},
           'new': {n for n, (v, _) in verdicts.items() if v != 'only old'}}
     return {'parts': {
@@ -5575,15 +5624,13 @@ def bare_checks(verdicts):
         'money': {'state': 'earlier format', 'side': 'both'},
         'postgres_libc': {'old': {'state': 'earlier format'},
                           'new': {'state': 'earlier format'}, 'note': False},
-        'charmaps': {'state': 'not checked'},
         'postgres_use': {'state': 'not checked'},
         'ctype': {'state': 'earlier format', 'utf8': {'names': []}}},
         'lines': {},
-        'sql': {'state': 'not asked', 'files': [], 'entries': [],
-                'also': {}}}
+        'sql': {'state': 'not asked', 'files': [], 'entries': []}}
 
 
-def write_step11(db, sides, verdicts, groups=(), checks=None):
+def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=()):
     """SIDES and VERDICTS, {name: (verdict, basis)} as a test gives them,
     written into DB as step 11 writes them (run_store.write_step11): each
     changed locale a locale of the one group of GROUPS that holds it, or,
@@ -5592,7 +5639,9 @@ def write_step11(db, sides, verdicts, groups=(), checks=None):
     locale is left out (one that holds a locale not changed besides,
     run_store's writer refuses); CHECKS, its checks and SQL as
     locale_order.stored_checks gives them, or, where None, those of a run
-    whose verdicts are all a test writes (bare_checks)."""
+    whose verdicts are all a test writes (bare_checks); and BANGS, its
+    `!!` as run_store.write_step11 takes them, none by default (step 11's
+    warnings are then not reported)."""
     import run_store as rs
     changed = sorted(n for n, x in verdicts.items()
                      if tuple(x) == rs.CHANGED)
@@ -5602,14 +5651,15 @@ def write_step11(db, sides, verdicts, groups=(), checks=None):
             enumerate(n for n in changed if n not in held)]
     rs.write_step11(db, sides, {n: x for n, x in verdicts.items()
                                 if n not in changed}, out,
-                    bare_checks(verdicts) if checks is None else checks)
+                    bare_checks(verdicts) if checks is None else checks,
+                    list(bangs))
 
 
 def _with_db(tmp):
     """A run's database of its own in TMP (run_store.create), which a
-    comparison writes its verdicts, groups, checks and SQL into as under
-    audit.sh (glibc_locale_data.RUN_DB_ENV), so that every comparison's
-    are read."""
+    comparison writes its verdicts, groups, checks, SQL and `!!` into as
+    under audit.sh (glibc_locale_data.RUN_DB_ENV), so that every
+    comparison's are read."""
     import run_store as rs
     db = os.path.join(tmp, 'run.sqlite')
     rs.create(db)
@@ -6058,9 +6108,9 @@ def step11_tables_only_held(r, s, files, only, db, where):
 
 
 def step11_charmaps_held(r, s, files, cm, warnings, path, where):
-    """The line without `!!` on the character sets, as step 11 wrote it
-    into the run's database PATH (charmaps_data, as report_data draws
-    it), against what check_kind reads of the report,
+    """The line without `!!` on the character sets, as report_data draws
+    it from what step 11 wrote into the run's database PATH
+    (charmaps_data), against what check_kind reads of the report,
     the summary (S None where none was written) and the characters
     file's notes (FILES None where none was written): none where the
     data says 'not checked', else its counts and C and POSIX aside; and
@@ -7274,9 +7324,11 @@ def _characters_of(argv, out):
 
 def held_main(main, stdout, kept=None):
     """main() of locale_order.py, run in process with its stdout sent to
-    the StringIO `stdout`, under glibc_locale_data.WARNINGS_ENV: what it
-    printed and what it wrote of its `!!` agree (step11_written), and so
-    do its checks and SQL files in its database and its outputs
+    the StringIO `stdout`, under glibc_locale_data.WARNINGS_ENV, which it
+    writes nothing to (no_warnings_file): what it printed and what it
+    wrote of its `!!` into its database agree (step11_written,
+    step11_recs), and so do its checks and SQL files in its database and
+    its outputs
     (step11_counts_held, its summary and characters file read
     from the --summary-to and --characters-to of sys.argv, its SQL files
     from its --sql-to), on a refusal too; the
@@ -7302,7 +7354,9 @@ def held_main(main, stdout, kept=None):
                 rc = main()
             finally:
                 out = stdout.getvalue()[start:]
-                recs = step11_written(out, path, 'main()')
+                no_warnings_file(path, 'main()')
+                recs = step11_written(out, step11_recs(db, out), 'main()',
+                                      db)
                 drawn = step11_drawn(db) or {}
                 data = step11_data_of(db)
                 step11_counts_held(out, _summary_of(argv, out, 'main()'),
@@ -7322,9 +7376,11 @@ def held_main(main, stdout, kept=None):
 def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
                  **kw):
     """subprocess.run(argv, capture_output=True, **kw) of a
-    `locale_order.py --compare`, under glibc_locale_data.WARNINGS_ENV: what
-    it printed and what it wrote of its `!!` agree (step11_written), and
-    so do its checks and SQL files in its database and its outputs
+    `locale_order.py --compare`, under glibc_locale_data.WARNINGS_ENV,
+    which it writes nothing to (no_warnings_file): what it printed and
+    what it wrote of its `!!` into its database agree (step11_written,
+    step11_recs), and so do its checks and SQL files in its database and
+    its outputs
     (step11_counts_held, with the summary of its --summary-to,
     the characters file of its --characters-to and the SQL files of its
     --sql-to), on a refusal too. ARGV is run
@@ -7351,7 +7407,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
         if isinstance(out, bytes):
             out = out.decode('utf-8')
         where = ' '.join(map(str, argv))
-        recs = step11_written(out, path, where)
+        no_warnings_file(path, where)
+        recs = step11_written(out, step11_recs(db, out), where, db)
         drawn = step11_drawn(db) or {}
         data = step11_data_of(db)
         step11_counts_held(out, _summary_of(argv, out, where), data, where,

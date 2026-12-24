@@ -462,22 +462,22 @@ def refuse_build_commits(repo, commits):
                 f"instead.")
 
 
-# The file audit.sh names for step 11's `!!` (its call of step 11), where
-# step 11's report (locale_order.report_warnings), and every warn() and
-# node_charmaps.by_hand of a hand run that sets it, also writes one line
-# of JSON a block: its kind, its data and the block as printed
-# (scripts/report_data.py reads step 11's; steps 1 and 2 write theirs
-# into the run's database instead, step1_warn and
-# filter_lc_collate_changes.step2_warn, and step 0's are drawn from what
-# it writes there, step0_draw). Unset, nothing is written.
+# The file a hand run names for its `!!`: step 11's report
+# (locale_order.report_warnings), every warn() and node_charmaps.by_hand,
+# run with no run's database, also write one line of JSON a block there,
+# its kind, its data and the block as printed. Under audit.sh the steps
+# write theirs into the run's database instead (step1_warn,
+# filter_lc_collate_changes.step2_warn, locale_order.verdicts_stored),
+# step 0's are drawn from what it writes there (step0_draw), and no such
+# file is named. Unset, nothing is written.
 WARNINGS_ENV = 'PG_GLIBC_AUDIT_WARNINGS'
 
 
 def record_warning(kind, data, text):
     """Append the `!!` block `text`, as printed, with its kind and data to
     the file WARNINGS_ENV names. A file that cannot be written ends the
-    step: a block printed and not written would be a warning the data
-    file leaves out. A build's commit id in the text or in a value of the
+    step: a block printed and not written would be a warning the file
+    leaves out. A build's commit id in the text or in a value of the
     data is written as its name, as _Named prints it (named): step 2,
     run by hand with the file named, reads a build by its commit, and a
     reason that names the side names the commit."""
@@ -1935,7 +1935,7 @@ def _need_tags(repo, tags):
 # listed_from_db, by_name_from_db): audit.sh's summary draws the list
 # from there too (step2-list). Step 11 records each machine's label and the
 # sha256 of its measurement, each locale's verdict, its groups of what
-# changed, its checks and what it says of its SQL files
+# changed, its checks, what it says of its SQL files and its `!!`
 # (run_store.write_step11).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
