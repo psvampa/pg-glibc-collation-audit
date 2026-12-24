@@ -1648,8 +1648,8 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         """_harness.check_step11_warnings, which check_report runs on every
         audit.sh run that reaches its summary: audit.sh names no file for
         step 11's `!!` (they are rows of the run's database), so one in
-        the run's folder, empty as `: >` leaves it, is refused; the same
-        folder without it is not."""
+        the run's folder, even empty (as audit.sh's `: >` made it until
+        29.6d), is refused; the same folder without it is not."""
         import _harness
         import report_data
         [name] = [n for n in os.listdir(self.out_dir)

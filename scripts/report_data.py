@@ -39,10 +39,13 @@ run's database (run_store.step11), from which its counts are drawn
 (step11_counts), and so is each group of locales it found changed, with
 what moved in it and its sort table (run_store.step11_groups), from
 which its findings are drawn (step11_findings), and so are its checks
-beside the order and what it prints of the SQL files it wrote, each
-file's number of tests and each entry no file checks, with its reason
-and what it is about (run_store.step11_checks), from which what is not
-written is drawn (step11_stored).
+beside the order but the line on the character sets, and what it
+prints of the SQL files it wrote, each file's number of tests and each
+entry no file checks but those of locales not known to be unchanged,
+with its reason and what it is about (run_store.step11_checks); the
+rest of its checks and SQL, that line and those entries included, is
+drawn from these, its verdicts, its groups and its `!!`
+(step11_stored).
 
 load() is the strict reader: a key missing or added, or a state outside
 its list, is an error, never a default.
@@ -641,7 +644,8 @@ def _unknown_also(where, verdict, names, bangs):
 def _charmaps_drawn(bang, groups, verdicts):
     """The line on the character sets (locale_order.charmaps_data), drawn
     from the same run: 'not checked' where step 11 printed a `!!` on the
-    character sets instead (BANG, one of CHARMAPS_BANGS among its `!!`);
+    character sets instead (BANG: whether one of CHARMAPS_BANGS is among
+    its `!!`);
     else its counts from its verdicts (VERDICTS, {name: (verdict,
     basis)}) and its groups: the locales its sort table decided, C and
     POSIX aside, the firm ones; the locales checked, the changed and
@@ -795,7 +799,8 @@ LIBC_BESIDE = {'clean': ('processes', 'looked_for'),
                'no process found': ('looked_for',), 'flagged': ()}
 LIBC_NAMED_REASONS = ('could not be read', 'show no C library')
 # The kinds of `!!` the three checks print (locale_order.control_texts,
-# money_texts, libc_texts), which _checks holds to them.
+# money_texts, libc_texts), which _checks holds to them and whose data
+# step11_warnings draws whole from the checks (DRAWN11).
 CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
                'money_changed', 'money_not_checked', 'libc_earlier_format',
                'glibc_replaced', 'libc_stale', 'libc_other',
@@ -829,7 +834,9 @@ def _sql_also_held(where, entries, warned):
     group's order is drawn from its group (step11_stored), and one about the
     character rules names locales the data gives no names of: neither is
     held here; nor is one about locales not known to be unchanged where the
-    warnings were not reported, which the page says (as _warned_held)."""
+    warnings were not reported, which the page says (as _warned_held).
+    The also it holds is drawn by step11_stored from these same `!!`
+    (_unknown_also)."""
     import locale_order
     known = {}
     if warned['state'] != 'reported':
@@ -875,11 +882,12 @@ def _sql_groups_held(where, entries, groups):
 
 def _check_bangs(c):
     """[(kind, data)]: the `!!` the checks C print, as their text prints
-    them from the same data, in no particular order, each one's keys in
-    the order step 11 gives them (locale_order.money_data's locales
-    changed, libc_why_data's reasons named), which report.json keeps:
-    the checks drawn from the run's database (step11_stored) have their
-    keys sorted."""
+    them from the same data, those of one kind in the order step 11
+    prints them, which step11_warnings pairs with its rows, the kinds in
+    no particular order; each one's keys in the order step 11 gives them
+    (locale_order.money_data's locales changed, libc_why_data's reasons
+    named), which report.json keeps: the checks drawn from the run's
+    database (step11_stored) have their keys sorted."""
     out = []
     ctl = c['control']
     for side in ('old', 'new'):
@@ -1126,10 +1134,8 @@ def _closing_of(verdicts):
 
 
 def _closing_held(where, basis, warned):
-    """The closing step 11 printed, as the verdicts decide it
-    (locale_order.closing_state): 'tables' where there is a locale
-    unchanged and every one is firm, else 'mixed' where one is firm by its
-    sort table, else 'plain'."""
+    """The closing step 11 printed: one, its state as the verdicts
+    decide it (_closing_of)."""
     if warned['state'] != 'reported':
         return
     got = [i['data']['state'] for i in warned['items']
@@ -1141,8 +1147,10 @@ def _closing_held(where, basis, warned):
 
 
 def _charmaps_held(where, cm, groups, basis, warned):
-    """The line on the character sets (its counts drawn from the verdicts
-    and groups by step11_stored), against the verdicts of the same run
+    """The line on the character sets (drawn by step11_stored: 'not
+    checked' where one of step 11's `!!` rows is on the character sets,
+    its counts from the verdicts and groups), against the verdicts of
+    the same run
     (BASIS, _verdict_basis), its groups and its `!!`: not printed exactly
     where a `!!` on the character sets is; never 'not checked' (a `!!`
     printed instead) where it was not needed (none to check, the tables

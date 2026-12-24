@@ -377,7 +377,8 @@ OLD_MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
 OLD_COMPARED_FILE="$OUT_DIR/step1_compared.$PAIR.json"
 # Written by audit.sh until 29.4f: step 0's note as data, which the run's
 # database holds now; removed below like the files above (its `!!` file,
-# step0.$PAIR.warnings.jsonl, goes with every step's warnings file).
+# step0.$PAIR.warnings.jsonl, goes with the steps' warnings files an
+# earlier version left; since 29.6d audit.sh names none).
 OLD_STEP0_NOTE="$OUT_DIR/step0.$PAIR.json"
 # Written by audit.sh until 29.4g: what latest-elN printed, as data, which
 # the run's database holds now; removed below like the files above.
@@ -403,7 +404,8 @@ OLD_VERDICTS="$OUT_DIR/measured_order_verdicts.$PAIR.json"
 # files, which the run's database holds now; removed below like the files
 # above, and so is one a run cut short left half written. Its `!!` as
 # data, step11.$PAIR.warnings.jsonl until 29.6d, rows of the run's
-# database now, goes with every step's warnings file.
+# database now, goes with the steps' warnings files an earlier version
+# left (since 29.6d audit.sh names none).
 OLD_STEP11_DATA="$OUT_DIR/step11.$PAIR.data.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"

@@ -201,7 +201,7 @@ decided it that are not a pair of VERDICT_BASES, a firm C or POSIX not
 built in or a firm built-in locale that is neither, a group or a finding
 that is not of its shape, a locale in two groups or with a verdict too,
 checks or SQL not of the form stored_checks gives (_stored_rows: a part
-missing or holding what is drawn, a state outside its set, a line
+missing, added or holding what is drawn, a state outside its set, a line
 missing, of no locale on both machines or holding what is drawn, an SQL
 file or entry not of its shape, the entry of the locales whose character
 rules step 11 could not compare where no line names one or the other way

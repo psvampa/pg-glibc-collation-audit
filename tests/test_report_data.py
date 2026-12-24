@@ -1743,7 +1743,7 @@ class Warnings(_Folder):
     def test_step11_with_the_machines(self):
         """Step 11's rows, read once step 11 ran: none is not reported,
         one holds its closing, and each `!!` they hold comes with its
-        list and title; without step 11 they are not read."""
+        list and title."""
         step2_files(self.d, **MACHINES)
         step11_files(self.d)
         over = dict(ON_MACHINES)
@@ -13479,9 +13479,10 @@ class StepElevensWarningsStored(unittest.TestCase):
         self.assertIsNone(rs.step11_warnings(self.made()))
 
     def test_the_writer_refuses(self):
-        """BANGS not a list, a `!!` not of three, its kind not a name, its
-        data not an object or not JSON, its text not a `!!` block or not
-        bytes surrogateescape can give: refused, nothing written."""
+        """BANGS neither a list nor a tuple, a `!!` not of three, its kind
+        not a name or not UTF-8, its data not an object or not JSON, its
+        text not a `!!` block or not bytes surrogateescape can give:
+        refused, nothing written."""
         db = self.made()
         for bangs, message in (
                 ({}, 'gave the `!!`'),

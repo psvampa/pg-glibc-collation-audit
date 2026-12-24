@@ -14975,8 +14975,10 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
                           'other string and pair found.')
         if note:
             report += wrapped(note, 0, 0)
-    # What the report says of the SQL files is printed from what is
-    # written of them into the run's database (sql_data, verdicts_stored).
+    # What the report says of the SQL files is printed from sql_data's
+    # data; verdicts_stored writes into the run's database what of it is
+    # not drawn from other rows (stored_checks) and holds the data to what
+    # is drawn back.
     sql = (sql_data(sql_files, sql_not_checked,
                     lambda names: also_of_written(names, pg_names, o))
            if sql_to else {'state': 'not asked'})

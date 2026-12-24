@@ -2909,8 +2909,9 @@ def step11_warnings(kept, kind):
 
 
 def step11_check(kept, part):
-    """What step 11 wrote of its check PART beside the order
-    (data['checks']); a part it does not write raises (KeyError)."""
+    """What report_data gives of step 11's check PART beside the order,
+    written or drawn (data['checks'], report_data.step11_stored); a part
+    it does not give raises (KeyError)."""
     return kept['data']['checks'][part]
 
 
@@ -5218,11 +5219,11 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
 
 class WhatStep11Writes(SmallFiles, Variants):
     """The run's database compare writes its verdicts, groups, checks and
-    `!!` into, which every comparison of the suite holds to what it printed
-    (_harness.step11_counts_held): one that is not there ends the run with a
-    message before its report; one test alone says why the readers do not
-    read its report; and a note on names in bytes the rule misses stops the
-    run."""
+    `!!` into, which every comparison run through _harness.held_main or
+    held_compare holds to what it printed: one that is not there ends the
+    run with a message before its report; one test alone says why the
+    readers do not read its report; and a note on names in bytes the rule
+    misses stops the run."""
 
     def test_a_database_that_cannot_be_written(self):
         """The run's database step 11 writes its verdicts into, not there
@@ -20315,8 +20316,10 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         order, each with its kind and data (step11_written), the closing
         last. Under a run's database none is written there
         (_harness.held_main and held_compare hold that of every comparison
-        they run, check_step11_warnings of every audit.sh run). The
-        first-format files of RHEL8 and RHEL9, which print several."""
+        they run; audit.sh names no such file, and check_step11_warnings
+        holds that none is in the folder of an audit.sh run that reaches
+        its summary). The first-format files of RHEL8 and RHEL9, which
+        print several."""
         import glibc_locale_data as g
         tmp = tempfile.mkdtemp(prefix='locale_order_byhand_')
         self.addCleanup(shutil.rmtree, tmp)
@@ -22671,15 +22674,10 @@ class TableGate(unittest.TestCase):
 
 class StepElevensDrawingHeld(Checks):
     """What report_data draws of step 11's checks and SQL from the run's
-    database rather than reads (step11_stored: each key of
-    run_store.CHECK_DRAWN, a control's 'not in the file', the line on the
-    character sets whole, the names of the entries no SQL file checks of
-    locales not known to be unchanged, of a group's order and of the
-    locales whose character rules step 11 could not compare, and the also
-    of a group's order and of the locales not known to be unchanged), held
-    to what compare prints them from (drawn_apart, which verdicts_stored
-    runs on every comparison under a run's database), on RHEL9 -> RHEL10
-    cut to FEW with every one of them drawn.
+    database rather than reads (step11_stored), held to what compare
+    prints them from (drawn_apart, which verdicts_stored runs on every
+    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW
+    with every one of them drawn.
 
     Freezes: a value drawn otherwise left unseen because it is drawn, not
     written; a count drawn as a number of another type (2.0, True) taken
@@ -22758,8 +22756,8 @@ class StepElevensDrawingHeld(Checks):
                                   x['checks'][part].__setitem__(key, new)))
         # The line on the character sets, drawn whole from the verdicts,
         # the groups and step 11's `!!` (no part of run_store's): each of
-        # its keys moved alone, its state to the other state it can be
-        # drawn in.
+        # its keys moved alone, its state to 'not needed', the one other
+        # state drawn with counts ('not checked' carries none).
         cm = d['checks']['charmaps']
         self.assertEqual(sorted(cm), ['builtin', 'by_table', 'checked',
                                       'state'])

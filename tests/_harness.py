@@ -5417,9 +5417,9 @@ def step11_blocks(text):
 def step11_written(text, recs, where, whence):
     """The `!!` step 11 printed in `text` against RECS, what it wrote of
     them ({'kind', 'data', 'text'}, drawn back from the run's database by
-    report_data.step11_warnings: step11_recs, check_step11_warnings; or
-    those with their class and title too, read from the file a hand run
-    names, step_warnings; WHENCE says which), one by one and in order, with
+    report_data.step11_warnings; or those with their class and title too,
+    read from the file a hand run names; WHENCE says which), one by one
+    and in order, with
     the same text; each one is read by report_data.warning_item (a kind it
     does not know is refused) and its data is in its text (data_in_text).
     Returns RECS."""
@@ -5459,12 +5459,12 @@ def no_warnings_file(path, where):
 
 
 def check_step11_warnings(r, out_dir, path):
-    """Step 11's `!!` in the run of the report `r` read from `path`: no
-    warnings file of step 11 in the folder (audit.sh names none: an older
-    run's is removed); its log's blocks are what step 11 wrote of them
-    into the run's database, one by one (step11_written), and the
-    report's warnings of step 11 are those, one by one; no warnings where
-    step 11 did not run."""
+    """Step 11's `!!` in the run of the report `r` read from `path`, held
+    to what step 11 wrote of them into the run's database: where it ran,
+    some (every report closes with one), and its log's blocks and the
+    report's warnings of step 11 are those, one by one; where it did not
+    run, no warnings; and no warnings file of step 11 in the folder
+    (audit.sh names none: an older run's is removed)."""
     import report_data as rd
     slug = os.path.basename(path)[len('report.'):-len('.json')]
     f = os.path.join(out_dir, f'step11.{slug}.warnings.jsonl')
@@ -6109,8 +6109,9 @@ def step11_tables_only_held(r, s, files, only, db, where):
 
 def step11_charmaps_held(r, s, files, cm, warnings, path, where):
     """The line without `!!` on the character sets, as report_data draws
-    it from what step 11 wrote into the run's database PATH
-    (charmaps_data), against what check_kind reads of the report,
+    it from step 11's verdicts, groups and `!!` in the run's database
+    PATH (report_data._charmaps_drawn), against what check_kind reads of
+    the report,
     the summary (S None where none was written) and the characters
     file's notes (FILES None where none was written): none where the
     data says 'not checked', else its counts and C and POSIX aside; and
@@ -7325,10 +7326,9 @@ def _characters_of(argv, out):
 def held_main(main, stdout, kept=None):
     """main() of locale_order.py, run in process with its stdout sent to
     the StringIO `stdout`, under glibc_locale_data.WARNINGS_ENV, which it
-    writes nothing to (no_warnings_file): what it printed and what it
-    wrote of its `!!` into its database agree (step11_written,
-    step11_recs), and so do its checks and SQL files in its database and
-    its outputs
+    writes nothing to: what it printed and what it wrote of its `!!` into
+    its database agree, and so do its checks and SQL files in its
+    database and its outputs
     (step11_counts_held, its summary and characters file read
     from the --summary-to and --characters-to of sys.argv, its SQL files
     from its --sql-to), on a refusal too; the
@@ -7377,10 +7377,9 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
                  **kw):
     """subprocess.run(argv, capture_output=True, **kw) of a
     `locale_order.py --compare`, under glibc_locale_data.WARNINGS_ENV,
-    which it writes nothing to (no_warnings_file): what it printed and
-    what it wrote of its `!!` into its database agree (step11_written,
-    step11_recs), and so do its checks and SQL files in its database and
-    its outputs
+    which it writes nothing to: what it printed and what it wrote of its
+    `!!` into its database agree, and so do its checks and SQL files in
+    its database and its outputs
     (step11_counts_held, with the summary of its --summary-to,
     the characters file of its --characters-to and the SQL files of its
     --sql-to), on a refusal too. ARGV is run
