@@ -296,9 +296,6 @@ UNDER_STEP11 = ('run/machines', 'compared/note:not run', 'warnings/step0',
 # verified.
 RECORD_WORDS = {
     'step11/characters': "Step 11's file of every character found",
-    'step11/sql': "Step 11's SQL files",
-    'step11/checks': "Step 11's checks of the character rules, of upper(), "
-                     'lower() and ILIKE, and of each machine',
     'step11/checks/ctype': 'Which character rules (LC_CTYPE) changed '
                            '(step 11)',
     'step2/removed': "Step 2's list of the locale files gone",
@@ -340,11 +337,9 @@ def nd_records(r):
     out = []
     s11, s2, c = r['step11'], r['step2'], r['compared']
     if s11['state'] == 'reported':
-        for k in ('characters', 'sql', 'checks'):
-            if s11[k]['state'] != 'reported':
-                out.append((f'step11/{k}', s11[k]['state']))
-        if s11['checks']['state'] == 'reported' and \
-                s11['checks']['ctype']['state'] != 'compared':
+        if s11['characters']['state'] != 'reported':
+            out.append(('step11/characters', s11['characters']['state']))
+        if s11['checks']['ctype']['state'] != 'compared':
             out.append(('step11/checks/ctype',
                         s11['checks']['ctype']['state']))
     if s11['state'] == 'reported':
@@ -462,7 +457,7 @@ def not_verified(r):
     for path, w in items(r):
         if w['class'] == 'not checked':
             out.append(('card', path, w))
-    if s11['state'] == 'reported' and s11['sql']['state'] == 'reported':
+    if s11['state'] == 'reported':
         for i, g in enumerate(s11['sql']['not_checked']):
             out.append(('sql', f'step11/sql/not_checked#{i}', g))
     return out
@@ -1102,9 +1097,8 @@ def confirm(r):
     """The SQL files step 11 wrote, each with its number of tests, or
     "(no SQL file was written)" where none was; then each entry no file
     checks, NOT VERIFIED, with its reason and, where the data gives it,
-    what else PostgreSQL calls those locales. Where step 11, or what it
-    wrote of the SQL files, is not reported: its state and reason
-    instead."""
+    what else PostgreSQL calls those locales. Where step 11 did not run
+    or is not reported: its state and reason instead."""
     s11 = r['step11']
     out = [
         '<details class="sec" open><summary><h2>Confirm in PostgreSQL</h2>'
@@ -1118,10 +1112,6 @@ def confirm(r):
             'that confirm a change are '
             "written from the machines' measurements.</p>"
         )
-    elif s11['sql']['state'] != 'reported':
-        out.append(part('confirm:nd:step11/sql', not_done(
-            s11['sql']['state'], 'step11/sql',
-            why_of('step11/sql', s11['sql']))))
     elif not s11['sql']['files']:
         out.append(part('confirm:files none', empty(
             'step11/sql/files', '(no SQL file was written)')))
@@ -1151,7 +1141,7 @@ def confirm(r):
                 ))
             )
         out.append('</ul>')
-    if s11['state'] == 'reported' and s11['sql']['state'] == 'reported':
+    if s11['state'] == 'reported':
         for i, g in enumerate(s11['sql']['not_checked']):
             out.append(part(f'confirm:not checked#{i}',
                 label(
@@ -1283,8 +1273,8 @@ def all_in(r):
 def sql_of(r, g):
     """The entry no SQL file checks that is about this group's order, if
     any: the one whose names are its locales as the SQL files write them
-    (locale_order.ascii_name; report_data.load holds that each such entry
-    names one group)."""
+    (locale_order.ascii_name; report_data.step11_stored draws each such
+    entry from one group, _sql_order_drawn)."""
     names = [locale_order.ascii_name(x) for x in g['locales']]
     return [(i, x) for i, x in enumerate(r['step11']['sql']['not_checked'])
             if x['about'] == 'order' and x['names'] == names]
@@ -1342,8 +1332,7 @@ def group_html(r, i, g):
     too) and whether an SQL file checks its order."""
     f = {x['kind']: x for x in g['findings']}
     s11 = r['step11']
-    sql = s11['sql']
-    unchecked_here = sql_of(r, g) if sql['state'] == 'reported' else []
+    unchecked_here = sql_of(r, g)
     head = []
     if g['found_by'] != 'step 11':
         head.append('found by its compiled sort table alone')
@@ -1485,9 +1474,6 @@ def group_html(r, i, g):
         gaps.append('Which sequences its compiled sort table changed: '
                     '<b>NOT NAMED</b> (the line "Its compiled sort '
                     'table changed" says why).')
-    if sql['state'] != 'reported':
-        gaps.append('Whether an SQL file checks these locales: <b>NOT '
-                    'REPORTED</b> (see Confirm in PostgreSQL).')
     for _, x in unchecked_here:
         gaps.append('<b>NOT VERIFIED in PostgreSQL</b>: no SQL file checks '
                     'these locales &mdash; ' + esc(x['why']) + '.')
@@ -1757,7 +1743,7 @@ def ctype_drawn(r):
 
 def ctype_cards(r):
     """Where the LC_CTYPE section shows a box of a record not done (step
-    11 or its checks not reported) and step 11's warnings are there: the
+    11 not run or not reported) and step 11's warnings are there: the
     cards of upper(), lower() and ILIKE (WARN_HOME 'ctype') and of the
     warnings it draws where it can (CTYPE_DRAWN), in step 11's order, so
     that none of them is left off the page."""
@@ -1777,21 +1763,16 @@ def ctype_section(r):
     card is there, a line at its end saying so and where to look
     (ctype_left_where); where a machine's file of an earlier format
     left them not compared, NOT COMPARED and that warning's title; or why
-    the run does not know: step 11, its checks or its warnings not
-    reported, with, where step 11's warnings are there, those it would
-    draw and those of upper(), lower() and ILIKE as their cards
-    (ctype_cards)."""
+    the run does not know: step 11 not run or not reported, or its
+    warnings not reported, with, where step 11's warnings are there,
+    those it would draw and those of upper(), lower() and ILIKE as their
+    cards (ctype_cards)."""
     s11, w11 = r['step11'], r['warnings']['step11']
     out = ['<details class="sec" open><summary><h2>' + esc(CTYPE_TITLE)
            + '</h2></summary><div class="secb">']
     if s11['state'] != 'reported':
         out.append(part('ctype:nd:step11', not_done(
             s11['state'], 'step11', why_of('step11', s11))))
-        out.append(ctype_cards(r))
-    elif s11['checks']['state'] != 'reported':
-        ch = s11['checks']
-        out.append(part('ctype:nd:step11/checks', not_done(
-            ch['state'], 'step11/checks', why_of('step11/checks', ch))))
         out.append(ctype_cards(r))
     elif w11['state'] != 'reported':
         out.append(part('ctype:nd:warnings/step11', not_done(

@@ -1385,8 +1385,9 @@ class WrapperRefusesBadInput(unittest.TestCase):
         step2_character_sets.<pair>.json and step2_transliteration.<pair>.json
         since 29.5b, for step2_rules_by_name.<pair>.json and
         step2_not_compared.<pair>.txt since 29.5c, for
-        step2.<pair>.warnings.jsonl since 29.5d, and for
-        measured_order_verdicts.<pair>.json since 29.6a-1.
+        step2.<pair>.warnings.jsonl since 29.5d, for
+        measured_order_verdicts.<pair>.json since 29.6a-1, and for
+        step11.<pair>.data.json and its .partial since 29.6c.
         """
         os.makedirs(self.out_dir, exist_ok=True)
         stale = os.path.join(self.out_dir, 'step3_affected_locales.txt')
@@ -1428,9 +1429,9 @@ class WrapperRefusesBadInput(unittest.TestCase):
         # locale_order.py, which removes it too, does not run.
         listed = os.path.join(self.out_dir, 'measured_order_characters.'
                               + pair_slug(NEW, NEW) + '.tsv')
-        # And its data file, and one cut short (nothing in
-        # locale_order.py removes the data file's .partial: only audit.sh
-        # does).
+        # And the data file step 11 wrote until 29.6c, and one a run cut
+        # short left half written, which nothing writes now: only
+        # audit.sh's removal up front clears them.
         data = os.path.join(self.out_dir, 'step11.' + pair_slug(NEW, NEW)
                             + '.data.json')
         # And the verdicts file step 11 wrote until 29.6a-1, which nothing
@@ -1544,15 +1545,14 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
 
     def test_report_json_held_to_the_database(self):
         """_harness.check_step11_counts, which check_report runs on every
-        audit.sh run that reaches its summary: report.json's step 11
-        verdicts, counts, measurements and findings are what the run's
-        database gives (its rows, and the counts and findings drawn from
-        them), and
-        its sql and checks what the data file holds, each refused changed;
-        step 11 not reported in a run that reached its summary,
-        refused; a data file, or verdicts in a database, of a run whose
-        report says step 11 did not run, refused; and so is a report
-        printed by a run whose database holds no verdicts."""
+        audit.sh run that reaches its summary: report.json's step 11 verdicts,
+        counts, measurements, findings, checks and sql are what the run's
+        database gives (its rows, and what is drawn from them), each refused
+        changed, a count changed to a number of another type too; SQL files
+        not asked for, refused; step 11 not reported in a run that reached its
+        summary, refused; verdicts in a database of a run whose report says
+        step 11 did not run, refused; and so is a report printed by a run
+        whose database holds no verdicts."""
         import _harness
         import report_data
         [name] = [n for n in os.listdir(self.out_dir)
@@ -1572,11 +1572,18 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
                  "the run's database gives"),
                 ('sql', lambda s: s['sql']['files'][0].update(
                     tests=s['sql']['files'][0]['tests'] + 1),
-                 'data.json holds'),
+                 "the run's database gives"),
+                ('sql', lambda s: s['sql']['not_checked'].pop(),
+                 "the run's database gives"),
                 ('findings', lambda s: s['findings']['groups'].pop(),
                  "the run's database gives"),
-                ('checks', lambda s: s['checks'].pop('money'),
-                 'data.json holds')):
+                ('checks', lambda s: s['checks']['money'].update(
+                    compared=s['checks']['money']['compared'] + 1),
+                 "the run's database gives"),
+                # The same count, as a number of another type.
+                ('checks', lambda s: s['checks']['money'].update(
+                    compared=float(s['checks']['money']['compared'])),
+                 "the run's database gives")):
             bad = copy.deepcopy(r)
             change(bad['step11'])
             # The message quotes both sides, megabytes for the findings:
@@ -1594,19 +1601,16 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
             _harness.check_step11_counts(
                 dict(r, step11={'state': 'not reported', 'why': 'x'}),
                 self.out_dir, path)
+        from unittest import mock
+        real = report_data.step11_stored
+        with mock.patch.object(
+                report_data, 'step11_stored',
+                lambda db: dict(real(db), sql={'state': 'not asked'})):
+            with self.assertRaisesRegex(AssertionError, "step 11's SQL files "
+                                        "'not asked', but audit.sh always "
+                                        'asks for them'):
+                _harness.check_step11_counts(r, self.out_dir, path)
         slug = name[len('report.'):-len('.json')]
-        # A database with no row of step 11, and its data file left.
-        import run_store
-        left = tempfile.mkdtemp(prefix='pg-glibc-s11-')
-        self.addCleanup(shutil.rmtree, left)
-        run_store.create(os.path.join(left, f'run.{slug}.sqlite'))
-        shutil.copy(os.path.join(self.out_dir, f'step11.{slug}.data.json'),
-                    left)
-        with self.assertRaisesRegex(AssertionError, 'data.json written, but '
-                                    'step 11 did not run'):
-            _harness.check_step11_counts(
-                dict(r, step11={'state': 'not run'}), left,
-                os.path.join(left, name))
         alone = tempfile.mkdtemp(prefix='pg-glibc-s11-')
         self.addCleanup(shutil.rmtree, alone)
         shutil.copy(os.path.join(self.out_dir, f'run.{slug}.sqlite'), alone)
@@ -1621,8 +1625,9 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         shutil.copytree(self.out_dir, bare)
         c = sqlite3.connect(os.path.join(bare, f'run.{slug}.sqlite'))
         for table in ('verdict', 'step11', 'change_group',
-                      'change_locale', 'change_finding',
-                      'tables_only_built_in'):
+                      'change_locale', 'change_finding', 'check_part',
+                      'check_line', 'sql_state', 'sql_file', 'sql_entry',
+                      'sql_unknown_also'):
             c.execute(f'DELETE FROM {table}')
         c.commit()
         c.close()
@@ -2010,18 +2015,18 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
 
 
     def test_step_11_kept_as_the_run_wrote_it(self):
-        """_harness.step11_kept: the run's step 11 data file, and the `!!`,
-        verdicts, counts and findings its report.json holds, the verdicts
-        what step 11 wrote into the run's database and the counts and the
-        findings those drawn from it."""
+        """_harness.step11_kept: the run's step 11 checks and SQL as drawn
+        from its database, and the `!!`, verdicts, counts and findings its
+        report.json holds, the verdicts what step 11 wrote into the run's
+        database and the counts and the findings those drawn from it."""
         import _harness
         import report_data
         k = _harness.step11_kept(self.out_dir, self.pair)
         self.assertEqual(sorted(k), ['counts', 'data', 'findings',
                                      'verdicts',
                                      'warnings'])
-        self.assertEqual(k['data'], report_data.step11_data(os.path.join(
-            self.out_dir, f'step11.{self.pair}.data.json')))
+        self.assertEqual(k['data'], report_data.step11_stored(os.path.join(
+            self.out_dir, f'run.{self.pair}.sqlite')))
         r = report_data.load(os.path.join(self.out_dir,
                                           f'report.{self.pair}.json'))
         self.assertEqual(k['warnings'], r['warnings']['step11'])
@@ -3218,8 +3223,8 @@ class WrapperNodeFileRefused(unittest.TestCase):
 
     def test_the_same_file_twice(self):
         """Step 11 refuses, and the characters file, SQL, report.json and
-        step 11's data file an earlier run left are gone: a refused run
-        leaves nothing that reads as its list."""
+        the data file step 11 wrote until 29.6c an earlier run left are
+        gone: a refused run leaves nothing that reads as its list."""
         stale = os.path.join(self.out_dir, 'measured_order_characters.'
                              + pair_slug(OLD, OLD) + '.tsv')
         sql = os.path.join(self.out_dir, 'measured_order_confirm.'

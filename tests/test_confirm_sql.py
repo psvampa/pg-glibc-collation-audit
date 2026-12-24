@@ -55,7 +55,6 @@ A refusal is asserted by its message, and every case of a refusal is a
 real output with the one thing the case names changed.
 """
 import gzip
-import json
 import os
 import re
 import shutil
@@ -200,7 +199,7 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                  measurement(b), '--sql-to', prefix, '--characters-to',
                  os.path.join(cls.dir, f'chars.{pair}.tsv')],
                 text=True, env=dict(os.environ, PYTHONIOENCODING='utf-8'),
-                data_to=os.path.join(cls.dir, f'data.{pair}.json'))
+                data_to=os.path.join(cls.dir, f'run.{pair}.sqlite'))
             cls.runs[pair] = (p.returncode, p.stdout, p.stderr, prefix)
 
     def written(self, pair):
@@ -217,13 +216,14 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
         self.assertEqual(sorted(self.written('910')), ['UTF8'])
 
     def test_each_file_is_written_with_its_count(self):
-        """Each file step 11 wrote of its SQL files (its data, whose
-        lines in the report _harness.step11_sql_held holds to it) is on
-        disk, under its encoding, with that many tests."""
+        """Each file step 11 wrote of its SQL files (into the run's
+        database, whose lines in the report _harness.step11_sql_held holds
+        to it) is on disk, under its encoding, with that many tests."""
+        import report_data
         for pair in ('89', '910'):
             rc, stdout, stderr, prefix = self.runs[pair]
-            with open(os.path.join(self.dir, f'data.{pair}.json')) as f:
-                said = json.load(f)['sql']['files']
+            said = report_data.step11_stored(os.path.join(
+                self.dir, f'run.{pair}.sqlite'))['sql']['files']
             files = self.written(pair)
             self.assertEqual(sorted(x['encoding'] for x in said),
                              sorted(files))
@@ -325,8 +325,9 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
         self.assertIn(line, self.notes('910', 'UTF8'))
         # Written as the entry of that group's order (16.413), which the
         # summary page marks on the group.
-        with open(os.path.join(self.dir, 'data.910.json')) as f:
-            sql = json.load(f)['sql']
+        import report_data
+        sql = report_data.step11_stored(os.path.join(
+            self.dir, 'run.910.sqlite'))['sql']
         self.assertEqual([(x['names'], x['about'])
                           for x in sql['not_checked']],
                          [(['aa_ER.utf8@saaho', 'aa_ER@saaho'], 'unknown'),

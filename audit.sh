@@ -399,6 +399,10 @@ OLD_RULES_FILE="$OUT_DIR/step2_rules_by_name.$PAIR.json"
 # measurement's sha256, which the run's database holds now; removed below
 # like the files above.
 OLD_VERDICTS="$OUT_DIR/measured_order_verdicts.$PAIR.json"
+# Written by step 11 until 29.6c: its checks and what it said of its SQL
+# files, which the run's database holds now; removed below like the files
+# above, and so is one a run cut short left half written.
+OLD_STEP11_DATA="$OUT_DIR/step11.$PAIR.data.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
@@ -437,8 +441,9 @@ ORDER_CM=()
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
-# the sides write, step 11's verdicts, its groups of what changed and each
-# machine's label and the sha256 of its measurement, which step 11 writes,
+# the sides write, step 11's verdicts, its groups of what changed, its
+# checks, what it says of its SQL files and each machine's label and the
+# sha256 of its measurement, which step 11 writes,
 # and step 2's aliases, rules, names not traced, character set check and
 # `!!`, which step 2 writes and prints from; the sides, the steps and this
 # script's summary read it, and report_data.py at the end, which draws the
@@ -465,9 +470,10 @@ trap - TERM HUP
 # which this script reads back below; step 2 its aliases, its rules, the
 # names on each machine it could not trace, its character set check and
 # its `!!`, which it prints and draws its list from there; step 11 each
-# machine's label and the sha256 of its measurement, each locale's verdict
-# and its groups of what changed; the folder each machine's file is laid
-# out in, below, is drawn from the run's row.
+# machine's label and the sha256 of its measurement, each locale's
+# verdict, its groups of what changed, its checks and what it says of its
+# SQL files; the folder each machine's file is laid out in, below, is
+# drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
@@ -528,7 +534,7 @@ rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
       "$OLD_STEP2_RULES" "$OLD_STEP2_CHARACTER_SETS" \
       "$OLD_STEP2_TRANSLITERATION" \
       "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE" \
-      "$OLD_VERDICTS"
+      "$OLD_VERDICTS" "$OLD_STEP11_DATA" "$OLD_STEP11_DATA.partial"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
 # The run's data file (scripts/report_data.py), written at the end from the
@@ -559,10 +565,6 @@ ORDER_LOG="$OUT_DIR/measured_order.$PAIR.log"
 # so that one that printed none is told apart from one that never ran; an
 # earlier run's is removed with the steps' warnings files, above.
 STEP11_WARNINGS="$OUT_DIR/step11.$PAIR.warnings.jsonl"
-# Its data (locale_order.STEP11_DATA_ENV),
-# written once its report is printed; removed below, so that one an
-# earlier run left is never this run's.
-STEP11_DATA="$OUT_DIR/step11.$PAIR.data.json"
 ORDER_SUMMARY="$OUT_DIR/measured_order_summary.$PAIR.txt"
 # Every character, other string and pair step 11 found, and every sequence
 # a changed sort table names; its report and summary name it.
@@ -577,7 +579,7 @@ ORDER_SQL="$OUT_DIR/measured_order_confirm.$PAIR"
 CROSS="$OUT_DIR/measured_order_rules.$PAIR.txt"
 CROSS_LOG="$OUT_DIR/measured_order_rules.$PAIR.log"
 rm -f "$ORDER_LOG" "$ORDER_SUMMARY" "$ORDER_CHARACTERS" \
-      "$CROSS" "$CROSS_LOG" "$STEP11_DATA" "$STEP11_DATA.partial"
+      "$CROSS" "$CROSS_LOG"
 # This pair's SQL files, by the rule step 11 writes them with: not
 # "$ORDER_SQL".*.sql, which also took those of another pair of the same old
 # side whose new side is this one's with ".N" after it, as builds are named
@@ -586,7 +588,6 @@ python3 "$SCRIPTS/locale_order.py" --remove-sql "$ORDER_SQL"
 if [ -n "$OLD_ORDER" ]; then
   : > "$STEP11_WARNINGS"
   if ! PG_GLIBC_AUDIT_WARNINGS="$STEP11_WARNINGS" \
-       PG_GLIBC_AUDIT_STEP11_DATA="$STEP11_DATA" \
        python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
        --tags "$OLD_TAG" "$NEW_TAG" --summary-to "$ORDER_SUMMARY" \
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \

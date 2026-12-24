@@ -2910,13 +2910,8 @@ def step11_warnings(kept, kind):
 
 def step11_check(kept, part):
     """What step 11 wrote of its check PART beside the order
-    (data['checks'], whose keys report_data._checks holds on every
-    comparison); a part it does not write raises."""
-    checks = kept['data']['checks']
-    if part not in checks:
-        raise AssertionError(f'step 11 writes no check {part!r} '
-                             f'(of {sorted(checks)})')
-    return checks[part]
+    (data['checks']); a part it does not write raises (KeyError)."""
+    return kept['data']['checks'][part]
 
 
 # The `!!` step 11 gives on the two machines themselves: one build, an
@@ -5221,29 +5216,13 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
         self.assertFalse(os.path.exists(path))
 
 
-class TheDataFile(SmallFiles, Variants):
-    """The file compare writes its data to (STEP11_DATA_ENV,
-    write_data), which every comparison of the suite holds to what it
-    printed (_harness.step11_counts_held): one an earlier run left is gone
-    when this run is refused; one that cannot be written ends the run with
-    a message and no file; and one test alone says why the readers do not
-    read its report."""
-
-    def compare(self, path, *args):
-        env = dict(os.environ, PYTHONIOENCODING='utf-8',
-                   **{m.STEP11_DATA_ENV: path})
-        return subprocess.run([sys.executable, SCRIPT, '--compare', *args],
-                              capture_output=True, env=env, text=True)
-
-    def test_an_earlier_file_goes_when_the_run_is_refused(self):
-        path = os.path.join(self.tmp, 'stale-data.json')
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write('{"step": 11, "counts": {}}\n')
-        p = self.compare(path, RHEL9, RHEL9)
-        self.assertEqual(p.returncode, 2, p.stderr)
-        self.assertIn('the two files hold the same measurement', p.stderr)
-        self.assertEqual(p.stdout, '')
-        self.assertFalse(os.path.exists(path))
+class WhatStep11Writes(SmallFiles, Variants):
+    """The run's database compare writes its verdicts, groups and checks
+    into, which every comparison of the suite holds to what it printed
+    (_harness.step11_counts_held): one that is not there ends the run
+    with a message before its report; one test alone says why the readers
+    do not read its report; and a note on names in bytes the rule misses
+    stops the run."""
 
     def test_a_database_that_cannot_be_written(self):
         """The run's database step 11 writes its verdicts into, not there
@@ -5263,20 +5242,11 @@ class TheDataFile(SmallFiles, Variants):
                            capture_output=True, env=env, text=True)
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertEqual(p.stdout, '')
-        self.assertIn("cannot record step 11's verdicts and groups",
+        self.assertIn("cannot record step 11's verdicts, groups and checks",
                       p.stderr)
         self.assertIn('the run was never created', p.stderr)
         self.assertEqual(os.listdir(out), [])
         self.assertFalse(os.path.exists(db))
-
-    def test_a_file_that_cannot_be_written(self):
-        path = os.path.join(self.tmp, 'no-such-folder', 'data.json')
-        p = self.compare(path, RHEL8, RHEL9)
-        self.assertEqual(p.returncode, 2, p.stderr)
-        self.assertTrue(p.stdout.startswith('Old machine: '), p.stdout[:200])
-        self.assertTrue(p.stderr.startswith(
-            f'locale_order.py: cannot write {path}: '), p.stderr)
-        self.assertFalse(os.path.exists(os.path.dirname(path)))
 
     def test_one_test_alone_names_why_its_report_is_not_read(self):
         """Every other comparison of the suite has its counts held to its
@@ -5308,15 +5278,14 @@ class TheDataFile(SmallFiles, Variants):
 
 
 class CountsHeldToTheVerdicts(unittest.TestCase):
-    """compare, under a run's database, holds the counts it prints
-    (step11_counts) to the verdicts and machines it wrote there, read back
-    (counts_held), from which report.json's counts are drawn: a changed
-    locale left out of its group, a verdict or the machines read back
-    otherwise than written, stops the comparison before a line is printed
-    (the first-format files of RHEL8 and RHEL9, whose changed locales are
-    counted from their list); and so does a note on names of several code
-    points its groups read back call for otherwise, the groups or the note
-    changed."""
+    """compare, under a run's database, holds what it prints to what it
+    wrote there, read back (verdicts_stored): its counts to the verdicts
+    and machines (counts_held), its note on names of several code points
+    to its groups, its checks and SQL to what report_data draws of them,
+    and C and POSIX of tables only to the drawing; each read back
+    otherwise stops the comparison before a line is printed (the
+    first-format files of RHEL8 and RHEL9, whose changed locales are
+    counted from their list)."""
 
     def stopped(self, *patches):
         import glibc_locale_data as g
@@ -5396,6 +5365,49 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
         self.assertIn("'changed': 14", err)
         self.assertIn("its verdicts count {'changed': 13", err)
 
+    def test_checks_read_back_otherwise_stop_the_run(self):
+        """What the report prints of its checks and SQL files held to
+        what report_data draws back of them from the run's database: a
+        control or the SQL files drawn otherwise stops the comparison,
+        naming the part; one that cannot be drawn back, saying so."""
+        import report_data as rd
+        real = rd.step11_stored
+        for change, part in (
+                (lambda d: d['checks']['control']['old']['C'].update(
+                    state='not byte order'), 'checks.control'),
+                (lambda d: d['sql'].update(state='written'), 'sql.state')):
+            def otherwise(db, change=change):
+                d = real(db)
+                change(d)
+                return d
+            with self.subTest(part=part):
+                err = self.stopped(unittest.mock.patch.object(
+                    rd, 'step11_stored', otherwise))
+                self.assertIn(f'step 11 prints {part} otherwise than the '
+                              "run's database gives them", err)
+
+        def refused(db):
+            raise rd.ReportError('planted')
+        err = self.stopped(unittest.mock.patch.object(rd, 'step11_stored',
+                                                      refused))
+        self.assertIn("cannot read back step 11's checks: planted", err)
+
+    def test_c_or_posix_its_table_alone_found_drawn_otherwise(self):
+        """C or POSIX among the locales report_data draws as found by
+        their sort tables alone, where step 11 found none so: the
+        comparison stops."""
+        import report_data as rd
+        real = rd.step11_findings
+
+        def otherwise(db):
+            got = real(db)
+            got['tables_only'] = sorted(got['tables_only'] + ['C'])
+            return got
+        err = self.stopped(unittest.mock.patch.object(
+            rd, 'step11_findings', otherwise))
+        self.assertIn("step 11 says its sort table alone found [] of C and "
+                      "POSIX unchanged; the run's database gives ['C']", err)
+
     def test_groups_read_back_otherwise_stop_the_run(self):
         """The groups written and read back calling for the other note on
         names of several code points: the note held to the groups read
@@ -5405,7 +5417,7 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
         real = rs.step11_groups
 
         def otherwise(db):
-            groups, built_in = real(db)
+            groups = real(db)
             was = rd.several_of(groups)
             groups = copy.deepcopy(groups)
             for g in groups:
@@ -5415,7 +5427,7 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
                     g['findings'] = [x for x in g['findings']
                                      if x['kind'] != 'told apart']
             self.assertNotEqual(rd.several_of(groups), was)
-            return groups, built_in
+            return groups
         err = self.stopped(unittest.mock.patch.object(rs, 'step11_groups',
                                                       otherwise))
         self.assertIn('step 11 says a name of several code points is '
@@ -22537,6 +22549,151 @@ class TableGate(unittest.TestCase):
             m.TableUnfit('other')
 
 
+
+class StepElevensDrawingHeld(Checks):
+    """What report_data draws of step 11's checks and SQL from the run's
+    database rather than reads (step11_stored: each key of
+    run_store.CHECK_DRAWN, a control's 'not in the file', the names of the
+    entries no SQL file checks of locales not known to be unchanged, of a
+    group's order and of the locales whose character rules step 11 could
+    not compare, and the also of a group's order), held to what compare
+    prints them from (drawn_apart, which verdicts_stored runs on every
+    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW with
+    every one of them drawn.
+
+    Freezes: a value drawn otherwise left unseen because it is drawn, not
+    written; a count drawn as a number of another type (2.0, True) taken
+    for the count."""
+
+    def drawn_run(self):
+        """What report_data draws back of the checks and SQL of a run with
+        every drawn value in it (_harness.held_main's kept data): the
+        machines' UTF-8 charmap given, de_DE.utf8's table changed (its
+        character set checked, en_US.utf8 and sv_SE.utf8 decided by their
+        tables; a group, whose order no SQL file checks and whose other
+        PostgreSQL names are said), ja_JP.utf8 not measured on the old
+        machine, its table not read (an entry of locales not known), POSIX
+        not in the new machine's file (its control there 'not in the file';
+        only on the old machine, an entry of locales not known), and
+        sv_SE.utf8's character rules not read on the old machine (an entry
+        of the locales whose rules step 11 could not compare, its names
+        drawn from their lines)."""
+        root = os.path.join(self.tmp, 'charmaps-of-both')
+        os.mkdir(root)
+        with open(os.path.join(root, 'UTF-8'), 'w', encoding='latin-1') as f:
+            f.write(CharmapsCheckedInTheComparison.UTF8.format(extra=''))
+        unread = {'ja_JP.utf8': {'state': 'not read', 'why': 'no file',
+                                 'fingerprint': None, 'nrules': None,
+                                 'table': None}}
+
+        def unmeasured(d):
+            d['locales']['ja_JP.utf8'] = {
+                'error': 'measuring failed: MemoryError()', 'codeset': 'UTF-8'}
+
+        def no_posix(d):
+            del d['locales']['POSIX']
+            d['locales_listed'] -= 1
+        tag = self.id().rsplit('.', 1)[-1]
+        old = self.made(RHEL9, 'old', with_parts(ctype={
+            'sv_SE.utf8': ['not checked', m.CTYPE_UNREAD]}),
+                        read_tables(unread), unmeasured)
+        new = self.made(RHEL10, 'new', no_posix, with_parts(), read_tables(
+            {'de_DE.utf8': {'fingerprint': 'f' * 64}}))
+        stdout = io.StringIO()
+        kept = {}
+        with unittest.mock.patch.object(m.sys, 'argv', [
+                SCRIPT, '--compare', old, new,
+                '--old-charmaps', root, '--new-charmaps', root,
+                '--sql-to', os.path.join(self.tmp, tag)]), \
+                contextlib.redirect_stdout(stdout):
+            self.assertEqual(_harness.held_main(m.main, stdout, kept=kept), 0)
+        return kept['data']
+
+    def test_each_value_drawn_otherwise_names_its_part(self):
+        """Each value drawn rather than written, moved alone, and each
+        count drawn as a number of another type of the same value: the
+        drawing and what compare prints differ there, and only there."""
+        import run_store as rs
+        d = self.drawn_run()
+        cases = []
+        # Every key the run's database draws, present in this run: the
+        # family is run_store's, not a list of this test's.
+        for part, keys in rs.CHECK_DRAWN.items():
+            for key in keys:
+                self.assertIn(key, d['checks'][part], f'{part}.{key}')
+                v = d['checks'][part][key]
+                if isinstance(v, bool) or not isinstance(v, (int, dict, list)):
+                    self.fail(f'{part}.{key} is {v!r}: no way to move it')
+                if isinstance(v, int):
+                    moves = [v + 1, float(v), bool(v) if v in (0, 1) else None]
+                elif isinstance(v, dict):
+                    self.assertTrue(v, f'{part}.{key}')
+                    k = min(v)
+                    moves = [dict(v, **{k: v[k] + ' moved'})]
+                else:
+                    moves = [v[:-1] if v else ['moved']]
+                for new in (x for x in moves if x is not None):
+                    cases.append((f'{part}.{key} = {new!r}', f'checks.{part}',
+                                  lambda x, part=part, key=key, new=new:
+                                  x['checks'][part].__setitem__(key, new)))
+        self.assertEqual(d['checks']['control']['new']['POSIX'],
+                         {'state': 'not in the file'})
+        cases.append(('control.new.POSIX', 'checks.control',
+                      lambda x: x['checks']['control']['new'].__setitem__(
+                          'POSIX', {'state': 'byte order'})))
+        # The entries no SQL file checks whose names, and for a group's order
+        # whose also, are drawn: two of locales not known, one of an order,
+        # one of the locales whose character rules were not compared.
+        entries = d['sql']['not_checked']
+        drawn = [i for i, x in enumerate(entries)
+                 if x['about'] in ('unknown', 'order')
+                 or x['why'] == rs.CTYPE_UNKNOWN]
+        self.assertEqual(sorted(entries[i]['about'] for i in drawn),
+                         ['ctype', 'order', 'unknown', 'unknown'])
+        for i in drawn:
+            cases.append((f'not_checked[{i}].names', 'sql.not_checked',
+                          lambda x, i=i: x['sql']['not_checked'][i][
+                              'names'].append('moved')))
+            if entries[i]['about'] == 'order':
+                self.assertIn('also', entries[i])
+                cases.append((f'not_checked[{i}].also', 'sql.not_checked',
+                              lambda x, i=i: x['sql']['not_checked'][i]
+                              .__setitem__('also', 'moved')))
+        self.assertEqual(m.drawn_apart(copy.deepcopy(d), d), [])
+        for name, part, change in cases:
+            with self.subTest(case=name):
+                x = copy.deepcopy(d)
+                change(x)
+                self.assertEqual(m.drawn_apart(x, d), [part])
+                self.assertEqual(m.drawn_apart(d, x), [part])
+
+    def test_a_value_drawn_otherwise_stops_the_run(self):
+        """money's count compared drawn one more than compare counted it:
+        the comparison stops before a line is printed, naming the part."""
+        import glibc_locale_data as g
+        import report_data as rd
+        import run_store as rs
+        real = rd.step11_stored
+
+        def more(db):
+            x = real(db)
+            x['checks']['money']['compared'] += 1
+            return x
+        db = os.path.join(self.tmp, 'run.sqlite')
+        rs.create(db)
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                unittest.mock.patch.object(rd, 'step11_stored', more), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as e:
+                m.compare(self.made(RHEL9, 'old', with_parts()),
+                          self.made(RHEL10, 'new', with_parts()))
+        self.assertEqual(e.exception.code, 2)
+        self.assertEqual(out.getvalue(), '')
+        self.assertIn("step 11 prints checks.money otherwise than the run's "
+                      'database gives them', err.getvalue())
+
 class TablePairsPrinted(Checks):
     """What a run prints when a group's pairs are not read from the sort
     tables, on RHEL9 -> RHEL10 cut to FEW, de_DE.utf8 the locale step 11
@@ -23080,7 +23237,7 @@ class Step11NamesHeldByName(Checks):
 
     def held(self, r, s, kept):
         _harness.step11_names_held(r, s, kept['verdicts'], kept['warnings'],
-                                   'data.json', 'this test')
+                                   'run.sqlite', 'this test')
 
     def test_each_name_and_also_line_held(self):
         out, r0, s0, kept0 = self.run_refused()
@@ -23181,13 +23338,11 @@ class Step11NamesHeldByName(Checks):
         self.assertEqual(len(de), 1)
         lines[de[0] + 1:de[0] + 1] = also
         moved = '\n'.join(lines)
-        data = os.path.join(self.tmp, 'names.data.json')
-        with open(data, 'w', encoding='utf-8') as f:
-            json.dump(kept0['data'], f)
         with self.assertRaisesRegex(AssertionError, re.escape(
                 "the report says 'de_DE' is also")):
             _harness.step11_counts_held(
-                moved, None, data, 'moved', warnings=kept0['warnings'],
+                moved, None, kept0['data'], 'moved',
+                warnings=kept0['warnings'],
                 verdicts=kept0['verdicts'], counts=kept0['counts'],
                 findings=kept0['findings'], db='run.sqlite')
 
@@ -23227,7 +23382,7 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix='pg-glibc-kept-')
-        cls.data = os.path.join(cls.tmp, 'data.json')
+        cls.db = os.path.join(cls.tmp, 'run.sqlite')
         cls.chars = os.path.join(cls.tmp, 'characters.tsv')
         cls.sql = os.path.join(cls.tmp, 'confirm')
         cls.summ = os.path.join(cls.tmp, 'summary.txt')
@@ -23235,9 +23390,11 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
         p = _harness.held_compare(
             [sys.executable, SCRIPT, '--compare', RHEL8_V1, RHEL9_V1,
              '--characters-to', cls.chars, '--summary-to', cls.summ,
-             '--sql-to', cls.sql], kept=cls.kept, data_to=cls.data,
+             '--sql-to', cls.sql], kept=cls.kept, data_to=cls.db,
             env=dict(os.environ, PYTHONIOENCODING='utf-8'))
         cls.rc, cls.out = p.returncode, p.stdout.decode('utf-8')
+        # Its checks and SQL files as drawn from its database.
+        cls.data = cls.kept['data']
         with open(cls.chars, encoding='utf-8') as f:
             cls.characters = f.read()
         with open(cls.summ, encoding='utf-8') as f:
@@ -23253,7 +23410,7 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
         self.assertEqual(sorted(self.kept), ['counts', 'data', 'findings',
                                              'measurements',
                                              'verdicts', 'warnings'])
-        self.assertEqual(self.kept['data'], rd.step11_data(self.data))
+        self.assertEqual(self.kept['data'], rd.step11_stored(self.db))
         self.assertEqual(self.kept['warnings']['state'], 'reported')
         self.assertEqual([i['text'] for i in self.kept['warnings']['items']],
                          _harness.step11_blocks(self.out))
@@ -23341,23 +23498,9 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                     characters=self.characters, sql_to=self.sql,
                     db='run.sqlite')
 
-    def test_the_holder_refuses_a_data_file_and_a_report_apart(self):
-        """A data file written by a comparison that printed no report, a
-        report printed with no data file, and a comparison whose report
-        its readers cannot read given no reason why: each refused."""
-        with self.assertRaisesRegex(AssertionError, 'this test wrote .* and '
-                                    'printed no report'):
-            _harness.step11_counts_held(
-                '', None, self.data, 'this test',
-                warnings=self.kept['warnings'], verdicts=None, counts=None,
-                findings=None, db='run.sqlite')
-        with self.assertRaisesRegex(AssertionError, 'this test printed a '
-                                    'report and wrote no .*absent.json'):
-            _harness.step11_counts_held(
-                self.out, None, os.path.join(self.tmp, 'absent.json'),
-                'this test', warnings=self.kept['warnings'],
-                verdicts=self.kept['verdicts'], counts=self.kept['counts'],
-                findings=self.kept['findings'], db='run.sqlite')
+    def test_the_holder_refuses_an_unread_report_with_no_reason(self):
+        """A comparison whose report its readers cannot read given no
+        reason why: refused."""
         with self.assertRaisesRegex(AssertionError,
                                     'no reason why this test is not read'):
             _harness.step11_counts_held(
@@ -23381,7 +23524,7 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'printed a report and '
                                     'wrote no verdicts'):
             _harness.step11_counts_held(
-                self.out, None, self.data, 'this test',
+                self.out, None, None, 'this test',
                 warnings=self.kept['warnings'], verdicts=None, counts=None,
                 findings=None, db='run.sqlite')
 
@@ -23425,10 +23568,10 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                 with self.assertRaisesRegex(rd.ReportError, message):
                     self.held(vs, w)
 
-    def test_the_holder_refuses_a_row_or_an_entry_of_no_group(self):
+    def test_the_holder_refuses_a_row_or_a_second_entry_of_one_group(self):
         """A label row of a group of upper(), lower() and ILIKE that the run
-        has not (_ctype_labels_held), and an entry no SQL file checks
-        about the order of locales that are no group (_sql_groups_held):
+        has not (_ctype_labels_held), and a second entry no SQL file
+        checks about the order of one group (_sql_groups_held):
         each refused, on a comparison as on an audit.sh run."""
         import report_data as rd
         lines = self.characters.split('\n')
@@ -23441,19 +23584,17 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                                         'rows'):
                 self.held(characters='\n'.join(lines[:2] + [row]
                                                + lines[2:]))
-        with open(self.data, encoding='utf-8') as f:
-            d = json.load(f)
+        import locale_order as lo
+        d = copy.deepcopy(self.data)
         self.assertEqual(d['sql']['state'], 'written')
-        d['sql']['not_checked'].append(
-            {'names': ['zz'], 'why': 'x', 'about': 'order'})
-        p = os.path.join(self.tmp, 'entry.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(d, f)
+        names = [lo.ascii_name(x)
+                 for x in self.kept['findings']['groups'][0]['locales']]
+        d['sql']['not_checked'] += [
+            {'names': names, 'why': w, 'about': 'order'} for w in 'xy']
         with self.subTest(case='an SQL entry'):
             with self.assertRaisesRegex(rd.ReportError,
-                                        r"about the order of \['zz'\], "
-                                        'which is no group'):
-                self.held(data=p)
+                                        'is a second entry of group 0'):
+                self.held(data=d)
 
 
 if __name__ == '__main__':
