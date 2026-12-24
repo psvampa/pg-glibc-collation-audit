@@ -12947,9 +12947,11 @@ class StepElevensChecksStored(unittest.TestCase):
         """The checks and SQL of VERDICTS and the groups, as
         locale_order.stored_checks gives them: every part, both lines of
         each locale on both machines (zh_TW left out in PostgreSQL, its
-        character rules not compared), two files and an entry of each
-        kind no file checks (the refused one's also is drawn from its
-        `!!`, bangs)."""
+        character rules not compared), two files and the entries no file
+        checks that are written, of a group's order and of the character
+        rules (those of the locales not known to be unchanged, the
+        refused one's, are drawn: their names from the verdicts, its also
+        from its `!!`, bangs)."""
         return {
             'parts': {
                 'control': {s: {n: {'state': 'byte order'}
@@ -13434,8 +13436,8 @@ class StepElevensWarningsStored(unittest.TestCase):
     (step11_warnings), and what report_data draws back from them
     (report_data.step11_warnings, what of their data the database holds
     already drawn, report_data.stored11): each refusal of the writer of
-    step 11's rows, each CHECK the change gives the table (its text, and
-    step 11 among its steps) by a row only it refuses, what is drawn, in
+    step 11's rows, each CHECK of the table on step 11's rows (its text,
+    and step 11 among its steps) by a row only it refuses, what is drawn, in
     the order step 11 prints it, and each refusal of the drawing, with its
     message."""
 
