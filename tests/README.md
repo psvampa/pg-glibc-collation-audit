@@ -56,7 +56,8 @@ and the rules beside its verdicts. The characters and SQL files are kept
 with gzip.
 
 When a change to what `audit.sh` or step 11 prints is meant, write the files
-again and read their diff before committing it:
+again and read their diff before committing it (git shows none for the files
+kept with gzip: compare those uncompressed, with `gzip -dc`):
 
 ```sh
 PG_GLIBC_WRITE_CONSOLES=1 python3 tests/run_parallel.py test_wrapper \

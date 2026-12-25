@@ -20083,7 +20083,8 @@ class ComparedByHandAsTheDocsTeach(unittest.TestCase):
     """The commands docs/commands.md teaches for a measurement one already
     has, run as they stand there, with no run's database: the plain
     measurement of RHEL8 and the file --extract wrote on RHEL9. What they
-    print and write is kept (_harness.answers_held)."""
+    print, and the summary and SQL files the comparison writes, are kept
+    (_harness.answers_held)."""
 
     def test_the_commands_as_they_stand(self):
         import glibc_locale_data as g

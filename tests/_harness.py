@@ -920,8 +920,8 @@ def bare(texts):
                 raise AssertionError(f'the run names {real}, the folder '
                                      f'behind {SUITE_TMP}')
     # What each text prints after SUITE_TMP, where a folder is first named,
-    # its lines joined: the patterns below, slow on a characters file of
-    # 10 MB, run only for the folders found there.
+    # its lines joined: the patterns below, slow on a large characters file,
+    # run only for the folders found there.
     joined = []
     for t in texts:
         j = re.sub(r'\n *', '', t)

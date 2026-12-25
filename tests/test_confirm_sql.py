@@ -198,9 +198,10 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                 [sys.executable, LOCALE_ORDER, '--compare', measurement(a),
                  measurement(b), '--sql-to', prefix, '--characters-to',
                  os.path.join(cls.dir, f'chars.{pair}.tsv')],
-                text=True, env=dict(os.environ, PYTHONIOENCODING='utf-8'),
+                env=dict(os.environ, PYTHONIOENCODING='utf-8'),
                 data_to=os.path.join(cls.dir, f'run.{pair}.sqlite'))
-            cls.runs[pair] = (p.returncode, p.stdout, p.stderr, prefix)
+            cls.runs[pair] = (p.returncode, p.stdout.decode('utf-8'),
+                              p.stderr.decode('utf-8'), prefix)
 
     def written(self, pair):
         rc, stdout, stderr, prefix = self.runs[pair]
