@@ -59,15 +59,15 @@ atexit.register(lambda: os.path.islink(SUITE_TMP) and os.unlink(SUITE_TMP))
 tempfile.tempdir = SUITE_TMP
 os.environ['TMPDIR'] = SUITE_TMP
 
-# The random part of each folder this process makes with mkdtemp, which
-# console_bare numbers in a console.
+# The name of each folder this process makes with mkdtemp, whose random
+# part (its last eight characters) bare numbers in what a run prints.
 _MADE = set()
 _mkdtemp = tempfile.mkdtemp
 
 
 def _mkdtemp_kept(*args, **kwargs):
     d = _mkdtemp(*args, **kwargs)
-    _MADE.add(os.path.basename(d)[-8:])
+    _MADE.add(os.path.basename(d))
     return d
 
 
@@ -806,9 +806,9 @@ def _console_test():
         loc = fr.frame.f_locals
         s, c = loc.get('self'), loc.get('cls')
         if isinstance(s, unittest.TestCase):
-            return s.id(), s
+            return f'{_named(type(s))}.{s._testMethodName}', s
         if isinstance(c, type) and issubclass(c, unittest.TestCase):
-            return f'{c.__module__}.{c.__qualname__}.setUpClass', c
+            return _named(c) + '.setUpClass', c
     raise AssertionError('an audit.sh run outside any test')
 
 
@@ -833,33 +833,13 @@ def _put(m, new):
 
 
 def console_bare(out, out_dir):
-    """OUT with what differs from one run to the next made fixed, keeping
-    every line where it breaks: the eight random characters of SUITE_TMP
-    by XXXXXXXX, then those of each folder this process made with mkdtemp
-    (_MADE) by its number in the order they are first printed (00000000,
-    00000001...), so that two folders stay apart; and the checkout by
-    <ROOT>. The output folder must be under SUITE_TMP, so that its path
-    has one length on every machine; a console that still names the real
-    folder behind SUITE_TMP fails."""
+    """OUT, an audit.sh run's console, with its folders made fixed (bare).
+    The output folder must be under SUITE_TMP, so that its path has one
+    length on every machine."""
     if not os.path.realpath(out_dir).startswith(os.path.realpath(SUITE_TMP)
                                                  + os.sep):
         raise AssertionError(f'{out_dir} is not under {SUITE_TMP}')
-    for real in {_TMP_REAL, os.path.realpath(_TMP_REAL)}:
-        if real in out:
-            raise AssertionError(f'the console names {real}, the folder '
-                                 f'behind {SUITE_TMP}')
-    out = re.sub(_broken(SUITE_TMP),
-                 lambda m: _put(m, SUITE_TMP[:-8] + 'X' * 8), out)
-    found = []
-    for s in _MADE:
-        m = re.search(r'(?<=[-_])(?:\n *)?' + _broken(s) + r'(?![a-z0-9_])',
-                      out)
-        if m:
-            found.append((m.start(), s))
-    for i, (_, s) in enumerate(sorted(found)):
-        out = re.sub(r'(?<=[-_])(?:\n *)?' + _broken(s) + r'(?![a-z0-9_])',
-                     lambda m, i=i: _put(m, f'{i:08d}'), out)
-    return out.replace(REPO_ROOT, '<ROOT>')
+    return bare([out])[0]
 
 
 def console_held(out, out_dir):
@@ -871,7 +851,10 @@ def console_held(out, out_dir):
     printed, a cleanup is added that fails when the test ends unless it
     compared as many consoles as are kept for it, so a run that no longer
     prints its summary banner leaves a kept file unread, and fails.
-    Under PG_GLIBC_WRITE_CONSOLES=1 the file is written instead."""
+    Under PG_GLIBC_WRITE_CONSOLES=1 the file is written instead. What
+    the run left of step 11 in OUT_DIR is held to its own kept answers
+    first (answers_held), whether or not it reached its summary."""
+    answers_held(answers_in(out_dir))
     tid, owner = _console_test()
     writing = os.environ.get(WRITE_CONSOLES) == '1'
     if tid not in _CONSOLE_RUNS:
@@ -910,6 +893,210 @@ def console_held(out, out_dir):
                 list(difflib.unified_diff(want.splitlines(True),
                                           got.splitlines(True), path,
                                           'audit.sh', n=1))[:80]))
+
+
+# Every output of step 11 the suite makes -- its report, its summary, its
+# characters file, its SQL files and the rules beside its verdicts -- is,
+# byte for byte, the one kept in tests/step11 for its test
+# (answers_held): <test id>.<n>.<name>, n counting, from 0, the test's runs
+# that made any (a refused comparison makes none); the characters and SQL
+# files, large, are kept with gzip. PG_GLIBC_WRITE_CONSOLES=1 writes those
+# files instead, with the consoles.
+ANSWERS_DIR = os.path.join(TESTS_DIR, 'step11')
+_ANSWER_RUNS = {}
+
+
+def bare(texts):
+    """TEXTS, the outputs of one run, with what differs from one run to the
+    next made fixed, keeping every line where it breaks: the eight random
+    characters of SUITE_TMP by XXXXXXXX, then those of each folder this
+    process made with mkdtemp (_MADE) by its number in the order the run
+    first names them (00000000, 00000001...), so that two folders stay
+    apart; and the checkout by <ROOT>. A text that names the real folder
+    behind SUITE_TMP fails."""
+    for t in texts:
+        for real in {_TMP_REAL, os.path.realpath(_TMP_REAL)}:
+            if real in t:
+                raise AssertionError(f'the run names {real}, the folder '
+                                     f'behind {SUITE_TMP}')
+    # What each text prints after SUITE_TMP, where a folder is first named,
+    # its lines joined: the patterns below, slow on a characters file of
+    # 10 MB, run only for the folders found there.
+    joined = []
+    for t in texts:
+        j = re.sub(r'\n *', '', t)
+        joined.append(' '.join(j[m.start():m.start() + 500] for m in
+                               re.finditer(re.escape(SUITE_TMP), j)))
+    texts = [re.sub(_broken(SUITE_TMP),
+                    lambda m: _put(m, SUITE_TMP[:-8] + 'X' * 8), t)
+             if SUITE_TMP in j else t for t, j in zip(texts, joined)]
+    found = []
+    for s in _MADE:
+        for i, (t, j) in enumerate(zip(texts, joined)):
+            m = s in j and re.search(_broken(s) + r'(?![a-z0-9_])', t)
+            if m:
+                found.append((i, m.start(), s))
+                break
+    for n, (_, _, s) in enumerate(sorted(found)):
+        texts = [re.sub(_broken(s) + r'(?![a-z0-9_])',
+                        lambda m, s=s, n=n: _put(m, s[:-8] + f'{n:08d}'), t)
+                 if s in j else t for t, j in zip(texts, joined)]
+    return [t.replace(REPO_ROOT, '<ROOT>') for t in texts]
+
+
+def _answer_path(tid, n, name):
+    """Where the output NAME of the run N of the test TID is kept."""
+    return os.path.join(ANSWERS_DIR, f'{tid}.{n}.{name}'
+                        + ('.gz' if name.endswith(('.tsv', '.sql')) else ''))
+
+
+def _answer_text(path):
+    """The text kept in PATH."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    return (gzip.decompress(data) if path.endswith('.gz')
+            else data).decode('utf-8')
+
+
+def _answers_kept(tid):
+    """{run: its kept files} of the test TID."""
+    runs = {}
+    for name in (os.listdir(ANSWERS_DIR) if os.path.isdir(ANSWERS_DIR)
+                 else ()):
+        if name.startswith(tid + '.'):
+            runs.setdefault(int(name[len(tid) + 1:].split('.')[0]),
+                            set()).add(os.path.join(ANSWERS_DIR, name))
+    return runs
+
+
+def _answers_read(tid):
+    """As many runs of the test TID were compared as are kept; under
+    WRITE_CONSOLES the runs kept and not made are removed instead."""
+    runs, made = _answers_kept(tid), _ANSWER_RUNS.pop(tid, 0)
+    if os.environ.get(WRITE_CONSOLES) == '1':
+        for p in {p for n in runs if n >= made for p in runs[n]}:
+            os.remove(p)
+    elif len(runs) != made:
+        raise AssertionError(f'{tid}: step 11 answers kept of {len(runs)} '
+                             f'run(s), {made} compared')
+
+
+def _named(cls):
+    """CLS as its module is imported, also where the module runs on its own
+    (python3 tests/test_x.py), as __main__."""
+    module = cls.__module__
+    if module == '__main__':
+        module = os.path.splitext(os.path.basename(
+            sys.modules[module].__file__))[0]
+    return f'{module}.{cls.__qualname__}'
+
+
+_test_run = unittest.TestCase.run
+
+
+def _run_and_read(self, result=None):
+    """TestCase.run, with _answers_read when the test ends and, once per
+    class, when the class does, for what its setUpClass ran. Added to every
+    test when it starts, not at its first run of step 11, so that kept
+    answers no run asks for any more fail too."""
+    cls = type(self)
+    if '_answers_read_at_end' not in vars(cls):
+        cls._answers_read_at_end = True
+        cls.addClassCleanup(_answers_read, _named(cls) + '.setUpClass')
+    self.addCleanup(_answers_read, f'{_named(cls)}.{self._testMethodName}')
+    return _test_run(self, result)
+
+
+unittest.TestCase.run = _run_and_read
+
+
+def answers_held(outputs):
+    """OUTPUTS ({name: text}, every output one run of step 11 made; empty
+    where it made none) are, byte for byte, the ones kept for the run's
+    test and its place among the test's runs that made some (ANSWERS_DIR),
+    once its folders are replaced (bare): the same names, each the same
+    text. That every kept run was compared is _answers_read's."""
+    tid = _console_test()[0]
+    writing = os.environ.get(WRITE_CONSOLES) == '1'
+    if not outputs:
+        return
+    n = _ANSWER_RUNS.get(tid, 0)
+    _ANSWER_RUNS[tid] = n + 1
+    got = {_answer_path(tid, n, name): text
+           for name, text in zip(outputs, bare(list(outputs.values())))}
+    there = _answers_kept(tid).get(n, set())
+    if writing:
+        os.makedirs(ANSWERS_DIR, exist_ok=True)
+        for p in there - set(got):
+            os.remove(p)
+        for p, text in got.items():
+            # One whose text did not change is left as it is: another zlib
+            # would write other bytes for the same text.
+            if p not in there or _answer_text(p) != text:
+                data = text.encode('utf-8')
+                with open(p, 'wb') as f:
+                    f.write(gzip.compress(data, 9, mtime=0)
+                            if p.endswith('.gz') else data)
+        return
+    if there != set(got):
+        raise AssertionError(
+            f'{tid}, run {n} of step 11: it wrote '
+            f'{sorted(map(os.path.basename, got))}, kept are '
+            f'{sorted(map(os.path.basename, there))} in {ANSWERS_DIR}; write '
+            f'them with {WRITE_CONSOLES}=1 once the run is right')
+    for p, text in got.items():
+        want = _answer_text(p)
+        if text != want:
+            a, b = want.split('\n'), text.split('\n')
+            i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y),
+                     min(len(a), len(b)))
+            raise AssertionError(
+                f'step 11 wrote another text than {p} keeps, from line '
+                f'{i + 1} on ({len(a)} lines kept, {len(b)} written):\n'
+                + ''.join(f'- {x[:300]}\n' for x in a[i:i + 3])
+                + ''.join(f'+ {x[:300]}\n' for x in b[i:i + 3]))
+
+
+def _whole(path):
+    """The text of PATH, its line ends as they are."""
+    with open(path, encoding='utf-8', newline='') as f:
+        return f.read()
+
+
+def answers_of(out, argv=()):
+    """What one comparison made, for answers_held: its report OUT and each
+    file its ARGV asks for; nothing where it printed no report (refused)."""
+    if not any(ln.startswith('Old machine: ') for ln in out.split('\n')):
+        return {}
+    argv = [str(x) for x in argv]
+    asked = {flag: argv[argv.index(flag) + 1] for flag in
+             ('--summary-to', '--characters-to', '--sql-to') if flag in argv}
+    got = {'report.txt': out}
+    if '--summary-to' in asked:
+        got['summary.txt'] = _whole(asked['--summary-to'])
+    if '--characters-to' in asked:
+        got['characters.tsv'] = _whole(asked['--characters-to'])
+    if '--sql-to' in asked:
+        start = asked['--sql-to'] + '.'
+        for p in sorted(glob.glob(glob.escape(start) + '*.sql')):
+            got['confirm.' + p[len(start):]] = _whole(p)
+    return got
+
+
+def answers_in(out_dir):
+    """What an audit.sh run left of step 11 in OUT_DIR, for answers_held:
+    where its log holds a report, each measured_order file of its pair,
+    under its own name; nothing where step 11 did not run or refused."""
+    got = {}
+    start = os.path.join(out_dir, 'measured_order')
+    for log in sorted(glob.glob(glob.escape(start) + '.*.log')):
+        if not answers_of(_whole(log)):
+            continue
+        slug = log[len(start) + 1:-len('.log')]
+        for p in sorted(glob.glob(glob.escape(start) + '*.'
+                                  + glob.escape(slug) + '.*')):
+            got[os.path.basename(p)] = _whole(p)
+    return got
 
 
 # The summary's headings that check_report reads, as audit.sh prints them.
@@ -7334,10 +7521,11 @@ def held_main(main, stdout, kept=None):
     from its --sql-to), on a refusal too; the
     run given a database of its own in its temporary folder (_with_db),
     whose verdicts and groups, and the counts and findings drawn from its
-    rows, step11_counts_held holds the data to. KEPT, where given, a dict
-    filled with the run's step 11 checks and SQL, `!!`, verdicts, counts,
-    measurements and findings (_keep), which fails where the run wrote no
-    verdicts.
+    rows, step11_counts_held holds the data to. What it printed and wrote
+    is, besides, what is kept for its test (answers_held). KEPT, where
+    given, a dict filled with the run's step 11 checks and SQL, `!!`,
+    verdicts, counts, measurements and findings (_keep), which fails where
+    the run wrote no verdicts.
     Returns what main() returns."""
     import tempfile
     from unittest import mock
@@ -7370,6 +7558,7 @@ def held_main(main, stdout, kept=None):
                                    sql_to=_sql_to_of(argv))
                 if kept is not None:
                     _keep(kept, data, recs, drawn)
+                answers_held(answers_of(out, argv))
     return rc
 
 
@@ -7385,7 +7574,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
     --sql-to), on a refusal too. ARGV is run
     with a database of its own in its temporary folder (_with_db), whose
     verdicts and groups, and the counts and findings drawn from its rows,
-    step11_counts_held holds the data to.
+    step11_counts_held holds the data to. What it printed and wrote is,
+    besides, what is kept for its test (answers_held).
     COUNTS_UNREAD is why the readers cannot read its report
     (step11_counts_held's unread); DATA_TO, where to keep a copy of the
     database it wrote; KEPT, where given, a dict filled with its step 11
@@ -7422,6 +7612,7 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
             shutil.copy(db, data_to)
         if kept is not None:
             _keep(kept, data, recs, drawn)
+        answers_held(answers_of(out, argv))
     return p
 
 

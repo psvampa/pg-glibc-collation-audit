@@ -5449,8 +5449,9 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
         rs.create(db)
         with unittest.mock.patch.object(m, 'verdicts_stored', keep), \
                 unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(m.compare(RHEL8_V1, RHEL9_V1), 0)
+        _harness.answers_held(_harness.answers_of(out.getvalue()))
         self.assertEqual(len(kept), 1)
         self.assertIsNone(again(real))
         for what, change, said in cases[1:]:
@@ -19836,8 +19837,10 @@ class RulesBesideTheVerdicts(unittest.TestCase):
                                         return_value=r) as drawn:
             self.assertEqual(m.rules_beside(db, out), 0)
         drawn.assert_called_once_with(db)
-        with open(out, encoding='utf-8') as f:
-            return parse_rules_beside(f.read())
+        with open(out, encoding='utf-8', newline='') as f:
+            text = f.read()
+        _harness.answers_held({'rules.txt': text})
+        return parse_rules_beside(text)
 
     def verdicts_db(self, verdicts):
         """A run's database of its own holding VERDICTS ({name: [state,
@@ -20074,6 +20077,164 @@ class RulesBesideTheVerdicts(unittest.TestCase):
             self.assertEqual(cm.exception.code, 2)
             said = ''.join(c.args[0] for c in err.write.call_args_list)
             self.assertIn(words, flat(said))
+
+
+class ComparedByHandAsTheDocsTeach(unittest.TestCase):
+    """The commands docs/commands.md teaches for a measurement one already
+    has, run as they stand there, with no run's database: the plain
+    measurement of RHEL8 and the file --extract wrote on RHEL9. What they
+    print and write is kept (_harness.answers_held)."""
+
+    def test_the_commands_as_they_stand(self):
+        import glibc_locale_data as g
+        with open(os.path.join(_harness.REPO_ROOT, 'docs', 'commands.md'),
+                  encoding='utf-8') as f:
+            blocks = [b for b in re.findall(r'^```sh\n(.*?)^```$', f.read(),
+                                            re.M | re.S)
+                      if '--compare' in b]
+        self.assertEqual(len(blocks), 1)
+        tmp = tempfile.mkdtemp(prefix='locale_order_docs_')
+        self.addCleanup(shutil.rmtree, tmp)
+        os.symlink(_harness.SCRIPTS_DIR, os.path.join(tmp, 'scripts'))
+        shutil.copy(RHEL8, os.path.join(tmp, 'old-measurement.out'))
+        shutil.copy(os.path.join(DATA, 'rhel9.extract.tar.gz'),
+                    os.path.join(tmp, 'new.tar'))
+        os.mkdir(os.path.join(tmp, 'bin'))
+        python = os.path.join(tmp, 'bin', 'python3')
+        with open(python, 'w', encoding='utf-8') as f:
+            f.write(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        os.chmod(python, 0o755)
+        env = {k: v for k, v in os.environ.items()
+               if k not in (g.RUN_DB_ENV, g.WARNINGS_ENV)}
+        env.update(PYTHONIOENCODING='utf-8',
+                   PATH=os.path.dirname(python) + os.pathsep + env['PATH'])
+        p = subprocess.run(['bash', '-e', '-c', blocks[0]], cwd=tmp, env=env,
+                           capture_output=True)
+        self.assertEqual((p.returncode, p.stderr.decode('utf-8')), (0, ''))
+        got = _harness.answers_of(p.stdout.decode('utf-8'), (
+            '--summary-to', os.path.join(tmp, 'summary.txt'),
+            '--sql-to', os.path.join(tmp, 'confirm')))
+        self.assertEqual(sorted(got), ['confirm.LATIN1.sql',
+                                       'confirm.LATIN9.sql',
+                                       'confirm.UTF8.sql', 'report.txt',
+                                       'summary.txt'])
+        _harness.answers_held(got)
+
+
+class AnswersHeldRefuses(unittest.TestCase):
+    """_harness.answers_held, over a folder of its own: a run that writes
+    what is kept passes; another text, an output more or less, a run with
+    none kept and a run kept and not made are each refused, and each folder
+    a test makes is told from another whatever its name begins with."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='step11-answers-')
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def run_of(self, *runs, write=False):
+        """The failures of a test whose runs of step 11 made RUNS."""
+        class Made(unittest.TestCase):
+            def test_runs(self):
+                for outputs in runs:
+                    _harness.answers_held(outputs)
+        env = {_harness.WRITE_CONSOLES: '1' if write else ''}
+        with unittest.mock.patch.object(_harness, 'ANSWERS_DIR', self.dir), \
+                unittest.mock.patch.dict(os.environ, env):
+            r = unittest.TestResult()
+            Made('test_runs').run(r)
+        self.assertEqual((r.testsRun, r.errors), (1, []))
+        return [x[1] for x in r.failures]
+
+    ONE = {'report.txt': 'a\nb\n', 'characters.tsv': 'c\td\n'}
+
+    def test_what_is_kept_passes_and_each_other_thing_is_refused(self):
+        one = self.ONE
+        self.assertEqual(self.run_of(one, one, write=True), [])
+        self.assertEqual(self.run_of(one, one), [])
+        for what, runs, said in (
+                ('another text', (one, dict(one, **{'report.txt': 'a\nB\n'})),
+                 'from line 2 on'),
+                ('another text, with gzip',
+                 (one, dict(one, **{'characters.tsv': 'c\tD\n'})),
+                 'from line 1 on'),
+                ('an output less', (one, {'report.txt': 'a\nb\n'}),
+                 'it wrote'),
+                ('an output more', (one, dict(one, **{'summary.txt': ''})),
+                 'it wrote'),
+                ('a run more', (one, one, one), 'kept are []'),
+                ('a run less', (one,), 'kept of 2 run(s), 1 compared'),
+                ('a run that printed no report', (one, {}),
+                 'kept of 2 run(s), 1 compared'),
+                ('no run at all', (), 'kept of 2 run(s), 0 compared'),
+                ('the folder behind the suite\'s link',
+                 (one, {'report.txt': os.path.realpath(self.dir)}),
+                 'the folder behind')):
+            with self.subTest(what=what):
+                got = self.run_of(*runs)
+                self.assertTrue(got)
+                self.assertIn(said, got[0])
+
+    def test_what_a_class_runs_before_its_tests(self):
+        """The runs of setUpClass are the class's own."""
+        def errors(runs, write=False):
+            class Made(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls):
+                    for outputs in runs:
+                        _harness.answers_held(outputs)
+
+                def test_nothing(self):
+                    pass
+            env = {_harness.WRITE_CONSOLES: '1' if write else ''}
+            with unittest.mock.patch.object(_harness, 'ANSWERS_DIR',
+                                            self.dir), \
+                    unittest.mock.patch.dict(os.environ, env):
+                r = unittest.TestResult()
+                unittest.TestSuite([Made('test_nothing')]).run(r)
+            self.assertEqual((r.testsRun, r.failures), (1, []))
+            return [x[1] for x in r.errors]
+        self.assertEqual(errors([self.ONE, self.ONE], write=True), [])
+        self.assertEqual(errors([self.ONE, self.ONE]), [])
+        for runs in ([self.ONE], []):
+            with self.subTest(runs=len(runs)):
+                got = errors(runs)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(f'kept of 2 run(s), {len(runs)} compared',
+                              got[0])
+
+    def test_writing_again_leaves_only_what_was_made(self):
+        one = self.ONE
+        self.run_of(one, one, write=True)
+        self.assertEqual(self.run_of({'report.txt': 'z\n'}, write=True), [])
+        self.assertEqual(len(os.listdir(self.dir)), 1)
+        self.assertEqual(self.run_of({'report.txt': 'z\n'}), [])
+
+    def test_a_module_run_on_its_own_has_the_same_names(self):
+        """python3 tests/test_x.py runs its classes as __main__'s."""
+        class Made(unittest.TestCase):
+            pass
+        self.assertEqual(_harness._named(type(self)),
+                         'test_locale_order.AnswersHeldRefuses')
+        Made.__module__ = '__main__'
+        main = unittest.mock.Mock(__file__='/x/tests/test_y.py')
+        with unittest.mock.patch.dict(sys.modules, {'__main__': main}):
+            self.assertEqual(_harness._named(Made),
+                             'test_y.' + Made.__qualname__)
+
+    def test_two_folders_stay_apart(self):
+        """Folders made with and without a name of their own."""
+        for prefix in ('named-', 'named_', 'named', None):
+            with self.subTest(prefix=prefix):
+                a, b, c, d = (tempfile.mkdtemp(prefix=prefix)
+                              for _ in range(4))
+                for x in (a, b, c, d):
+                    self.addCleanup(os.rmdir, x)
+                self.assertEqual(self.run_of(
+                    {'report.txt': f'{a} {b} {a}\n'}, write=True), [])
+                self.assertEqual(self.run_of(
+                    {'report.txt': f'{c} {d} {c}\n'}), [])
+                self.assertIn('from line 1 on', self.run_of(
+                    {'report.txt': f'{c} {d} {d}\n'})[0])
 
 
 class WrapsByColumns(unittest.TestCase):
@@ -20334,6 +20495,7 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
             self.assertEqual(m.compare(RHEL8_V1, RHEL9_V1), 0)
             recs = _harness.step_warnings(path)['items']
             _harness.step11_written(out.getvalue(), recs, 'compare', path)
+        _harness.answers_held(_harness.answers_of(out.getvalue()))
         self.assertGreater(len(recs), 1)
         self.assertEqual(recs[-1]['kind'], 'closing')
 
