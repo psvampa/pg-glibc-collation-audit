@@ -1,0 +1,11 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       C.utf8: the order changes; rules (step 2): not compared, no locale file
+         of that name
+       en_US.utf8@ampm, en_US@ampm: not on the new machine; rules (step 2):
+         not compared, no locale file of that name; this does not show the
+         order
+     Character sets (step 2): not compared. The file of the machine that runs
+       glibc-2.28-251.el8_10.40 holds no charmaps this reads, because /tmp/pgc
+       onsXXXXXXXX/pg-glibc-wrapper-charmaps-00000000/node_file.glibc-2.28-251
+       .el8_10.40..glibc-2.34-275.el9_8.old/charmaps holds what this does not
+       read as a charmap: LINKED.gz is not a file.

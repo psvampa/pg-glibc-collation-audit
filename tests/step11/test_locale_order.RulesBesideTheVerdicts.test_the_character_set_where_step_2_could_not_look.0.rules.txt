@@ -1,0 +1,5 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       x: the order changes; its rules (step 2) do not; its character set
+         (step 2): not compared
+     Character sets (step 2): not compared. The file of the machine holds
+       none.

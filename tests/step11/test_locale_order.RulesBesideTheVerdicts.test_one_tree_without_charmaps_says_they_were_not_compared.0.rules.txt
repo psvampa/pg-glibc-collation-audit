@@ -1,0 +1,3 @@
+     Rules (step 2) are not set beside each locale: step 2 compared nothing,
+       the two machines' files hold the same locale sources.
+     Character sets (step 2): not compared. Old holds none. New holds none.

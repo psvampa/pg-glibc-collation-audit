@@ -1,0 +1,71 @@
+   (glibc-2.28-251.el8_10.40.x86_64 -> glibc-2.34-275.el9_8.x86_64)
+     Control: C and POSIX measured as byte order on both machines, which is
+        how glibc sorts them in every version.
+     no locale measured on both machines sorts differently
+     !! Not compared by their sort tables: 8 locale(s); each keeps step 11's
+        verdict, and an unchanged one is unchanged only as far as step 11
+        measured:
+       not read on the old machine: built by a test; not read on the new
+         machine: built by a test: 8: de_DE, de_DE.utf8, hy_AM.armscii8,
+         ko_KR, ko_KR.euckr, th_TH.tis620, zh_CN.gbk, zh_TW
+     !! Unchanged only as far as measured, because how some of their
+        neighbours are told apart was not measured at every level: ko_KR,
+        ko_KR.euckr
+     !! NOT checked whether the character sets of either machine give a
+        character to byte sequences that are not among the strings measured,
+        because neither measurement came with its machine's charmaps; only the
+        file scripts/locale_order.py --extract writes holds them. Where one
+        does, a locale of that encoding is unchanged only as far as measured.
+     Of the 10 locale(s) on the old machine: 0 changed, 10 unchanged (8 of
+       them only as far as measured), 0 not measured, 0 not on the new
+       machine.
+     Decimals of money: the same in the 10 locale(s) measured on both
+        machines.
+     PostgreSQL on the OLD machine: 2 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     PostgreSQL on the NEW machine: 2 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     This looks at the C library PostgreSQL runs, not at its locale data: a
+        PostgreSQL that was not restarted can already use locales installed
+        after it started.
+     upper(), lower() and ILIKE: text that is not ASCII converts on both
+        machines in 3 locale(s); in the 3 of an encoding of one byte
+        PostgreSQL never converts it in a database of that encoding. Left out:
+        2 locale(s) of an encoding PostgreSQL allows only on the client, so no
+        database converts text with them (BIG5: zh_TW; GBK: zh_CN.gbk). The 2
+        locale(s) of an encoding PostgreSQL does not know are in the line on a
+        database of another encoding.
+     Character rules (LC_CTYPE) of each character: the same in the 3 locale(s)
+        compared on both machines that a UTF8 database can use.
+     Character rules (LC_CTYPE) of each character: not compared in 5 locale(s)
+        of an encoding no UTF8 database can use; a database that can use them
+        reads their rules byte by byte, or, in EUC, as the line on EUC says.
+     Character rules (LC_CTYPE) of each byte: the same in the 8 locale(s)
+        compared on both machines.
+     Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+        handles itself or asks of glibc's built-in locale, not of a locale
+        file.
+     !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW
+        database: the same in the 2 locale(s) compared on both machines: each
+        byte sequence such a database accepts that glibc converts on both
+        machines it converts to the same character on both, and none of those
+        characters' rules change. EUC-KR: ko_KR, ko_KR.euckr.
+     !! Not measured in a database of another encoding: 2 locale(s) whose
+        encoding PostgreSQL does not know, so that CREATE DATABASE and CREATE
+        COLLATION let a database of any encoding use one, with only a WARNING
+        ("could not determine encoding for locale"). In such a database, a
+        UTF8 one say, PostgreSQL hands the locale the database's bytes, not
+        the ones measured here, so its order there is not known. ARMSCII-8:
+        hy_AM.armscii8; TIS-620: th_TH.tis620. Measured: in a database of more
+        than one byte per character, glibc's converters of ARMSCII-8 and
+        TIS-620 convert every byte on both machines; on other text upper(),
+        lower() and ILIKE change the database's bytes as if they were of the
+        locale's encoding, which can give text that is not valid in the
+        database's encoding.
+     !! Not measured: a rule that shows only in strings of several letters,
+        such as a contraction ("ch" sorted as one letter), an expansion
+        (U+00DF, sharp s, sorted like "ss") or accents compared from the end
+        of the word backwards, so two machines that agree here can still sort
+        some longer strings apart. Where a character counts for nothing at
+        some level (glibc ignores it there), how it is told apart from its
+        neighbour is read less reliably, so a change there may go unseen.

@@ -1,0 +1,6 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       x: the order changes; its rules (step 2) do not; its character set
+         (step 2): not compared
+       y: unchanged only as far as step 11 measured it; rules (step 2): the
+         same; its character set (step 2): not compared; this does not show
+         the order

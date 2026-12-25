@@ -1,0 +1,11 @@
+     Rules (step 2) are not set beside each locale: step 2 compared nothing,
+       the two machines' files hold the same locale sources.
+     Character sets (step 2): not compared. The file of the machine that runs
+       glibc-2.34-275.el9_8 holds none, because the file was written by an
+       --extract that did not pack the machine's charmaps
+       (/usr/share/i18n/charmaps); extract it again with this checkout's
+       scripts/locale_order.py. The file of the machine that runs
+       glibc-2.34-283.el9_8 holds none, because the file was written by an
+       --extract that did not pack the machine's charmaps
+       (/usr/share/i18n/charmaps); extract it again with this checkout's
+       scripts/locale_order.py.

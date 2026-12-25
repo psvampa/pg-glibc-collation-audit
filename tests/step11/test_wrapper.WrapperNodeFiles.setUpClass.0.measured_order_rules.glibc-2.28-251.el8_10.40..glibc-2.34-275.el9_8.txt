@@ -1,0 +1,10 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       C.utf8: the order changes; rules (step 2): not compared, no locale file
+         of that name
+       en_US.utf8@ampm, en_US@ampm: not on the new machine; rules (step 2):
+         not compared, no locale file of that name; this does not show the
+         order
+       ko_KR.utf8: the order changes; its rules (step 2) do not
+       or_IN, or_IN.utf8, sv_FI, sv_FI.iso88591, sv_FI.iso885915@euro,
+         sv_FI.utf8, sv_FI@euro, sv_SE, sv_SE.iso88591, sv_SE.iso885915,
+         sv_SE.utf8, swedish: the order changes, and so do its rules (step 2)

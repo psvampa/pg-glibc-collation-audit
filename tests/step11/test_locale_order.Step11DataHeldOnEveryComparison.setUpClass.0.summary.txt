@@ -1,0 +1,123 @@
+   (glibc-2.28-251.el8_10.40.x86_64 -> glibc-2.34-275.el9_8.x86_64)
+     Control: C and POSIX measured as byte order on both machines, which is
+        how glibc sorts them in every version.
+     14 locale(s) sort differently:
+       C.utf8 (UTF-8)
+         135,360 characters and 8,531 other string(s) moved; 1,122,173 sort
+           differently against another; pairs compared by the measured test
+           pairs, not by the sort tables: the OLD file was written by an
+           earlier version of locale_order.py, which did not read the sort
+           tables (locale_order/1); run --extract again on the old machine;
+           pairs compared only by letters; 846,353 pairs told apart
+           differently; among them 845,406 character(s) and 1,569 other
+           string(s) that did not move; 2,721 more pair(s) the measurement
+           cannot decide
+         also, in PostgreSQL: database locale C.UTF-8
+       ko_KR.utf8 (UTF-8)
+         1 character(s) moved: 힣 (U+D7A3); 4,889 sort differently against
+           another; pairs compared by the measured test pairs, not by the sort
+           tables: the OLD file was written by an earlier version of
+           locale_order.py, which did not read the sort tables
+           (locale_order/1); run --extract again on the old machine; pairs
+           compared only by letters; 2 more pair(s) the measurement cannot
+           decide
+         also, in PostgreSQL: collation "ko_KR" where the database encoding is
+           UTF-8; database locale ko_KR.UTF-8
+       or_IN, or_IN.utf8 (UTF-8)
+         50,554 characters moved; 1,122,174 sort differently against another;
+           pairs compared by the measured test pairs, not by the sort tables:
+           the OLD file was written by an earlier version of locale_order.py,
+           which did not read the sort tables (locale_order/1); run --extract
+           again on the old machine; the pairs that tell letters, accents and
+           case apart are told apart differently themselves; pairs compared
+           only by letters and case; 46,136 pairs told apart differently;
+           among them 37 character(s) that did not move: U+0009..U+000D,
+           U+0020..U+0022, U+0028..U+002B, U+0030..U+0039, U+003C..U+003E,
+           U+007C, U+007E, U+0B66..U+0B6F; 8,406 more pair(s) the measurement
+           cannot decide
+         also, in PostgreSQL: database locale or_IN.UTF-8
+       sv_FI, sv_FI.iso88591, sv_SE, sv_SE.iso88591, swedish (ISO-8859-1);
+       sv_FI.iso885915@euro, sv_FI@euro, sv_SE.iso885915 (ISO-8859-15)
+         no character moved; pairs compared by the measured test pairs, not by
+           the sort tables: the OLD file was written by an earlier version of
+           locale_order.py, which did not read the sort tables
+           (locale_order/1); run --extract again on the old machine; 1 pair(s)
+           told apart differently: bytes 56 and bytes 77
+         also, in PostgreSQL: collation "sv_SE" where the database encoding is
+           ISO-8859-15; database locales sv_FI.ISO-8859-1,
+           sv_FI.ISO-8859-15@euro, sv_SE.ISO-8859-1, sv_SE.ISO-8859-15
+       sv_FI.utf8, sv_SE.utf8 (UTF-8)
+         2 character(s) moved: W (U+0057), w (U+0077); 44 sort differently
+           against another; pairs compared by the measured test pairs, not by
+           the sort tables: the OLD file was written by an earlier version of
+           locale_order.py, which did not read the sort tables
+           (locale_order/1); run --extract again on the old machine; 7 more
+           pair(s) the measurement cannot decide
+         also, in PostgreSQL: collations "sv_FI", "sv_SE" where the database
+           encoding is UTF-8; database locales sv_FI.UTF-8, sv_SE.UTF-8
+       every character, other string and pair:
+         /tmp/pgconsXXXXXXXX/pg-glibc-kept-00000000/characters.tsv
+       In the sort orders, a string that this comparison cannot name as a
+       character of the locale's encoding is named by its bytes in
+       hexadecimal: bytes 80 is the single byte 80, and bytes F0 AB A0 C0 the
+       single string of those four bytes. A range, such as bytes 80..FF or
+       bytes F0 AB A0 C0..F0 AB A0 DF, is every string of that length from the
+       first to the last.
+     NOT known to be unchanged: 2 locale(s)
+       not on the new machine, so a database or collation that uses one cannot
+         use it there: en_US.utf8@ampm, en_US@ampm
+         also, in PostgreSQL: database locale en_US.UTF-8@ampm
+     Only on the new machine: 4 locale(s), which nothing made on the old
+       machine uses: ckb_IQ, ckb_IQ.utf8, mnw_MM, mnw_MM.utf8
+     !! Not compared by their sort tables: 863 locale(s); each keeps step 11's
+        verdict, and an unchanged one is unchanged only as far as step 11
+        measured:
+       the OLD file was written by an earlier version of locale_order.py,
+         which did not read the sort tables (locale_order/1); run --extract
+         again on the old machine: 863: C.utf8, aa_DJ, aa_DJ.iso88591,
+         aa_DJ.utf8, aa_ER, aa_ER.utf8, aa_ER.utf8@saaho, aa_ER@saaho, aa_ET,
+         aa_ET.utf8, af_ZA, af_ZA.iso88591, af_ZA.utf8, agr_PE, agr_PE.utf8,
+         ak_GH, ak_GH.utf8, am_ET, am_ET.utf8, an_ES, and 843 more
+     !! Unchanged only as far as measured, because how some of their
+        neighbours are told apart was not measured at every level: ja_JP,
+        ja_JP.eucjp, ja_JP.ujis, ja_JP.utf8, japanese, japanese.euc, ko_KR,
+        ko_KR.euckr, korean, korean.euc
+     !! NOT checked whether the character sets of either machine give a
+        character to byte sequences that are not among the strings measured,
+        because neither measurement came with its machine's charmaps; only the
+        file scripts/locale_order.py --extract writes holds them. Where one
+        does, a locale of that encoding is unchanged only as far as measured.
+        Without them, the strings of the old machine's locales of an encoding
+        other than UTF-8 are named by their bytes.
+     Of the 867 locale(s) on the old machine: 14 changed, 851 unchanged (849
+       of them only as far as measured), 0 not measured, 2 not on the new
+       machine.
+     !! Decimals of money NOT checked: the OLD and NEW files were written by
+        an earlier version of locale_order.py, which did not measure this; run
+        it again on both machines.
+     !! PostgreSQL processes NOT checked on both machines: the OLD and NEW
+        files were written by an earlier version of locale_order.py, which did
+        not measure this; run it again on both machines.
+     !! upper(), lower() and ILIKE NOT checked: the OLD and NEW files were
+        written by an earlier version of locale_order.py, which did not
+        measure this; run it again on both machines.
+     !! Character rules (LC_CTYPE) NOT checked: the OLD and NEW files were
+        written by an earlier version of locale_order.py, which did not
+        measure this; run it again on both machines.
+     !! Not measured in a database of another encoding: 10 locale(s) whose
+        encoding PostgreSQL does not know, so that CREATE DATABASE and CREATE
+        COLLATION let a database of any encoding use one, with only a WARNING
+        ("could not determine encoding for locale"). In such a database, a
+        UTF8 one say, PostgreSQL hands the locale the database's bytes, not
+        the ones measured here, so neither its order nor whether upper(),
+        lower() and ILIKE give an error there is known. ARMSCII-8:
+        hy_AM.armscii8; GEORGIAN-PS: ka_GE, ka_GE.georgianps; KOI8-T: tg_TJ,
+        tg_TJ.koi8t; PT154: kk_KZ, kk_KZ.pt154; TIS-620: th_TH, th_TH.tis620,
+        thai.
+     !! Not measured: a rule that shows only in strings of several letters,
+        such as a contraction ("ch" sorted as one letter), an expansion
+        (U+00DF, sharp s, sorted like "ss") or accents compared from the end
+        of the word backwards, so two machines that agree here can still sort
+        some longer strings apart. Where a character counts for nothing at
+        some level (glibc ignores it there), how it is told apart from its
+        neighbour is read less reliably, so a change there may go unseen.

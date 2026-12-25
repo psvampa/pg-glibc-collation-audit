@@ -1,0 +1,5 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       ko_KR.utf8: the order changes; its rules (step 2) do not
+       mine: the order changes; rules (step 2): not compared, no locale file
+         of that name
+       or_IN: the order changes, and so do its rules (step 2)

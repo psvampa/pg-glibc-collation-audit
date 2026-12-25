@@ -1,0 +1,61 @@
+Old machine: glibc-2.34-275.el9_8.x86_64, 6 locale(s)
+New machine: glibc-2.39-128.el10_2.x86_64, 6 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 0 locale(s):
+
+Unchanged: 6 locale(s).
+!! Not compared by their sort tables: 4 locale(s). Each keeps step 11's
+   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+  not read on the old machine: built by a test; not read on the new machine:
+    built by a test: 4: de_DE.utf8, en_US.utf8, ja_JP.utf8, sv_SE.utf8
+!! Unchanged only as far as measured: 1 of them. In each, the pairs of
+   neighbours counted in brackets were not measured at every level, so a
+   change in how they are told apart would not show: they differ by less than
+   a letter, and no pair could be found there to tell whether by an accent or
+   by case:
+  ja_JP.utf8 (3)
+!! NOT checked whether the character sets of either machine give a character
+   to byte sequences that are not among the strings measured, because neither
+   measurement came with its machine's charmaps; only the file
+   scripts/locale_order.py --extract writes holds them. Where one does, a
+   locale of that encoding is unchanged only as far as measured.
+Only on the new machine: 0 locale(s).
+
+Of the 6 locale(s) on the old machine: 0 changed, 6 unchanged (4 of them only
+   as far as measured), 0 not measured, 0 not on the new machine.
+Decimals of money: the same in the 6 locale(s) measured on both machines.
+PostgreSQL on the OLD machine: 2 process(es) named postgres or postmaster, all
+   running the C library measured there.
+PostgreSQL on the NEW machine: 2 process(es) named postgres or postmaster, all
+   running the C library measured there.
+This looks at the C library PostgreSQL runs, not at its locale data: a
+   PostgreSQL that was not restarted can already use locales installed after
+   it started.
+upper(), lower() and ILIKE: text that is not ASCII converts on both machines
+   in 4 locale(s); in the 2 of an encoding of one byte PostgreSQL never
+   converts it in a database of that encoding.
+!! Character rules (LC_CTYPE) CHANGE for 4 character(s) in the 4 locale(s)
+   compared on both machines that a UTF8 database can use: each gets another
+   upper case, lower case or class. upper(), lower(), initcap(), ILIKE,
+   regular expressions and full-text search read these rules in a UTF8
+   database, so they can give other results there for text that holds one. 2
+   of them the old machine already classified:
+     U+1063 MYANMAR TONE MARK SGAW KAREN HATHI: punctuation -> letter;
+     U+1064 MYANMAR TONE MARK SGAW KAREN KE PHO: punctuation -> letter.
+   The other 2 it did not classify; a UTF8 database can hold them too, and
+   they change those results as well.
+Every such character is in
+   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_two_of_each_in_the_three_outputs.tsv.
+Character rules (LC_CTYPE) of each byte: the same in the 4 locale(s) compared
+   on both machines.
+Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+   handles itself or asks of glibc's built-in locale, not of a locale file.
+!! Not measured: a rule that shows only in strings of several letters, such as
+   a contraction ("ch" sorted as one letter), an expansion (U+00DF, sharp s,
+   sorted like "ss") or accents compared from the end of the word backwards,
+   so two machines that agree here can still sort some longer strings apart.
+   Where a character counts for nothing at some level (glibc ignores it
+   there), how it is told apart from its neighbour is read less reliably, so a
+   change there may go unseen.
