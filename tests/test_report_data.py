@@ -12949,9 +12949,9 @@ class StepElevensChecksStored(unittest.TestCase):
         each locale on both machines (zh_TW left out in PostgreSQL, its
         character rules not compared), two files and the entries no file
         checks that are written, of a group's order and of the character
-        rules (those of the locales not known to be unchanged, the
-        refused one's, are drawn: their names from the verdicts, its also
-        from its `!!`, bangs)."""
+        rules (those of the locales not known to be unchanged are drawn:
+        their names from the verdicts, their also from their `!!`,
+        bangs)."""
         return {
             'parts': {
                 'control': {s: {n: {'state': 'byte order'}
@@ -13302,10 +13302,10 @@ class StepElevensChecksStored(unittest.TestCase):
         character sets is printed instead; 'not needed' where none was
         checked and the tables decided some), the lines and counts of
         upper(), lower() and ILIKE (zh_TW left out), the character rules'
-        'refused' and 'built in', the entry of the refused locale with its
-        also from the names its `!!` gives it, the names and also of the
-        group's, and the names of the locales whose character rules step
-        11 could not compare."""
+        'refused' and 'built in', the entries of the locales not known to
+        be unchanged, with their also from the names their `!!` give them,
+        the names and also of the group's, and the names of the locales
+        whose character rules step 11 could not compare."""
         got = rd.step11_stored(self.written())
         c = got['checks']
         self.assertEqual(c['control'], {s: {n: {'state': 'byte order'}
@@ -13436,10 +13436,10 @@ class StepElevensWarningsStored(unittest.TestCase):
     (step11_warnings), and what report_data draws back from them
     (report_data.step11_warnings, what of their data the database holds
     already drawn, report_data.stored11): each refusal of the writer of
-    step 11's rows, each CHECK of the table on step 11's rows (its text,
-    and step 11 among its steps) by a row only it refuses, what is drawn, in
-    the order step 11 prints it, and each refusal of the drawing, with its
-    message."""
+    step 11's rows, each CHECK on step 11's text and on step 11 among the
+    steps by a row only it refuses, what is drawn, in the order step 11
+    prints it, and each refusal report_data.step11_warnings makes of the
+    rows it draws, with its message."""
 
     SIDES = StepElevensChecksStored.SIDES
     VERDICTS = StepElevensChecksStored.VERDICTS
