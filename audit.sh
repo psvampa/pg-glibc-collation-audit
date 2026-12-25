@@ -377,7 +377,8 @@ OLD_MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
 OLD_COMPARED_FILE="$OUT_DIR/step1_compared.$PAIR.json"
 # Written by audit.sh until 29.4f: step 0's note as data, which the run's
 # database holds now; removed below like the files above (its `!!` file,
-# step0.$PAIR.warnings.jsonl, goes with every step's warnings file).
+# step0.$PAIR.warnings.jsonl, goes with the steps' warnings files an
+# earlier version left; since 29.6d audit.sh names none).
 OLD_STEP0_NOTE="$OUT_DIR/step0.$PAIR.json"
 # Written by audit.sh until 29.4g: what latest-elN printed, as data, which
 # the run's database holds now; removed below like the files above.
@@ -401,7 +402,10 @@ OLD_RULES_FILE="$OUT_DIR/step2_rules_by_name.$PAIR.json"
 OLD_VERDICTS="$OUT_DIR/measured_order_verdicts.$PAIR.json"
 # Written by step 11 until 29.6c: its checks and what it said of its SQL
 # files, which the run's database holds now; removed below like the files
-# above, and so is one a run cut short left half written.
+# above, and so is one a run cut short left half written. Its `!!` as
+# data, step11.$PAIR.warnings.jsonl until 29.6d, rows of the run's
+# database now, goes with the steps' warnings files an earlier version
+# left (since 29.6d audit.sh names none).
 OLD_STEP11_DATA="$OUT_DIR/step11.$PAIR.data.json"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
@@ -442,8 +446,8 @@ UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
 # the sides write, step 11's verdicts, its groups of what changed, its
-# checks, what it says of its SQL files and each machine's label and the
-# sha256 of its measurement, which step 11 writes,
+# checks, what it says of its SQL files, its `!!` and each machine's label
+# and the sha256 of its measurement, which step 11 writes,
 # and step 2's aliases, rules, names not traced, character set check and
 # `!!`, which step 2 writes and prints from; the sides, the steps and this
 # script's summary read it, and report_data.py at the end, which draws the
@@ -471,9 +475,9 @@ trap - TERM HUP
 # names on each machine it could not trace, its character set check and
 # its `!!`, which it prints and draws its list from there; step 11 each
 # machine's label and the sha256 of its measurement, each locale's
-# verdict, its groups of what changed, its checks and what it says of its
-# SQL files; the folder each machine's file is laid out in, below, is
-# drawn from the run's row.
+# verdict, its groups of what changed, its checks, what it says of its
+# SQL files and its `!!`; the folder each machine's file is laid out in,
+# below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
@@ -560,11 +564,6 @@ rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
 # the lists under them cut off. Its summary block carries each of them, names
 # included.
 ORDER_LOG="$OUT_DIR/measured_order.$PAIR.log"
-# Its `!!` as data too (glibc_locale_data.WARNINGS_ENV), each block of its
-# report as printed, lists included. Created empty before the comparison,
-# so that one that printed none is told apart from one that never ran; an
-# earlier run's is removed with the steps' warnings files, above.
-STEP11_WARNINGS="$OUT_DIR/step11.$PAIR.warnings.jsonl"
 ORDER_SUMMARY="$OUT_DIR/measured_order_summary.$PAIR.txt"
 # Every character, other string and pair step 11 found, and every sequence
 # a changed sort table names; its report and summary name it.
@@ -586,9 +585,7 @@ rm -f "$ORDER_LOG" "$ORDER_SUMMARY" "$ORDER_CHARACTERS" \
 # (16.109).
 python3 "$SCRIPTS/locale_order.py" --remove-sql "$ORDER_SQL"
 if [ -n "$OLD_ORDER" ]; then
-  : > "$STEP11_WARNINGS"
-  if ! PG_GLIBC_AUDIT_WARNINGS="$STEP11_WARNINGS" \
-       python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
+  if ! python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
        --tags "$OLD_TAG" "$NEW_TAG" --summary-to "$ORDER_SUMMARY" \
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \
        ${ORDER_CM[@]+"${ORDER_CM[@]}"} \
@@ -614,9 +611,9 @@ banner() {
 # Each step's output is teed so the summary can quote it back. `set -o pipefail`
 # is what makes the tee'd status the step's own status rather than tee's.
 # Steps 1 and 2 write their `!!` into the run's database
-# (glibc_locale_data.step1_warn, filter_lc_collate_changes.step2_warn);
-# step 11, which does not run through run_step, is given its own file
-# for them, above.
+# (glibc_locale_data.step1_warn, filter_lc_collate_changes.step2_warn),
+# and so does step 11, which does not run through run_step
+# (locale_order.verdicts_stored).
 run_step() {
   local num=$1; shift
   local log="$OUT_DIR/step$num.$PAIR.log"

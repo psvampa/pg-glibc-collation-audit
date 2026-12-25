@@ -30,21 +30,22 @@ listed_from_db), and what it compared, with its rules for every name
 measured on two machines, drawn into step2.rules_by_name by the
 function step 11's cross reads them with (filter_lc_collate_changes.
 by_name_from_db).
-The `!!` notices of step 11
-are data: a file beside its log holds them
-(step11.<pair>.warnings.jsonl); those of steps 0, 1 and 2 are drawn from
+The `!!` notices are data: those of steps 0, 1, 2 and 11 are drawn from
 the run's database as they printed them (step0_warnings, step1_warnings,
-step2_warnings);
-and KINDS gives each kind its list and its short title. Step 11's
+step2_warnings, step11_warnings_of); and KINDS gives each kind its list
+and its short title. Step 11's
 verdicts and each machine as its measurement names it are rows of the
 run's database (run_store.step11), from which its counts are drawn
 (step11_counts), and so is each group of locales it found changed, with
 what moved in it and its sort table (run_store.step11_groups), from
 which its findings are drawn (step11_findings), and so are its checks
-beside the order and what it prints of the SQL files it wrote, each
-file's number of tests and each entry no file checks, with its reason
-and what it is about (run_store.step11_checks), from which what is not
-written is drawn (step11_stored).
+beside the order but the line on the character sets, and what it
+prints of the SQL files it wrote, each file's number of tests and each
+entry no file checks but those of locales not known to be unchanged,
+with its reason and what it is about (run_store.step11_checks); the
+rest of its checks and SQL, that line and those entries included, is
+drawn from these, its verdicts, its groups and its `!!`
+(step11_stored).
 
 load() is the strict reader: a key missing or added, or a state outside
 its list, is an error, never a default.
@@ -499,24 +500,26 @@ COUNT_KEYS = ['changed', 'unchanged', 'unchanged_as_far_as_measured',
 def step11_stored(db):
     """{'checks', 'sql'}: step 11's checks beside the order
     (locale_order.compare's check_data) and what it says of its SQL files
-    (locale_order.sql_data), as compare prints them, from what it wrote
-    into the run's database DB (run_store.step11_checks, step11 and
-    step11_groups), each value written drawn back: a control's 'not in the
-    file', on a machine that does not hold C or POSIX; money's count
+    (locale_order.sql_data), as compare prints them, from what it wrote into
+    the run's database DB (run_store.step11_checks, step11, step11_groups
+    and step11_warnings), each value written drawn back: a control's 'not in
+    the file', on a machine that does not hold C or POSIX; money's count
     compared, the locales on both machines less those whose decimals were
-    not read; the counts of the line on the character sets and its C and
-    POSIX, as _charmaps_drawn draws them; the lines of upper(), lower() and
-    ILIKE (a locale of the list of those left out, that line) and the three
-    counts drawn from them (_use_drawn); the lines of the character rules,
-    a refused locale's 'refused', drawn from the verdicts, and C's and
-    POSIX's 'built in', drawn from the name; each entry no SQL file checks
-    of the locales glibc refuses, step 11 could not measure or the new
-    machine lacks, from their verdicts, with its also as written; each
-    entry about a group's order, from its group (_sql_order_drawn); and the
-    names of the entry of the locales whose character rules step 11 could
-    not compare, from their lines. The checks and each entry no SQL file
-    checks with their keys sorted (_sorted). None where step 11 wrote
-    nothing; a ReportError where what is written cannot be drawn back."""
+    not read; the line on the character sets, from step 11's `!!`, its
+    verdicts and its groups, as _charmaps_drawn draws it; the lines of
+    upper(), lower() and ILIKE (a locale of the list of those left out, that
+    line) and the three counts drawn from them (_use_drawn); the lines of
+    the character rules, a refused locale's 'refused', drawn from the
+    verdicts, and C's and POSIX's 'built in', drawn from the name; each
+    entry no SQL file checks of the locales glibc refuses, step 11 could not
+    measure or the new machine lacks, from their verdicts, with its also
+    from the names PostgreSQL gives them in step 11's `!!` of them
+    (_unknown_also); each entry about a group's order, from its group
+    (_sql_order_drawn); and the names of the entry of the locales whose
+    character rules step 11 could not compare, from their lines. The checks
+    and each entry no SQL file checks with their keys sorted (_sorted). None
+    where step 11 wrote nothing; a ReportError where what is written cannot
+    be drawn back."""
     import locale_order
     import run_store as rs
     try:
@@ -525,6 +528,7 @@ def step11_stored(db):
             return None
         verdicts = rs.step11(db)[1]
         groups = rs.step11_groups(db)
+        bangs = rs.step11_warnings(db)
     except rs.StoreError as e:
         raise ReportError(f"step 11's checks: {e}")
     where = f"{os.path.basename(db)}: step 11's checks"
@@ -550,8 +554,8 @@ def step11_stored(db):
             raise ReportError(f'{where}: money is {m!r}')
         m['compared'] = len(both) - len({x['name']
                                          for x in m['not_checked']})
-    parts['charmaps'] = _charmaps_drawn(where, parts['charmaps']['state'],
-                                        groups, verdicts)
+    parts['charmaps'] = _charmaps_drawn(
+        any(kind in CHARMAPS_BANGS for kind, _, _ in bangs), groups, verdicts)
     if parts['postgres_use']['state'] != 'not checked':
         # Each locale of the list of those left out has that line
         # (run_store._line_rows).
@@ -573,11 +577,11 @@ def step11_stored(db):
     for why, verdict in rs.UNKNOWN_VERDICTS.items():
         names = sorted(n for n, (v, _) in verdicts.items() if v == verdict)
         if names:
+            also = _unknown_also(where, verdict, names, bangs)
             entries.append({'names': [locale_order.ascii_name(x)
                                       for x in names],
                             'why': why, 'about': 'unknown',
-                            **({'also': s['also'][why]} if why in s['also']
-                               else {})})
+                            **({'also': also} if also is not None else {})})
     unread = sorted(n for n, x in parts['ctype'].get('lines', {}).items()
                     if x == 'not checked')
     for about, why, grp, names, also in s['entries']:
@@ -611,30 +615,54 @@ def _sql_order_drawn(why, group):
             **({'also': said[len(locale_order.ALSO):]} if said else {})}
 
 
-def _charmaps_drawn(where, state, groups, verdicts):
-    """The line on the character sets (locale_order.charmaps_data) in
-    the state STATE step 11 wrote, its counts drawn from the verdicts of
-    the same run (VERDICTS, {name: (verdict, basis)}) and its groups: the
-    locales its sort table decided, C and POSIX aside, the firm ones; the
-    locales checked, the changed and unchanged ones step 11 measured that
-    no table decided (a changed one step 11 could not measure, found by
-    its table alone, is not checked); C and POSIX said aside where either
-    is firm or checked. 'not needed' exactly where none was checked and
-    the tables decided some (a locale named by its bytes makes a `!!`,
-    and the line is then not printed: 'not checked')."""
-    if state == 'not checked':
-        return {'state': state}
+# The `!!` that names the locales of each verdict NOT known to be
+# unchanged, with the names PostgreSQL gives them (locale_order.
+# refused_lines, unmeasured_lines, only_old_lines).
+UNKNOWN_BANGS = {'refused': 'glibc_refused', 'unmeasured': 'not_measured',
+                 'only old': 'not_on_new_machine'}
+
+
+def _unknown_also(where, verdict, names, bangs):
+    """What else PostgreSQL calls NAMES, the locales of VERDICT, as the
+    entry no SQL file checks of them says it (locale_order.also_from):
+    from the names PostgreSQL gives them in the one `!!` of BANGS (step
+    11's, run_store.step11_warnings) that names them (UNKNOWN_BANGS);
+    None where it says nothing."""
+    import locale_order
+    kind = UNKNOWN_BANGS[verdict]
+    got = [d.get('postgres') for k, d, _ in bangs if k == kind]
+    if len(got) != 1 or not isinstance(got[0], dict) or \
+            any(n not in got[0] for n in names):
+        raise ReportError(f'{where}: {len(got)} `!!` {kind} giving the names '
+                          f'PostgreSQL gives the {len(names)} locale(s) '
+                          f'{verdict}')
+    said = locale_order.also_from(names, locale_order.postgres_entries(
+        {n: got[0][n] for n in names}))
+    return said[len(locale_order.ALSO):] if said else None
+
+
+def _charmaps_drawn(bang, groups, verdicts):
+    """The line on the character sets (locale_order.charmaps_data), drawn
+    from the same run: 'not checked' where step 11 printed a `!!` on the
+    character sets instead (BANG: whether one of CHARMAPS_BANGS is among
+    its `!!`);
+    else its counts from its verdicts (VERDICTS, {name: (verdict,
+    basis)}) and its groups: the locales its sort table decided, C and
+    POSIX aside, the firm ones; the locales checked, the changed and
+    unchanged ones step 11 measured that no table decided (a changed one
+    step 11 could not measure, found by its table alone, is not checked);
+    C and POSIX said aside where either is firm or checked; 'not needed'
+    exactly where none was checked and the tables decided some, else
+    'checked'."""
+    if bang:
+        return {'state': 'not checked'}
     firm = {n for n, (v, b) in verdicts.items() if v == 'firm'}
     unseen = {x for g in groups for x in g['locales']
               if g['sort_table'].get('step11') == 'unmeasured'}
     compared = {n for n, (v, b) in verdicts.items()
                 if v == 'far' or (v == 'changed' and n not in unseen)}
     other = len(firm - set(BUILTIN))
-    due = not compared and bool(other)
-    if (state == 'not needed') != due:
-        raise ReportError(f'{where}: the character sets are {state!r}, with '
-                          f'{len(compared)} locale(s) compared and {other} '
-                          'decided by their sort tables')
+    state = 'not needed' if not compared and other else 'checked'
     out = {'state': state, 'by_table': other,
            'builtin': [x for x in BUILTIN if x in firm or x in compared]}
     if state == 'checked':
@@ -771,11 +799,30 @@ LIBC_BESIDE = {'clean': ('processes', 'looked_for'),
                'no process found': ('looked_for',), 'flagged': ()}
 LIBC_NAMED_REASONS = ('could not be read', 'show no C library')
 # The kinds of `!!` the three checks print (locale_order.control_texts,
-# money_texts, libc_texts), which _checks holds to them.
+# money_texts, libc_texts), which _checks holds to them and whose data
+# step11_warnings draws whole from the checks (DRAWN11).
 CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
                'money_changed', 'money_not_checked', 'libc_earlier_format',
                'glibc_replaced', 'libc_stale', 'libc_other',
                'libc_not_checked', 'libc_no_process')
+# The keys of step 11's `!!` the run's database already holds as they are
+# (None: the whole of a kind's data), drawn by step11_warnings and never
+# written (stored11, run_store.write_step11): each check's (_check_bangs,
+# from the checks step11_stored draws), the closing's (_closing_of, from
+# the verdicts) and the locales a `!!` says are not on the new machine
+# (their verdicts). Every other key of a `!!` is written.
+DRAWN11 = dict({k: None for k in CHECK_KINDS}, closing=None,
+               not_on_new_machine=('locales',))
+
+
+def stored11(kind, data):
+    """What of DATA, the data of a `!!` of step 11 of KIND, no other table
+    of the run's database holds (DRAWN11): what run_store.write_step11
+    writes of it."""
+    drawn = DRAWN11.get(kind, ())
+    if drawn is None:
+        return {}
+    return {k: v for k, v in data.items() if k not in drawn}
 
 
 def _sql_also_held(where, entries, warned):
@@ -787,7 +834,9 @@ def _sql_also_held(where, entries, warned):
     group's order is drawn from its group (step11_stored), and one about the
     character rules names locales the data gives no names of: neither is
     held here; nor is one about locales not known to be unchanged where the
-    warnings were not reported, which the page says (as _warned_held)."""
+    warnings were not reported, which the page says (as _warned_held).
+    The also it holds is drawn by step11_stored from these same `!!`
+    (_unknown_also)."""
     import locale_order
     known = {}
     if warned['state'] != 'reported':
@@ -833,7 +882,12 @@ def _sql_groups_held(where, entries, groups):
 
 def _check_bangs(c):
     """[(kind, data)]: the `!!` the checks C print, as their text prints
-    them from the same data, in no particular order."""
+    them from the same data, those of one kind in the order step 11
+    prints them, which step11_warnings pairs with its rows, the kinds in
+    no particular order; each one's keys in the order step 11 gives them
+    (locale_order.money_data's locales changed, libc_why_data's reasons
+    named), which report.json keeps: the checks drawn from the run's
+    database (step11_stored) have their keys sorted."""
     out = []
     ctl = c['control']
     for side in ('old', 'new'):
@@ -855,7 +909,9 @@ def _check_bangs(c):
         out.append(('money_earlier_format', {'side': m['side']}))
     else:
         if m['changed']:
-            out.append(('money_changed', {'locales': m['changed']}))
+            out.append(('money_changed', {'locales': [
+                {'name': x['name'], 'old': x['old'], 'new': x['new']}
+                for x in m['changed']]}))
         if m['not_checked']:
             out.append(('money_not_checked', {'locales': m['not_checked']}))
     lc = c['postgres_libc']
@@ -875,7 +931,10 @@ def _check_bangs(c):
             out.append(('libc_other', {'side': s, 'processes': p['other']}))
         w = p['not_checked']
         if w['machine'] or w['named'] or w['unnamed']:
-            out.append(('libc_not_checked', dict(w, side=s)))
+            out.append(('libc_not_checked', dict(w, named=[
+                {k: x[k] for k in ('reason', 'count', 'processes',
+                                   'looked_for')} for x in w['named']],
+                side=s)))
         if p['result'] == 'no process found':
             out.append(('libc_no_process',
                         {'side': s, 'looked_for': p['looked_for']}))
@@ -1061,28 +1120,37 @@ def _verdicts_held(where, verdicts, warned):
     return basis
 
 
-def _closing_held(where, basis, warned):
-    """The closing step 11 printed, as the verdicts decide it
-    (locale_order.closing_state): 'tables' where there is a locale
+def _closing_of(verdicts):
+    """The closing step 11 prints for VERDICTS, [(verdict, what decided
+    it)] (locale_order.closing_state): 'tables' where there is a locale
     unchanged and every one is firm, else 'mixed' where one is firm by its
     sort table, else 'plain'."""
+    verdicts = list(verdicts)
+    firm = [b for v, b in verdicts if v == 'firm']
+    far = any(v == 'far' for v, b in verdicts)
+    return ('tables' if firm and not far else
+            'mixed' if any(b.startswith('sort table') for b in firm)
+            else 'plain')
+
+
+def _closing_held(where, basis, warned):
+    """The closing step 11 printed: one, its state as the verdicts
+    decide it (_closing_of)."""
     if warned['state'] != 'reported':
         return
     got = [i['data']['state'] for i in warned['items']
            if i['kind'] == 'closing']
-    firm = [b for v, b in basis.values() if v == 'firm']
-    far = any(v == 'far' for v, b in basis.values())
-    want = ('tables' if firm and not far else
-            'mixed' if any(b.startswith('sort table') for b in firm)
-            else 'plain')
+    want = _closing_of(basis.values())
     if got != [want]:
         raise ReportError(f'{where}: step 11 closes {got!r}, its verdicts '
                           f'{want!r}')
 
 
 def _charmaps_held(where, cm, groups, basis, warned):
-    """The line on the character sets (its counts drawn from the verdicts
-    and groups by step11_stored), against the verdicts of the same run
+    """The line on the character sets (drawn by step11_stored: 'not
+    checked' where one of step 11's `!!` rows is on the character sets,
+    its counts from the verdicts and groups), against the verdicts of
+    the same run
     (BASIS, _verdict_basis), its groups and its `!!`: not printed exactly
     where a `!!` on the character sets is; never 'not checked' (a `!!`
     printed instead) where it was not needed (none to check, the tables
@@ -2744,32 +2812,80 @@ def warning_item(where, kind, data, text):
             'text': text}
 
 
-def step_warnings(path):
-    """The `!!` a step wrote beside its log (glibc_locale_data.
-    record_warning), one JSON object a line; no file is 'not reported'."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    items = []
-    for i, line in enumerate(_lines(path), 1):
-        where = f'{path}:{i}'
-        try:
-            w = json.loads(line)
-        except ValueError as e:
-            raise ReportError(f'{where}: not JSON: {e}')
-        if not isinstance(w, dict) or set(w) != {'kind', 'data', 'text'}:
-            raise ReportError(f'{where}: not a warning: {line!r}')
-        items.append(warning_item(where, w['kind'], w['data'], w['text']))
-    return {'state': 'reported', 'items': items}
+def step11_warnings(db):
+    """[{'kind', 'data', 'text'}]: step 11's `!!` as it printed them, from
+    what it wrote of them into the run's database DB (run_store.
+    step11_warnings), each one's data with its keys in the order step 11
+    gives them: what is written of it and what DRAWN11 draws from the rows
+    it repeats (a check's from the checks step11_stored draws, through
+    _check_bangs, in the order the checks give them; the closing from the
+    verdicts, _closing_of; the locales not on the new machine from their
+    verdicts, by name, before their PostgreSQL names). None where step 11
+    wrote nothing, [] where it wrote none of its `!!`; a ReportError where
+    run_store refuses the run, step11_stored cannot draw the checks back, a
+    `!!` holds what is drawn, or the checks print other `!!` than those
+    written."""
+    import run_store as rs
+    try:
+        rows = rs.step11_warnings(db)
+        if not rows:
+            return rows
+        verdicts = rs.step11(db)[1]
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's `!!`: {e}")
+    where = f"{os.path.basename(db)}: step 11's `!!`"
+    checks = {}
+    for kind, data in _check_bangs(step11_stored(db)['checks']):
+        checks.setdefault(kind, []).append(data)
+    out = []
+    for i, (kind, data, text) in enumerate(rows):
+        drawn = DRAWN11.get(kind, ())
+        held = [k for k in data if drawn is None or k in drawn]
+        if held:
+            raise ReportError(f'{where} {i}, {kind}, holds {held}, which '
+                              'are drawn')
+        if kind in CHECK_KINDS:
+            if not checks.get(kind):
+                raise ReportError(f'{where} {i} is a {kind} the checks do '
+                                  'not print')
+            data = checks[kind].pop(0)
+        elif kind == 'closing':
+            data = {'state': _closing_of(verdicts.values())}
+        elif kind == 'not_on_new_machine':
+            data = dict({'locales': sorted(n for n, (v, _) in verdicts.items()
+                                           if v == 'only old')}, **data)
+        out.append({'kind': kind, 'data': data, 'text': text})
+    left = sorted(k for k, xs in checks.items() if xs)
+    if left:
+        raise ReportError(f'{where}: the checks print {left}, which step 11 '
+                          'did not write')
+    return out
+
+
+def step11_warnings_of(a):
+    """Step 11's `!!` as it wrote them into the run's database, drawn as
+    it printed them (step11_warnings); 'not reported' where it wrote
+    none."""
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    items = step11_warnings(path)
+    if not items:
+        return {'state': 'not reported',
+                'why': f'step 11 wrote none of its `!!` in '
+                       f'{os.path.basename(path)}'}
+    return {'state': 'reported',
+            'items': [warning_item(f'{path}: `!!` {i} of step 11',
+                                   w['kind'], w['data'], w['text'])
+                      for i, w in enumerate(items)]}
 
 
 def warnings_section(a):
-    """Step 11 from its file (step 0 and step 11 run only when the
-    machines' files are given: run_args), steps 0, 1 and 2 from the run's
-    database (step0_warnings, step1_warnings, step2_warnings)."""
-    f = lambda n: _file(a.out_dir, f'step{n}.{a.pair}.warnings.jsonl')
+    """The `!!` of steps 0, 1, 2 and 11, from the run's database
+    (step0_warnings, step1_warnings, step2_warnings, step11_warnings_of);
+    step 0 and step 11 run only when the machines' files are given
+    (run_args)."""
     step0 = (step0_warnings(a) if a.old_node else
              {'state': 'not run', 'why': 'no --old-node and --new-node'})
-    step11 = (step_warnings(f(11)) if a.step11 else
+    step11 = (step11_warnings_of(a) if a.step11 else
               {'state': 'not run', 'why': "no machines' files"})
     return {'step0': step0, 'step1': step1_warnings(a),
             'step2': step2_warnings(a), 'step11': step11}
