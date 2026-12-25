@@ -1,0 +1,9 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       C.utf8: the order changes, and so do its rules (step 2); a character
+         its file's rules name changed in a charmap (step 2)
+       el_CY: unchanged only as far as step 11 measured it; rules (step 2):
+         the same; its character set (step 2): not compared; this does not
+         show the order
+       en_US.utf8@ampm, en_US@ampm: not on the new machine; rules (step 2):
+         not compared, no file en_US@ampm on the new side; this does not show
+         the order

@@ -1,0 +1,92 @@
+   (glibc-2.34-275.el9_8.x86_64 -> glibc-2.39-128.el10_2.x86_64)
+     Control: C and POSIX measured as byte order on both machines, which is
+        how glibc sorts them in every version.
+     3 locale(s) sort differently:
+       th_TH, th_TH.tis620, thai (TIS-620)
+         its compiled sort table changed: it marks 475 sequence(s) as changed
+           and 14 appear only in the new machine's table; among them:
+           bytes 01..FF, bytes E0 A1..E0 C3, bytes E0 C5, bytes E0 C7..E0 CE,
+           bytes E1 A1..E1 C3, bytes E1 C5, bytes E1 C7..E1 CE,
+           bytes E2 A1..E2 C3, bytes E2 C5, bytes E2 C7..E2 CE,
+           bytes E3 A1..E3 C3, bytes E3 C5, bytes E3 C7..E3 CE,
+           bytes E4 A1..E4 C3, bytes E4 C5, bytes E4 C7..E4 CE, bytes D2 ED,
+           bytes E0 C4, bytes E0 C6, bytes E1 C4, and 10 more; 88 other
+           string(s) moved; 254 sort differently against another; 92 pairs
+           told apart differently; among them 40 other string(s) that did not
+           move: bytes 01, bytes 21..22, bytes 28..2B, bytes 30..39,
+           bytes 3C..3E, bytes 7C, bytes D2, bytes E5, bytes E7..EB, bytes EE,
+           bytes F0..F9, bytes FF
+         also, in PostgreSQL: database locale th_TH.TIS-620; these names in a
+           database of any encoding, as its locale or in CREATE COLLATION
+       every character, other string and pair:
+         /tmp/pgconsXXXXXXXX/locale_order_charmap_names_00000000/old-latin1-new-two.tsv
+       In the sort orders, a string that this comparison cannot name as a
+       character of the locale's encoding is named by its bytes in
+       hexadecimal: bytes 80 is the single byte 80, and bytes F0 AB A0 C0 the
+       single string of those four bytes. A range, such as bytes 80..FF or
+       bytes F0 AB A0 C0..F0 AB A0 DF, is every string of that length from the
+       first to the last.
+     !! NOT checked whether their character set gives a character to byte
+        sequences that are not among the strings measured, for 3 locale(s) of
+        the old machine; the strings of those of an encoding other than UTF-8
+        are named by their bytes: th_TH, th_TH.tis620, thai (no charmap on the
+        machine declares its encoding, TIS-620).
+     !! NOT checked whether their character set gives a character to byte
+        sequences that are not among the strings measured, for 3 locale(s) of
+        the new machine: th_TH, th_TH.tis620, thai (its encoding, TIS-620, is
+        declared by TIS-620, TIS-620B on the machine).
+     Of the 5 locale(s) on the old machine: 3 changed, 2 unchanged, 0 not
+       measured, 0 not on the new machine.
+     Decimals of money: the same in the 5 locale(s) measured on both machines.
+     PostgreSQL on the OLD machine: 10 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     PostgreSQL on the NEW machine: 10 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     This looks at the C library PostgreSQL runs, not at its locale data: a
+        PostgreSQL that was not restarted can already use locales installed
+        after it started.
+     !! upper(), lower() and ILIKE give an ERROR on both machines in 3
+        locale(s) that databases of an encoding not known here may use (its
+        encoding is one PostgreSQL does not know, so a database of any
+        encoding can use it): in such a database of more than one byte per
+        character, a glibc that cannot convert the locale's own converts no
+        text that is not ASCII ("ERROR: invalid multibyte character for
+        locale"). On RHEL this is what a machine without glibc-gconv-extra
+        does; install it and measure that machine again. TIS-620: th_TH,
+        th_TH.tis620, thai.
+     upper(), lower() and ILIKE: text that is not ASCII converts on both
+        machines in 0 locale(s); in the 2 of an encoding of one byte
+        PostgreSQL never converts it in a database of that encoding.
+     !! Character rules (LC_CTYPE) CHANGE for 5961 character(s) in the 3
+        locale(s) compared on both machines that a UTF8 database can use: each
+        gets another upper case, lower case or class. upper(), lower(),
+        initcap(), ILIKE, regular expressions and full-text search read these
+        rules in a UTF8 database, so they can give other results there for
+        text that holds one. 7 of them the old machine already classified:
+          U+0C04 TELUGU SIGN COMBINING ANUSVARA ABOVE: punctuation -> letter;
+          U+0F82 TIBETAN SIGN NYI ZLA NAA DA: punctuation -> letter;
+          U+0F83 TIBETAN SIGN SNA LDAN: punctuation -> letter;
+          ჼ (U+10FC MODIFIER LETTER GEORGIAN NAR): joins [[:lower:]];
+          ꭩ (U+AB69 MODIFIER LETTER SMALL TURNED W): joins [[:lower:]];
+          U+11080 KAITHI SIGN CANDRABINDU: punctuation -> letter;
+          U+11081 KAITHI SIGN ANUSVARA: punctuation -> letter.
+        The other 5954 it did not classify; a UTF8 database can hold them too,
+        and they change those results as well.
+     Every such character is in
+        /tmp/pgconsXXXXXXXX/locale_order_charmap_names_00000000/old-latin1-new-two.tsv.
+     Character rules (LC_CTYPE) of each byte: the same in the 3 locale(s)
+        compared on both machines.
+     Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+        handles itself or asks of glibc's built-in locale, not of a locale
+        file.
+     !! Not measured in a database of another encoding: 3 locale(s) whose
+        encoding PostgreSQL does not know, so that CREATE DATABASE and CREATE
+        COLLATION let a database of any encoding use one, with only a WARNING
+        ("could not determine encoding for locale"). In such a database, a
+        UTF8 one say, PostgreSQL hands the locale the database's bytes, not
+        the ones measured here, so its order there is not known. TIS-620:
+        th_TH, th_TH.tis620, thai.
+     !! Not measured: whether the two machines compare strings with the same
+        glibc code. Every locale found unchanged either has the same sort
+        table on both, which is what glibc's comparison code reads, or
+        compares bytes on both.

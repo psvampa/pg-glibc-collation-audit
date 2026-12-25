@@ -1,0 +1,64 @@
+Old machine: glibc-2.34-275.el9_8.x86_64, 6 locale(s)
+New machine: glibc-2.39-128.el10_2.x86_64, 6 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 1 locale(s):
+
+  de_DE.utf8 (UTF-8)
+    also, in PostgreSQL: collation "de_DE" where the database encoding is
+      UTF-8; database locale de_DE.UTF-8
+    its compiled sort table changed: it marks 4 sequence(s) as changed, 2
+      appear only in the new machine's table, 1 only in the old machine's and
+      2 more compare differently against one marked as changed; among them:
+      U+0062..U+0064, g (U+0067), U+0063 U+0068, z (U+007A), bytes 80,
+      U+0065..U+0066.
+    no character moved
+    pairs compared by the measured test pairs, not by the sort tables: bytes
+      FF is not made of sequences of the old machine's sort table
+    the pairs that tell letters, accents and case apart here are told apart
+      differently themselves:
+      before: letters a/b, accent a/U+00E1, case a/A
+      now:    letters a/b from the end, accent a/U+00E1, case a/A
+      so pairs are compared only by accents and case
+
+Every character, other string and pair found, by locale:
+  /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_string_the_old_record_cannot_read.tsv
+In the sort orders, a string that this comparison cannot name as a character
+of the locale's encoding is named by its bytes in hexadecimal: bytes 80 is the
+single byte 80, and bytes F0 AB A0 C0 the single string of those four bytes. A
+range, such as bytes 80..FF or bytes F0 AB A0 C0..F0 AB A0 DF, is every string
+of that length from the first to the last. A name of several code points, such
+as U+0063 U+0068 (ch), is one string of those characters, in that order.
+
+Unchanged: 5 locale(s).
+!! NOT checked whether the character sets of either machine give a character
+   to byte sequences that are not among the strings measured, because neither
+   measurement came with its machine's charmaps; only the file
+   scripts/locale_order.py --extract writes holds them. Where one does, a
+   locale of that encoding is unchanged only as far as measured, unless its
+   sort table found it unchanged.
+Only on the new machine: 0 locale(s).
+
+Of the 6 locale(s) on the old machine: 1 changed, 5 unchanged, 0 not measured,
+   0 not on the new machine.
+Decimals of money: the same in the 6 locale(s) measured on both machines.
+PostgreSQL on the OLD machine: 2 process(es) named postgres or postmaster, all
+   running the C library measured there.
+PostgreSQL on the NEW machine: 2 process(es) named postgres or postmaster, all
+   running the C library measured there.
+This looks at the C library PostgreSQL runs, not at its locale data: a
+   PostgreSQL that was not restarted can already use locales installed after
+   it started.
+upper(), lower() and ILIKE: text that is not ASCII converts on both machines
+   in 4 locale(s); in the 2 of an encoding of one byte PostgreSQL never
+   converts it in a database of that encoding.
+Character rules (LC_CTYPE) of each character: the same in the 4 locale(s)
+   compared on both machines that a UTF8 database can use.
+Character rules (LC_CTYPE) of each byte: the same in the 4 locale(s) compared
+   on both machines.
+Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+   handles itself or asks of glibc's built-in locale, not of a locale file.
+!! Not measured: whether the two machines compare strings with the same glibc
+   code. Every locale found unchanged either has the same sort table on both,
+   which is what glibc's comparison code reads, or compares bytes on both.

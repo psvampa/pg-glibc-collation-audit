@@ -1,0 +1,166 @@
+Old machine: glibc-2.34-275.el9_8.x86_64, 869 locale(s)
+New machine: glibc-2.39-128.el10_2.x86_64, 885 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 4 locale(s):
+
+  th_TH, th_TH.tis620, thai (TIS-620)
+    also, in PostgreSQL: database locale th_TH.TIS-620; these names in a
+      database of any encoding, as its locale or in CREATE COLLATION
+    its compiled sort table changed: it marks 475 sequence(s) as changed and
+      14 appear only in the new machine's table; among them: bytes 01..FF,
+      bytes E0 A1..E0 C3, bytes E0 C5, bytes E0 C7..E0 CE, bytes E1 A1..E1 C3,
+      bytes E1 C5, bytes E1 C7..E1 CE, bytes E2 A1..E2 C3, bytes E2 C5,
+      bytes E2 C7..E2 CE, bytes E3 A1..E3 C3, bytes E3 C5, bytes E3 C7..E3 CE,
+      bytes E4 A1..E4 C3, bytes E4 C5, bytes E4 C7..E4 CE, bytes D2 ED,
+      bytes E0 C4, bytes E0 C6, bytes E1 C4, and 10 more.
+    88 other string(s) moved: bytes 02..20, bytes 23..27, bytes 2C..2F,
+      bytes 3A..3B, bytes 3F..60, bytes 7B, bytes 7D..7F, bytes CF, bytes DA,
+      bytes DF, bytes E6, bytes EC, bytes EF, bytes FA..FB
+    254 other string(s) sort differently against at least one other
+    92 pairs told apart differently, too many to list here
+      among them 40 other string(s) that did not move: bytes 01, bytes 21..22,
+        bytes 28..2B, bytes 30..39, bytes 3C..3E, bytes 7C, bytes D2,
+        bytes E5, bytes E7..EB, bytes EE, bytes F0..F9, bytes FF
+
+  th_TH.utf8 (UTF-8)
+    also, in PostgreSQL: collation "th_TH" where the database encoding is
+      UTF-8; database locale th_TH.UTF-8
+    its compiled sort table changed: it marks 562 sequence(s) as changed and
+      51,147 appear only in the new machine's table; among them:
+      U+0001..U+007F, U+0E01..U+0E3A, U+0E3F..U+0E40, U+0E40 U+0E01,
+      U+0E40 U+0E02, U+0E40 U+0E03, U+0E40 U+0E04, U+0E40 U+0E05,
+      U+0E40 U+0E06, U+0E40 U+0E07, U+0E40 U+0E08, U+0E40 U+0E09,
+      U+0E40 U+0E0A, U+0E40 U+0E0B, U+0E40 U+0E0C, U+0E40 U+0E0D,
+      U+0E40 U+0E0E, U+0E40 U+0E0F, U+0E40 U+0E10, U+0E40 U+0E11, and 1,539
+      more.
+    50,584 characters moved, too many to list here
+    1,112,062 character(s) and 10,111 other string(s) sort differently against
+      at least one other
+    54,742 pairs told apart differently, too many to list here
+      among them 695 character(s) and 1 other string(s) that did not move, too
+        many to list here
+
+Pass --characters-to FILE for every character, other string and pair found.
+In the sort orders, a string that this comparison cannot name as a character
+of the locale's encoding is named by its bytes in hexadecimal: bytes 80 is the
+single byte 80, and bytes F0 AB A0 C0 the single string of those four bytes. A
+range, such as bytes 80..FF or bytes F0 AB A0 C0..F0 AB A0 DF, is every string
+of that length from the first to the last. A name of several code points, such
+as U+0063 U+0068 (ch), is one string of those characters, in that order.
+
+Unchanged: 863 locale(s).
+!! NOT checked whether the character sets of either machine give a character
+   to byte sequences that are not among the strings measured, because neither
+   measurement came with its machine's charmaps; only the file
+   scripts/locale_order.py --extract writes holds them. Where one does, a
+   locale of that encoding is unchanged only as far as measured, unless its
+   sort table found it unchanged. Without them, the strings of the old
+   machine's locales of an encoding other than UTF-8 are named by their bytes.
+!! Not on the new machine, so NOT known to be unchanged: 2 locale(s). Either
+   the upgrade removes them or their language pack is not installed there; a
+   database or collation that uses one cannot use it on the new machine. If a
+   language pack is missing, install it and measure the new machine again.
+  aa_ER.utf8@saaho
+    also, in PostgreSQL: database locale aa_ER.UTF-8@saaho
+  aa_ER@saaho
+Only on the new machine: 18 locale(s).
+  crh_RU
+  crh_RU.utf8
+  gbm_IN
+  gbm_IN.utf8
+  kv_RU
+  kv_RU.utf8
+  rif_MA
+  rif_MA.utf8
+  ssy_ER
+  ssy_ER.utf8
+  su_ID
+  su_ID.utf8
+  syr
+  syr.utf8
+  tok
+  tok.utf8
+  zgh_MA
+  zgh_MA.utf8
+
+Of the 869 locale(s) on the old machine: 4 changed, 863 unchanged, 0 not
+   measured, 2 not on the new machine.
+Decimals of money: the same in the 867 locale(s) measured on both machines.
+PostgreSQL on the OLD machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+PostgreSQL on the NEW machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+This looks at the C library PostgreSQL runs, not at its locale data: a
+   PostgreSQL that was not restarted can already use locales installed after
+   it started.
+!! upper(), lower() and ILIKE give an ERROR on both machines in 14 locale(s),
+   as before the upgrade: in a database of the locale's own encoding, any text
+   that is not ASCII stops them with "ERROR: invalid multibyte character for
+   locale". On RHEL this is what a machine without glibc-gconv-extra does;
+   install it and measure that machine again. EUC-JP: ja_JP, ja_JP.eucjp,
+   ja_JP.ujis, japanese, japanese.euc; EUC-KR: ko_KR, ko_KR.euckr, korean,
+   korean.euc; EUC-TW: zh_TW.euctw; GB2312: zh_CN, zh_CN.gb2312, zh_SG,
+   zh_SG.gb2312.
+!! upper(), lower() and ILIKE give an ERROR on both machines in 10 locale(s)
+   that databases of an encoding not known here may use (its encoding is one
+   PostgreSQL does not know, so a database of any encoding can use it): in
+   such a database of more than one byte per character, a glibc that cannot
+   convert the locale's own converts no text that is not ASCII ("ERROR:
+   invalid multibyte character for locale"). On RHEL this is what a machine
+   without glibc-gconv-extra does; install it and measure that machine again.
+   ARMSCII-8: hy_AM.armscii8; GEORGIAN-PS: ka_GE, ka_GE.georgianps; KOI8-T:
+   tg_TJ, tg_TJ.koi8t; PT154: kk_KZ, kk_KZ.pt154; TIS-620: th_TH,
+   th_TH.tis620, thai.
+upper(), lower() and ILIKE: text that is not ASCII converts on both machines
+   in 478 locale(s); in the 358 of an encoding of one byte PostgreSQL never
+   converts it in a database of that encoding. Left out: 7 locale(s) of an
+   encoding PostgreSQL allows only on the client, so no database converts text
+   with them (BIG5: zh_TW, zh_TW.big5; BIG5-HKSCS: zh_HK, zh_HK.big5hkscs;
+   GB18030: zh_CN.gb18030; GBK: zh_CN.gbk, zh_SG.gbk).
+!! Character rules (LC_CTYPE) CHANGE for 5961 character(s) in the 488
+   locale(s) compared on both machines that a UTF8 database can use: each gets
+   another upper case, lower case or class. upper(), lower(), initcap(),
+   ILIKE, regular expressions and full-text search read these rules in a UTF8
+   database, so they can give other results there for text that holds one. 7
+   of them the old machine already classified:
+     U+0C04 TELUGU SIGN COMBINING ANUSVARA ABOVE: punctuation -> letter;
+     U+0F82 TIBETAN SIGN NYI ZLA NAA DA: punctuation -> letter;
+     U+0F83 TIBETAN SIGN SNA LDAN: punctuation -> letter;
+     ჼ (U+10FC MODIFIER LETTER GEORGIAN NAR): joins [[:lower:]];
+     ꭩ (U+AB69 MODIFIER LETTER SMALL TURNED W): joins [[:lower:]];
+     U+11080 KAITHI SIGN CANDRABINDU: punctuation -> letter;
+     U+11081 KAITHI SIGN ANUSVARA: punctuation -> letter.
+   The other 5954 it did not classify; a UTF8 database can hold them too, and
+   they change those results as well.
+Pass --characters-to FILE for every such character.
+Character rules (LC_CTYPE) of each character: not compared in 377 locale(s) of
+   an encoding no UTF8 database can use; a database that can use them reads
+   their rules byte by byte, or, in EUC, as the line on EUC says.
+Character rules (LC_CTYPE) of each byte: the same in the 865 locale(s)
+   compared on both machines.
+Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+   handles itself or asks of glibc's built-in locale, not of a locale file.
+!! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW database:
+   the same for ASCII, the only text compared, in 14 locale(s), since neither
+   machine's glibc can convert their encoding; the line on upper(), lower()
+   and ILIKE above says what that does to the rest of the text. EUC-JP: ja_JP,
+   ja_JP.eucjp, ja_JP.ujis, japanese, japanese.euc; EUC-KR: ko_KR,
+   ko_KR.euckr, korean, korean.euc; EUC-TW: zh_TW.euctw; GB2312: zh_CN,
+   zh_CN.gb2312, zh_SG, zh_SG.gb2312.
+!! Not measured in a database of another encoding: 10 locale(s) whose encoding
+   PostgreSQL does not know, so that CREATE DATABASE and CREATE COLLATION let
+   a database of any encoding use one, with only a WARNING ("could not
+   determine encoding for locale"). In such a database, a UTF8 one say,
+   PostgreSQL hands the locale the database's bytes, not the ones measured
+   here. Its order there is the same on both machines in the 7 whose compiled
+   sort table is the same on both, since glibc orders any bytes by that table;
+   in the other 3 it is not known. ARMSCII-8: hy_AM.armscii8; GEORGIAN-PS:
+   ka_GE, ka_GE.georgianps; KOI8-T: tg_TJ, tg_TJ.koi8t; PT154: kk_KZ,
+   kk_KZ.pt154; TIS-620: th_TH, th_TH.tis620, thai. The same sort table on
+   both machines: hy_AM.armscii8, ka_GE, ka_GE.georgianps, kk_KZ, kk_KZ.pt154,
+   tg_TJ, tg_TJ.koi8t.
+!! Not measured: whether the two machines compare strings with the same glibc
+   code. Every locale found unchanged either has the same sort table on both,
+   which is what glibc's comparison code reads, or compares bytes on both.

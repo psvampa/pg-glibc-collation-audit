@@ -1,0 +1,144 @@
+Old machine: glibc-2.28-251.el8_10.40.x86_64, 9 locale(s)
+New machine: glibc-2.34-275.el9_8.x86_64, 7 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 1 locale(s):
+
+  C.utf8 (UTF-8)
+    also, in PostgreSQL: database locale C.UTF-8
+    its compiled sort table changed: on one machine it has no levels, so glibc
+      compares bytes there.
+    135,360 characters and 8,531 other string(s) moved, too many to list here
+    1,112,062 character(s) and 10,111 other string(s) sort differently against
+      at least one other
+    847,318 pairs told apart differently, too many to list here
+      among them 845,636 character(s) and 1,580 other string(s) that did not
+        move, too many to list here
+
+Every character, other string and pair found, by locale:
+  /tmp/pgconsXXXXXXXX/audit_builds_00000000/out/read/measured_order_characters.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.tsv
+In the sort orders, a string that this comparison cannot name as a character
+of the locale's encoding is named by its bytes in hexadecimal: bytes 80 is the
+single byte 80, and bytes F0 AB A0 C0 the single string of those four bytes. A
+range, such as bytes 80..FF or bytes F0 AB A0 C0..F0 AB A0 DF, is every string
+of that length from the first to the last. A name of several code points, such
+as U+0063 U+0068 (ch), is one string of those characters, in that order.
+
+To confirm these changes in PostgreSQL, run each SQL file unchanged on both
+servers, in a database of its encoding (psql -X -d DATABASE -f FILE > old.out
+2>&1, and new.out on the new server), and read the two outputs with:
+  python3 scripts/confirm_sql.py read FILE old.out new.out
+  UTF8 database, 27,672 test(s):
+    /tmp/pgconsXXXXXXXX/audit_builds_00000000/out/read/measured_order_confirm.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.UTF8.sql
+Not checked in PostgreSQL by these files: en_US.utf8@ampm, en_US@ampm: it is
+  not on the new machine.
+    also, in PostgreSQL: database locale en_US.UTF-8@ampm
+
+Unchanged: 6 locale(s).
+!! Not compared by their sort tables: 1 locale(s). Each keeps step 11's
+   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+  on the old machine, its table was not checked: 1: el_CY
+!! NOT checked whether their character set gives a character to byte sequences
+   that are not among the strings measured, for 1 locale(s) of the old
+   machine:
+  el_CY: no charmap on the machine declares its encoding, X-ADMINS-OWN
+!! Not on the new machine, so NOT known to be unchanged: 2 locale(s). Either
+   the upgrade removes them or their language pack is not installed there; a
+   database or collation that uses one cannot use it on the new machine. If a
+   language pack is missing, install it and measure the new machine again.
+  en_US.utf8@ampm
+    also, in PostgreSQL: database locale en_US.UTF-8@ampm
+  en_US@ampm
+Only on the new machine: 0 locale(s).
+
+Of the 9 locale(s) on the old machine: 1 changed, 6 unchanged (1 of them only
+   as far as measured), 0 not measured, 2 not on the new machine.
+Decimals of money: the same in the 7 locale(s) measured on both machines.
+PostgreSQL on the OLD machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+PostgreSQL on the NEW machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+This looks at the C library PostgreSQL runs, not at its locale data: a
+   PostgreSQL that was not restarted can already use locales installed after
+   it started.
+upper(), lower() and ILIKE: text that is not ASCII converts on both machines
+   in 2 locale(s); in the 4 of an encoding of one byte PostgreSQL never
+   converts it in a database of that encoding. The 1 locale(s) of an encoding
+   PostgreSQL does not know are in the line on a database of another encoding.
+!! Character rules (LC_CTYPE) CHANGE for 6525 character(s) in the 3 locale(s)
+   compared on both machines that a UTF8 database can use: each gets another
+   upper case, lower case or class. upper(), lower(), initcap(), ILIKE,
+   regular expressions and full-text search read these rules in a UTF8
+   database, so they can give other results there for text that holds one. 40
+   of them the old machine already classified:
+     ʂ (U+0282 LATIN SMALL LETTER S WITH HOOK): gains the capital Ʂ (U+A7C5);
+     U+1063 MYANMAR TONE MARK SGAW KAREN HATHI: punctuation -> letter;
+     U+1064 MYANMAR TONE MARK SGAW KAREN KE PHO: punctuation -> letter;
+     U+1069 MYANMAR SIGN WESTERN PWO KAREN TONE-1: punctuation -> letter;
+     U+106A MYANMAR SIGN WESTERN PWO KAREN TONE-2: punctuation -> letter;
+     U+106B MYANMAR SIGN WESTERN PWO KAREN TONE-3: punctuation -> letter;
+     U+106C MYANMAR SIGN WESTERN PWO KAREN TONE-4: punctuation -> letter;
+     U+106D MYANMAR SIGN WESTERN PWO KAREN TONE-5: punctuation -> letter;
+     U+1087 MYANMAR SIGN SHAN TONE-2: punctuation -> letter;
+     U+1088 MYANMAR SIGN SHAN TONE-3: punctuation -> letter;
+     U+1089 MYANMAR SIGN SHAN TONE-5: punctuation -> letter;
+     U+108A MYANMAR SIGN SHAN TONE-6: punctuation -> letter;
+     U+108B MYANMAR SIGN SHAN COUNCIL TONE-2: punctuation -> letter;
+     U+108C MYANMAR SIGN SHAN COUNCIL TONE-3: punctuation -> letter;
+     U+108D MYANMAR SIGN SHAN COUNCIL EMPHATIC TONE: punctuation -> letter;
+     U+108F MYANMAR SIGN RUMAI PALAUNG TONE-5: punctuation -> letter;
+     U+109A MYANMAR SIGN KHAMTI TONE-1: punctuation -> letter;
+     U+109B MYANMAR SIGN KHAMTI TONE-3: punctuation -> letter;
+     U+135F ETHIOPIC COMBINING GEMINATION MARK: letter -> punctuation;
+     U+1C36 LEPCHA SIGN RAN: punctuation -> letter;
+     ᶎ (U+1D8E LATIN SMALL LETTER Z WITH PALATAL HOOK): gains the capital Ᶎ
+       (U+A7C6);
+     ꞔ (U+A794 LATIN SMALL LETTER C WITH PALATAL HOOK): gains the capital Ꞔ
+       (U+A7C4);
+     U+A802 SYLOTI NAGRI SIGN DVISVARA: punctuation -> letter;
+     U+A80B SYLOTI NAGRI SIGN ANUSVARA: punctuation -> letter;
+     U+A8FF DEVANAGARI VOWEL SIGN AY: punctuation -> letter;
+     U+A9E5 MYANMAR SIGN SHAN SAW: punctuation -> letter;
+     U+AA7B MYANMAR SIGN PAO KAREN TONE: punctuation -> letter;
+     U+AA7C MYANMAR SIGN TAI LAING TONE-2: punctuation -> letter;
+     U+AA7D MYANMAR SIGN TAI LAING TONE-5: punctuation -> letter;
+     U+16B30 PAHAWH HMONG MARK CIM TUB: letter -> punctuation;
+     U+16B31 PAHAWH HMONG MARK CIM SO: letter -> punctuation;
+     U+16B32 PAHAWH HMONG MARK CIM KES: letter -> punctuation;
+     U+16B33 PAHAWH HMONG MARK CIM KHAV: letter -> punctuation;
+     U+16B34 PAHAWH HMONG MARK CIM SUAM: letter -> punctuation;
+     U+16B35 PAHAWH HMONG MARK CIM HOM: letter -> punctuation;
+     U+16B36 PAHAWH HMONG MARK CIM TAUM: letter -> punctuation;
+     U+16F8F MIAO TONE RIGHT: punctuation -> letter;
+     U+16F90 MIAO TONE TOP RIGHT: punctuation -> letter;
+     U+16F91 MIAO TONE ABOVE: punctuation -> letter;
+     U+16F92 MIAO TONE BELOW: punctuation -> letter.
+   The other 6485 it did not classify; a UTF8 database can hold them too, and
+   they change those results as well.
+Every such character is in
+   /tmp/pgconsXXXXXXXX/audit_builds_00000000/out/read/measured_order_characters.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.tsv.
+Character rules (LC_CTYPE) of each character: not compared in 2 locale(s) of
+   an encoding no UTF8 database can use; a database that can use them reads
+   their rules byte by byte.
+Character rules (LC_CTYPE) of each byte: the same in the 5 locale(s) compared
+   on both machines.
+Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+   handles itself or asks of glibc's built-in locale, not of a locale file.
+!! Not measured in a database of another encoding: 1 locale(s) whose encoding
+   PostgreSQL does not know, so that CREATE DATABASE and CREATE COLLATION let
+   a database of any encoding use one, with only a WARNING ("could not
+   determine encoding for locale"). In such a database, a UTF8 one say,
+   PostgreSQL hands the locale the database's bytes, not the ones measured
+   here, so neither its order nor whether upper(), lower() and ILIKE give an
+   error there is known. X-ADMINS-OWN: el_CY.
+!! Not measured: whether the two machines compare strings with the same glibc
+   code. Each locale found unchanged by its sort table is so only if they do,
+   since that table is what glibc's comparison code reads. Nor, in the locales
+   not compared by their sort tables, a rule that shows only in strings of
+   several letters, such as a contraction ("ch" sorted as one letter), an
+   expansion (U+00DF, sharp s, sorted like "ss") or accents compared from the
+   end of the word backwards, so two machines that agree there can still sort
+   some longer strings apart; and where a character counts for nothing at some
+   level (glibc ignores it there), how it is told apart from its neighbour is
+   read less reliably, so a change there may go unseen.

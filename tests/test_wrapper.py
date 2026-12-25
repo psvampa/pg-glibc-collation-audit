@@ -43,8 +43,8 @@ import filter_lc_collate_changes as step2
 import glibc_locale_data as g
 import locale_order as lom
 
-from _harness import (CONSOLES_DIR, GLIBC_CLONE, NO_GPG, Step2Report,
-                      console_held, materialise_tag, no_key_gpg,
+from _harness import (ANSWERS_DIR, CONSOLES_DIR, GLIBC_CLONE, NO_GPG,
+                      Step2Report, console_held, materialise_tag, no_key_gpg,
                       step11_kept, swap_alpha_beta, tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
@@ -3504,10 +3504,11 @@ class WrapperRunFromInsideAnotherClone(unittest.TestCase):
 
 
 class ExpectedConsolesNameTestsThatExist(unittest.TestCase):
-    """Each console kept in tests/consoles names a test that exists, and a
-    test's files are numbered from 0 with none missing: a test renamed or
-    deleted would leave its consoles kept and read by no run, which the
-    cleanup of console_held, added only by a test that runs, cannot see."""
+    """Each console kept in tests/consoles, and each answer of step 11 kept
+    in tests/step11, names a test that exists, and the runs of a test are
+    numbered from 0 with none missing: a test renamed or deleted would leave
+    its files kept and read by no run, which the cleanups of console_held
+    and _run_and_read, added only by a test that runs, cannot see."""
 
     def test_each_kept_console_names_a_test(self):
         import importlib
@@ -3530,6 +3531,24 @@ class ExpectedConsolesNameTestsThatExist(unittest.TestCase):
                 self.assertTrue(m[3].startswith('test')
                                 and callable(getattr(cls, m[3], None)), name)
             runs.setdefault(name.rsplit('.', 2)[0], []).append(int(m[4]))
+        for tid, ns in runs.items():
+            self.assertEqual(sorted(ns), list(range(len(ns))), tid)
+
+    def test_each_kept_answer_of_step_11_names_a_test(self):
+        import importlib
+        names = sorted(n for n in os.listdir(ANSWERS_DIR)
+                       if not n.startswith('.'))
+        self.assertTrue(names)
+        runs = {}
+        for name in names:
+            m = re.fullmatch(r'(test_\w+)\.(\w+)\.(\w+)\.(\d+)\..+',
+                             name)
+            self.assertIsNotNone(m, name)
+            cls = getattr(importlib.import_module(m[1]), m[2], None)
+            self.assertTrue(isinstance(cls, type)
+                            and issubclass(cls, unittest.TestCase), name)
+            self.assertTrue(callable(getattr(cls, m[3], None)), name)
+            runs.setdefault((m[1], m[2], m[3]), set()).add(int(m[4]))
         for tid, ns in runs.items():
             self.assertEqual(sorted(ns), list(range(len(ns))), tid)
 

@@ -1,0 +1,1551 @@
+Old machine: glibc-2.28-251.el8_10.40.x86_64, 867 locale(s)
+New machine: glibc-2.34-275.el9_8.x86_64, 57 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 1 locale(s):
+
+  C.utf8 (UTF-8)
+    also, in PostgreSQL: database locale C.UTF-8
+    its compiled sort table changed: on one machine it has no levels, so glibc
+      compares bytes there.
+    135,360 characters and 8,531 other string(s) moved, too many to list here
+    1,112,062 character(s) and 10,111 other string(s) sort differently against
+      at least one other
+    847,318 pairs told apart differently, too many to list here
+      among them 845,636 character(s) and 1,580 other string(s) that did not
+        move, too many to list here
+
+Pass --characters-to FILE for every character, other string and pair found.
+In the sort orders, a string that this comparison cannot name as a character
+of the locale's encoding is named by its bytes in hexadecimal: bytes 80 is the
+single byte 80, and bytes F0 AB A0 C0 the single string of those four bytes. A
+range, such as bytes 80..FF or bytes F0 AB A0 C0..F0 AB A0 DF, is every string
+of that length from the first to the last. A name of several code points, such
+as U+0063 U+0068 (ch), is one string of those characters, in that order.
+
+Unchanged: 56 locale(s).
+!! NOT checked whether the character sets of either machine give a character
+   to byte sequences that are not among the strings measured, because neither
+   measurement came with its machine's charmaps; only the file
+   scripts/locale_order.py --extract writes holds them. Where one does, a
+   locale of that encoding is unchanged only as far as measured, unless its
+   sort table found it unchanged.
+!! Not on the new machine, so NOT known to be unchanged: 810 locale(s). Either
+   the upgrade removes them or their language pack is not installed there; a
+   database or collation that uses one cannot use it on the new machine. If a
+   language pack is missing, install it and measure the new machine again.
+  aa_DJ
+  aa_DJ.iso88591
+    also, in PostgreSQL: database locale aa_DJ.ISO-8859-1
+  aa_DJ.utf8
+    also, in PostgreSQL: collation "aa_DJ" where the database encoding is
+      UTF-8; database locale aa_DJ.UTF-8
+  aa_ER
+  aa_ER.utf8
+    also, in PostgreSQL: database locale aa_ER.UTF-8
+  aa_ER.utf8@saaho
+    also, in PostgreSQL: database locale aa_ER.UTF-8@saaho
+  aa_ER@saaho
+  aa_ET
+  aa_ET.utf8
+    also, in PostgreSQL: database locale aa_ET.UTF-8
+  af_ZA
+  af_ZA.iso88591
+    also, in PostgreSQL: database locale af_ZA.ISO-8859-1
+  af_ZA.utf8
+    also, in PostgreSQL: collation "af_ZA" where the database encoding is
+      UTF-8; database locale af_ZA.UTF-8
+  agr_PE
+  agr_PE.utf8
+    also, in PostgreSQL: database locale agr_PE.UTF-8
+  ak_GH
+  ak_GH.utf8
+    also, in PostgreSQL: database locale ak_GH.UTF-8
+  am_ET
+  am_ET.utf8
+    also, in PostgreSQL: database locale am_ET.UTF-8
+  an_ES
+  an_ES.iso885915
+    also, in PostgreSQL: database locale an_ES.ISO-8859-15
+  an_ES.utf8
+    also, in PostgreSQL: collation "an_ES" where the database encoding is
+      UTF-8; database locale an_ES.UTF-8
+  anp_IN
+  anp_IN.utf8
+    also, in PostgreSQL: database locale anp_IN.UTF-8
+  ar_AE
+  ar_AE.iso88596
+    also, in PostgreSQL: database locale ar_AE.ISO-8859-6
+  ar_AE.utf8
+    also, in PostgreSQL: collation "ar_AE" where the database encoding is
+      UTF-8; database locale ar_AE.UTF-8
+  ar_BH
+  ar_BH.iso88596
+    also, in PostgreSQL: database locale ar_BH.ISO-8859-6
+  ar_BH.utf8
+    also, in PostgreSQL: collation "ar_BH" where the database encoding is
+      UTF-8; database locale ar_BH.UTF-8
+  ar_DZ
+  ar_DZ.iso88596
+    also, in PostgreSQL: database locale ar_DZ.ISO-8859-6
+  ar_DZ.utf8
+    also, in PostgreSQL: collation "ar_DZ" where the database encoding is
+      UTF-8; database locale ar_DZ.UTF-8
+  ar_EG
+  ar_EG.iso88596
+    also, in PostgreSQL: database locale ar_EG.ISO-8859-6
+  ar_EG.utf8
+    also, in PostgreSQL: collation "ar_EG" where the database encoding is
+      UTF-8; database locale ar_EG.UTF-8
+  ar_IN
+  ar_IN.utf8
+    also, in PostgreSQL: database locale ar_IN.UTF-8
+  ar_IQ
+  ar_IQ.iso88596
+    also, in PostgreSQL: database locale ar_IQ.ISO-8859-6
+  ar_IQ.utf8
+    also, in PostgreSQL: collation "ar_IQ" where the database encoding is
+      UTF-8; database locale ar_IQ.UTF-8
+  ar_JO
+  ar_JO.iso88596
+    also, in PostgreSQL: database locale ar_JO.ISO-8859-6
+  ar_JO.utf8
+    also, in PostgreSQL: collation "ar_JO" where the database encoding is
+      UTF-8; database locale ar_JO.UTF-8
+  ar_KW
+  ar_KW.iso88596
+    also, in PostgreSQL: database locale ar_KW.ISO-8859-6
+  ar_KW.utf8
+    also, in PostgreSQL: collation "ar_KW" where the database encoding is
+      UTF-8; database locale ar_KW.UTF-8
+  ar_LB
+  ar_LB.iso88596
+    also, in PostgreSQL: database locale ar_LB.ISO-8859-6
+  ar_LB.utf8
+    also, in PostgreSQL: collation "ar_LB" where the database encoding is
+      UTF-8; database locale ar_LB.UTF-8
+  ar_LY
+  ar_LY.iso88596
+    also, in PostgreSQL: database locale ar_LY.ISO-8859-6
+  ar_LY.utf8
+    also, in PostgreSQL: collation "ar_LY" where the database encoding is
+      UTF-8; database locale ar_LY.UTF-8
+  ar_MA
+  ar_MA.iso88596
+    also, in PostgreSQL: database locale ar_MA.ISO-8859-6
+  ar_MA.utf8
+    also, in PostgreSQL: collation "ar_MA" where the database encoding is
+      UTF-8; database locale ar_MA.UTF-8
+  ar_OM
+  ar_OM.iso88596
+    also, in PostgreSQL: database locale ar_OM.ISO-8859-6
+  ar_OM.utf8
+    also, in PostgreSQL: collation "ar_OM" where the database encoding is
+      UTF-8; database locale ar_OM.UTF-8
+  ar_QA
+  ar_QA.iso88596
+    also, in PostgreSQL: database locale ar_QA.ISO-8859-6
+  ar_QA.utf8
+    also, in PostgreSQL: collation "ar_QA" where the database encoding is
+      UTF-8; database locale ar_QA.UTF-8
+  ar_SA
+  ar_SA.iso88596
+    also, in PostgreSQL: database locale ar_SA.ISO-8859-6
+  ar_SA.utf8
+    also, in PostgreSQL: collation "ar_SA" where the database encoding is
+      UTF-8; database locale ar_SA.UTF-8
+  ar_SD
+  ar_SD.iso88596
+    also, in PostgreSQL: database locale ar_SD.ISO-8859-6
+  ar_SD.utf8
+    also, in PostgreSQL: collation "ar_SD" where the database encoding is
+      UTF-8; database locale ar_SD.UTF-8
+  ar_SS
+  ar_SS.utf8
+    also, in PostgreSQL: database locale ar_SS.UTF-8
+  ar_SY
+  ar_SY.iso88596
+    also, in PostgreSQL: database locale ar_SY.ISO-8859-6
+  ar_SY.utf8
+    also, in PostgreSQL: collation "ar_SY" where the database encoding is
+      UTF-8; database locale ar_SY.UTF-8
+  ar_TN
+  ar_TN.iso88596
+    also, in PostgreSQL: database locale ar_TN.ISO-8859-6
+  ar_TN.utf8
+    also, in PostgreSQL: collation "ar_TN" where the database encoding is
+      UTF-8; database locale ar_TN.UTF-8
+  ar_YE
+  ar_YE.iso88596
+    also, in PostgreSQL: database locale ar_YE.ISO-8859-6
+  ar_YE.utf8
+    also, in PostgreSQL: collation "ar_YE" where the database encoding is
+      UTF-8; database locale ar_YE.UTF-8
+  as_IN
+  as_IN.utf8
+    also, in PostgreSQL: database locale as_IN.UTF-8
+  ast_ES
+  ast_ES.iso885915
+    also, in PostgreSQL: database locale ast_ES.ISO-8859-15
+  ast_ES.utf8
+    also, in PostgreSQL: collation "ast_ES" where the database encoding is
+      UTF-8; database locale ast_ES.UTF-8
+  ayc_PE
+  ayc_PE.utf8
+    also, in PostgreSQL: database locale ayc_PE.UTF-8
+  az_AZ
+  az_AZ.utf8
+    also, in PostgreSQL: database locale az_AZ.UTF-8
+  az_IR
+  az_IR.utf8
+    also, in PostgreSQL: database locale az_IR.UTF-8
+  be_BY
+  be_BY.cp1251
+    also, in PostgreSQL: database locale be_BY.CP1251
+  be_BY.utf8
+    also, in PostgreSQL: collation "be_BY" where the database encoding is
+      UTF-8; database locale be_BY.UTF-8
+  be_BY.utf8@latin
+    also, in PostgreSQL: database locale be_BY.UTF-8@latin
+  be_BY@latin
+  bem_ZM
+  bem_ZM.utf8
+    also, in PostgreSQL: database locale bem_ZM.UTF-8
+  ber_DZ
+  ber_DZ.utf8
+    also, in PostgreSQL: database locale ber_DZ.UTF-8
+  ber_MA
+  ber_MA.utf8
+    also, in PostgreSQL: database locale ber_MA.UTF-8
+  bg_BG
+  bg_BG.cp1251
+    also, in PostgreSQL: database locale bg_BG.CP1251
+  bg_BG.utf8
+    also, in PostgreSQL: collation "bg_BG" where the database encoding is
+      UTF-8; database locale bg_BG.UTF-8
+  bhb_IN.utf8
+    also, in PostgreSQL: collation "bhb_IN" where the database encoding is
+      UTF-8; database locale bhb_IN.UTF-8
+  bho_IN
+  bho_IN.utf8
+    also, in PostgreSQL: database locale bho_IN.UTF-8
+  bho_NP
+  bho_NP.utf8
+    also, in PostgreSQL: database locale bho_NP.UTF-8
+  bi_VU
+  bi_VU.utf8
+    also, in PostgreSQL: database locale bi_VU.UTF-8
+  bn_BD
+  bn_BD.utf8
+    also, in PostgreSQL: database locale bn_BD.UTF-8
+  bn_IN
+  bn_IN.utf8
+    also, in PostgreSQL: database locale bn_IN.UTF-8
+  bo_CN
+  bo_CN.utf8
+    also, in PostgreSQL: database locale bo_CN.UTF-8
+  bo_IN
+  bo_IN.utf8
+    also, in PostgreSQL: database locale bo_IN.UTF-8
+  bokmal
+  br_FR
+  br_FR.iso88591
+    also, in PostgreSQL: database locale br_FR.ISO-8859-1
+  br_FR.iso885915@euro
+    also, in PostgreSQL: database locale br_FR.ISO-8859-15@euro
+  br_FR.utf8
+    also, in PostgreSQL: collation "br_FR" where the database encoding is
+      UTF-8; database locale br_FR.UTF-8
+  br_FR@euro
+  brx_IN
+  brx_IN.utf8
+    also, in PostgreSQL: database locale brx_IN.UTF-8
+  bs_BA
+  bs_BA.iso88592
+    also, in PostgreSQL: database locale bs_BA.ISO-8859-2
+  bs_BA.utf8
+    also, in PostgreSQL: collation "bs_BA" where the database encoding is
+      UTF-8; database locale bs_BA.UTF-8
+  byn_ER
+  byn_ER.utf8
+    also, in PostgreSQL: database locale byn_ER.UTF-8
+  ca_AD
+  ca_AD.iso885915
+    also, in PostgreSQL: database locale ca_AD.ISO-8859-15
+  ca_AD.utf8
+    also, in PostgreSQL: collation "ca_AD" where the database encoding is
+      UTF-8; database locale ca_AD.UTF-8
+  ca_ES
+  ca_ES.iso88591
+    also, in PostgreSQL: database locale ca_ES.ISO-8859-1
+  ca_ES.iso885915@euro
+    also, in PostgreSQL: database locale ca_ES.ISO-8859-15@euro
+  ca_ES.utf8
+    also, in PostgreSQL: collation "ca_ES" where the database encoding is
+      UTF-8; database locale ca_ES.UTF-8
+  ca_ES.utf8@valencia
+    also, in PostgreSQL: database locale ca_ES.UTF-8@valencia
+  ca_ES@euro
+  ca_ES@valencia
+  ca_FR
+  ca_FR.iso885915
+    also, in PostgreSQL: database locale ca_FR.ISO-8859-15
+  ca_FR.utf8
+    also, in PostgreSQL: collation "ca_FR" where the database encoding is
+      UTF-8; database locale ca_FR.UTF-8
+  ca_IT
+  ca_IT.iso885915
+    also, in PostgreSQL: database locale ca_IT.ISO-8859-15
+  ca_IT.utf8
+    also, in PostgreSQL: collation "ca_IT" where the database encoding is
+      UTF-8; database locale ca_IT.UTF-8
+  catalan
+  ce_RU
+  ce_RU.utf8
+    also, in PostgreSQL: database locale ce_RU.UTF-8
+  chr_US
+  chr_US.utf8
+    also, in PostgreSQL: database locale chr_US.UTF-8
+  cmn_TW
+  cmn_TW.utf8
+    also, in PostgreSQL: database locale cmn_TW.UTF-8
+  crh_UA
+  crh_UA.utf8
+    also, in PostgreSQL: database locale crh_UA.UTF-8
+  croatian
+  cs_CZ
+  cs_CZ.iso88592
+    also, in PostgreSQL: database locale cs_CZ.ISO-8859-2
+  cs_CZ.utf8
+    also, in PostgreSQL: collation "cs_CZ" where the database encoding is
+      UTF-8; database locale cs_CZ.UTF-8
+  csb_PL
+  csb_PL.utf8
+    also, in PostgreSQL: database locale csb_PL.UTF-8
+  cv_RU
+  cv_RU.utf8
+    also, in PostgreSQL: database locale cv_RU.UTF-8
+  cy_GB
+  cy_GB.iso885914
+    also, in PostgreSQL: database locale cy_GB.ISO-8859-14
+  cy_GB.utf8
+    also, in PostgreSQL: collation "cy_GB" where the database encoding is
+      UTF-8; database locale cy_GB.UTF-8
+  czech
+  da_DK
+  da_DK.iso88591
+    also, in PostgreSQL: database locale da_DK.ISO-8859-1
+  da_DK.iso885915
+    also, in PostgreSQL: collation "da_DK" where the database encoding is
+      ISO-8859-15; database locale da_DK.ISO-8859-15
+  da_DK.utf8
+    also, in PostgreSQL: collation "da_DK" where the database encoding is
+      UTF-8; database locale da_DK.UTF-8
+  danish
+  dansk
+  de_AT
+  de_AT.iso88591
+    also, in PostgreSQL: database locale de_AT.ISO-8859-1
+  de_AT.iso885915@euro
+    also, in PostgreSQL: database locale de_AT.ISO-8859-15@euro
+  de_AT.utf8
+    also, in PostgreSQL: collation "de_AT" where the database encoding is
+      UTF-8; database locale de_AT.UTF-8
+  de_AT@euro
+  de_BE
+  de_BE.iso88591
+    also, in PostgreSQL: database locale de_BE.ISO-8859-1
+  de_BE.iso885915@euro
+    also, in PostgreSQL: database locale de_BE.ISO-8859-15@euro
+  de_BE.utf8
+    also, in PostgreSQL: collation "de_BE" where the database encoding is
+      UTF-8; database locale de_BE.UTF-8
+  de_BE@euro
+  de_CH
+  de_CH.iso88591
+    also, in PostgreSQL: database locale de_CH.ISO-8859-1
+  de_CH.utf8
+    also, in PostgreSQL: collation "de_CH" where the database encoding is
+      UTF-8; database locale de_CH.UTF-8
+  de_DE
+  de_DE.iso88591
+    also, in PostgreSQL: database locale de_DE.ISO-8859-1
+  de_DE.iso885915@euro
+    also, in PostgreSQL: database locale de_DE.ISO-8859-15@euro
+  de_DE.utf8
+    also, in PostgreSQL: collation "de_DE" where the database encoding is
+      UTF-8; database locale de_DE.UTF-8
+  de_DE@euro
+  de_IT
+  de_IT.iso88591
+    also, in PostgreSQL: database locale de_IT.ISO-8859-1
+  de_IT.utf8
+    also, in PostgreSQL: collation "de_IT" where the database encoding is
+      UTF-8; database locale de_IT.UTF-8
+  de_LI.utf8
+    also, in PostgreSQL: collation "de_LI" where the database encoding is
+      UTF-8; database locale de_LI.UTF-8
+  de_LU
+  de_LU.iso88591
+    also, in PostgreSQL: database locale de_LU.ISO-8859-1
+  de_LU.iso885915@euro
+    also, in PostgreSQL: database locale de_LU.ISO-8859-15@euro
+  de_LU.utf8
+    also, in PostgreSQL: collation "de_LU" where the database encoding is
+      UTF-8; database locale de_LU.UTF-8
+  de_LU@euro
+  deutsch
+  doi_IN
+  doi_IN.utf8
+    also, in PostgreSQL: database locale doi_IN.UTF-8
+  dsb_DE
+  dsb_DE.utf8
+    also, in PostgreSQL: database locale dsb_DE.UTF-8
+  dutch
+  dv_MV
+  dv_MV.utf8
+    also, in PostgreSQL: database locale dv_MV.UTF-8
+  dz_BT
+  dz_BT.utf8
+    also, in PostgreSQL: database locale dz_BT.UTF-8
+  eesti
+  el_CY
+  el_CY.iso88597
+    also, in PostgreSQL: database locale el_CY.ISO-8859-7
+  el_CY.utf8
+    also, in PostgreSQL: collation "el_CY" where the database encoding is
+      UTF-8; database locale el_CY.UTF-8
+  el_GR
+  el_GR.iso88597
+    also, in PostgreSQL: database locale el_GR.ISO-8859-7
+  el_GR.iso88597@euro
+    also, in PostgreSQL: database locale el_GR.ISO-8859-7@euro
+  el_GR.utf8
+    also, in PostgreSQL: collation "el_GR" where the database encoding is
+      UTF-8; database locale el_GR.UTF-8
+  el_GR@euro
+  en_US.utf8@ampm
+    also, in PostgreSQL: database locale en_US.UTF-8@ampm
+  en_US@ampm
+  eo
+  eo.utf8
+    also, in PostgreSQL: database locale eo.UTF-8
+  es_AR
+  es_AR.iso88591
+    also, in PostgreSQL: database locale es_AR.ISO-8859-1
+  es_AR.utf8
+    also, in PostgreSQL: collation "es_AR" where the database encoding is
+      UTF-8; database locale es_AR.UTF-8
+  es_BO
+  es_BO.iso88591
+    also, in PostgreSQL: database locale es_BO.ISO-8859-1
+  es_BO.utf8
+    also, in PostgreSQL: collation "es_BO" where the database encoding is
+      UTF-8; database locale es_BO.UTF-8
+  es_CL
+  es_CL.iso88591
+    also, in PostgreSQL: database locale es_CL.ISO-8859-1
+  es_CL.utf8
+    also, in PostgreSQL: collation "es_CL" where the database encoding is
+      UTF-8; database locale es_CL.UTF-8
+  es_CO
+  es_CO.iso88591
+    also, in PostgreSQL: database locale es_CO.ISO-8859-1
+  es_CO.utf8
+    also, in PostgreSQL: collation "es_CO" where the database encoding is
+      UTF-8; database locale es_CO.UTF-8
+  es_CR
+  es_CR.iso88591
+    also, in PostgreSQL: database locale es_CR.ISO-8859-1
+  es_CR.utf8
+    also, in PostgreSQL: collation "es_CR" where the database encoding is
+      UTF-8; database locale es_CR.UTF-8
+  es_CU
+  es_CU.utf8
+    also, in PostgreSQL: database locale es_CU.UTF-8
+  es_DO
+  es_DO.iso88591
+    also, in PostgreSQL: database locale es_DO.ISO-8859-1
+  es_DO.utf8
+    also, in PostgreSQL: collation "es_DO" where the database encoding is
+      UTF-8; database locale es_DO.UTF-8
+  es_EC
+  es_EC.iso88591
+    also, in PostgreSQL: database locale es_EC.ISO-8859-1
+  es_EC.utf8
+    also, in PostgreSQL: collation "es_EC" where the database encoding is
+      UTF-8; database locale es_EC.UTF-8
+  es_ES
+  es_ES.iso88591
+    also, in PostgreSQL: database locale es_ES.ISO-8859-1
+  es_ES.iso885915@euro
+    also, in PostgreSQL: database locale es_ES.ISO-8859-15@euro
+  es_ES.utf8
+    also, in PostgreSQL: collation "es_ES" where the database encoding is
+      UTF-8; database locale es_ES.UTF-8
+  es_ES@euro
+  es_GT
+  es_GT.iso88591
+    also, in PostgreSQL: database locale es_GT.ISO-8859-1
+  es_GT.utf8
+    also, in PostgreSQL: collation "es_GT" where the database encoding is
+      UTF-8; database locale es_GT.UTF-8
+  es_HN
+  es_HN.iso88591
+    also, in PostgreSQL: database locale es_HN.ISO-8859-1
+  es_HN.utf8
+    also, in PostgreSQL: collation "es_HN" where the database encoding is
+      UTF-8; database locale es_HN.UTF-8
+  es_MX
+  es_MX.iso88591
+    also, in PostgreSQL: database locale es_MX.ISO-8859-1
+  es_MX.utf8
+    also, in PostgreSQL: collation "es_MX" where the database encoding is
+      UTF-8; database locale es_MX.UTF-8
+  es_NI
+  es_NI.iso88591
+    also, in PostgreSQL: database locale es_NI.ISO-8859-1
+  es_NI.utf8
+    also, in PostgreSQL: collation "es_NI" where the database encoding is
+      UTF-8; database locale es_NI.UTF-8
+  es_PA
+  es_PA.iso88591
+    also, in PostgreSQL: database locale es_PA.ISO-8859-1
+  es_PA.utf8
+    also, in PostgreSQL: collation "es_PA" where the database encoding is
+      UTF-8; database locale es_PA.UTF-8
+  es_PE
+  es_PE.iso88591
+    also, in PostgreSQL: database locale es_PE.ISO-8859-1
+  es_PE.utf8
+    also, in PostgreSQL: collation "es_PE" where the database encoding is
+      UTF-8; database locale es_PE.UTF-8
+  es_PR
+  es_PR.iso88591
+    also, in PostgreSQL: database locale es_PR.ISO-8859-1
+  es_PR.utf8
+    also, in PostgreSQL: collation "es_PR" where the database encoding is
+      UTF-8; database locale es_PR.UTF-8
+  es_PY
+  es_PY.iso88591
+    also, in PostgreSQL: database locale es_PY.ISO-8859-1
+  es_PY.utf8
+    also, in PostgreSQL: collation "es_PY" where the database encoding is
+      UTF-8; database locale es_PY.UTF-8
+  es_SV
+  es_SV.iso88591
+    also, in PostgreSQL: database locale es_SV.ISO-8859-1
+  es_SV.utf8
+    also, in PostgreSQL: collation "es_SV" where the database encoding is
+      UTF-8; database locale es_SV.UTF-8
+  es_US
+  es_US.iso88591
+    also, in PostgreSQL: database locale es_US.ISO-8859-1
+  es_US.utf8
+    also, in PostgreSQL: collation "es_US" where the database encoding is
+      UTF-8; database locale es_US.UTF-8
+  es_UY
+  es_UY.iso88591
+    also, in PostgreSQL: database locale es_UY.ISO-8859-1
+  es_UY.utf8
+    also, in PostgreSQL: collation "es_UY" where the database encoding is
+      UTF-8; database locale es_UY.UTF-8
+  es_VE
+  es_VE.iso88591
+    also, in PostgreSQL: database locale es_VE.ISO-8859-1
+  es_VE.utf8
+    also, in PostgreSQL: collation "es_VE" where the database encoding is
+      UTF-8; database locale es_VE.UTF-8
+  estonian
+  et_EE
+  et_EE.iso88591
+    also, in PostgreSQL: database locale et_EE.ISO-8859-1
+  et_EE.iso885915
+    also, in PostgreSQL: collation "et_EE" where the database encoding is
+      ISO-8859-15; database locale et_EE.ISO-8859-15
+  et_EE.utf8
+    also, in PostgreSQL: collation "et_EE" where the database encoding is
+      UTF-8; database locale et_EE.UTF-8
+  eu_ES
+  eu_ES.iso88591
+    also, in PostgreSQL: database locale eu_ES.ISO-8859-1
+  eu_ES.iso885915@euro
+    also, in PostgreSQL: database locale eu_ES.ISO-8859-15@euro
+  eu_ES.utf8
+    also, in PostgreSQL: collation "eu_ES" where the database encoding is
+      UTF-8; database locale eu_ES.UTF-8
+  eu_ES@euro
+  fa_IR
+  fa_IR.utf8
+    also, in PostgreSQL: database locale fa_IR.UTF-8
+  ff_SN
+  ff_SN.utf8
+    also, in PostgreSQL: database locale ff_SN.UTF-8
+  fi_FI
+  fi_FI.iso88591
+    also, in PostgreSQL: database locale fi_FI.ISO-8859-1
+  fi_FI.iso885915@euro
+    also, in PostgreSQL: database locale fi_FI.ISO-8859-15@euro
+  fi_FI.utf8
+    also, in PostgreSQL: collation "fi_FI" where the database encoding is
+      UTF-8; database locale fi_FI.UTF-8
+  fi_FI@euro
+  fil_PH
+  fil_PH.utf8
+    also, in PostgreSQL: database locale fil_PH.UTF-8
+  finnish
+  fo_FO
+  fo_FO.iso88591
+    also, in PostgreSQL: database locale fo_FO.ISO-8859-1
+  fo_FO.utf8
+    also, in PostgreSQL: collation "fo_FO" where the database encoding is
+      UTF-8; database locale fo_FO.UTF-8
+  fr_BE
+  fr_BE.iso88591
+    also, in PostgreSQL: database locale fr_BE.ISO-8859-1
+  fr_BE.iso885915@euro
+    also, in PostgreSQL: database locale fr_BE.ISO-8859-15@euro
+  fr_BE.utf8
+    also, in PostgreSQL: collation "fr_BE" where the database encoding is
+      UTF-8; database locale fr_BE.UTF-8
+  fr_BE@euro
+  fr_CA
+  fr_CA.iso88591
+    also, in PostgreSQL: database locale fr_CA.ISO-8859-1
+  fr_CA.utf8
+    also, in PostgreSQL: collation "fr_CA" where the database encoding is
+      UTF-8; database locale fr_CA.UTF-8
+  fr_CH
+  fr_CH.iso88591
+    also, in PostgreSQL: database locale fr_CH.ISO-8859-1
+  fr_CH.utf8
+    also, in PostgreSQL: collation "fr_CH" where the database encoding is
+      UTF-8; database locale fr_CH.UTF-8
+  fr_FR
+  fr_FR.iso88591
+    also, in PostgreSQL: database locale fr_FR.ISO-8859-1
+  fr_FR.iso885915@euro
+    also, in PostgreSQL: database locale fr_FR.ISO-8859-15@euro
+  fr_FR.utf8
+    also, in PostgreSQL: collation "fr_FR" where the database encoding is
+      UTF-8; database locale fr_FR.UTF-8
+  fr_FR@euro
+  fr_LU
+  fr_LU.iso88591
+    also, in PostgreSQL: database locale fr_LU.ISO-8859-1
+  fr_LU.iso885915@euro
+    also, in PostgreSQL: database locale fr_LU.ISO-8859-15@euro
+  fr_LU.utf8
+    also, in PostgreSQL: collation "fr_LU" where the database encoding is
+      UTF-8; database locale fr_LU.UTF-8
+  fr_LU@euro
+  french
+  fur_IT
+  fur_IT.utf8
+    also, in PostgreSQL: database locale fur_IT.UTF-8
+  fy_DE
+  fy_DE.utf8
+    also, in PostgreSQL: database locale fy_DE.UTF-8
+  fy_NL
+  fy_NL.utf8
+    also, in PostgreSQL: database locale fy_NL.UTF-8
+  ga_IE
+  ga_IE.iso88591
+    also, in PostgreSQL: database locale ga_IE.ISO-8859-1
+  ga_IE.iso885915@euro
+    also, in PostgreSQL: database locale ga_IE.ISO-8859-15@euro
+  ga_IE.utf8
+    also, in PostgreSQL: collation "ga_IE" where the database encoding is
+      UTF-8; database locale ga_IE.UTF-8
+  ga_IE@euro
+  galego
+  galician
+  gd_GB
+  gd_GB.iso885915
+    also, in PostgreSQL: database locale gd_GB.ISO-8859-15
+  gd_GB.utf8
+    also, in PostgreSQL: collation "gd_GB" where the database encoding is
+      UTF-8; database locale gd_GB.UTF-8
+  german
+  gez_ER
+  gez_ER.utf8
+    also, in PostgreSQL: database locale gez_ER.UTF-8
+  gez_ER.utf8@abegede
+    also, in PostgreSQL: database locale gez_ER.UTF-8@abegede
+  gez_ER@abegede
+  gez_ET
+  gez_ET.utf8
+    also, in PostgreSQL: database locale gez_ET.UTF-8
+  gez_ET.utf8@abegede
+    also, in PostgreSQL: database locale gez_ET.UTF-8@abegede
+  gez_ET@abegede
+  gl_ES
+  gl_ES.iso88591
+    also, in PostgreSQL: database locale gl_ES.ISO-8859-1
+  gl_ES.iso885915@euro
+    also, in PostgreSQL: database locale gl_ES.ISO-8859-15@euro
+  gl_ES.utf8
+    also, in PostgreSQL: collation "gl_ES" where the database encoding is
+      UTF-8; database locale gl_ES.UTF-8
+  gl_ES@euro
+  greek
+  gu_IN
+  gu_IN.utf8
+    also, in PostgreSQL: database locale gu_IN.UTF-8
+  gv_GB
+  gv_GB.iso88591
+    also, in PostgreSQL: database locale gv_GB.ISO-8859-1
+  gv_GB.utf8
+    also, in PostgreSQL: collation "gv_GB" where the database encoding is
+      UTF-8; database locale gv_GB.UTF-8
+  ha_NG
+  ha_NG.utf8
+    also, in PostgreSQL: database locale ha_NG.UTF-8
+  hak_TW
+  hak_TW.utf8
+    also, in PostgreSQL: database locale hak_TW.UTF-8
+  he_IL
+  he_IL.iso88598
+    also, in PostgreSQL: database locale he_IL.ISO-8859-8
+  he_IL.utf8
+    also, in PostgreSQL: collation "he_IL" where the database encoding is
+      UTF-8; database locale he_IL.UTF-8
+  hebrew
+  hi_IN
+  hi_IN.utf8
+    also, in PostgreSQL: database locale hi_IN.UTF-8
+  hif_FJ
+  hif_FJ.utf8
+    also, in PostgreSQL: database locale hif_FJ.UTF-8
+  hne_IN
+  hne_IN.utf8
+    also, in PostgreSQL: database locale hne_IN.UTF-8
+  hr_HR
+  hr_HR.iso88592
+    also, in PostgreSQL: database locale hr_HR.ISO-8859-2
+  hr_HR.utf8
+    also, in PostgreSQL: collation "hr_HR" where the database encoding is
+      UTF-8; database locale hr_HR.UTF-8
+  hrvatski
+  hsb_DE
+  hsb_DE.iso88592
+    also, in PostgreSQL: database locale hsb_DE.ISO-8859-2
+  hsb_DE.utf8
+    also, in PostgreSQL: collation "hsb_DE" where the database encoding is
+      UTF-8; database locale hsb_DE.UTF-8
+  ht_HT
+  ht_HT.utf8
+    also, in PostgreSQL: database locale ht_HT.UTF-8
+  hu_HU
+  hu_HU.iso88592
+    also, in PostgreSQL: database locale hu_HU.ISO-8859-2
+  hu_HU.utf8
+    also, in PostgreSQL: collation "hu_HU" where the database encoding is
+      UTF-8; database locale hu_HU.UTF-8
+  hungarian
+  hy_AM
+  hy_AM.armscii8
+    also, in PostgreSQL: database locale hy_AM.ARMSCII-8; this name in a
+      database of any encoding, as its locale or in CREATE COLLATION
+  hy_AM.utf8
+    also, in PostgreSQL: database locale hy_AM.UTF-8
+  ia_FR
+  ia_FR.utf8
+    also, in PostgreSQL: database locale ia_FR.UTF-8
+  icelandic
+  id_ID
+  id_ID.iso88591
+    also, in PostgreSQL: database locale id_ID.ISO-8859-1
+  id_ID.utf8
+    also, in PostgreSQL: collation "id_ID" where the database encoding is
+      UTF-8; database locale id_ID.UTF-8
+  ig_NG
+  ig_NG.utf8
+    also, in PostgreSQL: database locale ig_NG.UTF-8
+  ik_CA
+  ik_CA.utf8
+    also, in PostgreSQL: database locale ik_CA.UTF-8
+  is_IS
+  is_IS.iso88591
+    also, in PostgreSQL: database locale is_IS.ISO-8859-1
+  is_IS.utf8
+    also, in PostgreSQL: collation "is_IS" where the database encoding is
+      UTF-8; database locale is_IS.UTF-8
+  it_CH
+  it_CH.iso88591
+    also, in PostgreSQL: database locale it_CH.ISO-8859-1
+  it_CH.utf8
+    also, in PostgreSQL: collation "it_CH" where the database encoding is
+      UTF-8; database locale it_CH.UTF-8
+  it_IT
+  it_IT.iso88591
+    also, in PostgreSQL: database locale it_IT.ISO-8859-1
+  it_IT.iso885915@euro
+    also, in PostgreSQL: database locale it_IT.ISO-8859-15@euro
+  it_IT.utf8
+    also, in PostgreSQL: collation "it_IT" where the database encoding is
+      UTF-8; database locale it_IT.UTF-8
+  it_IT@euro
+  italian
+  iu_CA
+  iu_CA.utf8
+    also, in PostgreSQL: database locale iu_CA.UTF-8
+  ja_JP
+  ja_JP.eucjp
+    also, in PostgreSQL: database locale ja_JP.EUC-JP
+  ja_JP.ujis
+    also, in PostgreSQL: database locale ja_JP.EUC-JP
+  ja_JP.utf8
+    also, in PostgreSQL: collation "ja_JP" where the database encoding is
+      UTF-8; database locale ja_JP.UTF-8
+  japanese
+  japanese.euc
+    also, in PostgreSQL: database locale japanese.EUC-JP
+  ka_GE
+    also, in PostgreSQL: this name in a database of any encoding, as its
+      locale or in CREATE COLLATION
+  ka_GE.georgianps
+    also, in PostgreSQL: database locale ka_GE.GEORGIAN-PS; this name in a
+      database of any encoding, as its locale or in CREATE COLLATION
+  ka_GE.utf8
+    also, in PostgreSQL: collation "ka_GE" where the database encoding is
+      UTF-8; database locale ka_GE.UTF-8
+  kab_DZ
+  kab_DZ.utf8
+    also, in PostgreSQL: database locale kab_DZ.UTF-8
+  kk_KZ
+    also, in PostgreSQL: this name in a database of any encoding, as its
+      locale or in CREATE COLLATION
+  kk_KZ.pt154
+    also, in PostgreSQL: database locale kk_KZ.PT154; this name in a database
+      of any encoding, as its locale or in CREATE COLLATION
+  kk_KZ.utf8
+    also, in PostgreSQL: collation "kk_KZ" where the database encoding is
+      UTF-8; database locale kk_KZ.UTF-8
+  kl_GL
+  kl_GL.iso88591
+    also, in PostgreSQL: database locale kl_GL.ISO-8859-1
+  kl_GL.utf8
+    also, in PostgreSQL: collation "kl_GL" where the database encoding is
+      UTF-8; database locale kl_GL.UTF-8
+  km_KH
+  km_KH.utf8
+    also, in PostgreSQL: database locale km_KH.UTF-8
+  kn_IN
+  kn_IN.utf8
+    also, in PostgreSQL: database locale kn_IN.UTF-8
+  ko_KR
+  ko_KR.euckr
+    also, in PostgreSQL: database locale ko_KR.EUC-KR
+  ko_KR.utf8
+    also, in PostgreSQL: collation "ko_KR" where the database encoding is
+      UTF-8; database locale ko_KR.UTF-8
+  kok_IN
+  kok_IN.utf8
+    also, in PostgreSQL: database locale kok_IN.UTF-8
+  korean
+  korean.euc
+    also, in PostgreSQL: database locale korean.EUC-KR
+  ks_IN
+  ks_IN.utf8
+    also, in PostgreSQL: database locale ks_IN.UTF-8
+  ks_IN.utf8@devanagari
+    also, in PostgreSQL: database locale ks_IN.UTF-8@devanagari
+  ks_IN@devanagari
+  ku_TR
+  ku_TR.iso88599
+    also, in PostgreSQL: database locale ku_TR.ISO-8859-9
+  ku_TR.utf8
+    also, in PostgreSQL: collation "ku_TR" where the database encoding is
+      UTF-8; database locale ku_TR.UTF-8
+  kw_GB
+  kw_GB.iso88591
+    also, in PostgreSQL: database locale kw_GB.ISO-8859-1
+  kw_GB.utf8
+    also, in PostgreSQL: collation "kw_GB" where the database encoding is
+      UTF-8; database locale kw_GB.UTF-8
+  ky_KG
+  ky_KG.utf8
+    also, in PostgreSQL: database locale ky_KG.UTF-8
+  lb_LU
+  lb_LU.utf8
+    also, in PostgreSQL: database locale lb_LU.UTF-8
+  lg_UG
+  lg_UG.iso885910
+    also, in PostgreSQL: database locale lg_UG.ISO-8859-10
+  lg_UG.utf8
+    also, in PostgreSQL: collation "lg_UG" where the database encoding is
+      UTF-8; database locale lg_UG.UTF-8
+  li_BE
+  li_BE.utf8
+    also, in PostgreSQL: database locale li_BE.UTF-8
+  li_NL
+  li_NL.utf8
+    also, in PostgreSQL: database locale li_NL.UTF-8
+  lij_IT
+  lij_IT.utf8
+    also, in PostgreSQL: database locale lij_IT.UTF-8
+  lithuanian
+  ln_CD
+  ln_CD.utf8
+    also, in PostgreSQL: database locale ln_CD.UTF-8
+  lo_LA
+  lo_LA.utf8
+    also, in PostgreSQL: database locale lo_LA.UTF-8
+  lt_LT
+  lt_LT.iso885913
+    also, in PostgreSQL: database locale lt_LT.ISO-8859-13
+  lt_LT.utf8
+    also, in PostgreSQL: collation "lt_LT" where the database encoding is
+      UTF-8; database locale lt_LT.UTF-8
+  lv_LV
+  lv_LV.iso885913
+    also, in PostgreSQL: database locale lv_LV.ISO-8859-13
+  lv_LV.utf8
+    also, in PostgreSQL: collation "lv_LV" where the database encoding is
+      UTF-8; database locale lv_LV.UTF-8
+  lzh_TW
+  lzh_TW.utf8
+    also, in PostgreSQL: database locale lzh_TW.UTF-8
+  mag_IN
+  mag_IN.utf8
+    also, in PostgreSQL: database locale mag_IN.UTF-8
+  mai_IN
+  mai_IN.utf8
+    also, in PostgreSQL: database locale mai_IN.UTF-8
+  mai_NP
+  mai_NP.utf8
+    also, in PostgreSQL: database locale mai_NP.UTF-8
+  mfe_MU
+  mfe_MU.utf8
+    also, in PostgreSQL: database locale mfe_MU.UTF-8
+  mg_MG
+  mg_MG.iso885915
+    also, in PostgreSQL: database locale mg_MG.ISO-8859-15
+  mg_MG.utf8
+    also, in PostgreSQL: collation "mg_MG" where the database encoding is
+      UTF-8; database locale mg_MG.UTF-8
+  mhr_RU
+  mhr_RU.utf8
+    also, in PostgreSQL: database locale mhr_RU.UTF-8
+  mi_NZ
+  mi_NZ.iso885913
+    also, in PostgreSQL: database locale mi_NZ.ISO-8859-13
+  mi_NZ.utf8
+    also, in PostgreSQL: collation "mi_NZ" where the database encoding is
+      UTF-8; database locale mi_NZ.UTF-8
+  miq_NI
+  miq_NI.utf8
+    also, in PostgreSQL: database locale miq_NI.UTF-8
+  mjw_IN
+  mjw_IN.utf8
+    also, in PostgreSQL: database locale mjw_IN.UTF-8
+  mk_MK
+  mk_MK.iso88595
+    also, in PostgreSQL: database locale mk_MK.ISO-8859-5
+  mk_MK.utf8
+    also, in PostgreSQL: collation "mk_MK" where the database encoding is
+      UTF-8; database locale mk_MK.UTF-8
+  ml_IN
+  ml_IN.utf8
+    also, in PostgreSQL: database locale ml_IN.UTF-8
+  mn_MN
+  mn_MN.utf8
+    also, in PostgreSQL: database locale mn_MN.UTF-8
+  mni_IN
+  mni_IN.utf8
+    also, in PostgreSQL: database locale mni_IN.UTF-8
+  mr_IN
+  mr_IN.utf8
+    also, in PostgreSQL: database locale mr_IN.UTF-8
+  ms_MY
+  ms_MY.iso88591
+    also, in PostgreSQL: database locale ms_MY.ISO-8859-1
+  ms_MY.utf8
+    also, in PostgreSQL: collation "ms_MY" where the database encoding is
+      UTF-8; database locale ms_MY.UTF-8
+  mt_MT
+  mt_MT.iso88593
+    also, in PostgreSQL: database locale mt_MT.ISO-8859-3
+  mt_MT.utf8
+    also, in PostgreSQL: collation "mt_MT" where the database encoding is
+      UTF-8; database locale mt_MT.UTF-8
+  my_MM
+  my_MM.utf8
+    also, in PostgreSQL: database locale my_MM.UTF-8
+  nan_TW
+  nan_TW.utf8
+    also, in PostgreSQL: database locale nan_TW.UTF-8
+  nan_TW.utf8@latin
+    also, in PostgreSQL: database locale nan_TW.UTF-8@latin
+  nan_TW@latin
+  nb_NO
+  nb_NO.iso88591
+    also, in PostgreSQL: database locale nb_NO.ISO-8859-1
+  nb_NO.utf8
+    also, in PostgreSQL: collation "nb_NO" where the database encoding is
+      UTF-8; database locale nb_NO.UTF-8
+  nds_DE
+  nds_DE.utf8
+    also, in PostgreSQL: database locale nds_DE.UTF-8
+  nds_NL
+  nds_NL.utf8
+    also, in PostgreSQL: database locale nds_NL.UTF-8
+  ne_NP
+  ne_NP.utf8
+    also, in PostgreSQL: database locale ne_NP.UTF-8
+  nhn_MX
+  nhn_MX.utf8
+    also, in PostgreSQL: database locale nhn_MX.UTF-8
+  niu_NU
+  niu_NU.utf8
+    also, in PostgreSQL: database locale niu_NU.UTF-8
+  niu_NZ
+  niu_NZ.utf8
+    also, in PostgreSQL: database locale niu_NZ.UTF-8
+  nl_AW
+  nl_AW.utf8
+    also, in PostgreSQL: database locale nl_AW.UTF-8
+  nl_BE
+  nl_BE.iso88591
+    also, in PostgreSQL: database locale nl_BE.ISO-8859-1
+  nl_BE.iso885915@euro
+    also, in PostgreSQL: database locale nl_BE.ISO-8859-15@euro
+  nl_BE.utf8
+    also, in PostgreSQL: collation "nl_BE" where the database encoding is
+      UTF-8; database locale nl_BE.UTF-8
+  nl_BE@euro
+  nl_NL
+  nl_NL.iso88591
+    also, in PostgreSQL: database locale nl_NL.ISO-8859-1
+  nl_NL.iso885915@euro
+    also, in PostgreSQL: database locale nl_NL.ISO-8859-15@euro
+  nl_NL.utf8
+    also, in PostgreSQL: collation "nl_NL" where the database encoding is
+      UTF-8; database locale nl_NL.UTF-8
+  nl_NL@euro
+  nn_NO
+  nn_NO.iso88591
+    also, in PostgreSQL: database locale nn_NO.ISO-8859-1
+  nn_NO.utf8
+    also, in PostgreSQL: collation "nn_NO" where the database encoding is
+      UTF-8; database locale nn_NO.UTF-8
+  no_NO
+  no_NO.ISO-8859-1
+  norwegian
+  nr_ZA
+  nr_ZA.utf8
+    also, in PostgreSQL: database locale nr_ZA.UTF-8
+  nso_ZA
+  nso_ZA.utf8
+    also, in PostgreSQL: database locale nso_ZA.UTF-8
+  nynorsk
+  oc_FR
+  oc_FR.iso88591
+    also, in PostgreSQL: database locale oc_FR.ISO-8859-1
+  oc_FR.utf8
+    also, in PostgreSQL: collation "oc_FR" where the database encoding is
+      UTF-8; database locale oc_FR.UTF-8
+  om_ET
+  om_ET.utf8
+    also, in PostgreSQL: database locale om_ET.UTF-8
+  om_KE
+  om_KE.iso88591
+    also, in PostgreSQL: database locale om_KE.ISO-8859-1
+  om_KE.utf8
+    also, in PostgreSQL: collation "om_KE" where the database encoding is
+      UTF-8; database locale om_KE.UTF-8
+  or_IN
+  or_IN.utf8
+    also, in PostgreSQL: database locale or_IN.UTF-8
+  os_RU
+  os_RU.utf8
+    also, in PostgreSQL: database locale os_RU.UTF-8
+  pa_IN
+  pa_IN.utf8
+    also, in PostgreSQL: database locale pa_IN.UTF-8
+  pa_PK
+  pa_PK.utf8
+    also, in PostgreSQL: database locale pa_PK.UTF-8
+  pap_AW
+  pap_AW.utf8
+    also, in PostgreSQL: database locale pap_AW.UTF-8
+  pap_CW
+  pap_CW.utf8
+    also, in PostgreSQL: database locale pap_CW.UTF-8
+  pl_PL
+  pl_PL.iso88592
+    also, in PostgreSQL: database locale pl_PL.ISO-8859-2
+  pl_PL.utf8
+    also, in PostgreSQL: collation "pl_PL" where the database encoding is
+      UTF-8; database locale pl_PL.UTF-8
+  polish
+  portuguese
+  ps_AF
+  ps_AF.utf8
+    also, in PostgreSQL: database locale ps_AF.UTF-8
+  pt_BR
+  pt_BR.iso88591
+    also, in PostgreSQL: database locale pt_BR.ISO-8859-1
+  pt_BR.utf8
+    also, in PostgreSQL: collation "pt_BR" where the database encoding is
+      UTF-8; database locale pt_BR.UTF-8
+  pt_PT
+  pt_PT.iso88591
+    also, in PostgreSQL: database locale pt_PT.ISO-8859-1
+  pt_PT.iso885915@euro
+    also, in PostgreSQL: database locale pt_PT.ISO-8859-15@euro
+  pt_PT.utf8
+    also, in PostgreSQL: collation "pt_PT" where the database encoding is
+      UTF-8; database locale pt_PT.UTF-8
+  pt_PT@euro
+  quz_PE
+  quz_PE.utf8
+    also, in PostgreSQL: database locale quz_PE.UTF-8
+  raj_IN
+  raj_IN.utf8
+    also, in PostgreSQL: database locale raj_IN.UTF-8
+  ro_RO
+  ro_RO.iso88592
+    also, in PostgreSQL: database locale ro_RO.ISO-8859-2
+  ro_RO.utf8
+    also, in PostgreSQL: collation "ro_RO" where the database encoding is
+      UTF-8; database locale ro_RO.UTF-8
+  romanian
+  ru_RU
+  ru_RU.iso88595
+    also, in PostgreSQL: database locale ru_RU.ISO-8859-5
+  ru_RU.koi8r
+    also, in PostgreSQL: collation "ru_RU" where the database encoding is
+      KOI8-R; database locale ru_RU.KOI8-R
+  ru_RU.utf8
+    also, in PostgreSQL: collation "ru_RU" where the database encoding is
+      UTF-8; database locale ru_RU.UTF-8
+  ru_UA
+  ru_UA.koi8u
+    also, in PostgreSQL: database locale ru_UA.KOI8-U
+  ru_UA.utf8
+    also, in PostgreSQL: collation "ru_UA" where the database encoding is
+      UTF-8; database locale ru_UA.UTF-8
+  russian
+  rw_RW
+  rw_RW.utf8
+    also, in PostgreSQL: database locale rw_RW.UTF-8
+  sa_IN
+  sa_IN.utf8
+    also, in PostgreSQL: database locale sa_IN.UTF-8
+  sah_RU
+  sah_RU.utf8
+    also, in PostgreSQL: database locale sah_RU.UTF-8
+  sat_IN
+  sat_IN.utf8
+    also, in PostgreSQL: database locale sat_IN.UTF-8
+  sc_IT
+  sc_IT.utf8
+    also, in PostgreSQL: database locale sc_IT.UTF-8
+  sd_IN
+  sd_IN.utf8
+    also, in PostgreSQL: database locale sd_IN.UTF-8
+  sd_IN.utf8@devanagari
+    also, in PostgreSQL: database locale sd_IN.UTF-8@devanagari
+  sd_IN@devanagari
+  se_NO
+  se_NO.utf8
+    also, in PostgreSQL: database locale se_NO.UTF-8
+  sgs_LT
+  sgs_LT.utf8
+    also, in PostgreSQL: database locale sgs_LT.UTF-8
+  shn_MM
+  shn_MM.utf8
+    also, in PostgreSQL: database locale shn_MM.UTF-8
+  shs_CA
+  shs_CA.utf8
+    also, in PostgreSQL: database locale shs_CA.UTF-8
+  si_LK
+  si_LK.utf8
+    also, in PostgreSQL: database locale si_LK.UTF-8
+  sid_ET
+  sid_ET.utf8
+    also, in PostgreSQL: database locale sid_ET.UTF-8
+  sk_SK
+  sk_SK.iso88592
+    also, in PostgreSQL: database locale sk_SK.ISO-8859-2
+  sk_SK.utf8
+    also, in PostgreSQL: collation "sk_SK" where the database encoding is
+      UTF-8; database locale sk_SK.UTF-8
+  sl_SI
+  sl_SI.iso88592
+    also, in PostgreSQL: database locale sl_SI.ISO-8859-2
+  sl_SI.utf8
+    also, in PostgreSQL: collation "sl_SI" where the database encoding is
+      UTF-8; database locale sl_SI.UTF-8
+  slovak
+  slovene
+  slovenian
+  sm_WS
+  sm_WS.utf8
+    also, in PostgreSQL: database locale sm_WS.UTF-8
+  so_DJ
+  so_DJ.iso88591
+    also, in PostgreSQL: database locale so_DJ.ISO-8859-1
+  so_DJ.utf8
+    also, in PostgreSQL: collation "so_DJ" where the database encoding is
+      UTF-8; database locale so_DJ.UTF-8
+  so_ET
+  so_ET.utf8
+    also, in PostgreSQL: database locale so_ET.UTF-8
+  so_KE
+  so_KE.iso88591
+    also, in PostgreSQL: database locale so_KE.ISO-8859-1
+  so_KE.utf8
+    also, in PostgreSQL: collation "so_KE" where the database encoding is
+      UTF-8; database locale so_KE.UTF-8
+  so_SO
+  so_SO.iso88591
+    also, in PostgreSQL: database locale so_SO.ISO-8859-1
+  so_SO.utf8
+    also, in PostgreSQL: collation "so_SO" where the database encoding is
+      UTF-8; database locale so_SO.UTF-8
+  spanish
+  sq_AL
+  sq_AL.iso88591
+    also, in PostgreSQL: database locale sq_AL.ISO-8859-1
+  sq_AL.utf8
+    also, in PostgreSQL: collation "sq_AL" where the database encoding is
+      UTF-8; database locale sq_AL.UTF-8
+  sq_MK
+  sq_MK.utf8
+    also, in PostgreSQL: database locale sq_MK.UTF-8
+  sr_ME
+  sr_ME.utf8
+    also, in PostgreSQL: database locale sr_ME.UTF-8
+  sr_RS
+  sr_RS.utf8
+    also, in PostgreSQL: database locale sr_RS.UTF-8
+  sr_RS.utf8@latin
+    also, in PostgreSQL: database locale sr_RS.UTF-8@latin
+  sr_RS@latin
+  ss_ZA
+  ss_ZA.utf8
+    also, in PostgreSQL: database locale ss_ZA.UTF-8
+  st_ZA
+  st_ZA.iso88591
+    also, in PostgreSQL: database locale st_ZA.ISO-8859-1
+  st_ZA.utf8
+    also, in PostgreSQL: collation "st_ZA" where the database encoding is
+      UTF-8; database locale st_ZA.UTF-8
+  sv_FI
+  sv_FI.iso88591
+    also, in PostgreSQL: database locale sv_FI.ISO-8859-1
+  sv_FI.iso885915@euro
+    also, in PostgreSQL: database locale sv_FI.ISO-8859-15@euro
+  sv_FI.utf8
+    also, in PostgreSQL: collation "sv_FI" where the database encoding is
+      UTF-8; database locale sv_FI.UTF-8
+  sv_FI@euro
+  sv_SE
+  sv_SE.iso88591
+    also, in PostgreSQL: database locale sv_SE.ISO-8859-1
+  sv_SE.iso885915
+    also, in PostgreSQL: collation "sv_SE" where the database encoding is
+      ISO-8859-15; database locale sv_SE.ISO-8859-15
+  sv_SE.utf8
+    also, in PostgreSQL: collation "sv_SE" where the database encoding is
+      UTF-8; database locale sv_SE.UTF-8
+  sw_KE
+  sw_KE.utf8
+    also, in PostgreSQL: database locale sw_KE.UTF-8
+  sw_TZ
+  sw_TZ.utf8
+    also, in PostgreSQL: database locale sw_TZ.UTF-8
+  swedish
+  szl_PL
+  szl_PL.utf8
+    also, in PostgreSQL: database locale szl_PL.UTF-8
+  ta_IN
+  ta_IN.utf8
+    also, in PostgreSQL: database locale ta_IN.UTF-8
+  ta_LK
+  ta_LK.utf8
+    also, in PostgreSQL: database locale ta_LK.UTF-8
+  tcy_IN.utf8
+    also, in PostgreSQL: collation "tcy_IN" where the database encoding is
+      UTF-8; database locale tcy_IN.UTF-8
+  te_IN
+  te_IN.utf8
+    also, in PostgreSQL: database locale te_IN.UTF-8
+  tg_TJ
+    also, in PostgreSQL: this name in a database of any encoding, as its
+      locale or in CREATE COLLATION
+  tg_TJ.koi8t
+    also, in PostgreSQL: database locale tg_TJ.KOI8-T; this name in a database
+      of any encoding, as its locale or in CREATE COLLATION
+  tg_TJ.utf8
+    also, in PostgreSQL: collation "tg_TJ" where the database encoding is
+      UTF-8; database locale tg_TJ.UTF-8
+  th_TH
+    also, in PostgreSQL: this name in a database of any encoding, as its
+      locale or in CREATE COLLATION
+  th_TH.tis620
+    also, in PostgreSQL: database locale th_TH.TIS-620; this name in a
+      database of any encoding, as its locale or in CREATE COLLATION
+  th_TH.utf8
+    also, in PostgreSQL: collation "th_TH" where the database encoding is
+      UTF-8; database locale th_TH.UTF-8
+  thai
+    also, in PostgreSQL: this name in a database of any encoding, as its
+      locale or in CREATE COLLATION
+  the_NP
+  the_NP.utf8
+    also, in PostgreSQL: database locale the_NP.UTF-8
+  ti_ER
+  ti_ER.utf8
+    also, in PostgreSQL: database locale ti_ER.UTF-8
+  ti_ET
+  ti_ET.utf8
+    also, in PostgreSQL: database locale ti_ET.UTF-8
+  tig_ER
+  tig_ER.utf8
+    also, in PostgreSQL: database locale tig_ER.UTF-8
+  tk_TM
+  tk_TM.utf8
+    also, in PostgreSQL: database locale tk_TM.UTF-8
+  tl_PH
+  tl_PH.iso88591
+    also, in PostgreSQL: database locale tl_PH.ISO-8859-1
+  tl_PH.utf8
+    also, in PostgreSQL: collation "tl_PH" where the database encoding is
+      UTF-8; database locale tl_PH.UTF-8
+  tn_ZA
+  tn_ZA.utf8
+    also, in PostgreSQL: database locale tn_ZA.UTF-8
+  to_TO
+  to_TO.utf8
+    also, in PostgreSQL: database locale to_TO.UTF-8
+  tpi_PG
+  tpi_PG.utf8
+    also, in PostgreSQL: database locale tpi_PG.UTF-8
+  tr_CY
+  tr_CY.iso88599
+    also, in PostgreSQL: database locale tr_CY.ISO-8859-9
+  tr_CY.utf8
+    also, in PostgreSQL: collation "tr_CY" where the database encoding is
+      UTF-8; database locale tr_CY.UTF-8
+  tr_TR
+  tr_TR.iso88599
+    also, in PostgreSQL: database locale tr_TR.ISO-8859-9
+  tr_TR.utf8
+    also, in PostgreSQL: collation "tr_TR" where the database encoding is
+      UTF-8; database locale tr_TR.UTF-8
+  ts_ZA
+  ts_ZA.utf8
+    also, in PostgreSQL: database locale ts_ZA.UTF-8
+  tt_RU
+  tt_RU.utf8
+    also, in PostgreSQL: database locale tt_RU.UTF-8
+  tt_RU.utf8@iqtelif
+    also, in PostgreSQL: database locale tt_RU.UTF-8@iqtelif
+  tt_RU@iqtelif
+  turkish
+  ug_CN
+  ug_CN.utf8
+    also, in PostgreSQL: database locale ug_CN.UTF-8
+  uk_UA
+  uk_UA.koi8u
+    also, in PostgreSQL: database locale uk_UA.KOI8-U
+  uk_UA.utf8
+    also, in PostgreSQL: collation "uk_UA" where the database encoding is
+      UTF-8; database locale uk_UA.UTF-8
+  unm_US
+  unm_US.utf8
+    also, in PostgreSQL: database locale unm_US.UTF-8
+  ur_IN
+  ur_IN.utf8
+    also, in PostgreSQL: database locale ur_IN.UTF-8
+  ur_PK
+  ur_PK.utf8
+    also, in PostgreSQL: database locale ur_PK.UTF-8
+  uz_UZ
+  uz_UZ.iso88591
+    also, in PostgreSQL: database locale uz_UZ.ISO-8859-1
+  uz_UZ.utf8
+    also, in PostgreSQL: collation "uz_UZ" where the database encoding is
+      UTF-8; database locale uz_UZ.UTF-8
+  uz_UZ.utf8@cyrillic
+    also, in PostgreSQL: database locale uz_UZ.UTF-8@cyrillic
+  uz_UZ@cyrillic
+  ve_ZA
+  ve_ZA.utf8
+    also, in PostgreSQL: database locale ve_ZA.UTF-8
+  vi_VN
+  vi_VN.utf8
+    also, in PostgreSQL: database locale vi_VN.UTF-8
+  wa_BE
+  wa_BE.iso88591
+    also, in PostgreSQL: database locale wa_BE.ISO-8859-1
+  wa_BE.iso885915@euro
+    also, in PostgreSQL: database locale wa_BE.ISO-8859-15@euro
+  wa_BE.utf8
+    also, in PostgreSQL: collation "wa_BE" where the database encoding is
+      UTF-8; database locale wa_BE.UTF-8
+  wa_BE@euro
+  wae_CH
+  wae_CH.utf8
+    also, in PostgreSQL: database locale wae_CH.UTF-8
+  wal_ET
+  wal_ET.utf8
+    also, in PostgreSQL: database locale wal_ET.UTF-8
+  wo_SN
+  wo_SN.utf8
+    also, in PostgreSQL: database locale wo_SN.UTF-8
+  xh_ZA
+  xh_ZA.iso88591
+    also, in PostgreSQL: database locale xh_ZA.ISO-8859-1
+  xh_ZA.utf8
+    also, in PostgreSQL: collation "xh_ZA" where the database encoding is
+      UTF-8; database locale xh_ZA.UTF-8
+  yi_US
+  yi_US.cp1255
+    also, in PostgreSQL: database locale yi_US.CP1255
+  yi_US.utf8
+    also, in PostgreSQL: collation "yi_US" where the database encoding is
+      UTF-8; database locale yi_US.UTF-8
+  yo_NG
+  yo_NG.utf8
+    also, in PostgreSQL: database locale yo_NG.UTF-8
+  yue_HK
+  yue_HK.utf8
+    also, in PostgreSQL: database locale yue_HK.UTF-8
+  yuw_PG
+  yuw_PG.utf8
+    also, in PostgreSQL: database locale yuw_PG.UTF-8
+  zh_CN
+  zh_CN.gb18030
+    also, in PostgreSQL: this name, also spelt zh_CN.GB18030, only in a
+      SQL_ASCII database, as its locale or in CREATE COLLATION, which only
+      initdb or a superuser can set
+  zh_CN.gb2312
+    also, in PostgreSQL: database locale zh_CN.GB2312
+  zh_CN.gbk
+    also, in PostgreSQL: this name, also spelt zh_CN.GBK, only in a SQL_ASCII
+      database, as its locale or in CREATE COLLATION, which only initdb or a
+      superuser can set
+  zh_CN.utf8
+    also, in PostgreSQL: collation "zh_CN" where the database encoding is
+      UTF-8; database locale zh_CN.UTF-8
+  zh_HK
+    also, in PostgreSQL: this name only in a SQL_ASCII database, as its locale
+      or in CREATE COLLATION, which only initdb or a superuser can set
+  zh_HK.big5hkscs
+    also, in PostgreSQL: this name, also spelt zh_HK.BIG5-HKSCS, only in a
+      SQL_ASCII database, as its locale or in CREATE COLLATION, which only
+      initdb or a superuser can set
+  zh_HK.utf8
+    also, in PostgreSQL: collation "zh_HK" where the database encoding is
+      UTF-8; database locale zh_HK.UTF-8
+  zh_SG
+  zh_SG.gb2312
+    also, in PostgreSQL: database locale zh_SG.GB2312
+  zh_SG.gbk
+    also, in PostgreSQL: this name, also spelt zh_SG.GBK, only in a SQL_ASCII
+      database, as its locale or in CREATE COLLATION, which only initdb or a
+      superuser can set
+  zh_SG.utf8
+    also, in PostgreSQL: collation "zh_SG" where the database encoding is
+      UTF-8; database locale zh_SG.UTF-8
+  zh_TW
+    also, in PostgreSQL: this name only in a SQL_ASCII database, as its locale
+      or in CREATE COLLATION, which only initdb or a superuser can set
+  zh_TW.big5
+    also, in PostgreSQL: this name, also spelt zh_TW.BIG5, only in a SQL_ASCII
+      database, as its locale or in CREATE COLLATION, which only initdb or a
+      superuser can set
+  zh_TW.euctw
+    also, in PostgreSQL: collation "zh_TW" where the database encoding is
+      EUC-TW; database locale zh_TW.EUC-TW
+  zh_TW.utf8
+    also, in PostgreSQL: collation "zh_TW" where the database encoding is
+      UTF-8; database locale zh_TW.UTF-8
+  zu_ZA
+  zu_ZA.iso88591
+    also, in PostgreSQL: database locale zu_ZA.ISO-8859-1
+  zu_ZA.utf8
+    also, in PostgreSQL: collation "zu_ZA" where the database encoding is
+      UTF-8; database locale zu_ZA.UTF-8
+Only on the new machine: 0 locale(s).
+
+Of the 867 locale(s) on the old machine: 1 changed, 56 unchanged, 0 not
+   measured, 810 not on the new machine.
+Decimals of money: the same in the 57 locale(s) measured on both machines.
+PostgreSQL on the OLD machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+PostgreSQL on the NEW machine: 10 process(es) named postgres or postmaster,
+   all running the C library measured there.
+This looks at the C library PostgreSQL runs, not at its locale data: a
+   PostgreSQL that was not restarted can already use locales installed after
+   it started.
+upper(), lower() and ILIKE: text that is not ASCII converts on both machines
+   in 25 locale(s); in the 32 of an encoding of one byte PostgreSQL never
+   converts it in a database of that encoding.
+!! Character rules (LC_CTYPE) CHANGE for 6525 character(s) in the 25 locale(s)
+   compared on both machines that a UTF8 database can use: each gets another
+   upper case, lower case or class. upper(), lower(), initcap(), ILIKE,
+   regular expressions and full-text search read these rules in a UTF8
+   database, so they can give other results there for text that holds one. 40
+   of them the old machine already classified:
+     ʂ (U+0282 LATIN SMALL LETTER S WITH HOOK): gains the capital Ʂ (U+A7C5);
+     U+1063 MYANMAR TONE MARK SGAW KAREN HATHI: punctuation -> letter;
+     U+1064 MYANMAR TONE MARK SGAW KAREN KE PHO: punctuation -> letter;
+     U+1069 MYANMAR SIGN WESTERN PWO KAREN TONE-1: punctuation -> letter;
+     U+106A MYANMAR SIGN WESTERN PWO KAREN TONE-2: punctuation -> letter;
+     U+106B MYANMAR SIGN WESTERN PWO KAREN TONE-3: punctuation -> letter;
+     U+106C MYANMAR SIGN WESTERN PWO KAREN TONE-4: punctuation -> letter;
+     U+106D MYANMAR SIGN WESTERN PWO KAREN TONE-5: punctuation -> letter;
+     U+1087 MYANMAR SIGN SHAN TONE-2: punctuation -> letter;
+     U+1088 MYANMAR SIGN SHAN TONE-3: punctuation -> letter;
+     U+1089 MYANMAR SIGN SHAN TONE-5: punctuation -> letter;
+     U+108A MYANMAR SIGN SHAN TONE-6: punctuation -> letter;
+     U+108B MYANMAR SIGN SHAN COUNCIL TONE-2: punctuation -> letter;
+     U+108C MYANMAR SIGN SHAN COUNCIL TONE-3: punctuation -> letter;
+     U+108D MYANMAR SIGN SHAN COUNCIL EMPHATIC TONE: punctuation -> letter;
+     U+108F MYANMAR SIGN RUMAI PALAUNG TONE-5: punctuation -> letter;
+     U+109A MYANMAR SIGN KHAMTI TONE-1: punctuation -> letter;
+     U+109B MYANMAR SIGN KHAMTI TONE-3: punctuation -> letter;
+     U+135F ETHIOPIC COMBINING GEMINATION MARK: letter -> punctuation;
+     U+1C36 LEPCHA SIGN RAN: punctuation -> letter;
+     ᶎ (U+1D8E LATIN SMALL LETTER Z WITH PALATAL HOOK): gains the capital Ᶎ
+       (U+A7C6);
+     ꞔ (U+A794 LATIN SMALL LETTER C WITH PALATAL HOOK): gains the capital Ꞔ
+       (U+A7C4);
+     U+A802 SYLOTI NAGRI SIGN DVISVARA: punctuation -> letter;
+     U+A80B SYLOTI NAGRI SIGN ANUSVARA: punctuation -> letter;
+     U+A8FF DEVANAGARI VOWEL SIGN AY: punctuation -> letter;
+     U+A9E5 MYANMAR SIGN SHAN SAW: punctuation -> letter;
+     U+AA7B MYANMAR SIGN PAO KAREN TONE: punctuation -> letter;
+     U+AA7C MYANMAR SIGN TAI LAING TONE-2: punctuation -> letter;
+     U+AA7D MYANMAR SIGN TAI LAING TONE-5: punctuation -> letter;
+     U+16B30 PAHAWH HMONG MARK CIM TUB: letter -> punctuation;
+     U+16B31 PAHAWH HMONG MARK CIM SO: letter -> punctuation;
+     U+16B32 PAHAWH HMONG MARK CIM KES: letter -> punctuation;
+     U+16B33 PAHAWH HMONG MARK CIM KHAV: letter -> punctuation;
+     U+16B34 PAHAWH HMONG MARK CIM SUAM: letter -> punctuation;
+     U+16B35 PAHAWH HMONG MARK CIM HOM: letter -> punctuation;
+     U+16B36 PAHAWH HMONG MARK CIM TAUM: letter -> punctuation;
+     U+16F8F MIAO TONE RIGHT: punctuation -> letter;
+     U+16F90 MIAO TONE TOP RIGHT: punctuation -> letter;
+     U+16F91 MIAO TONE ABOVE: punctuation -> letter;
+     U+16F92 MIAO TONE BELOW: punctuation -> letter.
+   The other 6485 it did not classify; a UTF8 database can hold them too, and
+   they change those results as well.
+Pass --characters-to FILE for every such character.
+Character rules (LC_CTYPE) of each character: not compared in 30 locale(s) of
+   an encoding no UTF8 database can use; a database that can use them reads
+   their rules byte by byte.
+Character rules (LC_CTYPE) of each byte: the same in the 55 locale(s) compared
+   on both machines.
+Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+   handles itself or asks of glibc's built-in locale, not of a locale file.
+!! Not measured: whether the two machines compare strings with the same glibc
+   code. Every locale found unchanged either has the same sort table on both,
+   which is what glibc's comparison code reads, or compares bytes on both.

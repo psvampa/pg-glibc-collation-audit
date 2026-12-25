@@ -46,11 +46,22 @@ turned off (`_harness.NO_GPG`), or a gpg that finds no key
 (`_harness.no_key_gpg`), so the tags' signatures print the same everywhere.
 A test that runs `audit.sh` must, when it ends, have compared as many
 consoles as are kept for it, and every kept file must name a test that
-exists. When a change to what `audit.sh` prints is meant, write the files
-again and read their diff before committing it:
+exists.
+
+Every output of step 11 the suite makes, by `audit.sh` or by
+`locale_order.py` alone, is held the same way (`_harness.answers_held`) to
+`step11/<test id>.<n>.<output>`, where `n` counts the test's runs of step 11
+that made any: its report, its summary, its characters file, its SQL files
+and the rules beside its verdicts. The characters and SQL files are kept
+with gzip.
+
+When a change to what `audit.sh` or step 11 prints is meant, write the files
+again and read their diff before committing it (git shows none for the files
+kept with gzip: compare those uncompressed, with `gzip -dc`):
 
 ```sh
-PG_GLIBC_WRITE_CONSOLES=1 python3 tests/run_parallel.py test_wrapper test_build_sources
+PG_GLIBC_WRITE_CONSOLES=1 python3 tests/run_parallel.py test_wrapper \
+    test_build_sources test_locale_order test_confirm_sql
 ```
 
 ## What this suite does NOT cover
