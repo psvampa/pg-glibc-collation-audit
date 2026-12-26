@@ -512,8 +512,9 @@ def step11_stored(db):
     the character rules, a refused locale's 'refused', drawn from the
     verdicts, and C's and POSIX's 'built in', drawn from the name; the
     encodings postgres_use.back and ctype.euc.ascii_alone list their locales
-    by, the old machine's; each entry no SQL file checks of the locales glibc refuses, step 11 could not measure or
-    the new machine lacks, from their verdicts; the names of each entry
+    by, the old machine's; each entry no SQL file checks of the locales
+    glibc refuses, step 11 could not measure or the new machine lacks, from
+    their verdicts; the names of each entry
     about a group's order, from its group, and of the entry of the locales
     whose character rules step 11 could not compare, from their lines; and
     each entry's also, from the names PostgreSQL gives the old machine's
@@ -850,8 +851,9 @@ def _sql_also_held(where, entries, warned):
     could not be measured or are not on the new machine give them (WARNED,
     step 11's warnings); none where it says nothing. The also of an entry
     about a group's order is not held here, nor that of one about the
-    character rules, whose locales the data gives no names of; nor is one about locales not known to be unchanged where the
-    warnings were not reported, which the page says (as _warned_held).
+    character rules, whose locales the data gives no names of; nor is one
+    about locales not known to be unchanged where the warnings were not
+    reported, which the page says (as _warned_held).
     The also it holds is drawn by step11_stored from the encodings those
     names are drawn from (_old_names)."""
     import locale_order

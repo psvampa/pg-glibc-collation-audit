@@ -13686,8 +13686,8 @@ class StepElevensWarningsStored(unittest.TestCase):
     def test_the_drawing_refuses(self):
         """A `!!` written with what is drawn (a check's data, the
         closing's state, the locales not on the new machine and their
-        PostgreSQL names), a check's `!!` the checks do not print, and one they print that is not
-        written."""
+        PostgreSQL names), a check's `!!` the checks do not print, and one
+        they print that is not written."""
         # The C library's, earlier format on both in stored(), which its
         # checks print.
         libc = [('libc_earlier_format', {}, '!! libc')]

@@ -22839,27 +22839,25 @@ class StepElevensDrawingHeld(Checks):
     """What report_data draws of step 11's checks and SQL from the run's
     database rather than reads (step11_stored), held to what compare
     prints them from (drawn_apart, which verdicts_stored runs on every
-    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW
-    with every one of them drawn but the locales listed by encoding, none
-    in this run.
+    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW, as
+    drawn_run makes them.
 
     Freezes: a value drawn otherwise left unseen because it is drawn, not
     written; a count drawn as a number of another type (2.0, True) taken
     for the count."""
 
     def drawn_run(self):
-        """What report_data draws back of the checks and SQL of a run with
-        every drawn value in it but the locales listed by encoding, none
-        here (_harness.held_main's kept data): the machines' UTF-8 charmap given, de_DE.utf8's table changed (its
-        character set checked, en_US.utf8 and sv_SE.utf8 decided by their
-        tables; a group, whose order no SQL file checks and whose other
-        PostgreSQL names are said), ja_JP.utf8 not measured on the old
-        machine, its table not read (an entry of locales not known), POSIX
-        not in the new machine's file (its control there 'not in the file';
-        only on the old machine, an entry of locales not known), and
-        sv_SE.utf8's character rules not read on the old machine (an entry
-        of the locales whose rules step 11 could not compare, its names
-        drawn from their lines)."""
+        """What report_data draws back of the checks and SQL of a run
+        (_harness.held_main's kept data) with: the machines' UTF-8 charmap
+        given, de_DE.utf8's table changed (its character set checked,
+        en_US.utf8 and sv_SE.utf8 decided by their tables; a group, whose order
+        no SQL file checks and whose other PostgreSQL names are said),
+        ja_JP.utf8 not measured on the old machine, its table not read (an
+        entry of locales not known), POSIX not in the new machine's file (its
+        control there 'not in the file'; only on the old machine, an entry of
+        locales not known), and sv_SE.utf8's character rules not read on the
+        old machine (an entry of the locales whose rules step 11 could not
+        compare, its names drawn from their lines)."""
         root = os.path.join(self.tmp, 'charmaps-of-both')
         os.mkdir(root)
         with open(os.path.join(root, 'UTF-8'), 'w', encoding='latin-1') as f:
@@ -22942,9 +22940,9 @@ class StepElevensDrawingHeld(Checks):
                       lambda x: x['checks']['control']['new'].__setitem__(
                           'POSIX', {'state': 'byte order'})))
         # The entries no SQL file checks whose names are drawn, and their
-        # also: two of locales not known (the also of one, ja_JP.utf8's, said), one
-        # of an order, one of the locales whose character rules were not
-        # compared.
+        # also: two of locales not known (the also of one, ja_JP.utf8's,
+        # said), one of an order, one of the locales whose character rules
+        # were not compared.
         entries = d['sql']['not_checked']
         drawn = [i for i, x in enumerate(entries)
                  if x['about'] in ('unknown', 'order')
