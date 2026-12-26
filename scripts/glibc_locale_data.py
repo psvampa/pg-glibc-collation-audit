@@ -1933,12 +1933,13 @@ def _need_tags(repo, tags):
 # and the names step 11 measured on each machine, its list and its rules
 # for each measured name are drawn from there (filter_lc_collate_changes.
 # listed_from_db, by_name_from_db): audit.sh's summary draws the list
-# from there too (step2-list). Step 11 records each machine's label and the
-# sha256 of its measurement, each locale's verdict, its groups of what
-# changed, its checks, what it says of its SQL files, the encoding of its
-# output, its `!!` and the locales measured in part or not compared by their
-# sort tables (run_store.write_step11), and prints its report, its summary and
-# its characters file from them (locale_order.verdicts_stored).
+# from there too (step2-list). Step 11 records each machine's glibc version,
+# its build and the sha256 of its measurement, each locale's verdict, its
+# groups of what changed, its checks, what its SQL files test, the encoding of
+# its output, its `!!` and the locales measured in part or not compared by
+# their sort tables (run_store.write_step11), and prints its report, its
+# summary, its characters file and its SQL files from them
+# (locale_order.verdicts_stored).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 

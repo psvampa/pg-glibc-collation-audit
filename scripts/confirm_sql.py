@@ -130,7 +130,12 @@ def sql_text(encoding, old, new, groups, not_checked=(), elsewhere=(),
     gone: the locale names of the old machine the new one lacks.
     notes: more of what the file does not test, each a sentence.
     A test whose two machines agree is a bug of the caller: it raises,
-    since a row that cannot answer unlike one machine proves nothing."""
+    since a row that cannot answer unlike one machine proves nothing; and
+    so are a file of no test, which would read as "0 of 0", a group of none,
+    which nothing would name, and an encoding whose file
+    locale_order.remove_sql would not see."""
+    if not re.fullmatch('[A-Z0-9_]+', encoding):
+        raise ValueError(f'the encoding {encoding!r} names no SQL file')
     out = []
     w = out.append
     tests = 0
@@ -216,7 +221,8 @@ def sql_text(encoding, old, new, groups, not_checked=(), elsewhere=(),
                 raise ValueError(f'an LC_CTYPE test this reader cannot read: '
                                  f'{crows[-1]}')
         if not rows and not crows:
-            continue
+            raise ValueError(f'no test of {", ".join(g["locales"])} in a SQL '
+                             f'file of {encoding}')
         for name in g['collations']:
             if name in seen or not SAFE_NAME.fullmatch(name):
                 raise ValueError(f'collation name {name!r} twice or unsafe')
@@ -285,6 +291,8 @@ def sql_text(encoding, old, new, groups, not_checked=(), elsewhere=(),
         w(f') AS u(kind, obj, value) JOIN (VALUES {names}) AS g(name)')
         w(f'  ON {NORM.format(x="u.value")} = {NORM.format(x="g.name")}')
         w('ORDER BY 1;')
+    if not tests:
+        raise ValueError(f'a SQL file of {encoding} with no test')
     w(echo(f'end|{PLACEHOLDER}|{tests} tests'))
     text = '\n'.join(out) + '\n'
     ident = hashlib.sha256(text.encode('ascii')).hexdigest()

@@ -401,9 +401,9 @@ OLD_RULES_FILE="$OUT_DIR/step2_rules_by_name.$PAIR.json"
 # like the files above.
 OLD_VERDICTS="$OUT_DIR/measured_order_verdicts.$PAIR.json"
 # Written by step 11 until 29.6c: its checks and what it said of its SQL
-# files, which the run's database holds now; removed below like the files
+# files, which the run's database gives now; removed below like the files
 # above, and so is one a run cut short left half written. Its `!!` as
-# data, step11.$PAIR.warnings.jsonl until 29.6d, rows of the run's
+# data, step11.$PAIR.warnings.jsonl until 29.6d, in the run's
 # database now, goes with the steps' warnings files an earlier version
 # left (since 29.6d audit.sh names none).
 OLD_STEP11_DATA="$OUT_DIR/step11.$PAIR.data.json"
@@ -446,10 +446,11 @@ UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
 # the sides write, step 11's verdicts, its groups of what changed, its
-# checks, what it says of its SQL files, the encoding of its output, its
+# checks, what its SQL files test, the encoding of its output, its
 # `!!`, the locales measured in part or not compared by their sort tables and
-# each machine's label and the sha256 of its measurement, which step 11 writes
-# and prints its report, its summary and its characters file from, and step 2's
+# each machine's glibc version, build and the sha256 of its measurement, which
+# step 11 writes and prints its report, its summary, its characters file and
+# its SQL files from, and step 2's
 # aliases, rules, names not traced, character set check and
 # `!!`, which step 2 writes and prints from; the sides, the steps and this
 # script's summary read it, and report_data.py at the end, which draws the
@@ -476,11 +477,11 @@ trap - TERM HUP
 # which this script reads back below; step 2 its aliases, its rules, the
 # names on each machine it could not trace, its character set check and
 # its `!!`, which it prints and draws its list from there; step 11 each
-# machine's label and the sha256 of its measurement, each locale's
-# verdict, its groups of what changed, its checks, what it says of its
-# SQL files, the encoding of its output, its `!!` and the locales measured in
-# part or not compared by their sort tables, from which it prints its report,
-# its summary and its characters file; the folder each
+# machine's glibc version, build and the sha256 of its measurement, each
+# locale's verdict, its groups of what changed, its checks, what its SQL files
+# test, the encoding of its output, its `!!` and the locales measured in part
+# or not compared by their sort tables, from which it prints its report, its
+# summary, its characters file and its SQL files; the folder each
 # machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 if [ -n "$OLD_NODE" ]; then

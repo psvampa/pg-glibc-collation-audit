@@ -2693,16 +2693,16 @@ def brief_part(part):
 
 def described(*args, filed=False):
     """(lines, phrase, rows, others, sql, data): describe_change's answer
-    for one change (SQL and DATA), with what the report, the summary and the
-    characters file print of it from its data (change_text, change_rows) and
-    whether it names a string by its bytes (names_bytes), FILED whether a
-    characters file is written."""
-    sql, data = m.describe_change(*args)
+    for one change (DATA), with what the report, the summary, the characters
+    file and the SQL files print of it from its data (change_text,
+    change_rows, group_tests) and whether it names a string by its bytes
+    (names_bytes), FILED whether a characters file is written."""
+    data = m.describe_change(*args)
     group = {'findings': data, 'sort_table': {'state': 'no line'}}
     printing = m.Printing(m.output_encoding(), 'x.tsv' if filed else None)
     lines, phrase = m.change_text(group, printing)
     return (lines, phrase, m.change_rows(group, printing),
-            m.names_bytes(data), sql, data)
+            m.names_bytes(data), m.group_tests(0, group, None), data)
 
 
 def printed(phrase):
@@ -5241,8 +5241,8 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
 
 
 class WhatStep11Writes(SmallFiles, Variants):
-    """The run's database compare writes its verdicts, groups, checks and
-    `!!` into, which every comparison run through _harness.held_main or
+    """The run's database compare writes what it found into, which every
+    comparison run through _harness.held_main or
     held_compare holds to what it printed: one that is not there ends the
     run with a message before its report; one test alone says why the readers
     do not read its report; and a note on how names read that the rows
@@ -5266,8 +5266,7 @@ class WhatStep11Writes(SmallFiles, Variants):
                            capture_output=True, env=env, text=True)
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertEqual(p.stdout, '')
-        self.assertIn("cannot record step 11's verdicts, groups, checks and "
-                      '`!!`', p.stderr)
+        self.assertIn('cannot record what step 11 found: ', p.stderr)
         self.assertIn('the run was never created', p.stderr)
         self.assertNotIn('still there', p.stderr)
         self.assertEqual(os.listdir(out), [])
@@ -5324,7 +5323,8 @@ def first_format_cut(cls, names):
 class CountsHeldToTheVerdicts(unittest.TestCase):
     """compare, under a run's database, holds what it worked out to what it
     wrote there, read back (verdicts_stored), which it prints: its counts to
-    the verdicts and machines (counts_held), its groups, its checks and SQL,
+    the verdicts and machines (counts_held), its groups, its machines and what
+    its SQL files test (ThePrintedComesFromTheAnswer), its checks and SQL,
     the locales their sort table alone found, those a `!!` names in part, the
     names PostgreSQL gives and its `!!` to what report_data draws of them; each
     read back otherwise stops the comparison before a line is printed, and
@@ -7128,36 +7128,36 @@ class WherePostgresUsesALocale(unittest.TestCase):
         'xx_YY.ascii': {'codeset': 'US-ASCII'}, 'ko_KR.utf8': {'codeset': 'UTF-8'},
         'C': {'codeset': 'ANSI_X3.4-1968'}, 'yy_ZZ': {}}
 
+    @staticmethod
+    def entries(locales):
+        return m.postgres_of(locales, m.postgres_names(locales), locales)
+
     def also(self, names):
-        return m.also_known_as(names, m.postgres_names(self.LOCALES),
-                               self.LOCALES)
+        return m.also_from(names, self.entries(self.LOCALES))
 
     def test_the_line_under_what_no_sql_file_checks(self):
         """16.327: an entry of what no SQL file checks names its locales as
-        a SQL file writes them; the line under it is also_known_as of those
+        a SQL file writes them; the line under it is also_from of those
         locales, none where it names no locale, and the report prints it
         four in, under the entry."""
         thai = ['th_TH', 'th_TH.tis620', 'thai']
         every = 'the character rules (LC_CTYPE) of every locale'
-        pg = m.postgres_names(self.LOCALES)
-        self.assertEqual(m.also_of_written(thai, pg, self.LOCALES),
-                         self.also(thai))
+        pg = self.entries(self.LOCALES)
+        self.assertEqual(m.also_of_written(thai, pg), self.also(thai))
         self.assertIsNotNone(self.also(thai))
-        self.assertIsNone(m.also_of_written([every], pg, self.LOCALES))
-        self.assertEqual(m.also_of_written(['ko_KR.utf8', every], pg,
-                                           self.LOCALES),
+        self.assertIsNone(m.also_of_written([every], pg))
+        self.assertEqual(m.also_of_written(['ko_KR.utf8', every], pg),
                          self.also(['ko_KR.utf8']))
         # A name a SQL file writes quoted, with escapes, is found again.
         odd = 'ko_KR.utf8@café'
         locales = {**self.LOCALES, odd: {'codeset': 'UTF-8'}}
         self.assertNotEqual(m.ascii_name(odd), odd)
         self.assertEqual(
-            m.also_of_written([m.ascii_name(odd)], m.postgres_names(locales),
-                              locales),
-            m.also_known_as([odd], m.postgres_names(locales), locales))
+            m.also_of_written([m.ascii_name(odd)], self.entries(locales)),
+            m.also_from([odd], self.entries(locales)))
         lines = m.sql_lines('p', m.sql_data(
             [], [(thai, 'a reason', 'order'), ([every], 'why', 'ctype')],
-            lambda names: m.also_of_written(names, pg, self.LOCALES)))
+            lambda names: m.also_of_written(names, pg)))
         at = lines.index('Not checked in PostgreSQL by these files: th_TH, '
                          'th_TH.tis620, thai: a reason.')
         below = lines[at + 1].split('\n')
@@ -7690,14 +7690,14 @@ class Pieces(unittest.TestCase):
         e = lambda c: at[chr(c).encode('utf-8')]
 
         def test_pair(x, y, before, now, probes, levels):
-            got = m.test_level(before, now, probes, levels)
+            got = m.test_level(before, now, levels)
             if got is None:
                 return None
             x, y = (m.string_token(names, i) for i in (x, y))
             return (*m.tested_strings(
                 {'runs': [[x, x], [y, y]],
-                 'test': {'state': 'pair', 'level': m.LEVEL_NAMES[got[3]]}},
-                m.probe_data(probes, names)).split(' / '), got[4], got[5])
+                 'test': {'state': 'pair', 'level': m.LEVEL_NAMES[got[0]]}},
+                m.probe_data(probes, names)).split(' / '), *got[1:])
         self.assertEqual(
             test_pair(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
                         self.rel('less', (0, 2)), '61.62> 30.E0ADA6> 61.41>',
@@ -7705,17 +7705,19 @@ class Pieces(unittest.TestCase):
             ('U+0030 + bytes 01 01 + U+0041', 'U+0B66 + bytes 01 01 + U+0061',
              '<', '>'))
         # The separator the cell names is the one the measurement put
-        # between a string and its probe (apart(), test_bytes), so the
+        # between a string and its probe (apart()), so the
         # cell rebuilds the bytes compared (16.187).
         cell = test_pair(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
                          self.rel('less', (0, 2)), '61.62> 30.E0ADA6> 61.41>',
                          (0, 2))
-        compared = m.test_bytes(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
-                                self.rel('less', (0, 2)),
-                                '61.62> 30.E0ADA6> 61.41>', (0, 2), strings)
-        for half, parts in zip(cell[:2], compared[:2]):
-            self.assertEqual(half.split(' + ')[1],
-                             'bytes ' + m.spaced(parts[1]))
+        compared = []
+
+        def strcoll(a, b):
+            compared.append((a, b))
+            return -1
+        m.apart(strcoll, (b'a', b'A', False), b'0', '\u0b66'.encode())
+        self.assertIn(tuple(b''.join(map(m.token_bytes, half.split(' + ')))
+                            for half in cell[:2]), compared)
         # From the end of the string where the level is read from the end.
         self.assertEqual(
             test_pair(e(0x56), e(0x77), self.rel('accent'),
@@ -19723,10 +19725,7 @@ class SortTablesNamed(Checks):
         got = m.json.loads(naming('x')[0])
         self.assertEqual(got['state'], 'named', got)
         self.assertTrue(got['counts']['marked'], got)
-        pairs, untested = naming.tests('x')
-        self.assertEqual(len(pairs) + untested,
-                         sum(map(len, m.table_sequences(*(
-                             naming.record(side, 'x') for side in (0, 1))))))
+        self.assertEqual(naming.tests('x'), [])
 
     def test_the_code_question_left_open_or_proved(self):
         """Beside a change step 11 found: a changed table that could not be
@@ -20073,8 +20072,8 @@ class RulesBesideTheVerdicts(unittest.TestCase):
             stored[n] = basis[w]
             self.assertEqual(stored[n][0], v, f'{n}: {v!r} is not the '
                              f'verdict of {w!r}')
-        _harness.write_step11(db, [('o', self.SHA[0]),
-                                   ('n', self.SHA[1])], stored)
+        _harness.write_step11(db, [('o', None, self.SHA[0]),
+                                   ('n', None, self.SHA[1])], stored)
         return db
 
     def refused(self, verdicts, rules, words, **more):
@@ -21002,17 +21001,20 @@ class ThePrintedComesFromTheAnswer(unittest.TestCase):
         file print the Answer read back from it, not the one in memory: a
         locale only on the new machine, given by the reading alone, is in the
         first two, one more not compared by its sort table in the third, and
-        a character is shown as the encoding read back allows."""
+        a character is shown as the encoding read back allows; and the SQL
+        files are those drawn of what was read back."""
         real = m.verdicts_back
 
         def one_more(*a):
-            failed, back = real(*a)
+            failed, back, files = real(*a)
             self.assertEqual(back.encoding, 'ascii')
             return failed, back._replace(
                 only_new=back.only_new + ['xx_YY'], encoding='utf-8',
                 not_compared=back.not_compared + [
                     {'why': 'planted', 'names': ['yy_ZZ'],
-                     'same_items': False}])
+                     'same_items': False}]), [
+                         (e, f'-- planted {e}\n', i, n)
+                         for e, _, i, n in files]
         raised, err, stdout, db, out = self.compared(
             unittest.mock.patch.object(m, 'verdicts_back', one_more))
         self.assertEqual((raised, err), (None, ''))
@@ -21023,6 +21025,62 @@ class ThePrintedComesFromTheAnswer(unittest.TestCase):
         with open(os.path.join(out, 'c.tsv'), encoding='utf-8') as f:
             self.assertIn('\nyy_ZZ\tunchanged only as far as measured\t-\tnot '
                           'compared by its sort table: planted\t', f.read())
+        for encoding in ('LATIN1', 'UTF8'):
+            with open(os.path.join(out, f'sql.{encoding}.sql')) as f:
+                self.assertEqual(f.read(), f'-- planted {encoding}\n')
+
+    def test_what_the_sql_files_need_read_back_otherwise_stops_the_run(self):
+        """What the SQL files are drawn from,
+        read back otherwise than compare worked it out: the glibc version of a
+        machine, whose build the counts name, and the locales not known to be
+        unchanged; or a SQL file drawn otherwise, its tests as many: the
+        comparison stops, with no row and no file left."""
+        import report_data as rd
+        answer, stored = rd.step11_answer, rd.step11_stored
+
+        def version(got):
+            old, new = got['machines']
+            got['machines'] = (('glibc 2.27', old[1]), new)
+
+        def unmeasured(got):
+            got['unknown']['unmeasured'] = ['ko_KR.utf8']
+
+        def text(got):
+            e, t, i, n = got['files'][-1]
+            got['files'][-1] = e, t.replace("'<', '>'", "'>', '<'", 1), i, n
+        FILES = 'step 11 works out its SQL files otherwise than'
+        for name, real, change, said in (
+                ('step11_answer', answer, version, FILES),
+                ('step11_answer', answer, unmeasured,
+                 'step 11 prints sql.not_checked otherwise than'),
+                ('step11_stored', stored, text, FILES)):
+            def otherwise(db, real=real, change=change):
+                got = real(db)
+                change(got)
+                return got
+            with self.subTest(change=change.__name__):
+                raised, err, stdout, db, out = self.compared(
+                    unittest.mock.patch.object(rd, name, otherwise))
+                self.assertEqual(raised.code, 2)
+                self.assertIn(said + " the run's database gives them", err)
+                self.assert_nothing_left(stdout, db, out)
+                os.remove(db)
+                os.rmdir(out)
+
+    def test_a_locale_glibc_refuses_is_named_by_the_sql_files(self):
+        """A locale glibc refuses on the old machine has no pair: every SQL
+        file names it among what it does not check, with why."""
+        def refused(machine, name):
+            return (['LC_COLLATE'] if name == 'ko_KR.utf8'
+                    and machine.side == 'old' else [])
+        raised, err, stdout, db, out = self.compared(
+            unittest.mock.patch.object(m.Machine, 'refused', refused))
+        self.assertEqual((raised, err), (None, ''))
+        for encoding in ('LATIN1', 'UTF8'):
+            with open(os.path.join(out, f'sql.{encoding}.sql')) as f:
+                self.assertIn('-- not checked in PostgreSQL by this file: '
+                              'ko_KR.utf8: glibc refuses it on at least one '
+                              'machine\n', f.read())
 
     def of_locales(self, **to):
         """The characters file of an Answer whose only locales are those TO
@@ -23654,7 +23712,7 @@ class StepElevensDrawingHeld(Checks):
         cases.append(('control.new.POSIX', 'checks.control',
                       lambda x: x['checks']['control']['new'].__setitem__(
                           'POSIX', {'state': 'byte order'})))
-        # The entries no SQL file checks whose names are drawn, and their
+        # The entries no SQL file checks, and their
         # also: two of locales not known (the also of one, ja_JP.utf8's,
         # said), one of an order, one of the locales whose character rules
         # were not compared.
