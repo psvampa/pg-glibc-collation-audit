@@ -5554,8 +5554,7 @@ MEASURED = {'both': 'on both machines',
 
 def locale_findings(old, new, o, n, naming, tables=None, route=None):
     """[(kind, data)]: what changed between two measurements of a locale, in
-    the order the report prints it, its strings by their places in the list
-    measured (change_data names them).
+    the order the report prints it.
 
     What moved and how many strings sort differently against another are
     found when the order changed; how pairs of strings are told apart,
@@ -14125,9 +14124,8 @@ def summary_text(answer, printing):
 
 def characters_notes(answer, run, printing):
     """The notes under the characters file's rows, from ANSWER and RUN, its
-    Places: every `!!` but those whose locales have rows of their own
-    (FILE_ROWS), each line of the checks and the locales their sort tables
-    alone found unchanged, each whole on one line."""
+    Places: every `!!` but those of FILE_ROWS, each line of the checks and the
+    locales their sort tables alone found unchanged, each whole on one line."""
     out = list(run('warning'))
     if run('tables disagree'):
         out.append('!! step 11 found a change where the sort tables find no '
