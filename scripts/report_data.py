@@ -714,24 +714,27 @@ def step11_counts(sides, verdicts):
             'unchanged_as_far_as_measured': tally['far']}
 
 
-def step11_findings(db):
-    """Step 11's findings, as a block of the report, drawn from what it wrote
-    into the run's database DB (run_store.step11_groups, step11, step11_checks,
-    old_codesets and step11_warnings, for the encoding of its output): its
-    groups of what changed (locale_order.change_groups) as it wrote them, but
-    for why the sort tables of one were not read, made again of the values it
-    kept (locale_order.table_unfit_said), each locale with the names PostgreSQL
-    may know it by, and each group with the place of the heading the report
-    prints it under (printed_under, from locale_order.changes_printed);
-    several, whether a name of several code points is named
-    (locale_order.several_named); and tables_only, the locales whose sort table
-    alone found them unchanged, step 11 not measuring them, in the order of
-    their names: the firm ones whose words say so, and C or POSIX, built in,
-    where its control says a machine could not measure it
-    (locale_order.table_verdicts puts there a built-in locale step 11 could not
-    measure, and only one a machine could not measure: glibc's C and POSIX are
-    one byte a character from the inside of the library, so both machines
-    measure the same strings)."""
+def step11_answer(db):
+    """What step 11 found, as locale_order.compare holds it in its Answer,
+    drawn from what it wrote into the run's database DB (run_store.
+    step11_groups, step11, step11_checks, old_codesets, step11_beside and
+    step11_warnings, for the encoding of its output): 'groups', its groups of
+    what changed (locale_order.named_groups) as it wrote them, but for what
+    moved, made again of its runs (locale_order.moved_data), and why the sort
+    tables of one were not read, of the values it kept
+    (locale_order.table_unfit_said) or, where it kept no such finding, of the
+    reasons its locales were not compared by them
+    (locale_order.reasons_joined), each locale with the names PostgreSQL may
+    know it by; 'tables_only', the locales whose sort table alone found them
+    unchanged, step 11 not measuring them, in the order of their names: the
+    firm ones whose words say so, and C or POSIX, built in, where its control
+    says a machine could not measure it (locale_order.table_verdicts puts there
+    a built-in locale step 11 could not measure, and only one a machine could
+    not measure: glibc's C and POSIX are one byte a character from the inside
+    of the library, so both machines measure the same strings); 'in_part' and
+    'not_compared', as it wrote them; 'disagree', the locales the sort tables
+    contradict (locale_order.tables_disagreeing); and 'postgres', the names
+    PostgreSQL may know each locale of the old machine by."""
     import locale_order
     import run_store as rs
     try:
@@ -740,33 +743,67 @@ def step11_findings(db):
         control = rs.step11_checks(db)['parts']['control']
         old, pg = _old_names(rs.old_codesets(db))
         encoding, _ = rs.step11_warnings(db)
+        in_part, not_compared = rs.step11_beside(db)
     except rs.StoreError as e:
         raise ReportError(f"step 11's findings: {e}")
     for g in groups:
         for x in g['findings']:
             if x['kind'] == 'not from tables' and isinstance(x['text'], dict):
-                x['text'] = locale_order.table_unfit_said(
-                    x['why'], x['text'], encoding)
+                x['text'] = locale_order.Said(locale_order.table_unfit_said(
+                    x['why'], x['text'], encoding), x['text'])
+        kinds = [x['kind'] for x in g['findings']]
+        if g['pairs_by'] == 'measured' and 'not from tables' not in kinds:
+            # Compared by the measured test pairs, and no reason of its own
+            # written: its locales'.
+            g['findings'].insert(kinds.count('reversed'), {
+                'kind': 'not from tables', 'text': locale_order.reasons_joined(
+                    g['locales'], not_compared), 'why': 'not compared'})
+        moved = g.pop('moved')
+        if g['found_by'] == 'step 11':
+            g['findings'].insert(0, locale_order.moved_data(moved))
     built_in = [x for x in BUILTIN
                 if s11[1].get(x) == ('firm', 'built in')
                 and any(control[s].get(x, {}).get('state') == 'not measured'
                         for s in ('old', 'new'))]
     only = {n for n, (v, b) in s11[1].items()
             if b.endswith(', not measured')}
-    groups = locale_order.named_groups(groups, locale_order.postgres_data(
-        [x for g in groups for x in g['locales']], pg, old))
+    postgres = locale_order.postgres_data(old, pg, old)
+    return {'groups': locale_order.named_groups(groups, postgres),
+            'tables_only': sorted(only | set(built_in)),
+            'in_part': in_part, 'not_compared': not_compared,
+            'disagree': locale_order.tables_disagreeing(groups, not_compared),
+            'postgres': postgres}
+
+
+def step11_findings(db):
+    """Step 11's findings, as a block of the report (step11_answer): its
+    groups of what changed, each with whether it names a string by its bytes
+    (names_bytes, locale_order.names_bytes) and the place of the heading the
+    report prints it under (printed_under, from locale_order.
+    changes_printed), and what moved less the strings it is tested against,
+    which the characters file alone names; several, whether a name of several
+    code points is named (locale_order.several_named); and tables_only."""
+    import locale_order
+    import run_store as rs
+    got = step11_answer(db)
+    groups = got['groups']
+    encoding, _ = rs.step11_warnings(db)
     # The heading each is printed under: groups that read alike share one.
     under = {k: i for i, (_, _, _, of) in enumerate(
         locale_order.changes_printed(
             groups, locale_order.Printing(encoding, None))) for k in of}
-    groups = [dict(sorted(dict(g, printed_under=under[k]).items()))
-              for k, g in enumerate(groups)]
-    # 'groups', 'several', 'state', 'tables_only': in the order of their
-    # names, as report.json has held them.
-    return {'groups': groups,
+    # 'groups', 'several', 'state', 'tables_only', and the keys of each
+    # group and finding: in the order of their names, as report.json has held
+    # them.
+    return {'groups': [dict(sorted(dict(
+                g, printed_under=under[k],
+                names_bytes=locale_order.names_bytes(g['findings']),
+                findings=[{a: x[a] for a in sorted(x) if a != 'against'}
+                          for x in g['findings']]).items()))
+                       for k, g in enumerate(groups)],
             'several': locale_order.several_named(groups),
             'state': 'reported',
-            'tables_only': sorted(only | set(built_in))}
+            'tables_only': got['tables_only']}
 
 
 def step11_sql(path, sql, on_disk):
@@ -818,7 +855,10 @@ CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
 # from the checks step11_stored draws), the closing's (_closing_of, from
 # the verdicts), that of the locales of EUC not checked (_euc_of, from the
 # checks too), the locales a `!!` says are not on the new machine (their
-# verdicts), the names PostgreSQL gives the locales a `!!` names, and the
+# verdicts), those measured in part or not compared by their sort tables
+# (_beside_of, from the tables that hold them whole), those the tables
+# contradict (_beside_of, from the groups and the locales not compared), the
+# names PostgreSQL gives the locales a `!!` names, and the
 # locales a `!!` lists by encoding, with what it says from that list, where
 # in every case the encoding is the old machine's (locale_order.use_texts
 # and euc_texts; the other `!!` that list them so can name the new one's):
@@ -828,7 +868,9 @@ CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
 # rest of its data. Every other key of a `!!` is written, a sentence step 11
 # made of values as those values (locale_order.Said).
 DRAWN11 = dict({k: None for k in CHECK_KINDS}, closing=None,
-               not_on_new_machine=None, glibc_refused=('postgres',),
+               not_on_new_machine=None, measured_in_part=None,
+               tables_not_compared=None, tables_disagree=None,
+               glibc_refused=('postgres',),
                not_measured=('postgres',),
                use_error_new=('groups',), use_error_both=('groups',),
                use_error_moved=('from', 'groups'),
@@ -917,6 +959,26 @@ def _drawn11(kind, data, run):
         out['why'] = [_why_said(w, _old_of(out['groups'], run.codesets))
                       for w in out['why']]
     return {k: out[k] for k in KINDS[kind][1]}
+
+
+def _beside_of(kind, db):
+    """The data of the `!!` of KIND, one that gives in part what the run's
+    database DB holds whole (run_store.step11_beside), by the function step 11
+    makes it with, or tables_disagree, its locales worked out from the groups
+    and those not compared (locale_order.tables_disagreeing)."""
+    import locale_order
+    import run_store as rs
+    try:
+        in_part, not_compared = rs.step11_beside(db)
+        if kind == 'measured_in_part':
+            return locale_order.in_part_data(in_part)
+        if kind == 'tables_not_compared':
+            return locale_order.not_compared_data(not_compared)
+        groups = rs.step11_groups(db)
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's `!!`: {e}")
+    return locale_order.listed_data(locale_order.tables_disagreeing(
+        groups, not_compared))
 
 
 def _old_of(groups, codesets):
@@ -2935,11 +2997,12 @@ def step11_warnings(db, characters_to):
     gives them: what is written of it and what DRAWN11 draws from the rows
     it repeats (a check's from the checks step11_stored draws, through
     _check_bangs, in the order the checks give them; the closing from the
-    verdicts, _closing_of; the others in _drawn11); and its text, printed
-    from its kind and that data by the function step 11 prints it with
-    (locale_order.bang_block), for an output of the encoding step 11 wrote,
-    CHARACTERS_TO being the path of the characters file the run was given,
-    or None. None where step 11
+    verdicts, _closing_of; those on the locales measured in part, not compared
+    by their sort tables or contradicted by them, _beside_of; the others in
+    _drawn11); and its text, printed from its kind and that data by the
+    function step 11 prints it with (locale_order.bang_block), for an output of
+    the encoding step 11 wrote, CHARACTERS_TO being the path of the characters
+    file the run was given, or None. None where step 11
     wrote nothing, [] where it wrote none of its `!!`; a ReportError where
     run_store refuses the run, step11_stored cannot draw the checks back, a
     `!!` holds what is drawn, or the checks print other `!!` than those
@@ -2988,6 +3051,9 @@ def step11_warnings(db, characters_to):
             data = checks[kind].pop(0)
         elif kind == 'closing':
             data = {'state': _closing_of(verdicts.values())}
+        elif kind in ('measured_in_part', 'tables_not_compared',
+                      'tables_disagree'):
+            data = _beside_of(kind, db)
         elif kind == 'euc_not_checked':
             data = locale_order.euc_not_checked_data(
                 ctype['euc']['not_checked'], _euc_of(db, codesets))
@@ -4813,8 +4879,8 @@ def _sort_table(where, t, found_by):
 
 def _label(locales):
     """The characters file's label of a group of LOCALES, as
-    locale_order.compare writes it: each name as shown() prints it, with
-    TSV_ESCAPES, in order, joined by commas."""
+    locale_order.characters_text writes it: each name as shown() prints it,
+    with TSV_ESCAPES, in order, joined by commas."""
     return ','.join(x.encode('utf-8', 'surrogateescape').decode(
         'utf-8', 'replace').translate(TSV_ESCAPES) for x in sorted(locales))
 
@@ -5068,8 +5134,8 @@ def _table_route_held(where, groups, warned):
                               f'the run say {want!r}')
 
 
-# A test text read from the sort tables, as locale_order's Naming.text_of
-# names it: its code points, or its bytes.
+# A test text read from the sort tables, as locale_order.text_token names it:
+# its code points, or its bytes.
 TEST_TEXT = re.compile(r'U\+[0-9A-F]{4,6}( U\+[0-9A-F]{4,6})*'
                        r'|bytes [0-9A-F]{2}( [0-9A-F]{2})*')
 
@@ -5077,11 +5143,11 @@ TEST_TEXT = re.compile(r'U\+[0-9A-F]{4,6}( U\+[0-9A-F]{4,6})*'
 def _findings(where, f, verdicts):
     """step 11's findings as step11_findings draws them from what step 11
     wrote into the run's database: its groups (locale_order.change_groups),
-    each with its locales' PostgreSQL names and the place of its heading
-    drawn, and several and tables_only drawn beside them; the
-    groups held to VERDICTS: each changed locale of VERDICTS in one group
-    and none other. Which check holds which part is said by the code
-    below, not here."""
+    each with its locales' PostgreSQL names, whether it names a string by its
+    bytes and the place of its heading drawn, and several and tables_only drawn
+    beside them; the groups held to VERDICTS: each changed locale of VERDICTS
+    in one group and none other. Which check holds which part is said by the
+    code below, not here."""
     _keys(where, f, ['state', 'groups', 'tables_only', 'several'])
     if not _is_bool(f['several']):
         raise ReportError(f'{where}.several is {f["several"]!r}')
@@ -5307,11 +5373,10 @@ def _warned_held(where, verdicts, groups, warned):
     (GROUPS, step 11's findings' groups), those unchanged as far as
     measured and those not measured, and no more than those; and no more
     of those unchanged as far as measured left out of its names than its
-    cut lists count (which ones a list cuts is not written).
-    glibc_refused, which names the refused ones, is held by
-    _verdicts_held.
-    Where the warnings were not reported, which locales they name is not
-    known, and none of this is held."""
+    cut lists count (which ones a list cuts, the run's database holds and
+    report.json does not). glibc_refused, which names the refused ones, is held
+    by _verdicts_held. Where the warnings were not reported, which locales they
+    name is not known, and none of this is held."""
     if warned['state'] != 'reported':
         return
     by = {v: set() for v in VERDICTS}
