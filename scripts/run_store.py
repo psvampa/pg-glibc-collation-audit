@@ -12,10 +12,11 @@ step 1's `!!` and the order check's words, written by the sides
 not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
 what changed, checks, what it says of its SQL files, the encoding of its
-output and `!!`, written by step 11 (locale_order.compare) before the
-sides, which prints its report and its summary from them; read by step 0,
-latest-elN, the sides, audit.sh (the order check's words), the steps after
-them and report_data.py, which draws everything else from them.
+output and `!!`, written before the sides by step 11
+(locale_order.compare), which prints its report and its summary from them;
+read by step 0, latest-elN, the sides, audit.sh (the order check's words),
+the steps after them and report_data.py, which draws everything else from
+them.
 This file holds the schema and the only code that writes or reads it.
 
 Its tables. `run`, one row:

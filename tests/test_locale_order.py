@@ -5323,7 +5323,7 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
     read back otherwise stops the comparison before a line is printed, and
     takes back what it wrote (the first-format files of RHEL8 and RHEL9,
     whose changed locales are counted from their list, cut to a few but in
-    the test of the `!!`)."""
+    one comparison of the test of the `!!`)."""
 
     @classmethod
     def setUpClass(cls):
