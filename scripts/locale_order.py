@@ -14977,11 +14977,11 @@ EVERY_CTYPE = 'the character rules (LC_CTYPE) of every locale'
 
 
 def all_said(groups, unknown, ctype, why_none, by_encoding, not_checked):
-    """A LookupError where a locale confirm_groups was given is neither in a
-    group of its files (BY_ENCODING) nor among what none checks
-    (NOT_CHECKED), or is there twice for one of these: as not known to be
-    unchanged, as of a group of what changed, and for its character rules, of a
-    group of theirs or not compared. A locale left out of both would read as
+    """A LookupError unless the files (BY_ENCODING) and the list of what none
+    checks (NOT_CHECKED) say all that confirm_groups was given, each once, and
+    nothing else: the locales of UNKNOWN, those of GROUPS, those of CTYPE's
+    groups of characters, those whose character rules step 11 could not
+    compare, and WHY_NONE where there is one. A locale left out would read as
     one with nothing to test."""
     given = [('unknown', x) for names in unknown.values() for x in names]
     given += [('order', x) for names, _, _ in groups for x in names]
