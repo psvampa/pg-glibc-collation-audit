@@ -291,7 +291,7 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                                   (False, 'new', 'new'),
                                   (False, 'both', 'both')):
             with self.subTest(table=table, side=side):
-                d = {'chains': [(None, None, None, None, tb, side)]}
+                d = {'chains': [(None, None, None, tb, side)]}
                 if table:
                     d['table'] = True
                 self.assertEqual(m.told_apart_sql(d),
@@ -302,7 +302,7 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
         decided, on each route of a group: its pairs read from the sort
         tables, or compared by the measured test pairs, which no RHEL pair
         takes since step 11 reads the tables (25.1)."""
-        chain = (None, None, None, None, None, 'both')
+        chain = (None, None, None, None, 'both')
         for table, chains, pairs in (
                 (True, 'for which no test text was found', 'sort tables'),
                 (False, 'at no level a measured pair compares',
@@ -807,8 +807,8 @@ class CtypeNotes(unittest.TestCase):
         reason the SQL files get."""
         import types
         model = types.SimpleNamespace(machines=[], views={})
-        found, rows, sql, _ = m.ctype_texts({'held': []}, {'held': ['ctype']},
-                                         [], set(), model)
+        found, sql, _ = m.ctype_texts({'held': []}, {'held': ['ctype']},
+                                      [], set(), model)
         self.assertEqual(sql['groups'], [])
         self.assertRegex(sql['why'], r'^the OLD file was written by an '
                                      r'earlier version of locale_order\.py')
@@ -833,7 +833,7 @@ class CtypeNotes(unittest.TestCase):
         the SQL files, which name it; and with no locale a UTF8 database can
         use compared, why is said."""
         held = {'held': ['ctype'], 'ctype': {}}
-        found, rows, sql, _ = m.ctype_texts(
+        found, sql, _ = m.ctype_texts(
             held, held, ['ab_CD.utf8'], set(),
             self.model(lambda side: (None, 'not measured') if side == 'new'
                        else (('ok', 'ob'), None)))

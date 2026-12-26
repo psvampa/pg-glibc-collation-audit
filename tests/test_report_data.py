@@ -30,6 +30,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _harness  # noqa: F401  (puts scripts/ on the path)
+import locale_order
 import report_data as rd
 import run_store as rs
 
@@ -991,10 +992,16 @@ CODESETS = {'en_US@ampm': 'ISO-8859-1'}
 
 def groups_written(groups):
     """GROUPS, as report_data.step11_findings draws them, as step 11 writes
-    them (locale_order.change_groups): without the names PostgreSQL gives
-    their locales nor the heading each is printed under, which are drawn;
-    why the sort tables of one were not read stays a text."""
-    return [dict({k: v for k, v in g.items() if k != 'printed_under'},
+    them (locale_order.stored_groups): without the names PostgreSQL gives
+    their locales, the heading each is printed under and whether it names a
+    string by its bytes, which are drawn; what moved as its runs alone, each
+    tested against U+0061; why the sort tables of one were not read stays a
+    text."""
+    return [dict({k: v for k, v in g.items()
+                  if k not in ('printed_under', 'names_bytes')},
+                 moved=[[a, b, 'U+0061', '<'] for x in g['findings']
+                        if x['kind'] == 'moved' for a, b in x['runs']],
+                 findings=[x for x in g['findings'] if x['kind'] != 'moved'],
                  locales={n: {'codeset': e['codeset']}
                           for n, e in g['locales'].items()})
             for g in groups]
@@ -1047,7 +1054,7 @@ def measured_stored(db, names, untraced):
     v = measured_verdicts(names)
     rs.write_step11(db, [('o', 'a' * 64), ('n', 'b' * 64)], v,
                     _harness.codesets_of(v), [], _harness.bare_checks(v), [],
-                    'utf-8')
+                    'utf-8', [], [])
     rs.write_traced(db, names, untraced)
 
 
@@ -12457,97 +12464,106 @@ class StepElevensVerdictsStored(unittest.TestCase):
         C = {'a': 'UTF-8'}
         for call, message in (
                 (lambda: rs.write_step11(db, self.SIDES[:1], ok, C, g, B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'gave the machines'),
-                (lambda: rs.write_step11(db, 'ab', ok, C, g, B, [], 'utf-8'),
+                (lambda: rs.write_step11(db, 'ab', ok, C, g, B, [],
+                'utf-8', [], []),
                  'gave the machines'),
                 (lambda: rs.write_step11(db, [('o',), self.SIDES[1]], ok, C, g,
                                          B, [],
-                                         'utf-8'), 'gave the old machine'),
+                                         'utf-8',
+                                         [], []), 'gave the old machine'),
                 (lambda: rs.write_step11(db, ['ab', self.SIDES[1]], ok, C, g,
                                          B, [],
-                                         'utf-8'), 'gave the old machine'),
+                                         'utf-8',
+                                         [], []), 'gave the old machine'),
                 (lambda: rs.write_step11(db, [('', 'a' * 64), self.SIDES[1]],
-                                         ok, C, g, B, [], 'utf-8'),
+                                         ok, C, g, B, [], 'utf-8', [], []),
                  'old machine label'),
                 (lambda: rs.write_step11(db, [('\udcff', 'a' * 64),
                                               self.SIDES[1]], ok, C, g, B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'old machine label .* is not UTF-8'),
                 (lambda: rs.write_step11(db, [('o', 'A' * 64),
                                               self.SIDES[1]], ok, C, g, B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'old measurement sha256 .* is not 64 lowercase hex'),
                 (lambda: rs.write_step11(db, [self.SIDES[0], ('n', 'b' * 63)],
-                                         ok, C, g, B, [], 'utf-8'),
+                                         ok, C, g, B, [], 'utf-8', [], []),
                  'new measurement sha256 .* is not 64 lowercase hex'),
                 (lambda: rs.write_step11(db, self.SIDES, {}, {}, [], B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'gave no locale'),
                 (lambda: rs.write_step11(db, self.SIDES, [('a', 'firm')], C, g,
-                                         B, [], 'utf-8'), 'gave the verdicts'),
+                                         B, [],
+                                         'utf-8', [], []),
+                 'gave the verdicts'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': ('moved', '-')}, C, g, B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': ('changed', '-')}, C, g, B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES, {'a': 'firm'}, C, g,
                                          B, [],
-                                         'utf-8'), 'none of VERDICT_BASES'),
+                                         'utf-8',
+                                         [], []), 'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': {'firm': 0, '-': 0}}, C, g,
-                                         B, [], 'utf-8'),
+                                         B, [], 'utf-8', [], []),
                  'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'C': ('firm', 'sort table')}, C, g,
                                          B, [],
-                                         'utf-8'), "gave 'C' the verdict"),
+                                         'utf-8',
+                                         [], []), "gave 'C' the verdict"),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': ('firm', 'built in')}, C, g,
-                                         B, [], 'utf-8'),
+                                         B, [], 'utf-8', [], []),
                  "gave 'a' the verdict"),
                 (lambda: rs.write_step11(db, self.SIDES, {'': ok['a']}, C, g,
-                                         B, [], 'utf-8'), 'is not a name'),
+                                         B, [],
+                                         'utf-8', [], []), 'is not a name'),
                 (lambda: rs.write_step11(db, self.SIDES, {odd: ok['a']}, C, g,
-                                         B, [], 'utf-8'),
+                                         B, [], 'utf-8', [], []),
                  'is no name `locale -a` gives'),
                 # An encoding of each locale the old machine holds, and of
                 # no other.
                 (lambda: rs.write_step11(db, self.SIDES, ok, ['a'], g,
-                                         B, [], 'utf-8'),
+                                         B, [], 'utf-8', [], []),
                  'gave the encodings of the old machine'),
                 (lambda: rs.write_step11(db, self.SIDES, ok, {}, g, B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'gave the encodings of the old machine'),
                 (lambda: rs.write_step11(db, self.SIDES, ok,
                                          dict(C, b='UTF-8'), g, B, [],
-                                         'utf-8'),
+                                         'utf-8', [], []),
                  'gave the encodings of the old machine'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': ('only new', '-')}, C, g, B,
-                                         [], 'utf-8'),
+                                         [], 'utf-8', [], []),
                  'gave the encodings of the old machine'),
                 (lambda: rs.write_step11(db, self.SIDES, ok, {'a': None}, g,
-                                         B, [], 'utf-8'),
+                                         B, [], 'utf-8', [], []),
                  "'a' old codeset None is not a name"),
                 (lambda: rs.write_step11(db, self.SIDES, ok, {'a': ''}, g,
-                                         B, [], 'utf-8'),
+                                         B, [], 'utf-8', [], []),
                  "'a' old codeset '' is not a name"),
                 (lambda: rs.write_step11(db, self.SIDES, ok, {'a': odd}, g,
-                                         B, [], 'utf-8'),
+                                         B, [], 'utf-8', [], []),
                  "'a' old codeset .* is no name `locale -a` gives"),
                 (lambda: rs.write_step11(os.path.join(self.d, 'no'),
-                                         self.SIDES, ok, C, g, B, [], 'utf-8'),
+                                         self.SIDES, ok, C, g, B, [],
+                                         'utf-8', [], []),
                  'is not there')):
             with self.subTest(message=message):
                 self.refused(call, message)
         self.assertIsNone(rs.step11(db))
-        rs.write_step11(db, self.SIDES, ok, C, g, B, [], 'utf-8')
+        rs.write_step11(db, self.SIDES, ok, C, g, B, [], 'utf-8', [], [])
         self.refused(lambda: rs.write_step11(db, self.SIDES, ok, C, g, B, [],
-                                             'utf-8'),
+                                             'utf-8', [], []),
                      "step 11's machines written already")
 
     def test_the_tables_refuse(self):
@@ -12666,12 +12682,12 @@ class StepElevensVerdictsStored(unittest.TestCase):
 
 
 class StepElevensGroupsStored(unittest.TestCase):
-    """run_store's change_group, change_locale and change_finding: step
-    11's groups of what changed, written once with its verdicts and read
-    back as written (step11_groups), a name not UTF-8 included, each
-    changed locale read by step11 as changed; every refusal of the writer,
-    each CHECK of the three tables by a row only it refuses, and every
-    refusal of the reader."""
+    """run_store's change_group, change_locale, change_moved and
+    change_finding: step 11's groups of what changed, written once with its
+    verdicts and read back as written (step11_groups), a name not UTF-8
+    included, each changed locale read by step11 as changed; every refusal of
+    the writer, each CHECK of the four tables by a row only it refuses, and
+    every refusal of the reader."""
 
     SIDES = [('glibc-2.28-251.el8', 'a' * 64),
              ('glibc-2.34-100.el9', 'b' * 64)]
@@ -12691,17 +12707,19 @@ class StepElevensGroupsStored(unittest.TestCase):
 
     @staticmethod
     def group(names):
-        """A group step 11 found: two findings, its locales' encodings
-        known."""
-        return {'findings': [
-                    {'kind': 'moved', 'listed': 'runs', 'runs': [[1, 2]],
+        """A group step 11 found: two runs that moved and two findings,
+        its locales' encodings known."""
+        return {'moved': [['U+0061', 'U+0062', 'bytes 80', '<'],
+                          ['bytes 81', 'bytes 81', 'U+0063', '>']],
+                'findings': [
+                    {'kind': 'reversed', 'all': True, 'runs': [[1, 2]],
                      'level': 1},
                     {'kind': 'told apart', 'listed': 'all', 'pairs': [],
                      'probes': [{'state': 'same'}]}],
                 'found_by': 'step 11',
                 'locales': {n: {'codeset': {'new': 'UTF-8', 'old': 'UTF-8'}}
                             for n in names},
-                'names_bytes': True, 'pairs_by': 'tables',
+                'pairs_by': 'tables',
                 'sort_table': {'naming': {'items': [], 'state': 'named'},
                                'state': 'changed', 'step11': 'changed'}}
 
@@ -12713,7 +12731,7 @@ class StepElevensGroupsStored(unittest.TestCase):
         groups[0]['locales'][odd]['codeset']['old'] = odd
         v = {'C': ('firm', 'built in'), 'en_US': ('firm', 'sort table')}
         rs.write_step11(db, self.SIDES, v, _harness.codesets_of(v), groups,
-                        _harness.bare_checks(v), [], 'utf-8')
+                        _harness.bare_checks(v), [], 'utf-8', [], [])
         back = rs.step11_groups(db)
         # Each group's locales in the order of their names, each dict's
         # keys in the order of their names, as report.json holds them.
@@ -12727,7 +12745,7 @@ class StepElevensGroupsStored(unittest.TestCase):
         # No group: read back empty, not None.
         db = self.made()
         rs.write_step11(db, self.SIDES, v, _harness.codesets_of(v), [],
-                        _harness.bare_checks(v), [], 'utf-8')
+                        _harness.bare_checks(v), [], 'utf-8', [], [])
         self.assertEqual(rs.step11_groups(db), [])
         # No machines written: None.
         self.assertIsNone(rs.step11_groups(self.made()))
@@ -12757,6 +12775,9 @@ class StepElevensGroupsStored(unittest.TestCase):
             x = self.group(['b'])
             x['findings'] = [f]
             return [x]
+
+        def run(*r):
+            return g(moved=[['U+0061', 'U+0061', 'U+0062', '<'], list(r)])
         for groups, message in (
                 ({'b': 1}, 'gave the groups'),
                 (['x'], 'group 0 is'),
@@ -12767,7 +12788,19 @@ class StepElevensGroupsStored(unittest.TestCase):
                 (g(locales=['b']), 'its locales are'),
                 (g(found_by='x'), 'found by'),
                 (g(pairs_by='x'), 'pairs by'),
-                (g(names_bytes=1), 'names bytes 1'),
+                (g(moved={}), 'what moved is'),
+                (g(found_by='its sort table alone', pairs_by='none',
+                   findings=[]), 'what moved is .*, found by its sort table'),
+                (run('U+0061', 'U+0062', '<'), 'the run 1 that moved is'),
+                (g(moved=['U+0']), 'the run 0 that moved is'),
+                (run('', 'U+0062', 'U+0063', '<'), 'the first string of the '
+                                                   'run 1'),
+                (run('U+0061', None, 'U+0063', '<'), 'the last string of the '
+                                                     'run 1'),
+                (run('U+0061', 'U+0062', 3, '<'), 'the against string of the '
+                                                  'run 1'),
+                (run('U+0061', 'U+0062', 'U+0063', '='), 'before, of the run '
+                                                         '1'),
                 (g(findings={}), 'its findings are'),
                 (g(sort_table=[]), 'sort table .* is not an object'),
                 (g(sort_table={'x': {1, 2}}),
@@ -12794,52 +12827,62 @@ class StepElevensGroupsStored(unittest.TestCase):
                 (fnd('moved'), 'finding 0 is'),
                 (fnd({'kind': 'x'}), 'finding 0 kind'),
                 (fnd({'listed': 'all'}), 'finding 0 kind'),
-                (fnd({'kind': 'moved', 'x': {1}}),
+                (fnd({'kind': 'moved'}), 'finding 0 kind'),
+                (fnd({'kind': 'reversed', 'x': {1}}),
                  'finding 0 .* is not JSON')):
             with self.subTest(message=message, groups=str(groups)[:60]):
                 self.refused(lambda: rs.write_step11(
-                    db, self.SIDES, ok, C, groups, B, [], 'utf-8'), message)
+                    db, self.SIDES, ok, C, groups, B, [],
+                    'utf-8', [], []), message)
         self.assertIsNone(rs.step11(db))
         self.assertIsNone(rs.step11_groups(db))
         self.refused(lambda: rs.write_step11(
-            db, self.SIDES, {}, {}, [], _harness.bare_checks({}), [], 'utf-8'),
+            db, self.SIDES, {}, {}, [], _harness.bare_checks({}), [],
+            'utf-8', [], []),
             'gave no locale')
         # Every refusal above wrote nothing: the run takes a good one.
         rs.write_step11(db, self.SIDES, ok, C, [self.group(['b'])], B, [],
-                        'utf-8')
+                        'utf-8', [], [])
         self.assertEqual(len(rs.step11_groups(db)), 1)
 
     def test_the_tables_refuse(self):
         """A row the writer would refuse, put in by hand: each CHECK, a
         row each refuses alone; and a key twice."""
         import sqlite3
-        grp = ('INSERT INTO change_group (grp, found_by, names_bytes, '
-               'pairs_by, sort_table) VALUES (?, ?, ?, ?, ?)')
+        grp = ('INSERT INTO change_group (grp, found_by, pairs_by, '
+               'sort_table) VALUES (?, ?, ?, ?)')
         loc = ('INSERT INTO change_locale (name, grp, codeset_old, '
                'codeset_new) VALUES (?, ?, ?, ?)')
+        mov = ('INSERT INTO change_moved (grp, pos, first, last, against, '
+               'before) VALUES (?, ?, ?, ?, ?, ?)')
         fnd = ('INSERT INTO change_finding (grp, pos, kind, data) '
                'VALUES (?, ?, ?, ?)')
-        G = (0, 'step 11', 1, 'tables', '{}')
+        G = (0, 'step 11', 'tables', '{}')
         L = (b'a', 0, b'UTF-8', b'UTF-8')
-        F = (0, 0, 'moved', '{}')
+        M = (0, 0, 'U+0061', 'U+0062', 'bytes 80', '<')
+        F = (0, 0, 'reversed', '{}')
 
         def at(row, i, v):
             return row[:i] + (v,) + row[i + 1:]
         cases = [(grp, at(G, 0, v)) for v in (-1, 'x', 0.5)]
         cases += [(grp, at(G, 1, v)) for v in ('x', None)]
-        cases += [(grp, at(G, 2, v)) for v in (2, -1, 'x', None)]
-        cases += [(grp, at(G, 3, v)) for v in ('x', None)]
-        cases += [(grp, at(G, 4, v)) for v in ('x', '[]', b'{}', None)]
-        cases += [(grp, (0, 'its sort table alone', 0, 'tables', '{}')),
-                  (grp, (0, 'step 11', 0, 'none', '{}')),
-                  (grp, (0, 'its sort table alone', 1, 'none', '{}'))]
+        cases += [(grp, at(G, 2, v)) for v in ('x', None)]
+        cases += [(grp, at(G, 3, v)) for v in ('x', '[]', b'{}', None)]
+        cases += [(grp, (0, 'its sort table alone', 'tables', '{}')),
+                  (grp, (0, 'step 11', 'none', '{}'))]
         cases += [(loc, at(L, 0, v)) for v in ('a', b'', None)]
         cases += [(loc, at(L, 1, v)) for v in (-1, 'x', None)]
         for i in (2, 3):
             cases += [(loc, at(L, i, v)) for v in (b'', 'x', None)]
+        for i in (0, 1):
+            cases += [(mov, at(M, i, v)) for v in (-1, 'x', None)]
+        for i in (2, 3, 4):
+            cases += [(mov, at(M, i, v)) for v in (
+                'x', '', 'U+', 'bytes ', 'xU+0061', b'U+0061', None)]
+        cases += [(mov, at(M, 5, v)) for v in ('=', '', None)]
         cases += [(fnd, at(F, 0, v)) for v in (-1, 'x', None)]
         cases += [(fnd, at(F, 1, v)) for v in (-1, 'x', None)]
-        cases += [(fnd, at(F, 2, v)) for v in ('x', None)]
+        cases += [(fnd, at(F, 2, v)) for v in ('x', 'moved', None)]
         cases += [(fnd, at(F, 3, v)) for v in ('x', '[]', b'{}', None)]
         for sql, row in cases:
             with self.subTest(row=row):
@@ -12855,21 +12898,22 @@ class StepElevensGroupsStored(unittest.TestCase):
         try:
             # Each table takes its good row and refuses its key twice.
             for sql, row, again in (
-                    (grp, G, at(G, 2, 0)), (loc, L, at(L, 1, 1)),
-                    (fnd, F, at(F, 2, 'reversed'))):
+                    (grp, G, at(G, 2, 'run')), (loc, L, at(L, 1, 1)),
+                    (mov, M, at(M, 5, '>')),
+                    (fnd, F, at(F, 2, 'proven'))):
                 c.execute(sql, row)
                 with self.assertRaises(sqlite3.IntegrityError):
                     c.execute(sql, again)
-            c.execute(grp, (1, 'its sort table alone', 0, 'none', '{}'))
+            c.execute(grp, (1, 'its sort table alone', 'none', '{}'))
         finally:
             c.close()
 
     def test_the_reader_refuses(self):
-        """Rows the tables hold but the reader refuses: other columns;
-        groups out of their numbers; a locale or a finding of no group, a
-        finding out of its place, its kind twice, its data or a sort
-        table not JSON; a group of no locale; a name with two verdicts;
-        and tables made without their CHECKs holding what they refuse."""
+        """Rows the tables hold but the reader refuses: other columns; groups
+        out of their numbers; a locale, a run that moved or a finding of no
+        group, either out of its place, its kind twice, its data or a sort
+        table not JSON; a group of no locale; a name with two verdicts; and
+        tables made without their CHECKs holding what they refuse."""
         import sqlite3
 
         def edited(*sql):
@@ -12877,7 +12921,7 @@ class StepElevensGroupsStored(unittest.TestCase):
             ok = {'a': ('firm', 'sort table')}
             rs.write_step11(db, self.SIDES, ok, {'a': 'UTF-8'},
                             [self.group(['b'])], _harness.bare_checks(ok), [],
-                            'utf-8')
+                            'utf-8', [], [])
             c = sqlite3.connect(db)
             for x in sql:
                 c.execute(x)
@@ -12888,6 +12932,7 @@ class StepElevensGroupsStored(unittest.TestCase):
         def bare(table):
             cols = {'change_group': rs.GROUP_COLUMNS,
                     'change_locale': rs.LOCALE_COLUMNS,
+                    'change_moved': rs.MOVED_COLUMNS,
                     'change_finding': rs.FINDING_COLUMNS}[table]
             return [f'CREATE TABLE keep AS SELECT * FROM {table}',
                     f'DROP TABLE {table}',
@@ -12899,8 +12944,14 @@ class StepElevensGroupsStored(unittest.TestCase):
                  'the table change_group has the columns'),
                 (['ALTER TABLE change_locale ADD COLUMN x TEXT'],
                  'the table change_locale has the columns'),
+                (['ALTER TABLE change_moved ADD COLUMN x TEXT'],
+                 'the table change_moved has the columns'),
                 (['ALTER TABLE change_finding ADD COLUMN x TEXT'],
                  'the table change_finding has the columns'),
+                (["UPDATE change_moved SET grp = 3 WHERE pos = 1"],
+                 'a run that moved of the group 3 at 1, out of its place'),
+                (["DELETE FROM change_moved WHERE pos = 0"],
+                 'a run that moved of the group 0 at 1, out of its place'),
                 (["UPDATE change_group SET grp = 1",
                   "UPDATE change_locale SET grp = 1",
                   "UPDATE change_finding SET grp = 1"],
@@ -12918,15 +12969,15 @@ class StepElevensGroupsStored(unittest.TestCase):
                 (["UPDATE change_group SET sort_table = '{x}'"],
                  'group 0 sort table .* is not JSON'),
                 (["INSERT INTO change_group VALUES (1, 'its sort table "
-                  "alone', 0, 'none', '{}')"], 'the group 1 has no locale'),
+                  "alone', 'none', '{}')"], 'the group 1 has no locale'),
                 (["INSERT INTO change_locale VALUES (x'61', 0, x'61', "
                   "x'61')"],
                  "'a' has two verdicts"),
                 (["DELETE FROM verdict", "DELETE FROM step11"],
                  'its verdicts and no machine'),
-                (bare('change_group') + [
-                    "UPDATE change_group SET names_bytes = 2"],
-                 'names bytes 2'),
+                (bare('change_moved') + [
+                    "UPDATE change_moved SET before = '=' WHERE pos = 0"],
+                 'before, of the run 0'),
                 (bare('change_group') + [
                     "UPDATE change_group SET pairs_by = 'x'"], 'pairs by'),
                 (bare('change_group') + [
@@ -12947,6 +12998,245 @@ class StepElevensGroupsStored(unittest.TestCase):
                              message)
         self.refused(lambda: rs.step11_groups(
             os.path.join(self.d, 'no.sqlite')), 'is not there')
+
+
+class StepElevensPartsStored(unittest.TestCase):
+    """run_store's in_part_locale, in_part_sequence, table_reason and
+    table_not_compared: what two `!!` of step 11 give in part, whole, written
+    once with its verdicts and read back as written (step11_beside); every
+    refusal of the writer, each CHECK and key of the four tables by a row only
+    it refuses; and the `!!` report_data draws from them."""
+
+    SIDES = [('glibc-2.28-251.el8', 'a' * 64),
+             ('glibc-2.34-100.el9', 'b' * 64)]
+    # The `!!` of the checks bare_checks gives such a run.
+    CHECKS = [('control_not_checked', {}), ('libc_earlier_format', {}),
+              ('money_earlier_format', {})]
+    ODD = b'caf\xe9'.decode('utf-8', 'surrogateescape')
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step11-parts-')
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+
+    def made(self):
+        db = os.path.join(self.d, f'run{len(os.listdir(self.d))}.sqlite')
+        rs.create(db)
+        return db
+
+    def in_part(self):
+        return [{'side': 'new', 'charmap': 'UTF-8', 'names': ['a'],
+                 'sequences': ['C0 80']},
+                {'side': 'old', 'charmap': 'GB18030', 'names': ['b'],
+                 'sequences': ['80', '81 30', '81 30 81', 'FF', 'FF FE']},
+                {'side': 'old', 'charmap': 'UTF-8', 'names': ['a', self.ODD],
+                 'sequences': ['C0 80']}]
+
+    def not_compared(self):
+        return [{'why': 'no file', 'names': ['b', self.ODD],
+                 'same_items': False},
+                {'why': 'a check', 'names': ['a'], 'same_items': True}]
+
+    def write(self, db, in_part=(), not_compared=(), bangs=()):
+        v = {x: ('far', '-') for x in ('a', 'b', self.ODD)}
+        _harness.write_step11(db, self.SIDES, v, bangs=bangs,
+                              in_part=in_part, not_compared=not_compared)
+
+    def test_written_and_read_back(self):
+        db = self.made()
+        self.assertIsNone(rs.step11_beside(db))
+        self.write(db, self.in_part(), self.not_compared())
+        self.assertEqual(rs.step11_beside(db),
+                         (self.in_part(), self.not_compared()))
+        db = self.made()
+        self.write(db)
+        self.assertEqual(rs.step11_beside(db), ([], []))
+
+    def test_the_writer_refuses(self):
+        def part(**to):
+            return {'in_part': [dict(self.in_part()[0], **to)]}
+
+        def why(**to):
+            return {'not_compared': [dict(self.not_compared()[0], **to)]}
+        db = self.made()
+        for to, message in (
+                (part(side='x'), 'the machine'),
+                (part(charmap=''), 'the charmap'),
+                (part(names=[]), 'no locale or no sequence'),
+                (part(sequences=[]), 'no locale or no sequence'),
+                (part(sequences=[1]), 'a sequence 1'),
+                (part(names=['\ud83d']), 'is no name `locale -a` gives'),
+                (part(names=['a', 'a']), 'UNIQUE constraint failed: '
+                                         'in_part_locale'),
+                (part(sequences=['80', '80']), 'UNIQUE constraint failed: '
+                                               'in_part_sequence'),
+                (why(why=''), 'not compared by the sort tables, reason 0'),
+                (why(names=[]), 'reason 0 is'),
+                (why(same_items=1), 'reason 0 is'),
+                (why(names=['\ud83d']), 'is no name `locale -a` gives'),
+                (why(names=['a', 'a']), 'UNIQUE constraint failed: '
+                                        'table_not_compared'),
+                ({'not_compared': self.not_compared()[:1] * 2},
+                 'UNIQUE constraint failed: table_reason')):
+            with self.subTest(to=to), self.assertRaisesRegex(rs.StoreError,
+                                                             message):
+                self.write(db, **to)
+        # Every refusal above wrote nothing: the run takes a good one.
+        self.assertIsNone(rs.step11(db))
+        self.write(db, self.in_part(), self.not_compared())
+
+    def test_the_tables_refuse(self):
+        """A row the writer would refuse, put in by hand: each CHECK, a row
+        each refuses alone; and each key twice."""
+        import sqlite3
+        rows = {'in_part_locale': (b'a', 'old', 'UTF-8'),
+                'in_part_sequence': ('old', 'UTF-8', 'C0 80'),
+                'table_reason': (0, 'why', 0),
+                'table_not_compared': (b'a', 0)}
+        bad = {'in_part_locale': ((b'', 'a', None), ('x', None),
+                                  ('', b'x', None)),
+               'in_part_sequence': (('x', None), ('', b'x', None),
+                                    ('', 'C', 'x0', 'c0 80', b'C0', None)),
+               'table_reason': ((-1, 'x'), ('', b'x', None),
+                                (2, -1, 'x', None)),
+               'table_not_compared': ((b'', 'a', None), (-1, 'x', None))}
+        again = {'in_part_locale': (b'a', 'old', 'X'),
+                 'in_part_sequence': rows['in_part_sequence'],
+                 'table_reason': (0, 'other', 1),
+                 'table_not_compared': (b'a', 1)}
+        db = self.made()
+        c = sqlite3.connect(db, isolation_level=None)
+        try:
+            for table, row in rows.items():
+                sql = (f'INSERT INTO {table} VALUES '
+                       f'({", ".join("?" * len(row))})')
+                for i, vs in enumerate(bad[table]):
+                    for v in vs:
+                        with self.subTest(table=table, at=i, value=v), \
+                                self.assertRaises(sqlite3.IntegrityError):
+                            c.execute(sql, row[:i] + (v,) + row[i + 1:])
+                c.execute(sql, row)
+                with self.subTest(table=table, twice=True), \
+                        self.assertRaises(sqlite3.IntegrityError):
+                    c.execute(sql, again[table])
+            # A reason twice, under another number.
+            with self.assertRaises(sqlite3.IntegrityError):
+                c.execute('INSERT INTO table_reason VALUES (1, ?, 0)',
+                          ('why',))
+        finally:
+            c.close()
+
+    def test_the_bangs_drawn_from_them(self):
+        """The `!!` on the locales measured in part and on those not compared
+        by their sort tables, written with no data: the first drawn with how
+        many sequences and its first three, the second with each reason and
+        its locales; one written with data refused."""
+        db = self.made()
+        self.write(db, self.in_part(), self.not_compared(),
+                   [('tables_not_compared', {}), ('measured_in_part', {}),
+                    *self.CHECKS])
+        one, two, *_ = rd.step11_warnings(db, None)
+        self.assertEqual(one['data'], {'groups': [
+            {'names': ['b', self.ODD], 'more': 0, 'why': 'no file'},
+            {'names': ['a'], 'more': 0, 'why': 'a check'}]})
+        self.assertEqual(two['data'], {'groups': [
+            {'names': ['a'], 'side': 'new', 'charmap': 'UTF-8', 'count': 1,
+             'examples': ['C0 80']},
+            {'names': ['b'], 'side': 'old', 'charmap': 'GB18030', 'count': 5,
+             'examples': ['80', '81 30', '81 30 81']},
+            {'names': ['a', self.ODD], 'side': 'old', 'charmap': 'UTF-8',
+             'count': 1, 'examples': ['C0 80']}]})
+        for kind in ('measured_in_part', 'tables_not_compared',
+                     'tables_disagree'):
+            db = self.made()
+            self.write(db, bangs=[(kind, {'groups': []})])
+            with self.subTest(kind=kind), self.assertRaisesRegex(
+                    rd.ReportError, 'which are drawn'):
+                rd.step11_warnings(db, None)
+            # Tables that cannot be read refuse the run, as every other.
+            db = self.made()
+            self.write(db, bangs=[(kind, {})])
+            with self.subTest(kind=kind, read=False), \
+                    mock.patch.object(
+                        rs, 'step11_beside',
+                        side_effect=rs.StoreError('planted')), \
+                    self.assertRaisesRegex(rd.ReportError, 'planted'):
+                rd.step11_warnings(db, None)
+
+    def test_a_long_list_drawn_whole_and_cut(self):
+        """Every locale is written, and the `!!` lists LIST_LIMIT of them,
+        and says how many more there are."""
+        L = locale_order.LIST_LIMIT
+        names = [f'x{i:03}' for i in range(L + 3)]
+        db = self.made()
+        _harness.write_step11(
+            db, self.SIDES, {n: ('far', '-') for n in names},
+            bangs=[('tables_not_compared', {}), *self.CHECKS],
+            not_compared=[{'why': 'w', 'names': names, 'same_items': False}])
+        self.assertEqual(rs.step11_beside(db)[1][0]['names'], names)
+        self.assertEqual(rd.step11_warnings(db, None)[0]['data'], {
+            'groups': [{'names': names[:L], 'more': 3, 'why': 'w'}]})
+
+
+class TheTablesContradict(unittest.TestCase):
+    """locale_order.tables_disagreeing: the changed locales whose sort tables
+    find no change of order, worked out from what the run's database holds,
+    each case alone; and locale_order.reasons_joined."""
+
+    def groups(self, table, *names):
+        return [{'locales': dict.fromkeys(names), 'sort_table': table}]
+
+    def test_each_case(self):
+        def changed(step11, state):
+            return {'state': 'changed', 'step11': step11,
+                    'naming': {'state': state}}
+        line = {'state': 'no line'}
+        by_check = {'why': 'c', 'names': ['a'], 'same_items': True}
+        unread = {'why': 'u', 'names': ['a'], 'same_items': False}
+        for table, apart, want in (
+                (line, [], ['a', 'b']), (line, [unread], ['b']),
+                (line, [by_check], ['a', 'b']),
+                (line, [unread, dict(by_check, names=['b'])], ['b']),
+                (changed('changed', 'record'), [], ['a', 'b']),
+                (changed('changed', 'numbering'), [], ['a', 'b']),
+                (changed('changed', 'named'), [], []),
+                (changed('changed', 'unread'), [], []),
+                (changed('same', 'record'), [], []),
+                (changed('unmeasured', 'numbering'), [], []),
+                ({'state': 'changed', 'step11': 'changed',
+                  'reason': 'no levels on one machine'}, [], [])):
+            with self.subTest(table=table, apart=apart):
+                self.assertEqual(locale_order.tables_disagreeing(
+                    self.groups(table, 'b', 'a'), apart), want)
+
+    def test_the_reasons_of_a_group(self):
+        """Each reason once, in the order of the locales' names, not of the
+        reasons; None where each was compared."""
+        apart = [{'why': 'two', 'names': ['b', 'd']},
+                 {'why': 'one', 'names': ['a', 'c']}]
+        joined = locale_order.reasons_joined
+        self.assertEqual(joined({'d': 0, 'b': 0, 'a': 0}, apart), 'one; two')
+        self.assertEqual(joined(['b', 'c'], apart), 'two; one')
+        self.assertEqual(joined(['c', 'x'], apart), 'one')
+        self.assertIsNone(joined(['x'], apart))
+
+    def test_a_reason_written_once(self):
+        """stored_groups: why a group's pairs were not read from the sort
+        tables is not written where it is why its locales were not compared
+        by them, and is where it is another."""
+        def stored(why, text):
+            g = {'locales': {'a': 0}, 'findings': [
+                {'kind': 'moved', 'runs': [['U+0061', 'U+0062']],
+                 'against': [['U+0063', '<']], 'count': 2},
+                {'kind': 'not from tables', 'why': why, 'text': text}]}
+            got, = locale_order.stored_groups(
+                [g], [{'why': 'one', 'names': ['a']}])
+            self.assertEqual(got['moved'],
+                             [['U+0061', 'U+0062', 'U+0063', '<']])
+            return got['findings']
+        self.assertEqual(stored('not compared', 'one'), [])
+        self.assertEqual(stored('not compared', 'other'), [
+            {'kind': 'not from tables', 'why': 'not compared',
+             'text': 'other'}])
 
 
 class StepElevensChecksStored(unittest.TestCase):
@@ -13038,7 +13328,8 @@ class StepElevensChecksStored(unittest.TestCase):
         db = self.made()
         rs.write_step11(db, self.SIDES, verdicts or self.VERDICTS,
                         self.CODESETS, self.groups(), stored or self.stored(),
-                        self.bangs() if bangs is None else bangs, 'utf-8')
+                        self.bangs() if bangs is None else bangs,
+                        'utf-8', [], [])
         return db
 
     def refused(self, call, message, error=rs.StoreError):
@@ -13234,19 +13525,20 @@ class StepElevensChecksStored(unittest.TestCase):
             with self.subTest(message=message):
                 self.refused(lambda: rs.write_step11(
                     db, self.SIDES, self.VERDICTS, self.CODESETS,
-                    self.groups(), stored, [], 'utf-8'), message)
+                    self.groups(), stored, [], 'utf-8', [], []), message)
         # A name `locale -a` cannot give, among the verdicts and so the
         # lines.
         v = dict(self.VERDICTS, **{odd: ('firm', 'sort table')})
         s = line(odd, ('utf8', 'converts'))
         self.refused(lambda: rs.write_step11(db, self.SIDES, v,
                                              _harness.codesets_of(v),
-                                             self.groups(), s, [], 'utf-8'),
+                                             self.groups(), s, [],
+                                             'utf-8', [], []),
                      'is no name `locale -a` gives')
         # Every refusal above wrote nothing: the run takes a good one.
         self.assertIsNone(rs.step11(db))
         rs.write_step11(db, self.SIDES, self.VERDICTS, self.CODESETS,
-                        self.groups(), self.stored(), [], 'utf-8')
+                        self.groups(), self.stored(), [], 'utf-8', [], [])
         self.assertIsNotNone(rs.step11_checks(db))
 
     def test_the_tables_refuse(self):
@@ -13332,9 +13624,10 @@ class StepElevensChecksStored(unittest.TestCase):
         checked and the tables decided some), the lines and counts of
         upper(), lower() and ILIKE (zh_TW left out), the character rules'
         'refused' and 'built in', the entries of the locales not known to
-        be unchanged, the names of the group's and of the locales whose
-        character rules step 11 could not compare, each entry's also from
-        the old machine's encodings, and the locales listed by them."""
+        be unchanged, the names of the entry about the group's order and of the
+        one of the locales whose character rules step 11 could not compare, the
+        also of r's and zh_TW's entries from the old machine's encodings (the
+        others have none), and the locales listed by them."""
         got = rd.step11_stored(self.written())
         c = got['checks']
         self.assertEqual(c['control'], {s: {n: {'state': 'byte order'}
@@ -13395,7 +13688,8 @@ class StepElevensChecksStored(unittest.TestCase):
             rs.write_step11(db, self.SIDES, v, {'de_DE': cs}, [g],
                             _harness.bare_checks(
                                 {**v, 'ko_KR.utf8': rs.CHANGED,
-                                 'de_DE.utf8': rs.CHANGED}), [], 'utf-8')
+                                 'de_DE.utf8': rs.CHANGED}), [],
+                            'utf-8', [], [])
             self.assertEqual(
                 json.dumps(rd.step11_findings(db)['groups'][0]['locales']),
                 json.dumps({n: {
@@ -13434,7 +13728,7 @@ class StepElevensChecksStored(unittest.TestCase):
         s['sql']['entries'].pop(0)
         db = self.made()
         rs.write_step11(db, self.SIDES, v, _harness.codesets_of(v), [], s,
-                        self.bangs(), 'utf-8')
+                        self.bangs(), 'utf-8', [], [])
         self.assertEqual(rd.step11_stored(db)['checks']['charmaps'], {
             'state': 'not needed', 'by_table': 3,
             'builtin': ['C', 'POSIX']})
@@ -13446,7 +13740,8 @@ class StepElevensChecksStored(unittest.TestCase):
         read from the sort tables, written as its side and how many tables
         or which strings, drawn as step 11 says it, a character shown where
         the output it was printed to could show it; one that is a text, as
-        written."""
+        written; and none written, those its locales were not compared by
+        their sort tables for."""
         e = '\u00e9 (U+00E9)'
         for why, written, said in (
                 ('tables', {'side': 'old', 'tables': 2},
@@ -13460,19 +13755,38 @@ class StepElevensChecksStored(unittest.TestCase):
                 ('order', {'side': 'new', 'strings': ['bytes FF', 'U+00E9']},
                  f"the new machine's sort table orders bytes FF and {e} "
                  'otherwise than that machine measured them'),
-                ('not compared', 'no file', 'no file')):
+                ('not compared', 'no file', 'no file'),
+                ('not compared', None, 'one')):
             for encoding in ('utf-8', 'ascii'):
                 with self.subTest(why=why, encoding=encoding):
                     g = copy.deepcopy(self.groups()[0])
                     g['sort_table'] = {'state': 'no line'}
                     g['findings'] = [{'kind': 'not from tables', 'why': why,
                                       'text': written}]
+                    apart = []
+                    if written is None:
+                        # After what sorts differently, as step 11 gives them.
+                        g['findings'] = [
+                            {'kind': 'reversed', 'all': False, 'count': 1,
+                             'characters': 1, 'other_strings': 0,
+                             'runs': [['U+0061', 'U+0061']]},
+                            {'kind': 'left out', 'compared': ['letters'],
+                             'left_out': ['case']}]
+                        g['pairs_by'] = 'measured'
+                        apart = [{'why': 'one', 'names': list(g['locales']),
+                                  'same_items': True}]
                     db = self.made()
                     rs.write_step11(db, self.SIDES, self.VERDICTS,
                                     self.CODESETS, [g], self.stored(), [],
-                                    encoding)
+                                    encoding, [], apart)
+                    got = rd.step11_findings(db)['groups'][0]['findings']
+                    if written is None:
+                        self.assertEqual([x['kind'] for x in got], [
+                            'moved', 'reversed', 'not from tables',
+                            'left out'])
+                        got = got[1:3]
                     self.assertEqual(
-                        rd.step11_findings(db)['groups'][0]['findings'],
+                        got[1:],
                         [{'kind': 'not from tables', 'why': why, 'text':
                           said if encoding == 'utf-8'
                           else said.replace(e, 'U+00E9')}])
@@ -13543,7 +13857,7 @@ class StepElevensWarningsStored(unittest.TestCase):
                         codesets or self.CODESETS,
                         StepElevensChecksStored().groups(),
                         stored or StepElevensChecksStored.stored(), bangs,
-                        encoding)
+                        encoding, [], [])
         return db
 
     def refused(self, call, message, error=rs.StoreError):
@@ -13585,7 +13899,7 @@ class StepElevensWarningsStored(unittest.TestCase):
                 self.refused(lambda: rs.write_step11(
                     db, self.SIDES, self.VERDICTS, self.CODESETS,
                     StepElevensChecksStored().groups(),
-                    StepElevensChecksStored.stored(), bangs, encoding),
+                    StepElevensChecksStored.stored(), bangs, encoding, [], []),
                     message)
         self.assertIsNone(rs.step11(db))
 
@@ -14085,7 +14399,7 @@ class StepTwosNamesStored(unittest.TestCase):
         v = measured_verdicts((['a', 'c'], ['b', 'c']))
         rs.write_step11(db, [('o', 'a' * 64), ('n', 'b' * 64)], v,
                         _harness.codesets_of(v), [],
-                        _harness.bare_checks(v), [], 'utf-8')
+                        _harness.bare_checks(v), [], 'utf-8', [], [])
         for names, message in (
                 ((['a', 'c', 'x'], ['b', 'c']),
                  "on the old machine \\['x'\\], which step 11 did not"),
