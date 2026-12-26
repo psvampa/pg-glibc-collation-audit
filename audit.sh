@@ -446,8 +446,9 @@ UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
 # the sides write, step 11's verdicts, its groups of what changed, its
-# checks, what it says of its SQL files, its `!!` and each machine's label
-# and the sha256 of its measurement, which step 11 writes,
+# checks, what it says of its SQL files, the encoding of its output, its
+# `!!` and each machine's label and the sha256 of its measurement, which
+# step 11 writes,
 # and step 2's aliases, rules, names not traced, character set check and
 # `!!`, which step 2 writes and prints from; the sides, the steps and this
 # script's summary read it, and report_data.py at the end, which draws the
@@ -476,8 +477,8 @@ trap - TERM HUP
 # its `!!`, which it prints and draws its list from there; step 11 each
 # machine's label and the sha256 of its measurement, each locale's
 # verdict, its groups of what changed, its checks, what it says of its
-# SQL files and its `!!`; the folder each machine's file is laid out in,
-# below, is drawn from the run's row.
+# SQL files, the encoding of its output and its `!!`; the folder each
+# machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do

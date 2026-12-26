@@ -4788,29 +4788,35 @@ def level_changes(old_seq, old_told, new_seq, new_told, levels, moves=None):
     return runs, undecided
 
 
-def glyph(cp):
-    """The character itself, where it is visible and this terminal can print it."""
+def output_encoding():
+    """The encoding of this process's output, as Python names it."""
+    return sys.stdout.encoding or 'ascii'
+
+
+def glyph(cp, encoding=None):
+    """The character itself, where it is visible and an output of ENCODING
+    (this process's own, where none is given) can print it."""
     ch = chr(cp)
     if unicodedata.category(ch)[0] not in 'LNPS':
         return ''
     try:
-        ch.encode(sys.stdout.encoding or 'ascii')
+        ch.encode(encoding or output_encoding())
     except (UnicodeError, LookupError):
         return ''
     return ch
 
 
-def character(cp):
-    """'W (U+0057 LATIN CAPITAL LETTER W)'."""
+def character(cp, encoding=None):
+    """'W (U+0057 LATIN CAPITAL LETTER W)', as glyph shows W."""
     name = unicodedata.name(chr(cp), '')
     detail = f'U+{cp:04X} {name}' if name else f'U+{cp:04X}'
-    g = glyph(cp)
+    g = glyph(cp, encoding)
     return f'{g} ({detail})' if g else detail
 
 
-def short_character(cp):
-    """'W (U+0057)'."""
-    g = glyph(cp)
+def short_character(cp, encoding=None):
+    """'W (U+0057)', as glyph shows W."""
+    g = glyph(cp, encoding)
     return f'{g} (U+{cp:04X})' if g else f'U+{cp:04X}'
 
 
@@ -6459,16 +6465,13 @@ def control_texts(c):
     """[(text, is a warning)]: the control's lines, printed from
     control_data's C. A `!!` is a Bang with its kind and data
     (report_blocks)."""
-    unknown, absent, unmeasured = [], [], []
+    absent, unmeasured = [], []
     for side in ('old', 'new'):
         for name in ('C', 'POSIX'):
             x = c[side][name]
             if x['state'] == 'not in the file':
-                unknown.append(f'{name} is not in the {side.upper()} file')
                 absent.append({'name': name, 'side': side})
             elif x['state'] == 'not measured':
-                unknown.append(f'{name} could not be measured on the '
-                               f'{side.upper()} machine ({x["error"]})')
                 unmeasured.append({'name': name, 'side': side,
                                    'error': x['error']})
     out = []
@@ -6476,19 +6479,10 @@ def control_texts(c):
         names = [name for name in ('C', 'POSIX')
                  if c[side][name]['state'] == 'not byte order']
         if names:
-            out.append((Bang(f'!! Control FAILED on the {side.upper()} '
-                             f'machine: {" and ".join(names)} did not '
-                             'measure as byte order, which is how glibc '
-                             'sorts C and POSIX in every version. This '
-                             'script did not measure there what it means '
-                             'to, and nothing it measured on that machine '
-                             'can be trusted; measure it again with this '
-                             'checkout\'s scripts/locale_order.py.',
-                             'control_failed',
+            out.append((bang('control_failed',
                              {'side': side, 'names': names}), True))
-    if unknown:
-        out.append((Bang('!! Control NOT checked: ' + '; '.join(unknown) + '.',
-                         'control_not_checked',
+    if absent or unmeasured:
+        out.append((bang('control_not_checked',
                          {'absent': absent, 'unmeasured': unmeasured}), True))
     if all(x['state'] == 'byte order' for s in c.values() for x in s.values()):
         out.append(('Control: C and POSIX measured as byte order on both '
@@ -6536,32 +6530,13 @@ def money_texts(m):
     money_data's M. A `!!` is a Bang with its kind and data
     (report_blocks)."""
     if m['state'] == 'earlier format':
-        sides, files = earlier_files(m['side'])
-        return [(Bang(f'!! Decimals of money NOT checked: {files} '
-                      + EARLIER.format(which_machines(sides)) + '.',
-                      'money_earlier_format', {'side': m['side']}), True)]
+        return [(bang('money_earlier_format', {'side': m['side']}), True)]
     out = []
     if m['changed']:
-        out.append((Bang(f'!! Decimals of money CHANGE in {len(m["changed"])} '
-                         'locale(s): a money value stored with lc_monetary '
-                         'set to one of them reads with another number of '
-                         'decimals on the new machine, as a number 10 or '
-                         'more times larger or smaller: '
-                         + ', '.join(f'{shown(x["name"])} ({x["old"]} -> '
-                                     f'{x["new"]})' for x in m['changed'])
-                         + '.', 'money_changed', {'locales': m['changed']}),
-                    True))
+        out.append((bang('money_changed', {'locales': m['changed']}), True))
     if m['not_checked']:
-        by = {}
-        for x in m['not_checked']:
-            by.setdefault(x['name'], []).append(x)
-        out.append((Bang(f'!! Decimals of money NOT checked in {len(by)} '
-                         'locale(s): ' + '; '.join(
-                             '; '.join(f'{shown(name)} ({x["side"]} machine): '
-                                       f'{x["why"]}' for x in xs)
-                             for name, xs in by.items()) + '.',
-                         'money_not_checked', {'locales': m['not_checked']}),
-                    True))
+        out.append((bang('money_not_checked',
+                         {'locales': m['not_checked']}), True))
     if not m['changed']:
         out.append((f'Decimals of money: the same in the {m["compared"]} '
                     'locale(s) measured on both machines.', False))
@@ -6628,54 +6603,29 @@ def libc_texts(lc):
                if lc[side]['state'] == 'earlier format']
     if earlier:
         side = 'both' if len(earlier) == 2 else earlier[0]
-        sides, files = earlier_files(side)
-        out.append((Bang(f'!! PostgreSQL processes NOT checked on '
-                         f'{which_machines(sides)}: {files} '
-                         + EARLIER.format(which_machines(sides)) + '.',
-                         'libc_earlier_format', {'side': side}),
-                    True, False))
+        out.append((bang('libc_earlier_format', {'side': side}), True, False))
     for at in ('old', 'new'):
         p, side = lc[at], at.upper()
         if p['state'] == 'earlier format':
             continue
         if p['replaced']:
-            out.append((Bang(f'!! The glibc of the {side} machine was '
-                             'replaced on disk while it was measured, so what '
-                             'was measured may not be what that machine runs '
-                             'now; measure it again.', 'glibc_replaced',
-                             {'side': at}), True, True))
+            out.append((bang('glibc_replaced', {'side': at}), True, True))
         if p['stale']:
-            out.append((Bang(f'!! PostgreSQL on the {side} machine: '
-                             f'{p["stale"]} process(es) still run the '
-                             'glibc that was replaced on disk, so they do not '
-                             'sort with the glibc measured there until '
-                             'PostgreSQL is restarted.', 'libc_stale',
+            out.append((bang('libc_stale',
                              {'side': at, 'processes': p['stale']}),
                         True, side == 'OLD'))
         if p['other']:
-            out.append((Bang(f'!! PostgreSQL on the {side} machine: '
-                             f'{p["other"]} process(es) run another C '
-                             'library than the one measured there, as when '
-                             'PostgreSQL runs in a container, so they do not '
-                             'sort with the glibc measured there.',
-                             'libc_other',
+            out.append((bang('libc_other',
                              {'side': at, 'processes': p['other']}),
                         True, True))
-        why = libc_why_said(p['not_checked'])
-        if why:
-            out.append((Bang(f'!! PostgreSQL processes NOT checked on the '
-                             f'{side} machine: {why}. Run locale_order.py '
-                             f'there {ADVICE}.', 'libc_not_checked',
+        if libc_why_said(p['not_checked']):
+            out.append((bang('libc_not_checked',
                              dict(p['not_checked'], side=at)), True, False))
         if p['result'] == 'clean':
             out.append((f'PostgreSQL on the {side} machine: '
                         f'{libc_clean(p)}.', False, False))
         elif p['result'] == 'no process found':
-            out.append((Bang(f'!! PostgreSQL on the {side} machine: no '
-                             'process named '
-                             f'{" or ".join(p["looked_for"])} was found, '
-                             'so nothing checked which C library '
-                             'PostgreSQL runs there.', 'libc_no_process',
+            out.append((bang('libc_no_process',
                              {'side': at,
                               'looked_for': list(p['looked_for'])}),
                         True, False))
@@ -6714,22 +6664,13 @@ def refused_sides(d):
 
 
 def refused_lines(items, ctx):
-    data = {'locales': [{'name': d['name'], 'side': where.split()[0],
-                         'categories': list(cats)}
-                        for d in items for where, cats in refused_sides(d)],
-            'postgres': postgres_data([d['name'] for d in items],
-                                      ctx['pg_names'], ctx['o'])}
-    out = [Bang(fill_columns(REFUSED.format(len(items)), width=78,
-                             subsequent_indent='   ',
-                             break_on_hyphens=False), 'glibc_refused', data)]
-    for d in items:
-        for where, cats in refused_sides(d):
-            out.append(f'  {shown(d["name"])} ({where}): '
-                       f'{" and ".join(cats)} refused')
-        also = also_known_as([d['name']], ctx['pg_names'], ctx['o'])
-        if also:
-            out.append(filled(also, 4, 6))
-    return out
+    return [bang_block('glibc_refused', {
+        'locales': [{'name': d['name'], 'side': where.split()[0],
+                     'categories': list(cats)}
+                    for d in items for where, cats in refused_sides(d)],
+        'postgres': postgres_data([d['name'] for d in items],
+                                  ctx['pg_names'], ctx['o'])},
+        ctx['printing'])]
 
 
 def refused_summary(items, ctx):
@@ -7396,10 +7337,8 @@ def use_row(cp, hexed, before, now):
 def use_held(d):
     """D, use_texts' data, after checking each state, kind and line it holds
     is one of its constants (run_store.USE_STATES and USE_LINES, and its
-    own USE_LOCALE_KINDS, SEQUENCE_STATES and BACK_STATES): a value
-    written outside them would refuse the run where step 11 writes it
-    (run_store.write_step11) or in report_data, or pass where it reads
-    the constant."""
+    own USE_LOCALE_KINDS, SEQUENCE_STATES and BACK_STATES); a
+    ValueError that names each other value."""
     import run_store as rs
     got = {('state', d['state'])}
     got |= {('line', v) for k in ('lines', 'added') for v in d.get(k, {}).values()}
@@ -7761,8 +7700,7 @@ class TextModel:
                     # nothing of the sequences the converter refuses, unless
                     # it failed: then glibc converts nothing past ASCII there.
                     rec['unsaid'].add(view[4])
-            change = (f'its encoding changed from {vo[1]} on the old machine to '
-                      f'{vn[1]} on the new one')
+            change = encoding_changed(vo[1], vn[1])
             carried = use_kinds(vo, self.client_only, known)
             made = [k for k in use_kinds(vn, self.client_only, known)
                     if k not in carried]
@@ -7915,11 +7853,8 @@ class TextModel:
                 if (len(whys) == 2 and whys[0][0] == whys[1][0]
                         and None not in (whys[0][1], whys[1][1])):
                     whys = [(whys[0][0], None)]
-                why = ' and '.join(w + (f' (on the {m} machine)' if m else '')
-                                   for w, m in whys)
                 rec['line'] = 'unknown'
-                rec['why'] = (why[:1].upper() + why[1:] if why.startswith('its encoding')
-                              else why)
+                rec['why'] = reasons_said(whys)
             elif name in self.refused or (name in added and 'elsewhere' not in (b, a)):
                 # Named as refused, or among those only on the new machine;
                 # one of an encoding PostgreSQL does not know is in that line
@@ -8020,11 +7955,7 @@ def use_texts(model):
                if 'postgres_use' not in data['held']]
     out = []
     if earlier:
-        files = ('the OLD and NEW files were' if len(earlier) == 2
-                 else f'the {earlier[0]} file was')
-        out.append((Bang(f'!! {FN} NOT checked: {files} '
-                         + EARLIER.format(which_machines(earlier)) + '.',
-                         'use_earlier_format', {'side': side_of(earlier)}),
+        out.append((bang('use_earlier_format', {'side': side_of(earlier)}),
                     True))
         if len(earlier) == 2:
             return out, [], use_held({'state': 'not checked'})
@@ -8130,17 +8061,8 @@ def use_texts(model):
         elif line is not None:
             groups[line].append(name)
     if groups['changed']:
-        listed = by_codeset_data(groups['changed'], codesets)
-        out.append((Bang(f'!! {FN} give an ERROR on the new machine in '
-                         f'{len(groups["changed"])} locale(s) whose encoding '
-                         'the old machine\'s glibc can convert. In a database '
-                         'of the locale\'s own encoding, any '
-                         'text that is not ASCII stops them with "ERROR: '
-                         'invalid multibyte character for locale", and '
-                         'initcap() and full-text search too, because the new '
-                         'machine\'s glibc cannot convert that encoding. '
-                         + GCONV + ' ' + codeset_said(listed) + '.',
-                         'use_error_new', {'groups': listed}), True))
+        out.append((bang('use_error_new', {'groups': by_codeset_data(
+            groups['changed'], codesets)}), True))
     data['back'] = by_codeset_data(groups['back'], codesets)
     if data['back']:
         out.append((f'{FN} convert text on the new machine in '
@@ -8148,62 +8070,22 @@ def use_texts(model):
                     'whose encoding the old machine\'s glibc could not convert: '
                     + codeset_said(data['back']) + '.', False))
     if groups['both']:
-        listed = by_codeset_data(groups['both'], codesets)
-        out.append((Bang(f'!! {FN} give an ERROR on both machines in '
-                         f'{len(groups["both"])} locale(s), as before the '
-                         'upgrade: in a database of the locale\'s own '
-                         'encoding, any text that is not ASCII stops them with '
-                         '"ERROR: invalid multibyte character for locale". '
-                         + GCONV + ' ' + codeset_said(listed) + '.',
-                         'use_error_both', {'groups': listed}), True))
+        out.append((bang('use_error_both', {'groups': by_codeset_data(
+            groups['both'], codesets)}), True))
     for (where, x, y, why), group in sorted(moved.items()):
-        before = (f'; what they do on the old machine is not known ({why})'
-                  if why else '')
-        listed = by_codeset_data(group, codesets)
-        out.append((Bang(f'!! {FN} give an ERROR on {where} in {len(group)} '
-                         f'locale(s) whose encoding changed from {x} on the '
-                         f'old machine to {y} on the new one: a database of '
-                         f'{x} made on the old machine opens there under {y}, '
-                         f'and a glibc that cannot convert {y} converts no '
-                         f'text that is not ASCII ("ERROR: invalid multibyte '
-                         f'character for locale"){before}. '
-                         + GCONV + ' ' + codeset_said(listed) + '.',
-                         'use_error_moved',
+        out.append((bang('use_error_moved',
                          {'side': WHERE_SIDE[where], 'from': x, 'to': y,
-                          'why': [why] if why else [], 'groups': listed}),
-                    True))
+                          'why': [why] if why else [],
+                          'groups': by_codeset_data(group, codesets)}), True))
     for (where, why), group in sorted(anydb.items()):
-        listed = by_codeset_data(group, codesets)
-        out.append((Bang(f'!! {FN} give an ERROR on {where} in {len(group)} '
-                         f'locale(s) that databases of an encoding not known '
-                         f'here may use ({why}): in such a database of more '
-                         'than one byte per character, a glibc that cannot '
-                         'convert the locale\'s own converts no text that is '
-                         'not ASCII ("ERROR: invalid multibyte character for '
-                         'locale"). ' + GCONV + ' ' + codeset_said(listed)
-                         + '.', 'use_error_any_db',
+        out.append((bang('use_error_any_db',
                          {'side': WHERE_SIDE[where], 'why': why,
-                          'groups': listed}), True))
+                          'groups': by_codeset_data(group, codesets)}), True))
     for (side, kind, why), group in sorted(one_side.items()):
-        other = 'old' if side == 'new' else 'new'
-        if kind == 'refused':
-            said = (f' that glibc refused on the {other} machine, where no '
-                    'database could use them')
-        elif kind == 'absent':
-            said = ' that the old machine does not have'
-        else:
-            said = (f', where it is not known what they do on the {other} '
-                    f'machine ({why})')
-        listed = by_codeset_data(group, codesets)
-        out.append((Bang(f'!! {FN} give an ERROR on the {side} machine in '
-                         f'{len(group)} locale(s){said}. In a database of the '
-                         'locale\'s own encoding, any text that is not ASCII '
-                         'stops them there with "ERROR: invalid multibyte '
-                         'character for locale". ' + GCONV + ' '
-                         + codeset_said(listed) + '.', 'use_error_one_side',
+        out.append((bang('use_error_one_side',
                          {'side': side, 'reason': kind,
                           'why': [why] if kind == 'unknown' else [],
-                          'groups': listed}), True))
+                          'groups': by_codeset_data(group, codesets)}), True))
     if partial:
         # Grouped by what each machine refuses, the locales of one
         # encoding together: one converter per encoding on a machine.
@@ -8219,15 +8101,7 @@ def use_texts(model):
             said.setdefault(partial_said(d), (d, []))[1].append(name)
         entries = [dict(d, names=sorted(group))
                    for _, (d, group) in sorted(said.items())]
-        out.append((Bang(f'!! {FN} give an ERROR on part of the text in '
-                         f'{len(partial)} locale(s): in a database of the '
-                         'locale\'s own encoding, text holding a byte sequence '
-                         'that such a database accepts and glibc\'s converter '
-                         'of that encoding does not convert stops them with '
-                         '"ERROR: invalid multibyte character for locale". '
-                         + entries_said(entries, partial_said) + '.',
-                         'use_error_partial', {'entries': entries}),
-                    True, 'byte sequence'))
+        out.append((bang('use_error_partial', {'entries': entries}), True))
         data['groups'] = refused_groups_of(partial, views, model.machines)
         # Counted there, never as converting.
         groups['converts'] = [n for n in groups['converts'] if n not in partial]
@@ -8256,23 +8130,7 @@ def use_texts(model):
             said.setdefault(wrong_said(d), (d, []))[1].append(name)
         entries = [dict(d, names=sorted(group))
                    for _, (d, group) in sorted(said.items())]
-        out.append((Bang(f'!! {FN} give a wrong result on part of the text in '
-                    f'{len(back_error)} locale(s): in a database of more than one '
-                    'byte per character, glibc\'s converter of the locale\'s '
-                    'encoding does not turn back into the database\'s bytes the '
-                    'upper case glibc gives some characters, which upper() and '
-                    'initcap() read, or their lower case, which lower(), initcap(), '
-                    'ILIKE, full-text search and pg_trgm read. upper(), lower() and '
-                    'initcap() do not check that conversion: PostgreSQL 14 to 17 '
-                    'return empty text or other bytes, which ILIKE then compares, '
-                    'while full-text search and pg_trgm stop with "ERROR: '
-                    'conversion from wchar_t to server encoding failed"; on '
-                    'PostgreSQL 18 none checks it, and the result is not defined (measured: the '
-                    'server process crashed, "ERROR: pfree called with invalid '
-                    'pointer", or the text came back unchanged or as other '
-                    'bytes). ' + entries_said(entries, wrong_said) + '.',
-                    'use_wrong_result', {'entries': entries}),
-                    True, 'character'))
+        out.append((bang('use_wrong_result', {'entries': entries}), True))
         data['back_groups'] = back_groups_of(back_error)
         groups['converts'] = [n for n in groups['converts'] if n not in back_error]
     if back_change:
@@ -8283,14 +8141,7 @@ def use_texts(model):
             said.setdefault(changed_said(d), (d, []))[1].append(name)
         entries = [dict(d, names=sorted(group))
                    for _, (d, group) in sorted(said.items())]
-        out.append((Bang(f'!! {FN} CHANGE on part of the text in '
-                         f'{len(back_change)} locale(s): glibc\'s converter of '
-                         'the locale\'s encoding turns some characters their '
-                         'result can hold back into other bytes on the new '
-                         'machine than on the old one. '
-                         + entries_said(entries, changed_said) + '.',
-                         'use_back_changed', {'entries': entries}),
-                    True, 'character'))
+        out.append((bang('use_back_changed', {'entries': entries}), True))
         data['back_changed'] = [{'name': name, 'characters': [
             {'char': c, 'old': back_side(a), 'new': back_side(b)}
             for c, a, b in chg]} for name, chg in sorted(back_change.items())]
@@ -8314,17 +8165,7 @@ def use_texts(model):
         places = [{'side': WHERE_SIDE[where[3:]],
                    'groups': by_codeset_data(group, group)}
                   for where, group in sorted(untold.items())]
-        out.append((Bang(f'!! {FN}: whether they give an ERROR on part of the '
-                         f'text is NOT known in '
-                         f'{sum(map(len, untold.values()))} locale(s): a file '
-                         'written by an earlier version of locale_order.py '
-                         'tried one character of their encoding, and glibc\'s '
-                         'converter can refuse others. '
-                         + ' '.join(f'{SIDE_WHERE[p["side"]][:1].upper()}'
-                                    f'{SIDE_WHERE[p["side"]][1:]}: '
-                                    f'{codeset_said(p["groups"])}.'
-                                    for p in places),
-                         'use_partial_unknown', {'places': places}), True))
+        out.append((bang('use_partial_unknown', {'places': places}), True))
         data['part_unknown'] = [{'name': n, 'side': WHERE_SIDE[where[3:]]}
                                 for where, group in sorted(untold.items())
                                 for n in sorted(group)]
@@ -8341,27 +8182,15 @@ def use_texts(model):
         either = {n: back_earlier.get(n, set()) | utf8_earlier.get(n, set())
                   for n in set(back_earlier) | set(utf8_earlier)}
         sides = sorted({s for g in either.values() for s in g}, reverse=True)
-        files = ('the OLD and NEW files were' if len(sides) == 2
-                 else f'the {sides[0].upper()} file was')
         counts = {}
         for name in either:
             enc = views[name][1][1] or views[name][0][1]
             counts[enc] = counts.get(enc, 0) + 1
         encodings = [{'encoding': enc, 'count': n}
                      for enc, n in sorted(counts.items())]
-        nor = (f', nor, in {len(utf8_earlier)} of UTF-8, whether glibc reads all '
-               'their text as it is' if utf8_earlier else '')
-        out.append((Bang(f'!! {FN}: whether their result converts back to the '
-                         f'database\'s bytes is NOT checked in '
-                         f'{sum(x["count"] for x in encodings)} '
-                         f'locale(s){nor}: {files} '
-                         + EARLIER.format(which_machines([s.upper()
-                                                          for s in sides]))
-                         + '. ' + '; '.join(f'{x["encoding"]}: {x["count"]} '
-                                            f'locale(s)' for x in encodings)
-                         + '.', 'use_back_not_checked',
+        out.append((bang('use_back_not_checked',
                          {'side': side_of(sides), 'utf8': len(utf8_earlier),
-                          'encodings': encodings}), True, 'locale'))
+                          'encodings': encodings}), True))
         data['back_not_checked'] = [
             {'name': n, 'utf8': n in utf8_earlier,
              'side': WHERE_SIDE[where_text(either[n])[3:]]}
@@ -8373,11 +8202,7 @@ def use_texts(model):
     if unknown:
         reasons = [{'why': why, 'groups': by_codeset_data(group, codesets)}
                    for why, group in sorted(unknown.items())]
-        out.append((Bang(f'!! {FN} NOT checked in '
-                         f'{sum(map(len, unknown.values()))} locale(s): '
-                         + ' '.join(f'{x["why"]}: {codeset_said(x["groups"])}.'
-                                    for x in reasons),
-                         'use_not_checked', {'reasons': reasons}), True))
+        out.append((bang('use_not_checked', {'reasons': reasons}), True))
     compact()
     data.update(converts=len(groups['converts']),
                 one_byte=len(groups['one byte']),
@@ -8535,12 +8360,14 @@ def ctype_wide_data(old_part, ok, new_part, nk):
     return out
 
 
-def ctype_wide_said(x):
+def ctype_wide_said(x, encoding=None):
     """(code point, classified, report's words, file's words) of an entry
-    of ctype_wide_data, printed from it."""
+    of ctype_wide_data, printed from it, each character shown where an
+    output of ENCODING can print it (glyph)."""
     cp = code_point(x['char'])
-    words, exact = ctype_change_said(x, cp, short_character,
-                                     lambda c: f'U+{c:04X}', code_point)
+    words, exact = ctype_change_said(
+        x, cp, lambda c: short_character(c, encoding),
+        lambda c: f'U+{c:04X}', code_point)
     return cp, x['classified'], words, exact
 
 
@@ -8670,10 +8497,8 @@ CTYPE_SIDES = ('both', 'old', 'new')
 def ctype_held(d):
     """D, ctype_texts' data, after checking each state, line, class and side
     it holds is one of its constants (run_store.CTYPE_STATES and
-    CTYPE_LINES, and its own CTYPE_CLASSES and CTYPE_SIDES): a value
-    written outside them would refuse the run where step 11 writes it
-    (run_store.write_step11) or in report_data, or pass where it reads
-    the constant."""
+    CTYPE_LINES, and its own CTYPE_CLASSES and CTYPE_SIDES); a
+    ValueError that names each other value."""
     import run_store as rs
     got = {('state', d['state'])}
     got |= {('line', v) for v in d.get('lines', {}).values()}
@@ -8806,11 +8631,7 @@ def ctype_texts(old, new, names, refused, model):
     earlier = [side for side, data in zip(('OLD', 'NEW'), (old, new))
                if 'ctype' not in data['held']]
     if earlier:
-        files = ('the OLD and NEW files were' if len(earlier) == 2
-                 else f'the {earlier[0]} file was')
-        found = [{'text': Bang(f'!! {CTYPE_LINE} NOT checked: {files} '
-                               + EARLIER.format(which_machines(earlier)) + '.',
-                               'ctype_earlier_format',
+        found = [{'text': bang('ctype_earlier_format',
                                {'side': side_of(earlier)})}]
         # What UTF-8's converter reads needs no table of rules: one
         # machine's measurement is said all the same (utf8_texts).
@@ -8824,7 +8645,7 @@ def ctype_texts(old, new, names, refused, model):
             found.append({'where': 'byte sequence'})
         return found, rows, {
             'groups': [], 'unknown': [],
-            'why': f'{files} ' + EARLIER.format(which_machines(earlier))}, \
+            'why': earlier_said(side_of(earlier))}, \
             ctype_held({'state': 'earlier format', 'utf8': utf8})
     euc = {}
     for name in names:
@@ -8935,17 +8756,10 @@ def ctype_texts(old, new, names, refused, model):
         found.append({'where': ' and '.join(kinds)})
     found += sames
     if unknown:
-        where = {'both': 'both machines', 'old': 'old machine',
-                 'new': 'new machine'}
         listed = [{'name': n, 'side': side, 'why': why}
                   for n, sides in sorted(unknown.items())
                   for side, why in sides]
-        found.append({'text': Bang(
-            f'!! {CTYPE_LINE} NOT checked in '
-            f'{len({x["name"] for x in listed})} locale(s): ' + '; '.join(
-                f'{shown(x["name"])} ({where[x["side"]]}): {x["why"]}'
-                for x in listed) + '.',
-            'ctype_not_checked', {'locales': listed})})
+        found.append({'text': bang('ctype_not_checked', {'locales': listed})})
         rows += ctype_not_checked_rows(listed)
     found += euc_tail
     if not wide_pairs:
@@ -9001,8 +8815,7 @@ def euc_texts(model, euc, wide_of, rows):
     for name, codeset in sorted(euc.items()):
         cs = [m.codeset(name) for m in model.machines]
         if cs[0] != cs[1]:
-            unknown[name] = [('both', f'its encoding changed from {cs[0]} on the '
-                                      f'old machine to {cs[1]} on the new one')]
+            unknown[name] = [('both', encoding_changed(*cs))]
             continue
         # The same on both sides, and so the one of euc: load() refuses a
         # file whose order and postgres_use read two encodings.
@@ -9043,28 +8856,18 @@ def euc_texts(model, euc, wide_of, rows):
             same.update((n, c) for n, c in group.items() if n not in apart)
             continue
         groups = by_codeset_data(group, group)
-        listed = euc_who(groups)
         if other:
             label = f'LC_CTYPE_group_{sum(1 for r in rows if "label" in r) + 1}'
             d = {'groups': groups, 'sequences': sequences_data(
                 (spaced(s), a, b) for s, a, b in other),
-                 'label': label, 'who': listed}
+                 'label': label}
             rows.append({'names': sorted(group), 'label': label, 'rows': [
                 ('LC_CTYPE group', '-', f'{label}: the byte sequence(s) glibc '
                  'converts to another character in these locale(s), each a row '
                  'under that name', '-', '-', '-', '-')]})
             rows.append({'names': [label], 'rows': sequences_rows(
                 d['sequences'], 'on both machines')})
-            found.append({
-                'head': Bang(f'!! {EUC_LINE}: CHANGE for {len(d["sequences"])} '
-                             f'byte sequence(s) in {d["who"]}: glibc converts '
-                             'each to another character on the new machine '
-                             'than on the old one, so upper(), lower(), '
-                             'initcap(), ILIKE and full-text search can give '
-                             'other results for text that holds one:',
-                             'euc_sequences_changed', d),
-                'items': sequences_items(d['sequences'], character),
-                'tail': ''})
+            found.append(changed_finding('euc_sequences_changed', d))
         if changed:
             g = {'names': sorted(group),
                  'changes': ctype_grouped(changed, 'char')}
@@ -9081,35 +8884,11 @@ def euc_texts(model, euc, wide_of, rows):
                  'classified' if k else 'not classified', '-',
                  'on both machines') for cp, k, _, exact in got]})
             d = {'groups': groups, 'count': len(got),
-                 'classified': classified_data(got), 'label': label,
-                 'who': listed}
-            known = d['classified']
-            other_count = d['count'] - len(known)
-            found.append({
-                'head': Bang(f'!! {EUC_LINE}: CHANGE for {d["count"]} character(s) '
-                             f'in {d["who"]}: each gets another upper case, '
-                             'lower case or class, and glibc converts the '
-                             'text of such a database to it alike on both '
-                             'machines. upper(), '
-                             'lower(), initcap(), ILIKE and full-text search read '
-                             'these rules there, so they can give other results '
-                             f'for text that holds one. {len(known)} of them the '
-                             'old machine already '
-                             f'classified{":" if known else "."}',
-                             'euc_characters_changed', d),
-                'items': classified_items(known),
-                'tail': (f'The other {other_count} it did not classify.'
-                         if other_count else '')})
+                 'classified': classified_data(got), 'label': label}
+            found.append(changed_finding('euc_characters_changed', d))
     if same:
         d = {'other': bool(found), 'groups': by_codeset_data(same, same)}
-        tail.append({'text': Bang(
-            f'!! {EUC_LINE}: the same in the '
-            f'{"other " if d["other"] else ""}'
-            f'{sum(len(g["names"]) for g in d["groups"])} locale(s) compared '
-            'on both machines: each byte sequence such a database accepts that '
-            'glibc converts on both machines it converts to the same character '
-            "on both, and none of those characters' rules change. "
-            + codeset_said(d['groups']) + '.', 'euc_same', d)})
+        tail.append({'text': bang('euc_same', d)})
     changed_names = {n for (o, c), group in by.items() if o or c != '[]'
                      for n in group}
     for where, group in sorted(ascii_only.items()):
@@ -9122,8 +8901,7 @@ def euc_texts(model, euc, wide_of, rows):
             if same_ascii:
                 # Only ASCII compared, beside a clean answer: easy to
                 # over-read, so it keeps its !!.
-                tail.append({'text': Bang(euc_ascii_said(x, True),
-                                          'euc_ascii_same', x)})
+                tail.append({'text': bang('euc_ascii_same', x)})
             else:
                 data['ascii_alone'].append(x)
                 tail.append({'text': euc_ascii_said(x, False)})
@@ -9131,23 +8909,22 @@ def euc_texts(model, euc, wide_of, rows):
                            for n, sides in sorted(unknown.items())
                            for side, why in sides]
     if data['not_checked']:
-        # Each reason once, with the machine it is about and its locales.
-        whys = {}
-        for x in data['not_checked']:
-            whys.setdefault((x['why'], x['side']), {})[x['name']] = \
-                euc[x['name']]
-        reasons = [{'why': sentence(why), 'side': side,
-                    'groups': by_codeset_data(group, group)}
-                   for (why, side), group in sorted(whys.items())]
-        tail.append({'text': Bang(
-            f'!! {EUC_LINE}: NOT checked in '
-            f'{len({n for r in reasons for g in r["groups"] for n in g["names"]})}'
-            ' locale(s). ' + ' '.join(
-                f'{r["why"]} ({SIDE_WHERE[r["side"]]}): '
-                f'{codeset_said(r["groups"])}.' for r in reasons),
-            'euc_not_checked', {'reasons': reasons})})
+        tail.append({'text': bang('euc_not_checked', euc_not_checked_data(
+            data['not_checked'], euc))})
         rows += ctype_not_checked_rows(data['not_checked'])
     return found, tail, data
+
+
+def euc_not_checked_data(not_checked, euc):
+    """The data of the `!!` on the locales of euc_texts' NOT_CHECKED: each
+    reason once, with the machine it is about and its locales by the
+    encoding EUC, {name: encoding}, gives each."""
+    whys = {}
+    for x in not_checked:
+        whys.setdefault((x['why'], x['side']), []).append(x['name'])
+    return {'reasons': [{'why': sentence(why), 'side': side,
+                         'groups': by_codeset_data(names, euc)}
+                        for (why, side), names in sorted(whys.items())]}
 
 
 def euc_who(groups):
@@ -9177,12 +8954,10 @@ def euc_ascii_said(x, same):
 def ctype_not_checked_rows(entries):
     """The characters file's rows of each locale whose character rules a
     side did not say ([{'name', 'side', 'why'}], in order)."""
-    where = {'both': 'both machines', 'old': 'old machine',
-             'new': 'new machine'}
     by = {}
     for x in entries:
         by.setdefault(x['name'], []).append(
-            ('LC_CTYPE not checked', '-', f'{where[x["side"]]}: '
+            ('LC_CTYPE not checked', '-', f'{machine_said(x["side"])}: '
              f'{x["why"]}'.translate(TEXT_ESCAPES), '-', '-', '-', '-'))
     return [{'names': [n], 'rows': r} for n, r in by.items()]
 
@@ -9250,27 +9025,9 @@ def utf8_texts(model, names, rows):
          '-', '-', '-', '-')]})
     rows.append({'names': [label], 'rows': sequences_rows(d['sequences'],
                                                           measured)})
-    n = len(d['sequences'])
-    d.update(label=label, who=f'{d["locales"]} locale(s) of UTF-8')
-    if 'side' not in d:
-        head = Bang(f'!! {UTF8_LINE}: CHANGE for {n} byte sequence(s) in '
-                    f'{d["who"]}: glibc converts each to '
-                    'another character on the new machine than on the old one, so '
-                    'upper(), lower(), initcap(), ILIKE and full-text search can '
-                    'give other results for text that holds one:',
-                    'utf8_changed', d)
-    else:
-        other = 'old' if d['side'] == 'new' else 'new'
-        said = (f'the {other.upper()} file did not measure this' if not d['why']
-                else f'the {other} machine could not measure this ({d["why"][0]})')
-        head = Bang(f'!! {UTF8_LINE}: on the {d["side"]} machine glibc reads {n} '
-                    'byte sequence(s) as another character than the one they '
-                    f'encode, in {d["who"]}, so upper(), '
-                    'lower(), initcap(), ILIKE and full-text search can give other '
-                    f'results for text that holds one; {said}, so whether it '
-                    'changed is not known:', 'utf8_one_side', d)
-    return [{'head': head, 'items': sequences_items(d['sequences'], wide),
-             'tail': ''}], data
+    d['label'] = label
+    return [changed_finding('utf8_one_side' if 'side' in d else 'utf8_changed',
+                            d)], data
 
 
 def sequences_data(got):
@@ -9281,17 +9038,17 @@ def sequences_data(got):
             for s, a, b in got]
 
 
-def sequences_items(sequences, said):
+def sequences_items(sequences, said, encoding=None):
     """The items of such a line, printed from sequences_data's list, each
-    character as said writes it."""
-    return [f'{x["bytes"]}: {said(code_point(x["old"]))} -> '
-            f'{said(code_point(x["new"]))}' for x in sequences]
+    character as said writes it for an output of ENCODING (glyph)."""
+    return [f'{x["bytes"]}: {said(code_point(x["old"]), encoding)} -> '
+            f'{said(code_point(x["new"]), encoding)}' for x in sequences]
 
 
-def wide(v):
+def wide(v, encoding=None):
     """character(v) of what glibc gave as a wide character, which can be
     past Unicode (glibc's wchar_t holds 31 bits): then its number alone."""
-    return character(v) if v < 0x110000 else f'U+{v:04X}'
+    return character(v, encoding) if v < 0x110000 else f'U+{v:04X}'
 
 
 def classified_data(got):
@@ -9302,50 +9059,71 @@ def classified_data(got):
             for cp, k, words, _ in got if k]
 
 
-def classified_items(known):
-    """The items of a finding, printed from classified_data's list."""
-    return [f'{character(code_point(x["character"]))}: {x["change"]}'
-            for x in known]
+def classified_of(changes, encoding):
+    """classified_data's list of a group of characters whose rules change,
+    from its CHANGES (ctype_grouped), each character shown where an output of
+    ENCODING can print it (glyph)."""
+    return classified_data([ctype_wide_said(x, encoding)
+                            for x in ctype_ungrouped(changes, 'char')])
+
+
+def bytes_of(changes):
+    """bytes_data's list of a group of bytes whose rules change, from its
+    CHANGES (ctype_grouped)."""
+    return bytes_data([ctype_byte_said(x)
+                       for x in ctype_ungrouped(changes, 'byte')])
+
+
+def classified_items(known, encoding=None):
+    """The items of a finding, printed from classified_data's list, each
+    character as glyph shows it on an output of ENCODING."""
+    return [f'{character(code_point(x["character"]), encoding)}: '
+            f'{x["change"]}' for x in known]
 
 
 def ctype_character_finding(got, group):
-    """The finding of a group of locales whose wide tables change alike:
-    a head, one item per character the old machine classified, a tail.
-    The head is a Bang whose data is the group's (ctype_group_data, with
-    the label the characters file gives it), how many characters change,
-    those classified (classified_data), and 'who', its locales as the
-    head names them (ctype_group); all of it is printed from that data."""
-    d = dict(group, count=len(got), classified=classified_data(got))
-    d['who'] = ctype_group(d, UTF8_USE)
-    known = d['classified']
-    head = Bang(f'!! {CTYPE_LINE} CHANGE for {d["count"]} character(s) in '
-                f'{d["who"]}: each gets another upper case, '
-                'lower case or class. upper(), lower(), initcap(), ILIKE, regular '
-                'expressions and full-text search read these rules in a UTF8 '
-                'database, so they can give other results there for text that '
-                f'holds one. {len(known)} of them the old machine already '
-                f'classified{":" if known else "."}',
-                'ctype_characters_changed', d)
-    other = d['count'] - len(known)
-    tail = (f'The other {other} it did not classify; a UTF8 database can hold '
-            'them too, and they change those results as well.' if other else '')
-    return {'head': head, 'items': classified_items(known), 'tail': tail}
+    """The finding of a group of locales whose wide tables change alike
+    (changed_finding). Its data is the group's (ctype_group_data, with
+    the label the characters file gives it), how many characters change
+    and those classified (classified_data)."""
+    return changed_finding('ctype_characters_changed', dict(
+        group, count=len(got), classified=classified_data(got)))
 
 
 def ctype_byte_finding(got, group):
-    """The finding of a group of locales whose byte tables change alike: a
-    head, which is a Bang whose data is the group's (ctype_group_data, with
-    the label the characters file gives it), each byte with what the
-    report says of it and 'who', its locales as the head names them
-    (ctype_group), and an item per byte, all printed from that data."""
-    d = dict(group, bytes=[{'byte': f'{b:02X}', 'change': words}
-                           for b, words, _ in got])
-    d['who'] = ctype_group(d)
-    head = Bang(f'!! {CTYPE_LINE} CHANGE for {len(d["bytes"])} byte(s) in '
-                f'{d["who"]}. {BYTES_READ_BY}:',
-                'ctype_bytes_changed', d)
-    return {'head': head, 'items': [f'byte {x["byte"]}: {x["change"]}'
-                                    for x in d['bytes']], 'tail': ''}
+    """The finding of a group of locales whose byte tables change alike
+    (changed_finding). Its data is the group's (ctype_group_data, with
+    the label the characters file gives it) and each byte with what the
+    report says of it (bytes_data)."""
+    return changed_finding('ctype_bytes_changed',
+                           dict(group, bytes=bytes_data(got)))
+
+
+def bytes_data(got):
+    """[{'byte', 'change'}] of each byte of got (ctype_byte_said): the byte
+    and what the report says of it."""
+    return [{'byte': f'{b:02X}', 'change': words} for b, words, _ in got]
+
+
+def changed_finding(kind, d):
+    """The finding of a `!!` of KIND, one of a list of what changed in the
+    character rules, from its data D less 'who' (WHO), which this adds: its
+    head, the `!!`'s sentence, an item for each change and a tail
+    (ctype_items), as the summary and the characters file print them; the
+    report prints its block (bang_block)."""
+    d = dict(d, who=WHO[kind](d))
+    items, tail = ctype_items(kind, d)
+    return {'head': bang(kind, d), 'items': items, 'tail': tail}
+
+
+# How the head of each kind of these names its locales, from its data.
+WHO = {
+    'ctype_characters_changed': lambda d: ctype_group(d, UTF8_USE),
+    'ctype_bytes_changed': lambda d: ctype_group(d),
+    'euc_sequences_changed': lambda d: euc_who(d['groups']),
+    'euc_characters_changed': lambda d: euc_who(d['groups']),
+    'utf8_changed': lambda d: f'{d["locales"]} locale(s) of UTF-8',
+    'utf8_one_side': lambda d: f'{d["locales"]} locale(s) of UTF-8'}
 
 
 def ctype_text(d, where):
@@ -9360,33 +9138,30 @@ def ctype_text(d, where):
 
 
 def ctype_where(d, ctx):
-    return (f'Every such {d["where"]} is in {ctx["characters_to"]}.'
-            if ctx['characters_to'] else
-            f'Pass --characters-to FILE for every such {d["where"]}.')
+    return rows_said(d['where'], ctx['characters_to'])
 
 
-def kept(text, line):
-    """line, a Bang with text's kind and data where text is one."""
-    return Bang(line, text.kind, text.data) if isinstance(text, Bang) else line
+def rows_said(what, characters_to):
+    """Where every WHAT of a line is: the characters file's path, whole,
+    or the option that writes one."""
+    return (f'Every such {what} is in {characters_to}.' if characters_to else
+            f'Pass --characters-to FILE for every such {what}.')
+
+
+def printed(text, ctx, line):
+    """A line of the report: where TEXT is a `!!`'s sentence, its whole
+    block (bang_block), printed with CTX; else line(TEXT)."""
+    return (bang_block(text.kind, text.data, ctx['printing'])
+            if isinstance(text, Bang) else line(text))
 
 
 def ctype_lines(items, ctx):
-    """The lines on the character rules; each `!!` of them, a line's text
-    or a list's head, is a Bang with its kind (ctype_texts, euc_texts,
-    utf8_texts), and one that is not stops report_blocks."""
-    out = []
-    for d in items:
-        if 'items' not in d:
-            text = ctype_text(d, lambda d: ctype_where(d, ctx))
-            out.append(kept(text, '\n'.join(whole_words(text, 0, 3))))
-            continue
-        head = wrapped(d['head'], 0, 3)
-        out += [kept(d['head'], head[0])] + head[1:]
-        for i, item in enumerate(d['items']):
-            out += wrapped(item + (';' if i + 1 < len(d['items']) else '.'), 5, 7)
-        if d['tail']:
-            out += wrapped(d['tail'], 3, 3)
-    return out
+    """The lines on the character rules: each `!!` of them, a line's text
+    or a list's head, as its block (ctype_texts, euc_texts, utf8_texts)."""
+    return [printed(d['head'] if 'items' in d else
+                    ctype_text(d, lambda d: ctype_where(d, ctx)), ctx,
+                    lambda text: '\n'.join(whole_words(text, 0, 3)))
+            for d in items]
 
 
 def ctype_summary(items, ctx):
@@ -9544,7 +9319,7 @@ def other_encoding_text(names, model, firm):
                             if x and y and x != y)
                 if other:
                     d['other'].append({'encoding': cs, 'count': other})
-    return Bang(other_encoding_said(d), 'other_encoding', d)
+    return bang('other_encoding', d)
 
 
 def other_encoding_said(d):
@@ -9621,9 +9396,8 @@ def whole_words(text, indent, more):
 
 
 def other_encoding_lines(items, ctx):
-    """The line on a database of another encoding, a Bang with its kind
-    (other_encoding_text)."""
-    return [kept(d['text'], '\n'.join(whole_words(d['text'], 0, 3)))
+    """The line on a database of another encoding (other_encoding_text)."""
+    return [bang_block(d['text'].kind, d['text'].data, ctx['printing'])
             for d in items]
 
 
@@ -12638,20 +12412,36 @@ def table_gate(old, new, names, naming, state):
 
 
 def table_unfit_text(unfit, naming):
-    """The reason a group's line gives (after NOT_FROM_TABLES)."""
+    """The reason a group's line gives (after NOT_FROM_TABLES), of UNFIT, a
+    TableUnfit, its strings named by NAMING. Kept: the side with how many
+    sort tables or the strings; a reason that came as a text, that text."""
     k, v = unfit.key, unfit.values
     if k in ('code', 'not compared'):
         return v[0]
+    values = {'side': v[0], **(
+        {'tables': v[1]} if k == 'tables' else
+        {'strings': [naming.token(e) for e in v[1:]]})}
+    return Said(table_unfit_said(k, values), values)
+
+
+def table_unfit_said(k, d, encoding=None):
+    """table_unfit_text's words of a reason of kind K, from the values D it
+    keeps, each character shown where an output of ENCODING can print it
+    (glyph)."""
+    side = d['side']
     if k == 'tables':
-        return f'its locales use {v[1]} sort tables on the {v[0]} machine'
+        return (f'its locales use {d["tables"]} sort tables on the {side} '
+                'machine')
+    named = [short_character(code_point(t), encoding)
+             if t.startswith('U+') else t for t in d['strings']]
     if k == 'unsegmented':
-        return (f'{naming.short(v[1])} is not made of sequences of the '
-                f"{v[0]} machine's sort table")
-    a, b = naming.short(v[1]), naming.short(v[2])
+        return (f'{named[0]} is not made of sequences of the '
+                f"{side} machine's sort table")
+    a, b = named
     if k == 'tie':
-        return (f"the {v[0]} machine's sort table tells {a} and {b} apart, "
+        return (f"the {side} machine's sort table tells {a} and {b} apart, "
                 'and that machine measured them as equal')
-    return (f"the {v[0]} machine's sort table orders {a} and {b} otherwise "
+    return (f"the {side} machine's sort table orders {a} and {b} otherwise "
             'than that machine measured them')
 
 
@@ -12786,9 +12576,13 @@ def sequence_points(s, names):
 
 
 def listed_names(names):
-    return (', '.join(shown(x) for x in names[:LIST_LIMIT])
-            + (f', and {len(names) - LIST_LIMIT} more'
-               if len(names) > LIST_LIMIT else ''))
+    return listed_said(listed_data(names))
+
+
+def listed_said(d):
+    """listed_names, printed from listed_data's D."""
+    return (', '.join(map(shown, d['names']))
+            + (f', and {d["more"]} more' if d['more'] else ''))
 
 
 def listed_data(names):
@@ -12799,18 +12593,9 @@ def listed_data(names):
 
 
 def tables_not_compared_lines(items, ctx):
-    total = sum(len(d['names']) for d in items)
-    out = [Bang(fill_columns(
-        f'!! Not compared by their sort tables: {total} locale(s). Each keeps '
-        'step 11\'s verdict, and an unchanged one is unchanged only as far as '
-        'step 11 measured:', width=78, subsequent_indent='   '),
-        'tables_not_compared',
-        {'groups': [dict(listed_data(d['names']), why=d['why'])
-                    for d in items]})]
-    for d in items:
-        out.append(filled(f'{d["why"]}: {len(d["names"])}: '
-                          f'{listed_names(d["names"])}', 2, 4))
-    return out
+    return [bang_block('tables_not_compared', {
+        'groups': [dict(listed_data(d['names']), why=d['why'])
+                   for d in items]}, ctx['printing'])]
 
 
 def tables_not_compared_summary(items, ctx):
@@ -12834,15 +12619,9 @@ def tables_not_compared_rows(items):
 
 
 def tables_disagree_lines(items, ctx):
-    names = [x for d in items for x in d['names']]
-    return [Bang(fill_columns(
-        f'!! Step 11 found a change in {len(names)} locale(s) whose sort tables '
-        'find no change of order. With the same glibc code that cannot happen, so '
-        'the two machines compare with different code, and no locale is taken '
-        'as unchanged by its sort table alone; they are listed as changed:',
-        width=78,
-        subsequent_indent='   '), 'tables_disagree', listed_data(names)),
-        filled(listed_names(names), 2, 2)]
+    return [bang_block('tables_disagree',
+                       listed_data([x for d in items for x in d['names']]),
+                       ctx['printing'])]
 
 
 def tables_disagree_summary(items, ctx):
@@ -12876,9 +12655,8 @@ def tables_not_used_text(d):
 
 
 def tables_not_used_lines(items, ctx):
-    return [Bang(fill_columns('!! ' + tables_not_used_text(d), width=78,
-                              subsequent_indent='   '),
-                 'tables_not_used', {'code': d['code']}) for d in items]
+    return [bang_block('tables_not_used', {'code': d['code']},
+                       ctx['printing']) for d in items]
 
 
 def tables_not_used_summary(items, ctx):
@@ -12966,14 +12744,9 @@ def run_findings(o, n, warnings, partly, unmeasured, only_old,
     locale), what the order does not place (beside), and what no comparison
     measures: the closing of CLOSINGS whose state is the argument
     closing (closing_state), any other an error."""
-    found = [('warning', {'text': text, 'wrap': wrap, 'kind': kind,
-                          'data': data})
-             for text, wrap, kind, data in warnings]
-    # A third member names the rows of the characters file the text
-    # points at (use_texts).
-    found += [(kind, dict({'text': t[0], 'warning': t[1]},
-                          **({'where': t[2]} if len(t) > 2 else {})))
-              for kind, texts in checks for t in texts]
+    found = [('warning', {'text': text}) for text in warnings]
+    found += [(kind, {'text': text, 'warning': warning})
+              for kind, texts in checks for text, warning in texts]
     found += [('partly', {'name': name,
                           'count': max(o[name]['partly'], n[name]['partly'])})
               for name in partly]
@@ -12988,7 +12761,7 @@ def run_findings(o, n, warnings, partly, unmeasured, only_old,
     found += list(beside)
     if closing not in CLOSINGS:
         raise ValueError(f'no closing {closing!r}')
-    found.append(('closing', {'text': CLOSINGS[closing], 'state': closing}))
+    found.append(('closing', {'text': bang('closing', {'state': closing})}))
     return found
 
 
@@ -13005,16 +12778,715 @@ def filled(text, indent=0, more=3):
                         subsequent_indent=' ' * more, break_on_hyphens=False)
 
 
+# --- the text of step 11's `!!`, printed from each one's kind and data -------
+#
+# One function writes the text of every `!!` block of the report, bang_block,
+# from the block's kind, its data and what it is printed with (Printing), and
+# nothing else: step 11 prints its report with it, and report_data draws with
+# it each `!!` of the run's database (step11_warnings), which keeps no text.
+# SAID gives each kind's sentence, which the summary and the characters file
+# print too, wrapped their own way, but for the lists of locales they say in
+# words of their own (the `*_summary` functions).
+
+# What the text of a `!!` takes from where it is printed: the encoding of the
+# output, which says which characters are shown beside their code points
+# (glyph), and the path of the characters file, None where none is written.
+Printing = collections.namedtuple('Printing', ['encoding', 'characters_to'])
+
+
+def earlier_said(side):
+    """'the OLD file was written by an earlier version ...; run it again on
+    the OLD machine', of the file, or both (side_of's SIDE)."""
+    sides, files = earlier_files(side)
+    return f'{files} ' + EARLIER.format(which_machines(sides))
+
+
+def machine_said(side):
+    """'both machines', 'old machine' or 'new machine'."""
+    return 'both machines' if side == 'both' else f'{side} machine'
+
+
+def names_count(groups):
+    """How many names by_codeset_data's GROUPS, or entries with their
+    'names', list."""
+    return sum(len(g['names']) for g in groups)
+
+
+def same_build_said(d):
+    return ('!! Both machines run the same glibc build. This '
+            'compares two machines, not an upgrade.')
+
+
+def machines_order_said(d):
+    return (f'!! Both machines run {d["version"]} and the build of at least '
+            'one is unknown or cannot be read, so which one is older cannot '
+            'be told: check that the machine you upgrade FROM was given '
+            'first. This may also compare two machines rather than an '
+            'upgrade.')
+
+
+def tag_names_no_release_said(d):
+    side = d['side'].upper()
+    return (f'!! The {side} tag, {d["tag"]}, names no glibc release, so '
+            f'nothing checked that the {side} file was measured on that '
+            'glibc.')
+
+
+def version_names_no_release_said(d):
+    side = d['side'].upper()
+    return (f'!! The {side} file was measured on {d["version"]}, '
+            'which names no glibc release, so nothing checked that it is '
+            f'the glibc of the {side} tag, {d["tag"]}.')
+
+
+def control_failed_said(d):
+    return (f'!! Control FAILED on the {d["side"].upper()} machine: '
+            f'{" and ".join(d["names"])} did not measure as byte order, '
+            'which is how glibc sorts C and POSIX in every version. This '
+            'script did not measure there what it means to, and nothing it '
+            'measured on that machine can be trusted; measure it again with '
+            'this checkout\'s scripts/locale_order.py.')
+
+
+def control_not_checked_said(d):
+    """Each machine's C, then its POSIX, the old machine first."""
+    why = {(x['side'], x['name']): f'{x["name"]} is not in the '
+           f'{x["side"].upper()} file' for x in d['absent']}
+    why.update({(x['side'], x['name']): f'{x["name"]} could not be measured '
+                f'on the {x["side"].upper()} machine ({x["error"]})'
+                for x in d['unmeasured']})
+    return '!! Control NOT checked: ' + '; '.join(
+        why[k] for k in ((side, name) for side in ('old', 'new')
+                         for name in ('C', 'POSIX')) if k in why) + '.'
+
+
+def money_changed_said(d):
+    return (f'!! Decimals of money CHANGE in {len(d["locales"])} locale(s): '
+            'a money value stored with lc_monetary set to one of them reads '
+            'with another number of decimals on the new machine, as a number '
+            '10 or more times larger or smaller: '
+            + ', '.join(f'{shown(x["name"])} ({x["old"]} -> {x["new"]})'
+                        for x in d['locales']) + '.')
+
+
+def money_not_checked_said(d):
+    by = {}
+    for x in d['locales']:
+        by.setdefault(x['name'], []).append(x)
+    return (f'!! Decimals of money NOT checked in {len(by)} locale(s): '
+            + '; '.join('; '.join(f'{shown(name)} ({x["side"]} machine): '
+                                  f'{x["why"]}' for x in xs)
+                        for name, xs in by.items()) + '.')
+
+
+def libc_earlier_said(d):
+    return (f'!! PostgreSQL processes NOT checked on '
+            f'{which_machines(earlier_files(d["side"])[0])}: '
+            f'{earlier_said(d["side"])}.')
+
+
+def glibc_replaced_said(d):
+    return (f'!! The glibc of the {d["side"].upper()} machine was replaced '
+            'on disk while it was measured, so what was measured may not be '
+            'what that machine runs now; measure it again.')
+
+
+def libc_stale_said(d):
+    return (f'!! PostgreSQL on the {d["side"].upper()} machine: '
+            f'{d["processes"]} process(es) still run the glibc that was '
+            'replaced on disk, so they do not sort with the glibc measured '
+            'there until PostgreSQL is restarted.')
+
+
+def libc_other_said(d):
+    return (f'!! PostgreSQL on the {d["side"].upper()} machine: '
+            f'{d["processes"]} process(es) run another C library than the '
+            'one measured there, as when PostgreSQL runs in a container, so '
+            'they do not sort with the glibc measured there.')
+
+
+def libc_not_checked_said(d):
+    return (f'!! PostgreSQL processes NOT checked on the '
+            f'{d["side"].upper()} machine: {libc_why_said(d)}. Run '
+            f'locale_order.py there {ADVICE}.')
+
+
+def libc_no_process_said(d):
+    return (f'!! PostgreSQL on the {d["side"].upper()} machine: no process '
+            f'named {" or ".join(d["looked_for"])} was found, so nothing '
+            'checked which C library PostgreSQL runs there.')
+
+
+def glibc_refused_said(d):
+    return REFUSED.format(len({x['name'] for x in d['locales']}))
+
+
+def not_measured_said(d):
+    return ('!! Could not be measured, so NOT known to be unchanged: '
+            f'{len({x["name"] for x in d["locales"]})} locale(s):')
+
+
+def not_on_new_machine_said(d):
+    return (f'!! Not on the new machine, so NOT known to be unchanged: '
+            f'{len(d["locales"])} locale(s). Either the upgrade removes them '
+            'or their language pack is not installed there; a database or '
+            'collation that uses one cannot use it on the new machine. If a '
+            'language pack is missing, install it and measure the new machine '
+            'again.')
+
+
+def tables_disagree_said(d):
+    return (f'!! Step 11 found a change in {len(d["names"]) + d["more"]} '
+            'locale(s) whose sort tables find no change of order. With the '
+            'same glibc code that cannot happen, so the two machines compare '
+            'with different code, and no locale is taken as unchanged by its '
+            'sort table alone; they are listed as changed:')
+
+
+def tables_not_compared_said(d):
+    total = sum(len(g['names']) + g['more'] for g in d['groups'])
+    return (f'!! Not compared by their sort tables: {total} locale(s). Each '
+            'keeps step 11\'s verdict, and an unchanged one is unchanged only '
+            'as far as step 11 measured:')
+
+
+def tables_not_used_said(d):
+    return '!! ' + tables_not_used_text(d)
+
+
+def partly_measured_said(d):
+    return (f'!! Unchanged only as far as measured: {len(d["locales"])} of '
+            'them. In each, the pairs of neighbours counted in brackets were '
+            'not measured at every level, so a change in how they are told '
+            'apart would not show: they differ by less than a letter, and no '
+            'pair could be found there to tell whether by an accent or by '
+            'case:')
+
+
+def measured_in_part_said(d):
+    """Without the words on where every such sequence is
+    (measured_in_part_block)."""
+    names = {x for g in d['groups'] for x in g['names']}
+    return (f'!! Measured in part: {len(names)} locale(s). The machine\'s '
+            'character set gives a character to byte sequences that are not '
+            'among the strings measured, so a change in where those sort '
+            'would not show; an unchanged one among them is unchanged only as '
+            'far as measured.')
+
+
+def charmaps_not_checked_said(d):
+    return ('!! NOT checked whether their character set gives a character to '
+            'byte sequences that are not among the strings measured, for '
+            f'{names_count(d["groups"])} locale(s) of the {d["side"]} machine'
+            + (NAMED_BY_BYTES_LOCALES if d['named_by_bytes'] else '') + ':')
+
+
+def charmaps_machine_said(d):
+    machine = ('either machine' if d['side'] == 'either'
+               else f'the {d["side"]} machine')
+    return (f'!! NOT checked whether the character sets of {machine} give a '
+            'character to byte sequences that are not among the strings '
+            f'measured, because {d["why"]}. Where one does, a locale of that '
+            'encoding is unchanged only as far as measured'
+            + (UNLESS_BY_TABLE if d['tables_decide'] else '.')
+            + (NAMED_BY_BYTES_MACHINE if d['named_by_bytes'] else ''))
+
+
+def use_error_new_said(d):
+    return (f'!! {FN} give an ERROR on the new machine in '
+            f'{names_count(d["groups"])} locale(s) whose encoding the old '
+            'machine\'s glibc can convert. In a database of the locale\'s own '
+            'encoding, any text that is not ASCII stops them with "ERROR: '
+            'invalid multibyte character for locale", and initcap() and '
+            'full-text search too, because the new machine\'s glibc cannot '
+            'convert that encoding. ' + GCONV + ' '
+            + codeset_said(d['groups']) + '.')
+
+
+def use_error_both_said(d):
+    return (f'!! {FN} give an ERROR on both machines in '
+            f'{names_count(d["groups"])} locale(s), as before the upgrade: in '
+            'a database of the locale\'s own encoding, any text that is not '
+            'ASCII stops them with "ERROR: invalid multibyte character for '
+            'locale". ' + GCONV + ' ' + codeset_said(d['groups']) + '.')
+
+
+def use_error_moved_said(d):
+    x, y = d['from'], d['to']
+    before = (f'; what they do on the old machine is not known ({d["why"][0]})'
+              if d['why'] else '')
+    return (f'!! {FN} give an ERROR {SIDE_WHERE[d["side"]]} in '
+            f'{names_count(d["groups"])} locale(s) whose encoding changed '
+            f'from {x} on the old machine to {y} on the new one: a database '
+            f'of {x} made on the old machine opens there under {y}, and a '
+            f'glibc that cannot convert {y} converts no text that is not '
+            'ASCII ("ERROR: invalid multibyte character for locale")'
+            f'{before}. ' + GCONV + ' ' + codeset_said(d['groups']) + '.')
+
+
+def use_error_any_db_said(d):
+    return (f'!! {FN} give an ERROR {SIDE_WHERE[d["side"]]} in '
+            f'{names_count(d["groups"])} locale(s) that databases of an '
+            f'encoding not known here may use ({d["why"]}): in such a '
+            'database of more than one byte per character, a glibc that '
+            'cannot convert the locale\'s own converts no text that is not '
+            'ASCII ("ERROR: invalid multibyte character for locale"). '
+            + GCONV + ' ' + codeset_said(d['groups']) + '.')
+
+
+def use_error_one_side_said(d):
+    side = d['side']
+    other = 'old' if side == 'new' else 'new'
+    if d['reason'] == 'refused':
+        said = (f' that glibc refused on the {other} machine, where no '
+                'database could use them')
+    elif d['reason'] == 'absent':
+        said = ' that the old machine does not have'
+    else:
+        said = (f', where it is not known what they do on the {other} '
+                f'machine ({d["why"][0]})')
+    return (f'!! {FN} give an ERROR on the {side} machine in '
+            f'{names_count(d["groups"])} locale(s){said}. In a database of '
+            'the locale\'s own encoding, any text that is not ASCII stops '
+            'them there with "ERROR: invalid multibyte character for '
+            'locale". ' + GCONV + ' ' + codeset_said(d['groups']) + '.')
+
+
+def use_error_partial_said(d):
+    return (f'!! {FN} give an ERROR on part of the text in '
+            f'{names_count(d["entries"])} locale(s): in a database of the '
+            'locale\'s own encoding, text holding a byte sequence that such a '
+            'database accepts and glibc\'s converter of that encoding does '
+            'not convert stops them with "ERROR: invalid multibyte character '
+            'for locale". ' + entries_said(d['entries'], partial_said) + '.')
+
+
+def use_wrong_result_said(d):
+    return (f'!! {FN} give a wrong result on part of the text in '
+            f'{names_count(d["entries"])} locale(s): in a database of more '
+            'than one byte per character, glibc\'s converter of the locale\'s '
+            'encoding does not turn back into the database\'s bytes the '
+            'upper case glibc gives some characters, which upper() and '
+            'initcap() read, or their lower case, which lower(), initcap(), '
+            'ILIKE, full-text search and pg_trgm read. upper(), lower() and '
+            'initcap() do not check that conversion: PostgreSQL 14 to 17 '
+            'return empty text or other bytes, which ILIKE then compares, '
+            'while full-text search and pg_trgm stop with "ERROR: conversion '
+            'from wchar_t to server encoding failed"; on PostgreSQL 18 none '
+            'checks it, and the result is not defined (measured: the server '
+            'process crashed, "ERROR: pfree called with invalid pointer", or '
+            'the text came back unchanged or as other bytes). '
+            + entries_said(d['entries'], wrong_said) + '.')
+
+
+def use_back_changed_said(d):
+    return (f'!! {FN} CHANGE on part of the text in '
+            f'{names_count(d["entries"])} locale(s): glibc\'s converter of '
+            'the locale\'s encoding turns some characters their result can '
+            'hold back into other bytes on the new machine than on the old '
+            'one. ' + entries_said(d['entries'], changed_said) + '.')
+
+
+def use_partial_unknown_said(d):
+    count = sum(names_count(p['groups']) for p in d['places'])
+    return (f'!! {FN}: whether they give an ERROR on part of the text is NOT '
+            f'known in {count} locale(s): a file written by an earlier '
+            'version of locale_order.py tried one character of their '
+            'encoding, and glibc\'s converter can refuse others. '
+            + ' '.join(f'{SIDE_WHERE[p["side"]][:1].upper()}'
+                       f'{SIDE_WHERE[p["side"]][1:]}: '
+                       f'{codeset_said(p["groups"])}.' for p in d['places']))
+
+
+def use_back_not_checked_said(d):
+    count = sum(x['count'] for x in d['encodings'])
+    nor = (f', nor, in {d["utf8"]} of UTF-8, whether glibc reads all their '
+           'text as it is' if d['utf8'] else '')
+    return (f'!! {FN}: whether their result converts back to the '
+            f'database\'s bytes is NOT checked in {count} locale(s){nor}: '
+            f'{earlier_said(d["side"])}. '
+            + '; '.join(f'{x["encoding"]}: {x["count"]} locale(s)'
+                        for x in d['encodings']) + '.')
+
+
+def use_not_checked_said(d):
+    count = sum(names_count(x['groups']) for x in d['reasons'])
+    return (f'!! {FN} NOT checked in {count} locale(s): '
+            + ' '.join(f'{x["why"]}: {codeset_said(x["groups"])}.'
+                       for x in d['reasons']))
+
+
+def ctype_characters_said(d):
+    known = d['classified']
+    return (f'!! {CTYPE_LINE} CHANGE for {d["count"]} character(s) in '
+            f'{d["who"]}: each gets another upper case, lower case or class. '
+            'upper(), lower(), initcap(), ILIKE, regular expressions and '
+            'full-text search read these rules in a UTF8 database, so they '
+            'can give other results there for text that holds one. '
+            f'{len(known)} of them the old machine already '
+            f'classified{":" if known else "."}')
+
+
+def ctype_bytes_said(d):
+    return (f'!! {CTYPE_LINE} CHANGE for {len(d["bytes"])} byte(s) in '
+            f'{d["who"]}. {BYTES_READ_BY}:')
+
+
+def ctype_not_checked_said(d):
+    return (f'!! {CTYPE_LINE} NOT checked in '
+            f'{len({x["name"] for x in d["locales"]})} locale(s): '
+            + '; '.join(f'{shown(x["name"])} ({machine_said(x["side"])}): '
+                        f'{x["why"]}' for x in d['locales']) + '.')
+
+
+def euc_sequences_said(d):
+    return (f'!! {EUC_LINE}: CHANGE for {len(d["sequences"])} byte '
+            f'sequence(s) in {d["who"]}: glibc converts each to another '
+            'character on the new machine than on the old one, so upper(), '
+            'lower(), initcap(), ILIKE and full-text search can give other '
+            'results for text that holds one:')
+
+
+def euc_characters_said(d):
+    known = d['classified']
+    return (f'!! {EUC_LINE}: CHANGE for {d["count"]} character(s) in '
+            f'{d["who"]}: each gets another upper case, lower case or class, '
+            'and glibc converts the text of such a database to it alike on '
+            'both machines. upper(), lower(), initcap(), ILIKE and full-text '
+            'search read these rules there, so they can give other results '
+            f'for text that holds one. {len(known)} of them the old machine '
+            f'already classified{":" if known else "."}')
+
+
+def euc_same_said(d):
+    return (f'!! {EUC_LINE}: the same in the '
+            f'{"other " if d["other"] else ""}{names_count(d["groups"])} '
+            'locale(s) compared on both machines: each byte sequence such a '
+            'database accepts that glibc converts on both machines it '
+            'converts to the same character on both, and none of those '
+            "characters' rules change. " + codeset_said(d['groups']) + '.')
+
+
+def euc_not_checked_said(d):
+    names = {n for r in d['reasons'] for n in names_of(r['groups'])}
+    return (f'!! {EUC_LINE}: NOT checked in {len(names)} locale(s). '
+            + ' '.join(f'{r["why"]} ({SIDE_WHERE[r["side"]]}): '
+                       f'{codeset_said(r["groups"])}.' for r in d['reasons']))
+
+
+def utf8_changed_said(d):
+    return (f'!! {UTF8_LINE}: CHANGE for {len(d["sequences"])} byte '
+            f'sequence(s) in {d["who"]}: glibc converts each to another '
+            'character on the new machine than on the old one, so upper(), '
+            'lower(), initcap(), ILIKE and full-text search can give other '
+            'results for text that holds one:')
+
+
+def utf8_one_side_said(d):
+    other = 'old' if d['side'] == 'new' else 'new'
+    said = (f'the {other.upper()} file did not measure this' if not d['why']
+            else f'the {other} machine could not measure this ({d["why"][0]})')
+    return (f'!! {UTF8_LINE}: on the {d["side"]} machine glibc reads '
+            f'{len(d["sequences"])} byte sequence(s) as another character '
+            f'than the one they encode, in {d["who"]}, so upper(), lower(), '
+            'initcap(), ILIKE and full-text search can give other results for '
+            f'text that holds one; {said}, so whether it changed is not '
+            'known:')
+
+
+# Each kind of `!!` step 11 prints (report_data.KINDS holds what its data
+# holds) and the function of its data that writes its sentence.
+SAID = {
+    'same_build': same_build_said,
+    'machines_order_undetermined': machines_order_said,
+    'tag_names_no_release': tag_names_no_release_said,
+    'version_names_no_release': version_names_no_release_said,
+    'tables_disagree': tables_disagree_said,
+    'tables_not_compared': tables_not_compared_said,
+    'tables_not_used': tables_not_used_said,
+    'partly_measured': partly_measured_said,
+    'measured_in_part': measured_in_part_said,
+    'charmaps_not_checked': charmaps_not_checked_said,
+    'charmaps_machine_not_checked': charmaps_machine_said,
+    'glibc_refused': glibc_refused_said,
+    'not_measured': not_measured_said,
+    'not_on_new_machine': not_on_new_machine_said,
+    'closing': lambda d: CLOSINGS[d['state']],
+    'control_failed': control_failed_said,
+    'control_not_checked': control_not_checked_said,
+    'money_earlier_format': lambda d: (
+        f'!! Decimals of money NOT checked: {earlier_said(d["side"])}.'),
+    'money_changed': money_changed_said,
+    'money_not_checked': money_not_checked_said,
+    'libc_earlier_format': libc_earlier_said,
+    'glibc_replaced': glibc_replaced_said,
+    'libc_stale': libc_stale_said,
+    'libc_other': libc_other_said,
+    'libc_not_checked': libc_not_checked_said,
+    'libc_no_process': libc_no_process_said,
+    'use_earlier_format': lambda d: (
+        f'!! {FN} NOT checked: {earlier_said(d["side"])}.'),
+    'use_error_new': use_error_new_said,
+    'use_error_both': use_error_both_said,
+    'use_error_moved': use_error_moved_said,
+    'use_error_any_db': use_error_any_db_said,
+    'use_error_one_side': use_error_one_side_said,
+    'use_error_partial': use_error_partial_said,
+    'use_wrong_result': use_wrong_result_said,
+    'use_back_changed': use_back_changed_said,
+    'use_partial_unknown': use_partial_unknown_said,
+    'use_back_not_checked': use_back_not_checked_said,
+    'use_not_checked': use_not_checked_said,
+    'ctype_earlier_format': lambda d: (
+        f'!! {CTYPE_LINE} NOT checked: {earlier_said(d["side"])}.'),
+    'ctype_characters_changed': ctype_characters_said,
+    'ctype_bytes_changed': ctype_bytes_said,
+    'ctype_not_checked': ctype_not_checked_said,
+    'euc_sequences_changed': euc_sequences_said,
+    'euc_characters_changed': euc_characters_said,
+    'euc_same': euc_same_said,
+    'euc_ascii_same': lambda d: euc_ascii_said(d, True),
+    'euc_not_checked': euc_not_checked_said,
+    'utf8_changed': utf8_changed_said,
+    'utf8_one_side': utf8_one_side_said,
+    'other_encoding': other_encoding_said,
+}
+# The rows of the characters file the text of a kind points at (use_where).
+USE_ROWS = {'use_error_partial': 'byte sequence',
+            'use_wrong_result': 'character', 'use_back_changed': 'character',
+            'use_back_not_checked': 'locale'}
+
+
 class Bang(str):
-    """A `!!` line of the report, the first of its block, with the kind
-    and the data the block is written under as data (verdicts_stored,
-    report_warnings). A str, so that it prints and joins as the text it
-    is."""
+    """A `!!` of the report with the kind and the data it is written under
+    as data (verdicts_stored, report_warnings): its sentence (bang), or its
+    whole block (bang_block). A str, so that it prints and joins as the text
+    it is."""
 
     def __new__(cls, text, kind, data):
         s = str.__new__(cls, text)
         s.kind, s.data = kind, data
         return s
+
+
+def bang(kind, data):
+    """The sentence of the `!!` of KIND, printed from its DATA (SAID)."""
+    return Bang(SAID[kind](data), kind, data)
+
+
+class Said(str):
+    """A sentence step 11 makes of values and gives among the data of its
+    findings, a reason most often: a str, so that it prints and joins as
+    the text it is, with VALUES, what the run's database keeps in its place
+    (stored_values). report_data makes it again from them with the function
+    that made it (encoding_changed, reasons_said, different_strings), or
+    that gave table_unfit_text its words (table_unfit_said)."""
+
+    def __new__(cls, text, values):
+        s = str.__new__(cls, text)
+        s.values = values
+        return s
+
+
+def stored_values(v):
+    """V, data, a copy with each sentence made of values (Said) replaced by
+    its values, as the run's database keeps it."""
+    if isinstance(v, Said):
+        return stored_values(v.values)
+    if isinstance(v, dict):
+        return {k: stored_values(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [stored_values(x) for x in v]
+    return v
+
+
+def encoding_changed(old, new):
+    """Why nothing is known of a database made under a locale whose
+    encoding is OLD on the old machine and NEW on the new one. Kept: the new
+    one; the old one is the locale's (run_store.old_codesets)."""
+    return Said(f'its encoding changed from {old} on the old machine to '
+                f'{new} on the new one', {'encoding_now': new})
+
+
+def reasons_said(whys):
+    """WHYS, [(why, the machine it is about or None)], as one reason, each
+    with its machine, opening with a capital where it opens with the
+    locale's encoding. Kept: where one of them is made of values, each one
+    in its place; else the text."""
+    parts = [w if m is None else f'{w} (on the {m} machine)'
+             for w, m in whys]
+    text = ' and '.join(parts)
+    if text.startswith('its encoding'):
+        text = text[:1].upper() + text[1:]
+    if not any(isinstance(x, Said) for x in parts):
+        return text
+    return Said(text, {'reasons': parts})
+
+
+def different_strings(old, new):
+    """Why the orders of a locale measured over different strings on the
+    two machines are not compared: OLD and NEW, each (how many strings, its
+    encoding). Kept: both counts and the new encoding."""
+    return Said(f'measured over different strings on the two machines '
+                f'({old[0]:,} as {old[1]}, then {new[0]:,} as {new[1]}), so '
+                'the orders cannot be compared',
+                {'strings': [old[0], new[0]], 'encoding_now': new[1]})
+
+
+def ctype_items(kind, d, encoding=None):
+    """([an item per line of a list], its tail) of a `!!` on the character
+    rules that changed, printed from its data D: each character shown where
+    ENCODING, or this process's output, can print it (glyph)."""
+    if kind == 'ctype_bytes_changed':
+        return [f'byte {x["byte"]}: {x["change"]}' for x in d['bytes']], ''
+    if kind == 'euc_sequences_changed':
+        return sequences_items(d['sequences'], character, encoding), ''
+    if kind in ('utf8_changed', 'utf8_one_side'):
+        return sequences_items(d['sequences'], wide, encoding), ''
+    other = d['count'] - len(d['classified'])
+    tail = {'ctype_characters_changed':
+            f'The other {other} it did not classify; a UTF8 database can hold '
+            'them too, and they change those results as well.',
+            'euc_characters_changed':
+            f'The other {other} it did not classify.'}[kind]
+    return classified_items(d['classified'], encoding), tail if other else ''
+
+
+def also_lines(names, postgres):
+    """The line of the names PostgreSQL also knows NAMES by, from the
+    POSTGRES of a `!!`'s data (postgres_data); none when there is none."""
+    also = also_from(names, postgres_entries(postgres))
+    return [filled(also, 4, 6)] if also else []
+
+
+def refused_block(d, printing):
+    out = [fill_columns(SAID['glibc_refused'](d), width=78,
+                        subsequent_indent='   ', break_on_hyphens=False)]
+    by = {}
+    for x in d['locales']:
+        by.setdefault(x['name'], []).append(x)
+    for name, xs in by.items():
+        out += [f'  {shown(name)} ({machine_said(x["side"])}): '
+                f'{" and ".join(x["categories"])} refused' for x in xs]
+        out += also_lines([name], d['postgres'])
+    return out
+
+
+def not_measured_block(d, printing):
+    out = [SAID['not_measured'](d)]
+    by = {}
+    for x in d['locales']:
+        by.setdefault(x['name'], []).append(x)
+    for name, xs in by.items():
+        for x in xs:
+            at = ('' if x['reason'] == 'different strings'
+                  else f' ({machine_said(x["side"])})')
+            out.append(filled(f'{shown(name)}{at}: {x["why"]}', 2, 4))
+        out += also_lines([name], d['postgres'])
+    return out
+
+
+def not_on_new_machine_block(d, printing):
+    out = [hyphens_wrapped(SAID['not_on_new_machine'](d))]
+    for name in d['locales']:
+        out += [f'  {shown(name)}'] + also_lines([name], d['postgres'])
+    return out
+
+
+def tables_disagree_block(d, printing):
+    return [hyphens_wrapped(SAID['tables_disagree'](d)),
+            filled(listed_said(d), 2, 2)]
+
+
+def tables_not_compared_block(d, printing):
+    return [hyphens_wrapped(SAID['tables_not_compared'](d))] + [
+        filled(f'{g["why"]}: {len(g["names"]) + g["more"]}: '
+               f'{listed_said(g)}', 2, 4) for g in d['groups']]
+
+
+def partly_measured_block(d, printing):
+    return [hyphens_wrapped(SAID['partly_measured'](d)),
+            filled(', '.join(f'{shown(x["name"])} ({x["count"]})'
+                             for x in d['locales']), 2, 2)]
+
+
+def measured_in_part_block(d, printing):
+    where = printing.characters_to
+    out = [hyphens_wrapped(SAID['measured_in_part'](d) + (
+        ' Every such sequence is in:' if where else
+        ' Pass --characters-to FILE for every such sequence.'))]
+    if where:
+        out.append(f'  {where}')
+    return out + [
+        filled(f'{", ".join(map(shown, g["names"]))} ({g["side"]} machine): '
+               f'{g["charmap"]} gives a character to {g["count"]} '
+               f'sequence(s) not measured{such_as(g["examples"], g["count"])}',
+               2, 4) for g in d['groups']]
+
+
+def charmaps_not_checked_block(d, printing):
+    # A reason can name a node file or a charmaps folder: whole_words, so
+    # that a path is not cut where it can no longer be copied.
+    return whole_words(SAID['charmaps_not_checked'](d), 0, 3) + [
+        line for g in d['groups'] for line in whole_words(
+            f'{", ".join(map(shown, g["names"]))}: {g["why"]}', 2, 4)]
+
+
+def ctype_changed_block(kind):
+    def block(d, printing):
+        items, tail = ctype_items(kind, d, printing.encoding)
+        out = wrapped(SAID[kind](d), 0, 3)
+        for i, item in enumerate(items):
+            out += wrapped(item + (';' if i + 1 < len(items) else '.'), 5, 7)
+        return out + (wrapped(tail, 3, 3) if tail else [])
+    return block
+
+
+def hyphens_wrapped(text):
+    """The text of a `!!` at 78 columns, its lines breaking at a hyphen
+    too."""
+    return fill_columns(text, width=78, subsequent_indent='   ')
+
+
+# The blocks that are more than their sentence, or whose sentence breaks
+# otherwise than whole_words breaks it.
+BLOCKS = {
+    'glibc_refused': refused_block,
+    'not_measured': not_measured_block,
+    'not_on_new_machine': not_on_new_machine_block,
+    'tables_disagree': tables_disagree_block,
+    'tables_not_compared': tables_not_compared_block,
+    'partly_measured': partly_measured_block,
+    'measured_in_part': measured_in_part_block,
+    'charmaps_not_checked': charmaps_not_checked_block,
+    **{k: ctype_changed_block(k) for k in (
+        'ctype_characters_changed', 'ctype_bytes_changed',
+        'euc_sequences_changed', 'euc_characters_changed', 'utf8_changed',
+        'utf8_one_side')},
+    **{k: lambda d, printing, k=k: [hyphens_wrapped(SAID[k](d))] for k in (
+        'same_build', 'machines_order_undetermined', 'tag_names_no_release',
+        'version_names_no_release', 'tables_not_used', 'closing')},
+    **{k: lambda d, printing, k=k: [filled(SAID[k](d))] for k in (
+        'control_failed', 'control_not_checked', 'money_earlier_format',
+        'money_changed', 'money_not_checked', 'libc_earlier_format',
+        'glibc_replaced', 'libc_stale', 'libc_other', 'libc_not_checked',
+        'libc_no_process')},
+}
+
+
+def bang_block(kind, data, printing):
+    """The `!!` block of KIND as step 11 prints it in its report, whole,
+    from its DATA and PRINTING (Printing) alone: the one place that writes
+    it. A kind with no lines of its own (BLOCKS) is its sentence, with where
+    its rows are where it has some (USE_ROWS), a path in it never cut."""
+    if kind in BLOCKS:
+        lines = BLOCKS[kind](data, printing)
+    else:
+        text = SAID[kind](data)
+        if kind in USE_ROWS:
+            text += ' ' + rows_said(USE_ROWS[kind], printing.characters_to)
+        lines = whole_words(text, 0, 3)
+    return Bang('\n'.join(lines), kind, data)
 
 
 def report_blocks(report):
@@ -13062,9 +13534,7 @@ def report_warnings(blocks, g):
 
 
 def warning_lines(items, ctx):
-    return [Bang(fill_columns(d['text'], width=78, subsequent_indent='   ')
-                 if d['wrap'] else d['text'], d['kind'], d['data'])
-            for d in items]
+    return [printed(d['text'], ctx, None) for d in items]
 
 
 def warning_summary(items, ctx):
@@ -13076,17 +13546,9 @@ def notes(items):
 
 
 def partly_lines(items, ctx):
-    return [Bang(fill_columns(
-        f'!! Unchanged only as far as measured: {len(items)} of them. In '
-        'each, the pairs of neighbours counted in brackets were not measured '
-        'at every level, so a change in how they are told apart would not '
-        'show: they differ by less than a letter, and no pair could be found '
-        'there to tell whether by an accent or by case:', width=78,
-        subsequent_indent='   '), 'partly_measured',
-        {'locales': [{'name': d['name'], 'count': d['count']}
-                     for d in items]}),
-        filled(', '.join(f'{shown(d["name"])} ({d["count"]})' for d in items),
-               2, 2)]
+    return [bang_block('partly_measured', {
+        'locales': [{'name': d['name'], 'count': d['count']}
+                    for d in items]}, ctx['printing'])]
 
 
 def partly_summary(items, ctx):
@@ -13103,17 +13565,15 @@ def partly_rows(items):
             for d in items]
 
 
-def such_as(seqs):
-    """'A, B and C', or ', such as A, B and C' of the first three of more,
-    each spaced()."""
-    named = [spaced(s) for s in seqs[:3]]
-    listed = (', '.join(named[:-1]) + ' and ' + named[-1] if len(named) > 1
-              else named[0])
-    return (', such as ' if len(seqs) > 3 else ': ') + listed
+def such_as(examples, count):
+    """': A, B and C', or ', such as A, B and C', the EXAMPLES, where they
+    are the first three of COUNT, more than three."""
+    listed = (', '.join(examples[:-1]) + ' and ' + examples[-1]
+              if len(examples) > 1 else examples[0])
+    return (', such as ' if count > 3 else ': ') + listed
 
 
 def in_part_lines(items, ctx):
-    where = ctx.get('characters_to')
     # The locales of one machine's charmap together: every locale of an
     # encoding reads the same file.
     together = {}
@@ -13121,26 +13581,12 @@ def in_part_lines(items, ctx):
         for side, charmap, seqs in d['sides']:
             together.setdefault((side, charmap, tuple(seqs)), []).append(
                 d['name'])
-    together = sorted(together.items())
-    out = [Bang(fill_columns(
-        f'!! Measured in part: {len(items)} locale(s). The machine\'s '
-        'character set gives a character to byte sequences that are not '
-        'among the strings measured, so a change in where those sort would '
-        'not show; an unchanged one among them is unchanged only as far as '
-        'measured. ' + ('Every such sequence is in:' if where else
-                        'Pass --characters-to FILE for every such sequence.'),
-        width=78, subsequent_indent='   '), 'measured_in_part',
-        {'groups': [{'names': names, 'side': side, 'charmap': charmap,
-                     'count': len(seqs),
-                     'examples': [spaced(x) for x in seqs[:3]]}
-                    for (side, charmap, seqs), names in together]})]
-    if where:
-        out.append(f'  {where}')
-    for (side, charmap, seqs), names in together:
-        out.append(filled(f'{", ".join(map(shown, names))} ({side} machine): '
-                          f'{charmap} gives a character to {len(seqs)} '
-                          f'sequence(s) not measured{such_as(seqs)}', 2, 4))
-    return out
+    return [bang_block('measured_in_part', {
+        'groups': [{'names': names, 'side': side, 'charmap': charmap,
+                    'count': len(seqs),
+                    'examples': [spaced(x) for x in seqs[:3]]}
+                   for (side, charmap, seqs), names
+                   in sorted(together.items())]}, ctx['printing'])]
 
 
 def in_part_summary(items, ctx):
@@ -13160,15 +13606,7 @@ def in_part_rows(items):
 
 
 def unchecked_charmaps_lines(items, ctx):
-    # A reason can name a node file or a charmaps folder: whole_words, so
-    # that a path is not cut where it can no longer be copied.
-    out = []
-    for d in items:
-        out.append(Bang('\n'.join(whole_words(d['text'], 0, 3)), d['kind'],
-                        d['data']))
-        out += ['\n'.join(whole_words(f'{", ".join(map(shown, names))}: {why}',
-                                      2, 4)) for names, why in d['names']]
-    return out
+    return [printed(d['text'], ctx, None) for d in items]
 
 
 def unchecked_charmaps_summary(items, ctx):
@@ -13204,10 +13642,8 @@ def unmeasured_data(d):
                for side, error in (('old', before), ('new', now)) if error]
     elif o_['corpus'] != n_['corpus']:
         out = [{'name': name, 'reason': 'different strings', 'side': 'both',
-                'why': f'measured over different strings on the two '
-                       f'machines ({o_["chars"]:,} as {o_["codeset"]}, then '
-                       f'{n_["chars"]:,} as {n_["codeset"]}), so the orders '
-                       f'cannot be compared'}]
+                'why': different_strings((o_['chars'], o_['codeset']),
+                                         (n_['chars'], n_['codeset']))}]
     else:
         out = []
     over = d['levels']
@@ -13222,26 +13658,11 @@ def unmeasured_data(d):
 
 
 def unmeasured_lines(items, ctx):
-    out = [Bang(f'!! Could not be measured, so NOT known to be unchanged: '
-                f'{len(items)} locale(s):', 'not_measured',
-                {'locales': [x for d in items for x in unmeasured_data(d)],
-                 'postgres': postgres_data([d['name'] for d in items],
-                                           ctx['pg_names'], ctx['o'])})]
-    for d in items:
-        name = d['name']
-        for x in unmeasured_data(d):
-            if x['reason'] == 'different strings':
-                out.append(filled(f'{shown(name)}: {x["why"]}', 2, 4))
-            elif x['side'] == 'both':
-                out.append(filled(f'{shown(name)} (both machines): '
-                                  f'{x["why"]}', 2, 4))
-            else:
-                out.append(filled(f'{shown(name)} ({x["side"]} machine): '
-                                  f'{x["why"]}', 2, 4))
-        also = also_known_as([name], ctx['pg_names'], ctx['o'])
-        if also:
-            out.append(filled(also, 4, 6))
-    return out
+    return [bang_block('not_measured', {
+        'locales': [x for d in items for x in unmeasured_data(d)],
+        'postgres': postgres_data([d['name'] for d in items],
+                                  ctx['pg_names'], ctx['o'])},
+        ctx['printing'])]
 
 
 def unmeasured_summary(items, ctx):
@@ -13273,22 +13694,11 @@ def unmeasured_rows(items):
 def only_old_lines(items, ctx):
     # Not measured on the new machine is not measured: a machine missing
     # its language packs would otherwise look like a clean upgrade.
-    out = [Bang(fill_columns(
-        f'!! Not on the new machine, so NOT known to be unchanged: '
-        f'{len(items)} locale(s). Either the upgrade removes them or '
-        'their language pack is not installed there; a database or '
-        'collation that uses one cannot use it on the new machine. If a '
-        'language pack is missing, install it and measure the new machine '
-        'again.', width=78, subsequent_indent='   '), 'not_on_new_machine',
-        {'locales': [d['name'] for d in items],
-         'postgres': postgres_data([d['name'] for d in items],
-                                   ctx['pg_names'], ctx['o'])})]
-    for d in items:
-        out.append(f'  {shown(d["name"])}')
-        also = also_known_as([d['name']], ctx['pg_names'], ctx['o'])
-        if also:
-            out.append(filled(also, 4, 6))
-    return out
+    names = [d['name'] for d in items]
+    return [bang_block('not_on_new_machine', {
+        'locales': names,
+        'postgres': postgres_data(names, ctx['pg_names'], ctx['o'])},
+        ctx['printing'])]
 
 
 def only_old_summary(items, ctx):
@@ -13309,12 +13719,9 @@ def only_old_rows(items):
 
 def check_lines(items, ctx):
     """The control's, the decimals of money's, the PostgreSQL processes'
-    and the character sets' lines; each `!!` of them is a Bang with its
-    kind (control_texts, money_texts, libc_texts), and one that is not
-    stops report_blocks."""
-    return [Bang(filled(d['text']), d['text'].kind, d['text'].data)
-            if isinstance(d['text'], Bang) else filled(d['text'])
-            for d in items]
+    and the character sets' lines, each `!!` of them as its block
+    (control_texts, money_texts, libc_texts)."""
+    return [printed(d['text'], ctx, filled) for d in items]
 
 
 def check_summary(items, ctx):
@@ -13323,24 +13730,25 @@ def check_summary(items, ctx):
 
 def use_where(d, ctx):
     """A line on upper() and its pointer to the rows of the characters
-    file, if it has rows there: the file's path whole, never cut."""
-    if 'where' not in d:
-        return d['text']
-    return d['text'] + ' ' + (f'Every such {d["where"]} is in {ctx["characters_to"]}.'
-                              if ctx['characters_to'] else
-                              f'Pass --characters-to FILE for every such {d["where"]}.')
+    file, if it has rows there (USE_ROWS): the file's path whole, never
+    cut."""
+    what = use_rows_kind(d)
+    return d['text'] + (' ' + rows_said(what, ctx['characters_to'])
+                        if what else '')
+
+
+def use_rows_kind(d):
+    """What the characters file's rows of a line on upper() are of, or
+    None where it has none."""
+    return USE_ROWS.get(getattr(d['text'], 'kind', None))
 
 
 def use_lines(items, ctx):
-    """The lines on upper(), lower() and ILIKE; each `!!` of them is a
-    Bang with its kind (use_texts), and one that is not stops
-    report_blocks."""
-    out = []
-    for d in items:
-        text = '\n'.join(whole_words(use_where(d, ctx), 0, 3))
-        out.append(Bang(text, d['text'].kind, d['text'].data)
-                   if isinstance(d['text'], Bang) else text)
-    return out
+    """The lines on upper(), lower() and ILIKE, each `!!` of them as its
+    block (use_texts)."""
+    return [printed(d['text'], ctx,
+                    lambda text: '\n'.join(whole_words(text, 0, 3)))
+            for d in items]
 
 
 def use_summary(items, ctx):
@@ -13348,14 +13756,13 @@ def use_summary(items, ctx):
 
 
 def use_notes(items):
-    return ['# ' + (d['text'] + (f' Every such {d["where"]} is a row of this file.'
-                                 if 'where' in d else '')).translate(TEXT_ESCAPES)
-            for d in items]
+    return ['# ' + (d['text'] + (
+        f' Every such {use_rows_kind(d)} is a row of this file.'
+        if use_rows_kind(d) else '')).translate(TEXT_ESCAPES) for d in items]
 
 
 def closing_lines(items, ctx):
-    return [Bang(fill_columns(d['text'], width=78, subsequent_indent='   '),
-                 'closing', {'state': d['state']}) for d in items]
+    return [printed(d['text'], ctx, None) for d in items]
 
 
 def closing_summary(items, ctx):
@@ -13832,30 +14239,18 @@ def charmap_findings(old, new, charmaps, compared, firm=(), named=()):
                 name in named for names in by_why.values() for name in names)
             groups = sorted((names, why) for why, names in by_why.items())
             found.append(('charmaps not checked', {
-                'text': '!! NOT checked whether their character set gives a '
-                        'character to byte sequences that are not among the '
-                        f'strings measured, for {sum(map(len, by_why.values()))} '
-                        f'locale(s) of the {side} machine'
-                        + (NAMED_BY_BYTES_LOCALES if bytes_too else '') + ':',
-                'names': groups, 'kind': 'charmaps_not_checked',
-                'data': {'side': side, 'named_by_bytes': bytes_too,
-                         'groups': [{'names': names, 'why': why}
-                                    for names, why in groups]}}))
+                'names': groups, 'text': bang('charmaps_not_checked', {
+                    'side': side, 'named_by_bytes': bytes_too,
+                    'groups': [{'names': names, 'why': why}
+                               for names, why in groups]})}))
     if [why for side, why in whole] == [ALONE, ALONE]:
         whole = [('either', ALONE_BOTH)]
     # A reason given with --old-no-charmaps can end its own sentence.
     found[:0] = [('charmaps not checked', {
-        'text': '!! NOT checked whether the character sets of '
-                + ('either machine' if side == 'either' else f'the {side} machine')
-                + ' give a character to byte sequences that are not among the '
-                f'strings measured, because {why.rstrip(".")}. Where one does, '
-                'a locale of that encoding is unchanged only as far as '
-                'measured' + (UNLESS_BY_TABLE if other else '.')
-                + (NAMED_BY_BYTES_MACHINE if named and side != 'new' else ''),
-        'names': [], 'kind': 'charmaps_machine_not_checked',
-        'data': {'side': side, 'why': why.rstrip('.'),
-                 'named_by_bytes': bool(named) and side != 'new',
-                 'tables_decide': bool(other)}})
+        'names': [], 'text': bang('charmaps_machine_not_checked', {
+            'side': side, 'why': why.rstrip('.'),
+            'named_by_bytes': bool(named) and side != 'new',
+            'tables_decide': bool(other)})})
         for side, why in whole]
     found += [('in part', {'name': name, 'sides': lacking[name]})
               for name in sorted(lacking)]
@@ -14172,16 +14567,17 @@ VERDICT_WORDS = {
 
 
 def verdicts_stored(old_raw, new_raw, counts, verdicts, codesets, groups,
-                    built_in, several, checks, sql, blocks):
+                    built_in, several, checks, sql, blocks, printing):
     """Write each machine (as its measurement names it, the label of
     COUNTS, step11_counts, which the report and the summary print, and
     the measurement's sha256), VERDICTS (verdicts_by_name: every locale
     but the changed ones), CODESETS ({name: the old machine's encoding} of
     those it holds, 'unknown' where not read), GROUPS (change_groups, whose
     locales are the changed ones), CHECKS (check_data) and SQL (sql_data),
-    each value once (stored_checks), and BLOCKS, the report's `!!` blocks
-    (report_blocks), each with its kind, what of its data no other table holds
-    (report_data.stored11) and its text, into the run's database, under
+    each value once (stored_checks), BLOCKS, the report's `!!` blocks
+    (report_blocks), each with its kind and what of its data no other table
+    holds (report_data.stored11), and the encoding of PRINTING, what they are
+    printed with (Printing), into the run's database, under
     audit.sh (glibc_locale_data.RUN_DB_ENV): what rules_beside reads of step
     11, and what step 2's names measured and report.json's counts, findings,
     checks, SQL and `!!` are drawn from; then read them back and hold COUNTS
@@ -14210,10 +14606,10 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts, codesets, groups,
                               hashlib.sha256(raw).hexdigest())
                              for side, raw in (('old', old_raw),
                                                ('new', new_raw))],
-                        verdicts, codesets, groups,
+                        verdicts, codesets, stored_values(groups),
                         stored_checks(checks, sql, groups),
-                        [(kind, rd.stored11(kind, data), text)
-                         for kind, data, text in bangs])
+                        [(b.kind, stored_values(rd.stored11(b.kind, b.data)))
+                         for b, _ in blocks], printing.encoding)
     except rs.StoreError as e:
         return (f"cannot record step 11's verdicts, groups, checks and "
                 f"`!!`: {e}")
@@ -14251,7 +14647,7 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts, codesets, groups,
     # from the run's database, each as its JSON text with its keys in
     # their order (report.json keeps it).
     try:
-        back = rd.step11_warnings(db)
+        back = rd.step11_warnings(db, printing.characters_to)
     except rd.ReportError as e:
         return f"cannot read back step 11's `!!`: {e}"
     got = [(w['kind'], w['data'], w['text']) for w in back]
@@ -14427,7 +14823,8 @@ def stored_checks(checks, sql, groups):
     {'parts': each check part less what report_data.step11_stored draws
     from step 11's rows (run_store.CHECK_DRAWN, a control's 'not in the
     file', the encodings postgres_use.back and ctype.euc.ascii_alone list
-    their locales by), but the line on the character sets, drawn whole from
+    their locales by) and with each reason made of values as those values
+    (stored_values), but the line on the character sets, drawn whole from
     them and from step 11's `!!`; 'lines': {each locale with a line: (its
     line of the character rules, None where it is drawn: refused, built in,
     or no lines; its line of upper(), lower() and ILIKE, None where there are
@@ -14439,7 +14836,7 @@ def stored_checks(checks, sql, groups):
     database cannot draw back as CHECKS and SQL hold it is refused when
     it is read back (verdicts_stored)."""
     import run_store as rs
-    parts = json.loads(json.dumps(checks))
+    parts = json.loads(json.dumps(stored_values(checks)))
     del parts['charmaps']
     ctype = parts['ctype'].get('lines', {})
     use = parts['postgres_use'].get('lines', {})
@@ -14702,10 +15099,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     for side, data, tag in zip(('OLD', 'NEW'), (old, new), tags or ()):
         wanted = tag_version(tag)
         if wanted is None:
-            unchecked.append((
-                f'!! The {side} tag, {tag}, names no glibc release, so nothing '
-                f'checked that the {side} file was measured on that glibc.',
-                'tag_names_no_release', {'side': side.lower(), 'tag': tag}))
+            unchecked.append(bang('tag_names_no_release',
+                                  {'side': side.lower(), 'tag': tag}))
         elif wanted != version_tuple(data['glibc_version']):
             die(f'the {side} file, {data["path"]}, was measured on '
                 f'{data["glibc_version"]}, and the {side} tag is {tag}: pass '
@@ -14714,13 +15109,9 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
             # version_tuple reads 'glibc 2.34.9000', a development snapshot on
             # the way to 2.35, as 2.34: agreeing on those two numbers does not
             # make it the release the tag names.
-            unchecked.append((
-                f'!! The {side} file was measured on {data["glibc_version"]}, '
-                'which names no glibc release, so nothing checked that it is '
-                f'the glibc of the {side} tag, {tag}.',
-                'version_names_no_release',
-                {'side': side.lower(), 'version': data['glibc_version'],
-                 'tag': tag}))
+            unchecked.append(bang('version_names_no_release', {
+                'side': side.lower(), 'version': data['glibc_version'],
+                'tag': tag}))
 
     o, n = old['locales'], new['locales']
     both = sorted(set(o) & set(n))
@@ -14900,21 +15291,13 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     counts = step11_counts(old, new, changed, same, far, unmeasured, refused,
                            only_old, only_new)
     totals = totals_text(counts)
-    # (text, wrapped in the report, kind, data: report_blocks)
     warnings = []
     if direction == 'same':
-        warnings.append(('!! Both machines run the same glibc build. This '
-                         'compares two machines, not an upgrade.', True,
-                         'same_build', {}))
+        warnings.append(bang('same_build', {}))
     elif direction == 'undetermined':
-        warnings.append((
-            f'!! Both machines run {old["glibc_version"]} and the build of at '
-            'least one is unknown or cannot be read, so which one is older '
-            'cannot be told: check that the machine you upgrade FROM was given '
-            'first. This may also compare two machines rather than an upgrade.',
-            True, 'machines_order_undetermined',
-            {'version': old['glibc_version']}))
-    warnings += [(text, True, kind, data) for text, kind, data in unchecked]
+        warnings.append(bang('machines_order_undetermined',
+                             {'version': old['glibc_version']}))
+    warnings += unchecked
     check_data = {'control': control_data(old, new),
                   'money': money_data(old, new, both),
                   'postgres_libc': libc_data(old, new),
@@ -14960,7 +15343,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
                                  table_state[0].items()
                                  if r == 'not measured'})
     ctx = {'pg_names': pg_names, 'o': o, 'characters_to': characters_to,
-           'changes': entries}
+           'changes': entries,
+           'printing': Printing(output_encoding(), characters_to)}
 
     report = [f'{side.capitalize()} machine: {m["label"]}, {m["locales"]} '
               'locale(s)' for side, m in counts['machines'].items()]
@@ -15135,15 +15519,15 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
     # Each machine, each locale's verdict, the groups of what changed, the
-    # checks, what is said of the SQL files and each `!!` block, into the
-    # run's database once the summary, the characters file and the SQL
-    # files are written and before the report is printed: a run that gives
-    # up above leaves none there.
+    # checks, what is said of the SQL files, the encoding of the output and
+    # each `!!` less what is drawn of it, into the run's database once the
+    # summary, the characters file and the SQL files are written and before
+    # the report is printed: a run that gives up above leaves none there.
     failed = verdicts_stored(old_raw, new_raw, counts, verdicts,
                              {x: o[x].get('codeset') or 'unknown'
                               for x in verdicts if x in o},
                              groups_found, built_in_only, several,
-                             check_data, sql, blocks)
+                             check_data, sql, blocks, ctx['printing'])
     if failed:
         give_up(failed)
 

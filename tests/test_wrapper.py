@@ -1634,7 +1634,8 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         c = sqlite3.connect(os.path.join(bare, f'run.{slug}.sqlite'))
         for table in ('verdict', 'step11', 'change_group',
                       'change_locale', 'change_finding', 'check_part',
-                      'check_line', 'sql_state', 'sql_file', 'sql_entry'):
+                      'check_line', 'step11_output', 'sql_state',
+                      'sql_file', 'sql_entry'):
             c.execute(f'DELETE FROM {table}')
         # Its `!!`, rows of `warning` beside steps 1 and 2's.
         c.execute('DELETE FROM warning WHERE step = 11')

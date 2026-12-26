@@ -2847,6 +2847,11 @@ def step11_has(group, *kinds):
 _STEP11_BANGS = []
 
 
+# What a `!!` printed by itself is printed with: an output of UTF-8 and no
+# characters file.
+PRINTING = m.Printing('utf-8', None)
+
+
 def step11_bang_kinds():
     """The kinds of `!!` step 11 writes, as test_report_data's
     Warnings.step11_kinds reads them from locale_order.py: the one list
@@ -5421,8 +5426,8 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
             ('order', lambda w: w.insert(0, w.pop()), r'its `!!` 0 as'))
 
         def otherwise(change):
-            def drawn(db):
-                w = real(db)
+            def drawn(*a):
+                w = real(*a)
                 change(w)
                 return w
             return drawn
@@ -5460,7 +5465,7 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
                 self.assertRegex(err, 'step 11 prints ' + said)
                 self.assertIn("the run's database gives", err)
 
-        def refused(db):
+        def refused(*a):
             raise rd.ReportError('planted')
         self.assertEqual(again(refused),
                          "cannot read back step 11's `!!`: planted")
@@ -7770,7 +7775,8 @@ class FindingKinds(unittest.TestCase):
         own."""
         o = {'zh_CN.gb18030': {'codeset': 'GB18030'},
              'zh_CN.utf8': {'codeset': 'UTF-8'}}
-        ctx = {'pg_names': m.postgres_names(o), 'o': o}
+        ctx = {'pg_names': m.postgres_names(o), 'o': o,
+               'printing': PRINTING}
         items = [{'name': 'zh_CN.gb18030'}]
         said = ('also, in PostgreSQL: this name, also spelt zh_CN.GB18030, '
                 'only in a SQL_ASCII database, as its locale or in CREATE '
@@ -7795,9 +7801,10 @@ class FindingKinds(unittest.TestCase):
                 m.printer(m.LOCALE_KINDS, 'a new kind', part)
         with self.assertRaises(LookupError):
             m.Drawn([('a new kind', {})], m.REPORT)
-        run = m.Drawn([('closing', {'text': m.CLOSING, 'state': 'plain'}),
+        run = m.Drawn([('closing', {'text': m.bang('closing',
+                                                   {'state': 'plain'})}),
                        ('not on the new machine', {'name': 'x'})], m.REPORT,
-                      {'pg_names': {}, 'o': {}})
+                      {'pg_names': {}, 'o': {}, 'printing': PRINTING})
         run('closing')
         with self.assertRaises(LookupError):
             run.done()
@@ -10652,14 +10659,15 @@ class NamedWithTheMachinesCharmaps(unittest.TestCase):
             firm=('th_TH.tis620',), named=('th_TH', 'thai'))
         lines = [d for kind, d in found if kind == 'charmaps not checked']
         self.assertEqual(len(lines), 1)
-        d = lines[0]['data']
+        d = lines[0]['text'].data
         self.assertEqual((d['side'], d['named_by_bytes']), ('old', True))
         why = 'no charmap on the machine declares its encoding, TIS-620'
         self.assertEqual([(g['names'], g['why']) for g in d['groups']],
                          [(['th_TH', 'thai'], why)])
         # No holder runs here: the block printed from that data, and its
         # words on names by bytes.
-        (bang, text), = m.report_blocks(m.unchecked_charmaps_lines(lines, {}))
+        (bang, text), = m.report_blocks(m.unchecked_charmaps_lines(
+            lines, {'printing': PRINTING}))
         _harness.data_in_text(bang.kind, bang.data, text)
         head = [x for x in text.split('\n') if not re.match(r'  (?! )', x)]
         self.assertEqual(charmaps_by_bytes(flat(' '.join(head))), 'old')
@@ -10950,8 +10958,8 @@ class CharmapsCheckedInTheComparison(Checks):
         items = [d for k, d in found if k == 'charmaps not checked']
         self.assertEqual(len(items), 2)
         for d in items:
-            (bang, text), = m.report_blocks(m.unchecked_charmaps_lines([d],
-                                                                       {}))
+            (bang, text), = m.report_blocks(m.unchecked_charmaps_lines(
+                [d], {'printing': PRINTING}))
             _harness.data_in_text(bang.kind, bang.data, text)
             self.assertEqual(
                 [(g['names'], g['why'].rsplit(', ', 1)[-1])
@@ -13751,7 +13759,7 @@ class CtypeCompared(Checks):
                          ['upper: itself -> U+A7C5', 'lower: itself -> U+0282'])
         found, kept = self.ctype(*self.pair(self.every(BASE),
                                             self.every(rules(upper={0x61: 0x61}))))
-        # A capital this terminal can print is shown as itself.
+        # A capital the output can print is shown as itself.
         self.assertEqual(ctype_from(kept)[0]['classified'],
                          {0x61: 'loses the capital A (U+0041)'})
         # Mapped and in no class on the old machine: classified all the same.
@@ -20325,7 +20333,8 @@ class WrapsByColumns(unittest.TestCase):
                   'levels': []},
                  {'name': 'ko_KR.euckr', 'old': {'error': error},
                   'new': {'error': error}, 'levels': []}]
-        out = '\n'.join(m.unmeasured_lines(items, {'pg_names': {}, 'o': {}}))
+        out = '\n'.join(m.unmeasured_lines(items, {
+            'pg_names': {}, 'o': {}, 'printing': PRINTING}))
         self.assertEqual(_harness.wide_lines(out), [])
         self.assertIn(f'ja_JP.eucjp (old machine): {error}', flat(out))
         self.assertIn(f'ko_KR.euckr (both machines): {error}', flat(out))
@@ -20367,6 +20376,33 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not a !! line'):
             m.report_blocks([m.Bang('  a', 'closing', {})])
 
+    def test_blocks_no_run_of_the_suite_prints(self):
+        """bang_block of data no comparison of the suite gives: C and POSIX
+        not checked for two reasons, each machine's C before its POSIX, the
+        old machine first, whatever list each is in; and more than three
+        sequences not measured, the first three named, with no characters
+        file to hold the rest."""
+        def said(kind, data):
+            return flat(m.bang_block(kind, data, PRINTING))
+        self.assertEqual(
+            said('control_not_checked', {
+                'absent': [{'name': 'POSIX', 'side': 'old'},
+                           {'name': 'C', 'side': 'new'}],
+                'unmeasured': [{'name': 'C', 'side': 'old', 'error': 'x'},
+                               {'name': 'POSIX', 'side': 'new',
+                                'error': 'y'}]}),
+            '!! Control NOT checked: C could not be measured on the OLD '
+            'machine (x); POSIX is not in the OLD file; C is not in the NEW '
+            'file; POSIX could not be measured on the NEW machine (y).')
+        text = said('measured_in_part', {'groups': [{
+            'names': ['th_TH'], 'side': 'old', 'charmap': 'TIS-620',
+            'count': 4, 'examples': ['A1', 'A2', 'A3']}]})
+        self.assertIn('Pass --characters-to FILE for every such sequence. ',
+                      text)
+        self.assertTrue(text.endswith(
+            ' th_TH (old machine): TIS-620 gives a character to 4 '
+            'sequence(s) not measured, such as A1, A2 and A3'), text)
+
     def test_a_list_cut_short_says_how_many_it_leaves_out(self):
         """A list longer than LIST_LIMIT prints its first names and "and N
         more": its data holds those names and N, which data_in_text holds
@@ -20375,9 +20411,11 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         cases = (
             (m.tables_not_compared_lines(
                 [{'why': 'w', 'names': names, 'unchanged': []},
-                 {'why': 'v', 'names': ['yy'], 'unchanged': []}], {}),
+                 {'why': 'v', 'names': ['yy'], 'unchanged': []}],
+                {'printing': PRINTING}),
              lambda d: [(g['names'], g['more']) for g in d['groups']]),
-            (m.tables_disagree_lines([{'names': names}], {}),
+            (m.tables_disagree_lines([{'names': names}],
+                                     {'printing': PRINTING}),
              lambda d: [(d['names'], d['more'])]))
         for lines, got in cases:
             with self.subTest(kind=lines[0].kind):
@@ -20392,32 +20430,28 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         entries whose values are swapped are refused, although each value
         is somewhere in the block (review of 24.1c-1, round 1). Lists of
         two groups, which no comparison of the suite prints."""
+        plain = {'printing': PRINTING}
         cases = (
             (m.partly_lines([{'name': 'aa_AA', 'count': 1},
-                             {'name': 'bb_BB', 'count': 2}], {}),
+                             {'name': 'bb_BB', 'count': 2}], plain),
              lambda d: d['locales'], 'count'),
             (m.in_part_lines(
                 [{'name': 'aa_AA', 'sides': [('old', 'X', [b'\x80'])]},
                  {'name': 'bb_BB', 'sides': [('new', 'Y', [b'\x81',
                                                           b'\x82'])]}],
-                {'characters_to': '/x/c.tsv'}),
+                {'printing': m.Printing('utf-8', '/x/c.tsv')}),
              lambda d: d['groups'], 'examples'),
-            (m.unchecked_charmaps_lines(
-                [{'text': '!! NOT checked whether ... for 3 locale(s) of '
-                          'the old machine:',
-                  'names': [(['aa_AA'], 'why one'),
-                            (['bb_BB', 'cc_CC'], 'why two')],
-                  'kind': 'charmaps_not_checked',
-                  'data': {'side': 'old', 'named_by_bytes': False,
-                           'groups': [{'names': ['aa_AA'],
-                                       'why': 'why one'},
-                                      {'names': ['bb_BB', 'cc_CC'],
-                                       'why': 'why two'}]}}], {}),
+            (m.unchecked_charmaps_lines([{'text': m.bang(
+                'charmaps_not_checked', {
+                    'side': 'old', 'named_by_bytes': False,
+                    'groups': [{'names': ['aa_AA'], 'why': 'why one'},
+                               {'names': ['bb_BB', 'cc_CC'],
+                                'why': 'why two'}]})}], plain),
              lambda d: d['groups'], 'why'),
             (m.tables_not_compared_lines(
                 [{'why': 'why one', 'names': ['aa_AA'], 'unchanged': []},
                  {'why': 'why two', 'names': ['bb_BB', 'cc_CC'],
-                  'unchanged': []}], {}),
+                  'unchanged': []}], plain),
              lambda d: d['groups'], 'why'))
         for lines, entries, key in cases:
             with self.subTest(kind=lines[0].kind):
@@ -20437,7 +20471,7 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
             [{'name': 'aa_AA', 'sides': [('old', 'X', [b'\x80']),
                                           ('new', 'Y', [b'\x81'])]},
              {'name': 'bb_BB', 'sides': [('new', 'Y', [b'\x81'])]}],
-            {'characters_to': '/x/c.tsv'})
+            {'printing': m.Printing('utf-8', '/x/c.tsv')})
         (bang, text), = m.report_blocks(lines)
         _harness.data_in_text(bang.kind, bang.data, text)
         short = json.loads(json.dumps(bang.data))
@@ -20455,8 +20489,10 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         value of the data is in the block (24.5a-3c)."""
         names = [f'xx_{i:02}.utf8' for i in range(12)]
         for lines in (
-                m.partly_lines([{'name': n, 'count': 1} for n in names], {}),
-                m.tables_disagree_lines([{'names': names}], {})):
+                m.partly_lines([{'name': n, 'count': 1} for n in names],
+                               {'printing': PRINTING}),
+                m.tables_disagree_lines([{'names': names}],
+                                        {'printing': PRINTING})):
             (bang, text), = m.report_blocks(lines)
             listed = [i for i, x in enumerate(text.split('\n'))
                       if x.startswith('  ') and not x.startswith('   ')]
@@ -22809,27 +22845,28 @@ class TableGate(unittest.TestCase):
                                                    'record of its table',)))
 
     def test_the_words_of_each_reason(self):
-        class Short:
-            def short(self, e):
-                return f'S{e}'
+        class Token:
+            def token(self, e):
+                return f'bytes {e}'
         cases = [
             (('not compared', 'why'), 'why'),
             (('tables', 'old', 2),
              'its locales use 2 sort tables on the old machine'),
             (('unsegmented', 'new', 4),
-             "S4 is not made of sequences of the new machine's sort table"),
+             "bytes 4 is not made of sequences of the new machine's sort "
+             'table'),
             (('order', 'old', 1, 2),
-             "the old machine's sort table orders S1 and S2 otherwise than "
-             'that machine measured them'),
+             "the old machine's sort table orders bytes 1 and bytes 2 "
+             'otherwise than that machine measured them'),
             (('tie', 'new', 1, 2),
-             "the new machine's sort table tells S1 and S2 apart, and that "
-             'machine measured them as equal')]
+             "the new machine's sort table tells bytes 1 and bytes 2 apart, "
+             'and that machine measured them as equal')]
         self.assertEqual(sorted({k for (k, *v), t in cases} | {'code'}),
                          sorted(m.TABLE_UNFIT))
         for (key, *values), text in cases:
             with self.subTest(key=key):
                 self.assertEqual(m.table_unfit_text(
-                    m.TableUnfit(key, *values), Short()), text)
+                    m.TableUnfit(key, *values), Token()), text)
         with self.assertRaises(LookupError):
             m.TableUnfit('other')
 
@@ -22890,9 +22927,11 @@ class StepElevensDrawingHeld(Checks):
         return kept['data']
 
     def test_each_value_drawn_otherwise_names_its_part(self):
-        """Each value drawn rather than written, moved alone, and each
-        count drawn as a number of another type of the same value: the
-        drawing and what compare prints differ there, and only there."""
+        """Each key of CHECK_DRAWN, the line on the character sets, a
+        control not in the file and the names and also of the SQL entries
+        drawn, each moved alone, and each count drawn as a number of another
+        type of the same value: the drawing and what compare prints differ
+        there, and only there."""
         import run_store as rs
         d = self.drawn_run()
         cases = []
@@ -23313,7 +23352,7 @@ class TablePairsPrinted(Checks):
             out = real(*a, **k)
             for x in out:
                 if x['kind'] == 'not from tables':
-                    x['why'] = 'code'
+                    x.update(why='code', text='x')
             return out
 
         def why_in_data(*a, **k):
