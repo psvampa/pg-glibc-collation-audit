@@ -5632,8 +5632,9 @@ def step11_recs(db, out, characters_to):
     {'kind', 'data', 'text'} as report_data draws it back
     (report_data.step11_warnings), where it printed its report (OUT, its
     stdout), CHARACTERS_TO the path of its characters file or None; none
-    where it printed none: refused before its report, the rows it may have
-    written with its verdicts were never printed."""
+    where it printed none: refused before its report, it leaves no row of
+    its own, or says that it could not take them back
+    (locale_order.verdicts_removed)."""
     import report_data as rd
     if not any(ln.startswith('Old machine: ') for ln in out.split('\n')):
         return []
@@ -5848,15 +5849,14 @@ def step11_drawn(db):
             'findings': rd.step11_findings(db)}
 
 
-def table_alone_group(names, k):
+def table_alone_group(names):
     """A group of what changed (locale_order.change_groups) of NAMES that
-    its sort table alone found, printed under K: no finding of step 11,
-    its table changed with no levels on one machine; each locale's
-    encodings not known."""
+    its sort table alone found: no finding of step 11, its table changed
+    with no levels on one machine; each locale's encodings not known."""
     return {'findings': [], 'found_by': 'its sort table alone',
             'locales': {n: {'codeset': {'new': 'unknown', 'old': 'unknown'}}
                         for n in sorted(names)},
-            'names_bytes': False, 'pairs_by': 'none', 'printed_under': k,
+            'names_bytes': False, 'pairs_by': 'none',
             'sort_table': {'reason': 'no levels on one machine',
                            'state': 'changed', 'step11': 'same'}}
 
@@ -5912,8 +5912,7 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
                      if tuple(x) == rs.CHANGED)
     out = [g for g in groups if set(g['locales']) & set(changed)]
     held = {n for g in out for n in g['locales']}
-    out += [table_alone_group([n], len(out) + i) for i, n in
-            enumerate(n for n in changed if n not in held)]
+    out += [table_alone_group([n]) for n in changed if n not in held]
     rs.write_step11(db, sides, {n: x for n, x in verdicts.items()
                                 if n not in changed},
                     codesets_of(verdicts, codesets), out,
@@ -6171,7 +6170,7 @@ def step11_names_held(r, s, verdicts, warnings, path, where):
     that could not be measured or that is not on the new machine, in
     the report one per locale and in the summary one per list (the
     refused: one per place glibc refuses them, both machines, the old one
-    or the new one, as refused_summary), to
+    or the new one, as refused_brief), to
     what locale_order.also_from says of the PostgreSQL names their `!!`
     write (postgres_data), none where it says nothing."""
     import test_locale_order as t
@@ -6230,7 +6229,7 @@ def step11_names_held(r, s, verdicts, warnings, path, where):
     if s is None:
         return
     # The summary groups the refused by where glibc refuses them
-    # (locale_order.refused_summary): on both machines a locale refused
+    # (locale_order.refused_brief): on both machines a locale refused
     # on each, whatever categories each refuses (the data then names it
     # once a side), else on its one machine.
     sides = {}
@@ -7533,7 +7532,7 @@ def step11_groups_held(r, s, findings, db, where, files=None,
     # reads where a group or its table names one, and how a name of
     # several code points reads where the groups name one (findings.
     # several, which report_data draws from their items and test texts,
-    # several_of).
+    # several_named).
     want = lo.names_note(any(
         g['names_bytes']
         or g['sort_table'].get('naming', {}).get('others', False)

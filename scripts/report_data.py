@@ -715,21 +715,23 @@ def step11_counts(sides, verdicts):
 
 
 def step11_findings(db):
-    """Step 11's findings, as a block of the report, drawn from what it
-    wrote into the run's database DB (run_store.step11_groups, step11,
-    step11_checks, old_codesets and step11_warnings, for the encoding of its
-    output): its groups of what changed (locale_order.change_groups) as it
-    wrote them, but for why the sort tables of one were not read, made again
-    of the values it kept (locale_order.table_unfit_said), each locale with
-    the names PostgreSQL may know it by; several, whether a name of several
-    code points is named (several_of); and tables_only, the locales whose
-    sort table alone found them unchanged, step 11 not measuring them, in
-    the order of their names: the firm ones whose words say so, and C or
-    POSIX, built in, where its control says a machine could not measure
-    it (locale_order.table_verdicts puts there a built-in locale step 11
-    could not measure, and only one a machine could not measure:
-    glibc's C and POSIX are one byte a character from the inside of
-    the library, so both machines measure the same strings)."""
+    """Step 11's findings, as a block of the report, drawn from what it wrote
+    into the run's database DB (run_store.step11_groups, step11, step11_checks,
+    old_codesets and step11_warnings, for the encoding of its output): its
+    groups of what changed (locale_order.change_groups) as it wrote them, but
+    for why the sort tables of one were not read, made again of the values it
+    kept (locale_order.table_unfit_said), each locale with the names PostgreSQL
+    may know it by, and each group with the place of the heading the report
+    prints it under (printed_under, from locale_order.changes_printed);
+    several, whether a name of several code points is named
+    (locale_order.several_named); and tables_only, the locales whose sort table
+    alone found them unchanged, step 11 not measuring them, in the order of
+    their names: the firm ones whose words say so, and C or POSIX, built in,
+    where its control says a machine could not measure it
+    (locale_order.table_verdicts puts there a built-in locale step 11 could not
+    measure, and only one a machine could not measure: glibc's C and POSIX are
+    one byte a character from the inside of the library, so both machines
+    measure the same strings)."""
     import locale_order
     import run_store as rs
     try:
@@ -745,18 +747,24 @@ def step11_findings(db):
             if x['kind'] == 'not from tables' and isinstance(x['text'], dict):
                 x['text'] = locale_order.table_unfit_said(
                     x['why'], x['text'], encoding)
-        for x, p in locale_order.postgres_data(g['locales'], pg, old).items():
-            g['locales'][x]['postgres'] = {
-                k: p[k] for k in ('alias', 'reach', 'spelling')}
     built_in = [x for x in BUILTIN
                 if s11[1].get(x) == ('firm', 'built in')
                 and any(control[s].get(x, {}).get('state') == 'not measured'
                         for s in ('old', 'new'))]
     only = {n for n, (v, b) in s11[1].items()
             if b.endswith(', not measured')}
+    groups = locale_order.named_groups(groups, locale_order.postgres_data(
+        [x for g in groups for x in g['locales']], pg, old))
+    # The heading each is printed under: groups that read alike share one.
+    under = {k: i for i, (_, _, _, of) in enumerate(
+        locale_order.changes_printed(
+            groups, locale_order.Printing(encoding, None))) for k in of}
+    groups = [dict(sorted(dict(g, printed_under=under[k]).items()))
+              for k, g in enumerate(groups)]
     # 'groups', 'several', 'state', 'tables_only': in the order of their
     # names, as report.json has held them.
-    return {'groups': groups, 'several': several_of(groups),
+    return {'groups': groups,
+            'several': locale_order.several_named(groups),
             'state': 'reported',
             'tables_only': sorted(only | set(built_in))}
 
@@ -2921,7 +2929,7 @@ def warning_item(where, kind, data, text):
 
 
 def step11_warnings(db, characters_to):
-    """[{'kind', 'data', 'text'}]: step 11's `!!` as it printed them, from
+    """[{'kind', 'data', 'text'}]: step 11's `!!` as it prints them, from
     what it wrote of them into the run's database DB (run_store.
     step11_warnings), each one's data with its keys in the order step 11
     gives them: what is written of it and what DRAWN11 draws from the rows
@@ -5066,33 +5074,11 @@ TEST_TEXT = re.compile(r'U\+[0-9A-F]{4,6}( U\+[0-9A-F]{4,6})*'
                        r'|bytes [0-9A-F]{2}( [0-9A-F]{2})*')
 
 
-def _several(tok):
-    """Whether a name is of several code points ('U+0063 U+0068')."""
-    return tok.startswith('U+') and ' ' in tok
-
-
-def several_of(groups):
-    """Whether the note under the changes says how a name of several code
-    points reads (locale_order.SEVERAL_CHARACTERS): exactly where a
-    changed table's items or a test text read from the sort tables of
-    GROUPS name one (compare())."""
-    named = False
-    for g in groups:
-        nm = g['sort_table'].get('naming', {})
-        named = named or any(_several(tok) for kind, tok in
-                             nm.get('items', []))
-        for x in g['findings']:
-            if x['kind'] == 'told apart' and x['compared'] == ['table']:
-                named = named or any(
-                    _several(h) for c in x['chains']
-                    for h in c['test'].get('text', []))
-    return named
-
-
 def _findings(where, f, verdicts):
     """step 11's findings as step11_findings draws them from what step 11
-    wrote into the run's database: its groups (locale_order.change_groups)
-    as it wrote them, and several and tables_only drawn beside them; the
+    wrote into the run's database: its groups (locale_order.change_groups),
+    each with its locales' PostgreSQL names and the place of its heading
+    drawn, and several and tables_only drawn beside them; the
     groups held to VERDICTS: each changed locale of VERDICTS in one group
     and none other. Which check holds which part is said by the code
     below, not here."""
