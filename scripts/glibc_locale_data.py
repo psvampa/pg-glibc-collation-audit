@@ -1936,7 +1936,8 @@ def _need_tags(repo, tags):
 # from there too (step2-list). Step 11 records each machine's label and the
 # sha256 of its measurement, each locale's verdict, its groups of what
 # changed, its checks, what it says of its SQL files, the encoding of its
-# output and its `!!` (run_store.write_step11).
+# output and its `!!` (run_store.write_step11), and prints its report and
+# its summary from them (locale_order.verdicts_stored).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 

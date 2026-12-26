@@ -992,10 +992,11 @@ CODESETS = {'en_US@ampm': 'ISO-8859-1'}
 def groups_written(groups):
     """GROUPS, as report_data.step11_findings draws them, as step 11 writes
     them (locale_order.change_groups): without the names PostgreSQL gives
-    their locales, which are drawn; why the sort tables of one were not read
-    stays a text."""
-    return [dict(g, locales={n: {'codeset': e['codeset']}
-                             for n, e in g['locales'].items()})
+    their locales nor the heading each is printed under, which are drawn;
+    why the sort tables of one were not read stays a text."""
+    return [dict({k: v for k, v in g.items() if k != 'printed_under'},
+                 locales={n: {'codeset': e['codeset']}
+                          for n, e in g['locales'].items()})
             for g in groups]
 
 
@@ -1439,10 +1440,10 @@ class Warnings(_Folder):
         self.assertEqual(sorted({k for _, k in kinds}), sorted(rd.KINDS))
 
     def step11_kinds(self):
-        """The kinds step 11 writes (locale_order.py): each a literal of a
-        call that prints one (bang, bang_block, changed_finding), but the one
-        whose text a finding carries (printed) and the ones those three pass
-        on; and they are the kinds that have a sentence (SAID), no more."""
+        """The kinds step 11 writes (locale_order.py): each a literal of a call
+        that prints one (bang, bang_block, changed_finding), but the ones those
+        pass on; and they are the kinds that have a sentence (SAID), no
+        more."""
         import ast
         import locale_order as lo
         src = os.path.join(os.path.dirname(rd.__file__), 'locale_order.py')
@@ -1458,10 +1459,10 @@ class Warnings(_Folder):
                     kinds += [x.value for x in got]
                 else:
                     passed.append(ast.unparse(k))
-        # changed_finding, which gives bang its own; printed, and the line
-        # on a database of another encoding.
-        self.assertEqual(sorted(passed), ["d['text'].kind", 'kind',
-                                          'text.kind'])
+        # changed_finding, which gives bang its own; each `!!` of the run:
+        # held to what is read back (verdicts_back), made again (Places),
+        # printed (report_text) and held to what was printed (compare).
+        self.assertEqual(sorted(passed), ['kind'] * 4 + ['x.kind'])
         self.assertEqual(sorted(set(kinds)), sorted(lo.SAID))
         return kinds
 
@@ -3588,7 +3589,7 @@ class TheReaderIsStrict(_Folder):
                 self.assertEqual(getattr(rd, name), getattr(lo, name))
         for args in (({'state': 'same'}, ()),
                      ({'state': 'named', 'counts': {}}, ()),
-                     ({'state': 'record'}, (('marked', 'a', 'U+0061'),))):
+                     ({'state': 'record'}, (('marked', 'U+0061'),))):
             with self.subTest(named=args), self.assertRaises(ValueError):
                 lo.table_named(*args)
         record = lo.table_named({'state': 'record'})
@@ -12451,7 +12452,7 @@ class StepElevensVerdictsStored(unittest.TestCase):
         db = self.made()
         odd = '\ud83d'
         ok = {'a': ('firm', 'sort table')}
-        g = [_harness.table_alone_group(['b'], 0)]
+        g = [_harness.table_alone_group(['b'])]
         B = _harness.bare_checks(ok)
         C = {'a': 'UTF-8'}
         for call, message in (
@@ -12689,9 +12690,9 @@ class StepElevensGroupsStored(unittest.TestCase):
             call()
 
     @staticmethod
-    def group(names, k=0):
-        """A group step 11 found, printed under K: two findings, its
-        locales' encodings known."""
+    def group(names):
+        """A group step 11 found: two findings, its locales' encodings
+        known."""
         return {'findings': [
                     {'kind': 'moved', 'listed': 'runs', 'runs': [[1, 2]],
                      'level': 1},
@@ -12701,7 +12702,6 @@ class StepElevensGroupsStored(unittest.TestCase):
                 'locales': {n: {'codeset': {'new': 'UTF-8', 'old': 'UTF-8'}}
                             for n in names},
                 'names_bytes': True, 'pairs_by': 'tables',
-                'printed_under': k,
                 'sort_table': {'naming': {'items': [], 'state': 'named'},
                                'state': 'changed', 'step11': 'changed'}}
 
@@ -12709,7 +12709,7 @@ class StepElevensGroupsStored(unittest.TestCase):
         db = self.made()
         odd = b'caf\xe9'.decode('utf-8', 'surrogateescape')
         groups = [self.group([odd, 'de_DE']),
-                  _harness.table_alone_group(['sv_SE'], 1)]
+                  _harness.table_alone_group(['sv_SE'])]
         groups[0]['locales'][odd]['codeset']['old'] = odd
         v = {'C': ('firm', 'built in'), 'en_US': ('firm', 'sort table')}
         rs.write_step11(db, self.SIDES, v, _harness.codesets_of(v), groups,
@@ -12765,9 +12765,6 @@ class StepElevensGroupsStored(unittest.TestCase):
                 ([dict(self.group(['b']), more=1)], 'group 0 is'),
                 (g(locales={}), 'its locales are'),
                 (g(locales=['b']), 'its locales are'),
-                (g(printed_under=-1), 'printed under -1'),
-                (g(printed_under=True), 'printed under True'),
-                (g(printed_under='0'), "printed under '0'"),
                 (g(found_by='x'), 'found by'),
                 (g(pairs_by='x'), 'pairs by'),
                 (g(names_bytes=1), 'names bytes 1'),
@@ -12779,7 +12776,7 @@ class StepElevensGroupsStored(unittest.TestCase):
                  'is not a name'),
                 (g(locales={'\ud83d': self.group(['b'])['locales']['b']}),
                  'is no name `locale -a` gives'),
-                ([self.group(['b']), self.group(['b'], 1)],
+                ([self.group(['b']), self.group(['b'])],
                  "'b' has another verdict already"),
                 (g(locales=self.group(['a'])['locales']),
                  "'a' has another verdict already"),
@@ -12816,27 +12813,26 @@ class StepElevensGroupsStored(unittest.TestCase):
         """A row the writer would refuse, put in by hand: each CHECK, a
         row each refuses alone; and a key twice."""
         import sqlite3
-        grp = ('INSERT INTO change_group (grp, printed_under, found_by, '
-               'names_bytes, pairs_by, sort_table) VALUES (?, ?, ?, ?, ?, ?)')
+        grp = ('INSERT INTO change_group (grp, found_by, names_bytes, '
+               'pairs_by, sort_table) VALUES (?, ?, ?, ?, ?)')
         loc = ('INSERT INTO change_locale (name, grp, codeset_old, '
                'codeset_new) VALUES (?, ?, ?, ?)')
         fnd = ('INSERT INTO change_finding (grp, pos, kind, data) '
                'VALUES (?, ?, ?, ?)')
-        G = (0, 0, 'step 11', 1, 'tables', '{}')
+        G = (0, 'step 11', 1, 'tables', '{}')
         L = (b'a', 0, b'UTF-8', b'UTF-8')
         F = (0, 0, 'moved', '{}')
 
         def at(row, i, v):
             return row[:i] + (v,) + row[i + 1:]
         cases = [(grp, at(G, 0, v)) for v in (-1, 'x', 0.5)]
-        cases += [(grp, at(G, 1, v)) for v in (-1, 'x', None)]
-        cases += [(grp, at(G, 2, v)) for v in ('x', None)]
-        cases += [(grp, at(G, 3, v)) for v in (2, -1, 'x', None)]
-        cases += [(grp, at(G, 4, v)) for v in ('x', None)]
-        cases += [(grp, at(G, 5, v)) for v in ('x', '[]', b'{}', None)]
-        cases += [(grp, (0, 0, 'its sort table alone', 0, 'tables', '{}')),
-                  (grp, (0, 0, 'step 11', 0, 'none', '{}')),
-                  (grp, (0, 0, 'its sort table alone', 1, 'none', '{}'))]
+        cases += [(grp, at(G, 1, v)) for v in ('x', None)]
+        cases += [(grp, at(G, 2, v)) for v in (2, -1, 'x', None)]
+        cases += [(grp, at(G, 3, v)) for v in ('x', None)]
+        cases += [(grp, at(G, 4, v)) for v in ('x', '[]', b'{}', None)]
+        cases += [(grp, (0, 'its sort table alone', 0, 'tables', '{}')),
+                  (grp, (0, 'step 11', 0, 'none', '{}')),
+                  (grp, (0, 'its sort table alone', 1, 'none', '{}'))]
         cases += [(loc, at(L, 0, v)) for v in ('a', b'', None)]
         cases += [(loc, at(L, 1, v)) for v in (-1, 'x', None)]
         for i in (2, 3):
@@ -12859,12 +12855,12 @@ class StepElevensGroupsStored(unittest.TestCase):
         try:
             # Each table takes its good row and refuses its key twice.
             for sql, row, again in (
-                    (grp, G, at(G, 1, 1)), (loc, L, at(L, 1, 1)),
+                    (grp, G, at(G, 2, 0)), (loc, L, at(L, 1, 1)),
                     (fnd, F, at(F, 2, 'reversed'))):
                 c.execute(sql, row)
                 with self.assertRaises(sqlite3.IntegrityError):
                     c.execute(sql, again)
-            c.execute(grp, (1, 0, 'its sort table alone', 0, 'none', '{}'))
+            c.execute(grp, (1, 'its sort table alone', 0, 'none', '{}'))
         finally:
             c.close()
 
@@ -12921,7 +12917,7 @@ class StepElevensGroupsStored(unittest.TestCase):
                   "WHERE pos = 0"], 'finding 0 names its kind twice'),
                 (["UPDATE change_group SET sort_table = '{x}'"],
                  'group 0 sort table .* is not JSON'),
-                (["INSERT INTO change_group VALUES (1, 0, 'its sort table "
+                (["INSERT INTO change_group VALUES (1, 'its sort table "
                   "alone', 0, 'none', '{}')"], 'the group 1 has no locale'),
                 (["INSERT INTO change_locale VALUES (x'61', 0, x'61', "
                   "x'61')"],
@@ -13390,7 +13386,7 @@ class StepElevensChecksStored(unittest.TestCase):
         # The changed locale's names, from its encoding, each dict's keys in
         # the order report.json holds them; ko_KR.utf8 has an alias and a
         # spelling, and an alias another locale of its encoding has is none.
-        g = _harness.table_alone_group(['ko_KR.utf8', 'de_DE.utf8'], 0)
+        g = _harness.table_alone_group(['ko_KR.utf8', 'de_DE.utf8'])
         for e in g['locales'].values():
             e['codeset'].update(new='UTF-8', old='UTF-8')
         v = {'de_DE': ('firm', 'sort table'), 'xx': ('only new', '-')}
@@ -13468,6 +13464,7 @@ class StepElevensChecksStored(unittest.TestCase):
             for encoding in ('utf-8', 'ascii'):
                 with self.subTest(why=why, encoding=encoding):
                     g = copy.deepcopy(self.groups()[0])
+                    g['sort_table'] = {'state': 'no line'}
                     g['findings'] = [{'kind': 'not from tables', 'why': why,
                                       'text': written}]
                     db = self.made()

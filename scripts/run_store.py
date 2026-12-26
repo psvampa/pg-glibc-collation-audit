@@ -12,10 +12,11 @@ step 1's `!!` and the order check's words, written by the sides
 not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
 what changed, checks, what it says of its SQL files, the encoding of its
-output and `!!`, written by step 11 (locale_order.compare) before the
-sides; read by step 0, latest-elN, the sides, audit.sh (the order check's
-words), the steps after them and report_data.py, which draws everything
-else from them.
+output and `!!`, written before the sides by step 11
+(locale_order.compare), which prints its report and its summary from them;
+read by step 0, latest-elN, the sides, audit.sh (the order check's words),
+the steps after them and report_data.py, which draws everything else from
+them.
 This file holds the schema and the only code that writes or reads it.
 
 Its tables. `run`, one row:
@@ -125,10 +126,10 @@ machine but the changed ones, the groups of what changed (change_group,
 change_locale, change_finding), its checks and what it says of its SQL files
 (check_part, check_line, sql_state, sql_file, sql_entry), the encoding of its
 output (step11_output) and its `!!` (rows of `warning`), written by step 11
-(locale_order.compare) in one transaction once it has worked out its report and
-before it prints it: how its measurement names the machine
-(locale_order.machine_label) and the measurement's sha256; each other locale's
-name (its bytes) with step 11's verdict and what decided it
+(locale_order.compare) in one transaction, before it works out its report and
+its summary, which it prints from these rows: how its measurement names the
+machine (locale_order.machine_label) and the measurement's sha256; each other
+locale's name (its bytes) with step 11's verdict and what decided it
 (locale_order.VERDICT_WORDS) and the old machine's encoding of it; each group
 of what changed (locale_order.change_groups), a row for each of its locales,
 with its encoding on each machine, and one for each of its findings; each check
@@ -147,13 +148,14 @@ report_data.DRAWN11). The names measured on each machine, for which step 2's
 rules by name are drawn, are drawn from these (measured), each verdict's words
 from what decided it, report.json's step 11 counts (each machine's label and
 how many locales fall under each verdict, report_data.step11_counts), what its
-findings hold beside the groups (report_data.step11_findings: several, and
+findings hold beside the groups (report_data.step11_findings: the place of the
+heading each is printed under, several, and
 tables_only, C and POSIX from their verdict and control), what its checks and
 SQL hold beside these rows (report_data.step11_stored: the line on the
 character sets from its `!!` too) and what its `!!` hold beside them
 (report_data.step11_warnings) from these tables: none of these is a row of its
-own. A run has none where step 11 did not run (no machines' files) or stopped
-before it wrote them.
+own. A run has none where step 11 did not run (no machines' files), stopped
+before it wrote them, or gave up after it did (remove_step11).
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -647,18 +649,19 @@ VERDICT_COLUMNS = ('name', 'verdict', 'basis', 'codeset_old')
 # readers of each kind; why its sort tables were not read as the values that
 # reason is made of). C or POSIX where its sort table alone found it
 # unchanged, step 11 not measuring it, is drawn from its verdict and its
-# control (report_data.step11_findings), never written.
+# control, and so is the heading the report prints each group under, from
+# what it prints of it (report_data.step11_findings); neither is written.
 FOUND_BY = ('step 11', 'its sort table alone')
 PAIRS_BY = ('tables', 'measured', 'run', 'none')
 FINDING_KINDS = ('moved', 'reversed', 'not from tables', 'probes changed',
                  'left out', 'told apart', 'did not move', 'no test text',
                  'undecided', 'proven')
-GROUP_COLUMNS = ('grp', 'printed_under', 'found_by', 'names_bytes',
-                 'pairs_by', 'sort_table')
+GROUP_COLUMNS = ('grp', 'found_by', 'names_bytes', 'pairs_by',
+                 'sort_table')
 LOCALE_COLUMNS = ('name', 'grp', 'codeset_old', 'codeset_new')
 FINDING_COLUMNS = ('grp', 'pos', 'kind', 'data')
 GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
-              'printed_under', 'sort_table')
+              'sort_table')
 # Step 11's checks beside the order and what it says of its SQL files
 # (locale_order.compare's check_data and sql_data), each value once, in
 # the form locale_order.stored_checks gives them: each check part as
@@ -771,7 +774,6 @@ CREATE TABLE verdict (
 )""", f"""
 CREATE TABLE change_group (
   grp INTEGER PRIMARY KEY CHECK ({_count('grp')}),
-  printed_under INTEGER NOT NULL CHECK ({_count('printed_under')}),
   found_by TEXT NOT NULL CHECK ({_in('found_by', FOUND_BY)}),
   names_bytes INTEGER NOT NULL CHECK (typeof(names_bytes) = 'integer'
                                       AND names_bytes IN (0, 1)),
@@ -1953,18 +1955,13 @@ def _group_rows(where, groups, verdicts):
             raise StoreError(f'{w} is {g!r}')
         if not (isinstance(g['locales'], dict) and g['locales']):
             raise StoreError(f'{w}: its locales are {g["locales"]!r}')
-        if not (isinstance(g['printed_under'], int)
-                and not isinstance(g['printed_under'], bool)
-                and g['printed_under'] >= 0):
-            raise StoreError(f'{w}: printed under {g["printed_under"]!r}')
         _one_of(f'{w}: found by', g['found_by'], FOUND_BY)
         _one_of(f'{w}: pairs by', g['pairs_by'], PAIRS_BY)
         if not isinstance(g['names_bytes'], bool):
             raise StoreError(f'{w}: names bytes {g["names_bytes"]!r}')
         if not isinstance(g['findings'], list):
             raise StoreError(f'{w}: its findings are {g["findings"]!r}')
-        grows.append((k, g['printed_under'], g['found_by'],
-                      int(g['names_bytes']), g['pairs_by'],
+        grows.append((k, g['found_by'], int(g['names_bytes']), g['pairs_by'],
                       _compact(f'{w}: sort table', g['sort_table'])))
         for name, e in g['locales'].items():
             b = _measured_name(f'{w}: locale', name)
@@ -2181,7 +2178,7 @@ def _stored_rows(where, stored, verdicts, ngroups):
 
 def _bang_rows(where, bangs):
     """BANGS, [(kind, data)], step 11's `!!` in the order it prints them
-    (locale_order.report_blocks), as `warning` holds them: each kind a
+    (locale_order.run_bangs), as `warning` holds them: each kind a
     name, its data an object (what of it no other table holds,
     report_data.stored11) as compact JSON with its keys in their order,
     which report.json keeps."""
@@ -2247,9 +2244,9 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs,
                           'measurement_sha256) VALUES (?, ?, ?)', srows)
             c.executemany('INSERT INTO verdict (name, verdict, basis, '
                           'codeset_old) VALUES (?, ?, ?, ?)', vrows)
-            c.executemany('INSERT INTO change_group (grp, printed_under, '
-                          'found_by, names_bytes, pairs_by, sort_table) '
-                          'VALUES (?, ?, ?, ?, ?, ?)', grows)
+            c.executemany('INSERT INTO change_group (grp, found_by, '
+                          'names_bytes, pairs_by, sort_table) '
+                          'VALUES (?, ?, ?, ?, ?)', grows)
             c.executemany('INSERT INTO change_locale (name, grp, '
                           'codeset_old, codeset_new) '
                           'VALUES (?, ?, ?, ?)', lrows)
@@ -2273,6 +2270,15 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs,
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot write step 11\'s verdicts, '
                              f'groups, checks and `!!`: {e}')
+
+
+def remove_step11(path):
+    """Every row step 11 wrote into the run PATH holds (write_step11), gone:
+    what a comparison that gives up after it wrote them leaves."""
+    tables = [re.search(r'CREATE TABLE (\w+)', x)[1] for x in STEP11_SCHEMA]
+    _write(path, "that step 11's rows are gone",
+           [(f'DELETE FROM {t}', [()]) for t in tables]
+           + [('DELETE FROM warning WHERE step = 11', [()])])
 
 
 Step11 = collections.namedtuple('Step11', ['label', 'measurement_sha256'])
@@ -2393,9 +2399,9 @@ def step11_groups(path):
                 if sorted(cols) != sorted(want):
                     raise StoreError(f'{path}: the table {table} has the '
                                      f'columns {cols}')
-            grows = c.execute('SELECT grp, printed_under, found_by, '
-                              'names_bytes, pairs_by, sort_table FROM '
-                              'change_group ORDER BY grp').fetchall()
+            grows = c.execute('SELECT grp, found_by, names_bytes, '
+                              'pairs_by, sort_table FROM change_group '
+                              'ORDER BY grp').fetchall()
             lrows = c.execute('SELECT name, grp, codeset_old, codeset_new '
                               'FROM change_locale ORDER BY name').fetchall()
             frows = c.execute('SELECT grp, pos, kind, data FROM '
@@ -2406,10 +2412,10 @@ def step11_groups(path):
         raise StoreError(f'{path}: the groups are numbered '
                          f'{[r[0] for r in grows][:5]}')
     groups = []
-    for k, pu, fb, nb, pb, st in grows:
+    for k, fb, nb, pb, st in grows:
         groups.append({'findings': [], 'found_by': fb, 'locales': {},
                        'names_bytes': bool(nb) if nb in (0, 1) else nb,
-                       'pairs_by': pb, 'printed_under': pu,
+                       'pairs_by': pb,
                        'sort_table': _json_back(f'{path}: group {k} sort '
                                                 'table', st)})
     named = {}
@@ -2481,8 +2487,8 @@ def step11_checks(path):
 
 def step11_warnings(path):
     """(encoding, [(kind, data)]): the encoding of the output step 11
-    printed its report to, and the `!!` it wrote into the run PATH holds
-    (write_step11), in the order it printed them, each one's kind and what
+    prints its report to, and the `!!` it wrote into the run PATH holds
+    (write_step11), in the order it prints them, each one's kind and what
     of its data no other table holds. The rows are not checked again here:
     the writer checked each one before it wrote them, in the same call, and
     the tables' CHECKs and keys hold them. None where step 11 wrote no
