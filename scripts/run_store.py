@@ -81,8 +81,9 @@ verdicts before it prints its report: its step, its position among that
 step's, its kind and, as a JSON object, what of its data no other table
 holds; the rest of its data is drawn (glibc_locale_data.step1_items,
 filter_lc_collate_changes.step2_items, report_data.step11_warnings),
-never written, and so is the text of step 1's and step 2's. Step 11's
-text is written beside it as printed, which it is not drawn from yet.
+never written, and so is its text; where a character of step 11's is shown
+beside its code point, as the output it was printed to could show it
+(step11_output).
 
 `rule`, a row for each name step 2's comparison answered for
 (glibc_tree.compare_rules): its answer (the same, differs with the
@@ -118,38 +119,40 @@ character set check, the run's row, the machines' rows and step 1's `!!`
 of the entries not read (filter_lc_collate_changes.listed_from_db and
 by_name_from_db), never written.
 
-`step11`, a row for each machine, `verdict`, a row for each locale of
-either machine but the changed ones, the groups of what changed
-(change_group, change_locale, change_finding), its checks and what it
-says of its SQL files (check_part, check_line, sql_state, sql_file,
-sql_entry) and its `!!` (rows of `warning`), written by step 11
-(locale_order.compare) in one transaction once it has worked out its
-report and before it prints it: how its measurement names the machine
-(locale_order.machine_label) and the measurement's sha256; each other
-locale's name (its bytes) with step 11's verdict and what decided it
-(locale_order.VERDICT_WORDS) and the old machine's encoding of it; each
-group of what changed (locale_order.change_groups), a row for each of its
-locales, with its encoding on each machine, and one for each of its
-findings; each check part less what is drawn (CHECK_DRAWN, a control's
-'not in the file'), each locale's line of the character rules and of upper(),
-lower() and ILIKE, and the SQL files' state, files and entries, as
-locale_order.stored_checks gives them; each `!!`, its data as
-report_data.stored11 gives it. A changed locale's verdict is its row of
-change_locale (step11). The names PostgreSQL may know a locale of the old
-machine by, and where it lets it be used, are drawn from that machine's
-encoding of every one (old_codesets; report_data._old_names), and so are the
-encodings step 11 lists locales by, where they are that machine's in every
-case (locale_order.stored_checks, report_data.DRAWN11). The names measured
-on each machine, for which step 2's rules by name are drawn, are
-drawn from these (measured), each verdict's words from what decided it,
-report.json's step 11 counts (each machine's label and how many locales fall
-under each verdict, report_data.step11_counts), what its findings hold beside
-the groups (report_data.step11_findings: several, and tables_only, C and POSIX
-from their verdict and control), what its checks and SQL hold beside these
-rows (report_data.step11_stored: the line on the character sets from its `!!`
-too) and what its `!!` hold beside them (report_data.step11_warnings) from
-these tables: none of these is a row of its own. A run has none where step 11
-did not run (no machines' files) or stopped before it wrote them.
+`step11`, a row for each machine, `verdict`, a row for each locale of either
+machine but the changed ones, the groups of what changed (change_group,
+change_locale, change_finding), its checks and what it says of its SQL files
+(check_part, check_line, sql_state, sql_file, sql_entry), the encoding of its
+output (step11_output) and its `!!` (rows of `warning`), written by step 11
+(locale_order.compare) in one transaction once it has worked out its report and
+before it prints it: how its measurement names the machine
+(locale_order.machine_label) and the measurement's sha256; each other locale's
+name (its bytes) with step 11's verdict and what decided it
+(locale_order.VERDICT_WORDS) and the old machine's encoding of it; each group
+of what changed (locale_order.change_groups), a row for each of its locales,
+with its encoding on each machine, and one for each of its findings; each check
+part less what is drawn (CHECK_DRAWN, a control's 'not in the file'), each
+locale's line of the character rules and of upper(), lower() and ILIKE, and the
+SQL files' state, files and entries, as locale_order.stored_checks gives them;
+each `!!`, its data as report_data.stored11 gives it; and where a finding, a
+check or a `!!` gives a sentence step 11 made of values (locale_order.Said),
+those values in its place, from which report_data makes it again. A changed
+locale's verdict is its row of change_locale (step11). The names PostgreSQL may
+know a locale of the old machine by, and where it lets it be used, are drawn
+from that machine's encoding of every one (old_codesets;
+report_data._old_names), and so are the encodings step 11 lists locales by,
+where they are that machine's in every case (locale_order.stored_checks,
+report_data.DRAWN11). The names measured on each machine, for which step 2's
+rules by name are drawn, are drawn from these (measured), each verdict's words
+from what decided it, report.json's step 11 counts (each machine's label and
+how many locales fall under each verdict, report_data.step11_counts), what its
+findings hold beside the groups (report_data.step11_findings: several, and
+tables_only, C and POSIX from their verdict and control), what its checks and
+SQL hold beside these rows (report_data.step11_stored: the line on the
+character sets from its `!!` too) and what its `!!` hold beside them
+(report_data.step11_warnings) from these tables: none of these is a row of its
+own. A run has none where step 11 did not run (no machines' files) or stopped
+before it wrote them.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -170,7 +173,8 @@ and a value outside its set. The writer of `warning` refuses a step it
 does not hold, an empty kind and data that is not a JSON object; its
 reader (warnings) refuses other columns, a position missing and data
 that is not an object; step 11's are written with its verdicts and read
-with their text (step11_warnings), never by these two. The writer of
+with the encoding of its output (step11_warnings), never by these two. The
+writer of
 `step0` refuses anything but two sides, an empty value and a second
 write; its reader (step0) refuses other columns and one side without the
 other. The writer of `latest` refuses no N, an N that is not a whole
@@ -209,7 +213,8 @@ missing, added or holding what is drawn, a state outside its set, a line
 missing, of no locale on both machines or holding what is drawn, an SQL
 file or entry not of its shape, the entry of the locales whose character
 rules step 11 could not compare where no line names one or the other way
-round), a `!!` not of its shape (_bang_rows), and a second write; the
+round), a `!!` not of its shape (_bang_rows), an encoding of its output that
+is no name, and a second write; the
 readers of the machines, the verdicts and the groups (step11,
 step11_groups) refuse other columns, the rows of the machines without a
 locale's or the other way round, machines that are not the old and the
@@ -220,7 +225,8 @@ details that are not JSON; they run the writer's check of each row on
 what they read (_step11_rows, _verdict_rows, _group_rows) and give none
 where step 11 wrote none. The reader of the checks and the SQL
 (step11_checks) reads its five tables as the writer wrote them, the
-reader of its `!!` (step11_warnings) its rows of `warning`, and that of
+reader of its `!!` (step11_warnings) its rows of `warning` and the
+encoding of its output, and that of
 the old machine's encodings (old_codesets) the rows of `verdict` and
 change_locale, their rows checked by the writer before it wrote them, in
 the same call, and held by the tables' CHECKs and keys; the three give
@@ -380,12 +386,11 @@ CREATE TABLE tag_version (
   version TEXT CHECK (version IS NULL OR ({_name('version')}))
 )""")
 
-WARNING_COLUMNS = ('step', 'pos', 'kind', 'data', 'text')
+WARNING_COLUMNS = ('step', 'pos', 'kind', 'data')
 # The steps whose `!!` are rows of `warning`: steps 1 and 2 write each as
 # they print it (write_warning), step 11 all of its with its verdicts
-# (write_step11), each with its text as printed (as bytes: a name or a
-# path in it is the bytes it holds), which steps 1 and 2 do not write;
-# step 0's are drawn from `step0` (glibc_locale_data.step0_draw).
+# (write_step11); step 0's are drawn from `step0`
+# (glibc_locale_data.step0_draw).
 WARNING_STEPS = (1, 2, 11)
 
 WARNING_SCHEMA = f"""
@@ -395,9 +400,6 @@ CREATE TABLE warning (
   pos INTEGER NOT NULL CHECK ({_count('pos')}),
   kind TEXT NOT NULL CHECK ({_name('kind')}),
   data TEXT NOT NULL CHECK (typeof(data) = 'text' AND data GLOB '{{*}}'),
-  text BLOB CHECK (text IS NULL OR (typeof(text) = 'blob'
-                                    AND hex(substr(text, 1, 3)) = '212120')),
-  CHECK ((step = 11) = (text IS NOT NULL)),
   PRIMARY KEY (step, pos)
 )"""
 
@@ -641,7 +643,8 @@ VERDICT_COLUMNS = ('name', 'verdict', 'basis', 'codeset_old')
 # a row per group, a row per changed locale (its group and its encoding on
 # each machine, kept as its name is, in bytes), a row per finding of a
 # group (its kind, and its details as compact JSON, read by report_data's
-# readers of each kind). C or POSIX where its sort table alone found it
+# readers of each kind; why its sort tables were not read as the values that
+# reason is made of). C or POSIX where its sort table alone found it
 # unchanged, step 11 not measuring it, is drawn from its verdict and its
 # control (report_data.step11_findings), never written.
 FOUND_BY = ('step 11', 'its sort table alone')
@@ -664,7 +667,8 @@ GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
 # control's 'not in the file' (the line on the character sets is drawn
 # whole, from step 11's verdicts, groups and `!!`, and is no part), and
 # postgres_use.back and ctype.euc.ascii_alone, lists of locales by the old
-# machine's encoding, as the locales' names; a row
+# machine's encoding, as the locales' names, and each reason made of values
+# as those values (locale_order.stored_values); a row
 # for each locale on both machines with its line of each, where either
 # part has lines (NULL for the character rules of a locale glibc refuses,
 # drawn from the verdicts, and of C and POSIX, drawn from the name, for
@@ -694,8 +698,9 @@ CHECK_DRAWN = {'money': ('compared',),
 # neither.
 USE_STATES = ('checked', 'partly', 'not checked')
 # The line each locale goes to (locale_order.use_texts, from
-# TextModel.use_records' 'line'; 'none' where only another line names
-# it), which the counts of the line on what converts are counted from.
+# TextModel.use_records' 'line'; 'none' where that gives none, only another
+# line naming it), which the counts of the line on what converts are counted
+# from.
 USE_LINES = ('one byte', 'left out', 'error', 'unknown', 'elsewhere',
              'converts', 'back unknown', 'none')
 # What step 11 could compare of the character rules: the tables of both
@@ -801,6 +806,10 @@ CREATE TABLE check_line (
   ctype_line TEXT CHECK (ctype_line IS NULL OR
                          {_in('ctype_line', CTYPE_STORED)}),
   use_line TEXT CHECK (use_line IS NULL OR {_in('use_line', USE_LINES)})
+)""", f"""
+CREATE TABLE step11_output (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  encoding TEXT NOT NULL CHECK ({_name('encoding')})
 )""", f"""
 CREATE TABLE sql_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -2170,19 +2179,18 @@ def _stored_rows(where, stored, verdicts, ngroups):
 
 
 def _bang_rows(where, bangs):
-    """BANGS, [(kind, data, text)], step 11's `!!` in the order it prints
-    them (locale_order.report_blocks), as `warning` holds them: each kind
-    a name, its data an object (what of it no other table holds,
+    """BANGS, [(kind, data)], step 11's `!!` in the order it prints them
+    (locale_order.report_blocks), as `warning` holds them: each kind a
+    name, its data an object (what of it no other table holds,
     report_data.stored11) as compact JSON with its keys in their order,
-    which report.json keeps, and its text a `!!` block, as bytes
-    (surrogateescape)."""
+    which report.json keeps."""
     if not isinstance(bangs, (list, tuple)):
         raise StoreError(f'{where}step 11 gave the `!!` {bangs!r}')
     rows = []
     for pos, b in enumerate(bangs):
-        if not (isinstance(b, (list, tuple)) and len(b) == 3):
+        if not (isinstance(b, (list, tuple)) and len(b) == 2):
             raise StoreError(f'{where}`!!` {pos} is {b!r}')
-        kind, data, text = b
+        kind, data = b
         _text(f'{where}the kind of `!!` {pos}', kind)
         if not isinstance(data, dict):
             raise StoreError(f'{where}`!!` {pos}, {kind}: data {data!r} is '
@@ -2192,18 +2200,12 @@ def _bang_rows(where, bangs):
         except (TypeError, ValueError) as e:
             raise StoreError(f'{where}`!!` {pos}, {kind}: data {data!r} is '
                              f'not JSON: {e}')
-        if not (isinstance(text, str) and text.startswith('!! ')):
-            raise StoreError(f'{where}`!!` {pos}, {kind}: {text!r} is not '
-                             'a `!!` block')
-        try:
-            raw = text.encode('utf-8', 'surrogateescape')
-        except UnicodeEncodeError as e:
-            raise StoreError(f'{where}`!!` {pos}, {kind}: {text!r}: {e}')
-        rows.append((11, pos, kind, stored, raw))
+        rows.append((11, pos, kind, stored))
     return rows
 
 
-def write_step11(path, sides, verdicts, codesets, groups, checks, bangs):
+def write_step11(path, sides, verdicts, codesets, groups, checks, bangs,
+                 encoding):
     """Once, before step 11 prints its report: SIDES, (old, new), each
     machine as its measurement names it and the measurement's sha256;
     VERDICTS, {name: (verdict, basis)}, step 11's verdict for each locale
@@ -2212,9 +2214,12 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs):
     it holds (_codesets); GROUPS, its groups of what changed (locale_order.
     change_groups), whose locales are the changed ones; CHECKS, its
     checks beside the order and what it says of its SQL files, as
-    locale_order.stored_checks gives them (_stored_rows); and BANGS, its
+    locale_order.stored_checks gives them (_stored_rows); BANGS, its
     `!!` in the order it prints them, each (kind, what of its data no
-    other table holds, its text) (_bang_rows). At least one locale."""
+    other table holds) (_bang_rows); and ENCODING, that of the output it
+    prints its report to, as Python names it, which decides the characters
+    shown beside their code points (locale_order.glyph). At least one
+    locale."""
     srows = _step11_rows('', sides)
     vrows = _verdict_rows('', verdicts)
     old = _codesets(verdicts, codesets)
@@ -2226,6 +2231,7 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs):
     prows, crows, qrow, qfrows, qerows = _stored_rows(
         '', checks, every, len(groups))
     wrows = _bang_rows('', bangs)
+    _text("the encoding of step 11's output", encoding)
     if not vrows and not lrows:
         raise StoreError('step 11 gave no locale')
     if not os.path.isfile(path):
@@ -2252,14 +2258,16 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs):
                           'VALUES (?, ?)', prows)
             c.executemany('INSERT INTO check_line (name, ctype_line, '
                           'use_line) VALUES (?, ?, ?)', crows)
+            c.execute('INSERT INTO step11_output (id, encoding) '
+                      'VALUES (1, ?)', (encoding,))
             c.execute('INSERT INTO sql_state (id, state) VALUES (1, ?)',
                       qrow)
             c.executemany('INSERT INTO sql_file (pos, encoding, tests) '
                           'VALUES (?, ?, ?)', qfrows)
             c.executemany('INSERT INTO sql_entry (pos, about, why, grp, '
                           'names) VALUES (?, ?, ?, ?, ?)', qerows)
-            c.executemany('INSERT INTO warning (step, pos, kind, data, '
-                          'text) VALUES (?, ?, ?, ?, ?)', wrows)
+            c.executemany('INSERT INTO warning (step, pos, kind, data) '
+                          'VALUES (?, ?, ?, ?)', wrows)
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot write step 11\'s verdicts, '
@@ -2471,23 +2479,25 @@ def step11_checks(path):
 
 
 def step11_warnings(path):
-    """[(kind, data, text)]: the `!!` step 11 wrote into the run PATH
-    holds (write_step11), in the order it printed them: each one's kind,
-    what of its data no other table holds and its text as printed. The
-    rows are not checked again here: the writer checked each one before it
-    wrote them, in the same call, and the table's CHECKs and key hold them.
-    None where step 11 wrote no machines (step11); a StoreError where
-    step11 refuses the run or the table cannot be read."""
+    """(encoding, [(kind, data)]): the encoding of the output step 11
+    printed its report to, and the `!!` it wrote into the run PATH holds
+    (write_step11), in the order it printed them, each one's kind and what
+    of its data no other table holds. The rows are not checked again here:
+    the writer checked each one before it wrote them, in the same call, and
+    the tables' CHECKs and keys hold them. None where step 11 wrote no
+    machines (step11); a StoreError where step11 refuses the run or the
+    tables cannot be read."""
     if step11(path) is None:
         return None
     with contextlib.closing(_connect(path, 'ro')) as c:
         try:
-            rows = c.execute('SELECT kind, data, text FROM warning WHERE '
+            encoding, = c.execute('SELECT encoding FROM '
+                                  'step11_output').fetchone()
+            rows = c.execute('SELECT kind, data FROM warning WHERE '
                              'step = 11 ORDER BY pos').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    return [(kind, json.loads(data), text.decode('utf-8', 'surrogateescape'))
-            for kind, data, text in rows]
+    return encoding, [(kind, json.loads(data)) for kind, data in rows]
 
 
 def _warning_data(what, data):
@@ -2533,11 +2543,11 @@ def warnings(path, step):
     """[(kind, data)] of the `!!` STEP wrote into the run PATH holds, in
     their order, every row checked: its positions 0, 1, ... with no gap,
     each kind a name, each data an object; a StoreError otherwise. Step
-    11's are read with their text (step11_warnings)."""
+    11's are read with the encoding of its output (step11_warnings)."""
     _one_of('step', step, WARNING_STEPS)
     if step == 11:
-        raise StoreError("step 11's `!!` are read with their text "
-                         '(step11_warnings)')
+        raise StoreError("step 11's `!!` are read with the encoding of its "
+                         'output (step11_warnings)')
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
     with contextlib.closing(_connect(path, 'ro')) as c:

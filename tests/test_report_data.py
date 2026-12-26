@@ -450,7 +450,7 @@ CHECKS = {'control': {s: {'C': {'state': 'byte order'},
                        'builtin': ['C']}}
 
 
-# One `!!` of each kind as a step writes it (kind, data), with the title
+# One `!!` of each kind as report.json holds it (kind, data), with the title
 # KINDS makes of it: every kind, so that a title no run of the suite
 # reaches is still read here.
 SAMPLES = {
@@ -798,30 +798,28 @@ SAMPLES = {
 
 
 # Step 11's `!!` of the run in a folder, as warnings_rows records them,
-# each as run_store.write_step11 takes it: {folder: [(kind, data, text)]}.
+# each as run_store.write_step11 takes it: {folder: [(kind, data)]}.
 _STEP11_WARNINGS = {}
 
 
 def warnings_rows(d, step, kinds):
     """The `!!` step 11 writes into the run's database with its verdicts
     (step11_stored writes them), for the run in D: one of each of KINDS,
-    its data SAMPLES', its text '!! KIND', and after them, where
+    its data SAMPLES', and after them, where
     step11_files recorded the checks of D, each `!!` they print
     (report_data._check_bangs: CHECKS' POSIX, in neither machine's file)
     of a kind not among KINDS, as step 11 writes it whenever its checks
-    are so; each one's data as it writes it (report_data.stored11).
-    Step 0's `!!` are drawn from its rows of the run's database, steps 1
-    and 2's are rows of it written as they print them (step0_rows,
-    step1_rows, step2_warnings)."""
+    are so; each one's data less what is drawn (report_data.stored11), its
+    reasons as texts. The `!!` of steps 0, 1 and 2 are recorded by
+    step0_rows, step1_rows and step2_warnings."""
     if step in (0, 1, 2):
-        raise AssertionError(f"step {step}'s `!!` are drawn from rows of "
-                             f"the run's database: step{step}_rows")
+        recorder = ('step0_rows', 'step1_rows', 'step2_warnings')[step]
+        raise AssertionError(f"step {step}'s `!!` are recorded by {recorder}")
     recs = [(k, SAMPLES[k][0]) for k in kinds]
     if step == 11 and d in _STEP11_CHECKS:
         recs += [(k, data) for k, data in rd._check_bangs(
             _STEP11_CHECKS[d][0]) if k not in kinds]
-    _STEP11_WARNINGS[d] = [(k, rd.stored11(k, data), f'!! {k}')
-                           for k, data in recs]
+    _STEP11_WARNINGS[d] = [(k, rd.stored11(k, data)) for k, data in recs]
 
 
 # Step 1's `!!` of the run in a folder, as step1_rows records them:
@@ -994,7 +992,8 @@ CODESETS = {'en_US@ampm': 'ISO-8859-1'}
 def groups_written(groups):
     """GROUPS, as report_data.step11_findings draws them, as step 11 writes
     them (locale_order.change_groups): without the names PostgreSQL gives
-    their locales, which are drawn."""
+    their locales, which are drawn; why the sort tables of one were not read
+    stays a text."""
     return [dict(g, locales={n: {'codeset': e['codeset']}
                              for n, e in g['locales'].items()})
             for g in groups]
@@ -1046,7 +1045,8 @@ def measured_stored(db, names, untraced):
     (measured_verdicts), then step 2's names not traced."""
     v = measured_verdicts(names)
     rs.write_step11(db, [('o', 'a' * 64), ('n', 'b' * 64)], v,
-                    _harness.codesets_of(v), [], _harness.bare_checks(v), [])
+                    _harness.codesets_of(v), [], _harness.bare_checks(v), [],
+                    'utf-8')
     rs.write_traced(db, names, untraced)
 
 
@@ -1439,46 +1439,30 @@ class Warnings(_Folder):
         self.assertEqual(sorted({k for _, k in kinds}), sorted(rd.KINDS))
 
     def step11_kinds(self):
-        """The kinds step 11 writes (locale_order.py), each a literal: the
-        kind of every Bang, but the two that take their item's
-        (`d['kind']`), check_lines' and use_lines' that take their text's
-        (`d['text'].kind`), and kept's, which takes its text's
-        (`text.kind`); and the kinds those items carry, under the
-        key 'kind' of the charmaps' items and as the next to last member
-        of the warnings compare() appends to `unchecked` and `warnings`."""
+        """The kinds step 11 writes (locale_order.py): each a literal of a
+        call that prints one (bang, bang_block, changed_finding), but the one
+        whose text a finding carries (printed) and the ones those three pass
+        on; and they are the kinds that have a sentence (SAID), no more."""
         import ast
+        import locale_order as lo
         src = os.path.join(os.path.dirname(rd.__file__), 'locale_order.py')
         with open(src, encoding='utf-8') as f:
             tree = ast.parse(f.read())
         kinds, passed = [], []
-        charmaps = {id(x) for d in ast.walk(tree)
-                    if isinstance(d, ast.FunctionDef)
-                    and d.name == 'charmap_findings' for x in ast.walk(d)}
         for n in ast.walk(tree):
-            if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'Bang':
-                k = n.args[1]
-                if isinstance(k, ast.Constant):
-                    kinds.append(k.value)
+            if isinstance(n, ast.Call) and getattr(n.func, 'id', '') in (
+                    'bang', 'bang_block', 'changed_finding'):
+                k = n.args[0]
+                got = [k.body, k.orelse] if isinstance(k, ast.IfExp) else [k]
+                if all(isinstance(x, ast.Constant) for x in got):
+                    kinds += [x.value for x in got]
                 else:
                     passed.append(ast.unparse(k))
-            elif isinstance(n, ast.Dict) and id(n) in charmaps:
-                for key, v in zip(n.keys, n.values):
-                    if isinstance(key, ast.Constant) and key.value == 'kind':
-                        self.assertIsInstance(v, ast.Constant, n.lineno)
-                        kinds.append(v.value)
-            elif (isinstance(n, ast.Call)
-                  and getattr(n.func, 'attr', '') == 'append'
-                  and getattr(n.func.value, 'id', '') in ('unchecked',
-                                                          'warnings')):
-                t = n.args[0]
-                self.assertIsInstance(t, ast.Tuple, n.lineno)
-                self.assertIsInstance(t.elts[-2], ast.Constant, n.lineno)
-                kinds.append(t.elts[-2].value)
-        # warning_lines, unchecked_charmaps_lines; check_lines, use_lines;
-        # kept, which ctype_lines and other_encoding_lines print through.
-        self.assertEqual(sorted(passed), ["d['kind']", "d['kind']",
-                                          "d['text'].kind", "d['text'].kind",
+        # changed_finding, which gives bang its own; printed, and the line
+        # on a database of another encoding.
+        self.assertEqual(sorted(passed), ["d['text'].kind", 'kind',
                                           'text.kind'])
+        self.assertEqual(sorted(set(kinds)), sorted(lo.SAID))
         return kinds
 
     def test_the_lists(self):
@@ -3967,9 +3951,9 @@ class TheReaderIsStrict(_Folder):
                     'control_texts', 'money_texts', 'libc_texts'):
                 for n in ast.walk(fn):
                     if (isinstance(n, ast.Call)
-                            and getattr(n.func, 'id', None) == 'Bang'):
-                        self.assertIsInstance(n.args[1], ast.Constant)
-                        kinds.append(n.args[1].value)
+                            and getattr(n.func, 'id', None) == 'bang'):
+                        self.assertIsInstance(n.args[0], ast.Constant)
+                        kinds.append(n.args[0].value)
         self.assertEqual(sorted(kinds), sorted(rd.CHECK_KINDS))
 
     @staticmethod
@@ -4324,9 +4308,9 @@ class TheReaderIsStrict(_Folder):
             if isinstance(fn, ast.FunctionDef) and fn.name == 'use_texts':
                 for n in ast.walk(fn):
                     if (isinstance(n, ast.Call)
-                            and getattr(n.func, 'id', None) == 'Bang'):
-                        self.assertIsInstance(n.args[1], ast.Constant)
-                        kinds.append(n.args[1].value)
+                            and getattr(n.func, 'id', None) == 'bang'):
+                        self.assertIsInstance(n.args[0], ast.Constant)
+                        kinds.append(n.args[0].value)
         self.assertEqual(sorted(k for k in kinds if k.startswith('use_error_')
                                 and k != 'use_error_partial'),
                          sorted(rd.USE_ERROR_KINDS))
@@ -11282,8 +11266,8 @@ class StepOnesWarningsStored(unittest.TestCase):
     def test_the_reader_refuses(self):
         """Rows written past the writer: a position missing, the table
         with another column, data that is not an object (in a table
-        without the check that refuses it); and step 11's, read with their
-        text by another reader."""
+        without the check that refuses it); and step 11's, read with the
+        encoding of its output by another reader."""
         import sqlite3
         for what, sql, message in (
                 ('a position missing',
@@ -11294,10 +11278,10 @@ class StepOnesWarningsStored(unittest.TestCase):
                  '{db}: `!!` 2 of step 1 where 1 was due'),
                 ('another column', 'ALTER TABLE warning ADD COLUMN x',
                  "{db}: the table warning has the columns ('step', 'pos', "
-                 "'kind', 'data', 'text', 'x')"),
+                 "'kind', 'data', 'x')"),
                 ('data a list',
                  'DROP TABLE warning; CREATE TABLE warning (step, pos, kind, '
-                 "data, text); INSERT INTO warning (step, pos, kind, data) "
+                 "data); INSERT INTO warning (step, pos, kind, data) "
                  "VALUES (1, 0, 'code_not_compared', '[1]')",
                  '{db}: `!!` 0 of step 1: data [1] is not an object')):
             with self.subTest(what):
@@ -11311,8 +11295,8 @@ class StepOnesWarningsStored(unittest.TestCase):
                 self.refused(lambda: rs.warnings(db, 1),
                              message.format(db=db))
         self.refused(lambda: rs.warnings(self.made(), 11),
-                     "step 11's `!!` are read with their text "
-                     '(step11_warnings)')
+                     "step 11's `!!` are read with the encoding of its "
+                     'output (step11_warnings)')
 
     def test_rows_step1_does_not_write_are_refused(self):
         """step1_items: a kind step 1 does not give; stored keys that are
@@ -12471,85 +12455,98 @@ class StepElevensVerdictsStored(unittest.TestCase):
         B = _harness.bare_checks(ok)
         C = {'a': 'UTF-8'}
         for call, message in (
-                (lambda: rs.write_step11(db, self.SIDES[:1], ok, C, g, B, []),
+                (lambda: rs.write_step11(db, self.SIDES[:1], ok, C, g, B, [],
+                                         'utf-8'),
                  'gave the machines'),
-                (lambda: rs.write_step11(db, 'ab', ok, C, g, B, []),
+                (lambda: rs.write_step11(db, 'ab', ok, C, g, B, [], 'utf-8'),
                  'gave the machines'),
                 (lambda: rs.write_step11(db, [('o',), self.SIDES[1]], ok, C, g,
-                                         B, []), 'gave the old machine'),
+                                         B, [],
+                                         'utf-8'), 'gave the old machine'),
                 (lambda: rs.write_step11(db, ['ab', self.SIDES[1]], ok, C, g,
-                                         B, []), 'gave the old machine'),
+                                         B, [],
+                                         'utf-8'), 'gave the old machine'),
                 (lambda: rs.write_step11(db, [('', 'a' * 64), self.SIDES[1]],
-                                         ok, C, g, B, []),
+                                         ok, C, g, B, [], 'utf-8'),
                  'old machine label'),
                 (lambda: rs.write_step11(db, [('\udcff', 'a' * 64),
-                                              self.SIDES[1]], ok, C, g, B, []),
+                                              self.SIDES[1]], ok, C, g, B, [],
+                                         'utf-8'),
                  'old machine label .* is not UTF-8'),
                 (lambda: rs.write_step11(db, [('o', 'A' * 64),
-                                              self.SIDES[1]], ok, C, g, B, []),
+                                              self.SIDES[1]], ok, C, g, B, [],
+                                         'utf-8'),
                  'old measurement sha256 .* is not 64 lowercase hex'),
                 (lambda: rs.write_step11(db, [self.SIDES[0], ('n', 'b' * 63)],
-                                         ok, C, g, B, []),
+                                         ok, C, g, B, [], 'utf-8'),
                  'new measurement sha256 .* is not 64 lowercase hex'),
-                (lambda: rs.write_step11(db, self.SIDES, {}, {}, [], B, []),
+                (lambda: rs.write_step11(db, self.SIDES, {}, {}, [], B, [],
+                                         'utf-8'),
                  'gave no locale'),
                 (lambda: rs.write_step11(db, self.SIDES, [('a', 'firm')], C, g,
-                                         B, []), 'gave the verdicts'),
+                                         B, [], 'utf-8'), 'gave the verdicts'),
                 (lambda: rs.write_step11(db, self.SIDES,
-                                         {'a': ('moved', '-')}, C, g, B, []),
+                                         {'a': ('moved', '-')}, C, g, B, [],
+                                         'utf-8'),
                  'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES,
-                                         {'a': ('changed', '-')}, C, g, B, []),
+                                         {'a': ('changed', '-')}, C, g, B, [],
+                                         'utf-8'),
                  'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES, {'a': 'firm'}, C, g,
-                                         B, []), 'none of VERDICT_BASES'),
+                                         B, [],
+                                         'utf-8'), 'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': {'firm': 0, '-': 0}}, C, g,
-                                         B, []),
+                                         B, [], 'utf-8'),
                  'none of VERDICT_BASES'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'C': ('firm', 'sort table')}, C, g,
-                                         B, []), "gave 'C' the verdict"),
+                                         B, [],
+                                         'utf-8'), "gave 'C' the verdict"),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': ('firm', 'built in')}, C, g,
-                                         B, []),
+                                         B, [], 'utf-8'),
                  "gave 'a' the verdict"),
                 (lambda: rs.write_step11(db, self.SIDES, {'': ok['a']}, C, g,
-                                         B, []), 'is not a name'),
+                                         B, [], 'utf-8'), 'is not a name'),
                 (lambda: rs.write_step11(db, self.SIDES, {odd: ok['a']}, C, g,
-                                         B, []),
+                                         B, [], 'utf-8'),
                  'is no name `locale -a` gives'),
                 # An encoding of each locale the old machine holds, and of
                 # no other.
                 (lambda: rs.write_step11(db, self.SIDES, ok, ['a'], g,
-                                         B, []),
+                                         B, [], 'utf-8'),
                  'gave the encodings of the old machine'),
-                (lambda: rs.write_step11(db, self.SIDES, ok, {}, g, B, []),
+                (lambda: rs.write_step11(db, self.SIDES, ok, {}, g, B, [],
+                                         'utf-8'),
                  'gave the encodings of the old machine'),
                 (lambda: rs.write_step11(db, self.SIDES, ok,
-                                         dict(C, b='UTF-8'), g, B, []),
+                                         dict(C, b='UTF-8'), g, B, [],
+                                         'utf-8'),
                  'gave the encodings of the old machine'),
                 (lambda: rs.write_step11(db, self.SIDES,
                                          {'a': ('only new', '-')}, C, g, B,
-                                         []),
+                                         [], 'utf-8'),
                  'gave the encodings of the old machine'),
                 (lambda: rs.write_step11(db, self.SIDES, ok, {'a': None}, g,
-                                         B, []),
+                                         B, [], 'utf-8'),
                  "'a' old codeset None is not a name"),
                 (lambda: rs.write_step11(db, self.SIDES, ok, {'a': ''}, g,
-                                         B, []),
+                                         B, [], 'utf-8'),
                  "'a' old codeset '' is not a name"),
                 (lambda: rs.write_step11(db, self.SIDES, ok, {'a': odd}, g,
-                                         B, []),
+                                         B, [], 'utf-8'),
                  "'a' old codeset .* is no name `locale -a` gives"),
                 (lambda: rs.write_step11(os.path.join(self.d, 'no'),
-                                         self.SIDES, ok, C, g, B, []),
+                                         self.SIDES, ok, C, g, B, [], 'utf-8'),
                  'is not there')):
             with self.subTest(message=message):
                 self.refused(call, message)
         self.assertIsNone(rs.step11(db))
-        rs.write_step11(db, self.SIDES, ok, C, g, B, [])
-        self.refused(lambda: rs.write_step11(db, self.SIDES, ok, C, g, B, []),
+        rs.write_step11(db, self.SIDES, ok, C, g, B, [], 'utf-8')
+        self.refused(lambda: rs.write_step11(db, self.SIDES, ok, C, g, B, [],
+                                             'utf-8'),
                      "step 11's machines written already")
 
     def test_the_tables_refuse(self):
@@ -12716,7 +12713,7 @@ class StepElevensGroupsStored(unittest.TestCase):
         groups[0]['locales'][odd]['codeset']['old'] = odd
         v = {'C': ('firm', 'built in'), 'en_US': ('firm', 'sort table')}
         rs.write_step11(db, self.SIDES, v, _harness.codesets_of(v), groups,
-                        _harness.bare_checks(v), [])
+                        _harness.bare_checks(v), [], 'utf-8')
         back = rs.step11_groups(db)
         # Each group's locales in the order of their names, each dict's
         # keys in the order of their names, as report.json holds them.
@@ -12730,7 +12727,7 @@ class StepElevensGroupsStored(unittest.TestCase):
         # No group: read back empty, not None.
         db = self.made()
         rs.write_step11(db, self.SIDES, v, _harness.codesets_of(v), [],
-                        _harness.bare_checks(v), [])
+                        _harness.bare_checks(v), [], 'utf-8')
         self.assertEqual(rs.step11_groups(db), [])
         # No machines written: None.
         self.assertIsNone(rs.step11_groups(self.made()))
@@ -12804,14 +12801,15 @@ class StepElevensGroupsStored(unittest.TestCase):
                  'finding 0 .* is not JSON')):
             with self.subTest(message=message, groups=str(groups)[:60]):
                 self.refused(lambda: rs.write_step11(
-                    db, self.SIDES, ok, C, groups, B, []), message)
+                    db, self.SIDES, ok, C, groups, B, [], 'utf-8'), message)
         self.assertIsNone(rs.step11(db))
         self.assertIsNone(rs.step11_groups(db))
         self.refused(lambda: rs.write_step11(
-            db, self.SIDES, {}, {}, [], _harness.bare_checks({}), []),
+            db, self.SIDES, {}, {}, [], _harness.bare_checks({}), [], 'utf-8'),
             'gave no locale')
         # Every refusal above wrote nothing: the run takes a good one.
-        rs.write_step11(db, self.SIDES, ok, C, [self.group(['b'])], B, [])
+        rs.write_step11(db, self.SIDES, ok, C, [self.group(['b'])], B, [],
+                        'utf-8')
         self.assertEqual(len(rs.step11_groups(db)), 1)
 
     def test_the_tables_refuse(self):
@@ -12882,7 +12880,8 @@ class StepElevensGroupsStored(unittest.TestCase):
             db = self.made()
             ok = {'a': ('firm', 'sort table')}
             rs.write_step11(db, self.SIDES, ok, {'a': 'UTF-8'},
-                            [self.group(['b'])], _harness.bare_checks(ok), [])
+                            [self.group(['b'])], _harness.bare_checks(ok), [],
+                            'utf-8')
             c = sqlite3.connect(db)
             for x in sql:
                 c.execute(x)
@@ -13036,16 +13035,14 @@ class StepElevensChecksStored(unittest.TestCase):
         the closing."""
         return [('glibc_refused',
                  {'locales': [{'name': 'r', 'side': 'both',
-                               'categories': ['LC_COLLATE']}]},
-                 '!! glibc_refused'),
-                ('not_on_new_machine', {}, '!! not_on_new_machine'),
-                ('closing', {}, '!! closing')]
+                               'categories': ['LC_COLLATE']}]}),
+                ('not_on_new_machine', {}), ('closing', {})]
 
     def written(self, stored=None, verdicts=None, bangs=None):
         db = self.made()
         rs.write_step11(db, self.SIDES, verdicts or self.VERDICTS,
                         self.CODESETS, self.groups(), stored or self.stored(),
-                        self.bangs() if bangs is None else bangs)
+                        self.bangs() if bangs is None else bangs, 'utf-8')
         return db
 
     def refused(self, call, message, error=rs.StoreError):
@@ -13241,19 +13238,19 @@ class StepElevensChecksStored(unittest.TestCase):
             with self.subTest(message=message):
                 self.refused(lambda: rs.write_step11(
                     db, self.SIDES, self.VERDICTS, self.CODESETS,
-                    self.groups(), stored, []), message)
+                    self.groups(), stored, [], 'utf-8'), message)
         # A name `locale -a` cannot give, among the verdicts and so the
         # lines.
         v = dict(self.VERDICTS, **{odd: ('firm', 'sort table')})
         s = line(odd, ('utf8', 'converts'))
         self.refused(lambda: rs.write_step11(db, self.SIDES, v,
                                              _harness.codesets_of(v),
-                                             self.groups(), s, []),
+                                             self.groups(), s, [], 'utf-8'),
                      'is no name `locale -a` gives')
         # Every refusal above wrote nothing: the run takes a good one.
         self.assertIsNone(rs.step11(db))
         rs.write_step11(db, self.SIDES, self.VERDICTS, self.CODESETS,
-                        self.groups(), self.stored(), [])
+                        self.groups(), self.stored(), [], 'utf-8')
         self.assertIsNotNone(rs.step11_checks(db))
 
     def test_the_tables_refuse(self):
@@ -13402,7 +13399,7 @@ class StepElevensChecksStored(unittest.TestCase):
             rs.write_step11(db, self.SIDES, v, {'de_DE': cs}, [g],
                             _harness.bare_checks(
                                 {**v, 'ko_KR.utf8': rs.CHANGED,
-                                 'de_DE.utf8': rs.CHANGED}), [])
+                                 'de_DE.utf8': rs.CHANGED}), [], 'utf-8')
             self.assertEqual(
                 json.dumps(rd.step11_findings(db)['groups'][0]['locales']),
                 json.dumps({n: {
@@ -13431,7 +13428,7 @@ class StepElevensChecksStored(unittest.TestCase):
                      'measured_in_part'):
             with self.subTest(kind=kind):
                 db = self.written(bangs=self.bangs() + [
-                    (kind, {}, f'!! {kind}')])
+                    (kind, {})])
                 self.assertEqual(rd.step11_stored(db)['checks']['charmaps'],
                                  {'state': 'not checked'})
         # Nothing compared and some decided by their tables: b unchanged
@@ -13441,12 +13438,47 @@ class StepElevensChecksStored(unittest.TestCase):
         s['sql']['entries'].pop(0)
         db = self.made()
         rs.write_step11(db, self.SIDES, v, _harness.codesets_of(v), [], s,
-                        self.bangs())
+                        self.bangs(), 'utf-8')
         self.assertEqual(rd.step11_stored(db)['checks']['charmaps'], {
             'state': 'not needed', 'by_table': 3,
             'builtin': ['C', 'POSIX']})
         # No machines written: None.
         self.assertIsNone(rd.step11_stored(self.made()))
+
+    def test_why_the_tables_were_not_read_is_drawn(self):
+        """report_data.step11_findings: the reason a group's pairs were not
+        read from the sort tables, written as its side and how many tables
+        or which strings, drawn as step 11 says it, a character shown where
+        the output it was printed to could show it; one that is a text, as
+        written."""
+        e = '\u00e9 (U+00E9)'
+        for why, written, said in (
+                ('tables', {'side': 'old', 'tables': 2},
+                 'its locales use 2 sort tables on the old machine'),
+                ('unsegmented', {'side': 'new', 'strings': ['U+00E9']},
+                 f"{e} is not made of sequences of the new machine's sort "
+                 'table'),
+                ('tie', {'side': 'old', 'strings': ['U+00E9', 'bytes FF']},
+                 f"the old machine's sort table tells {e} and bytes FF "
+                 'apart, and that machine measured them as equal'),
+                ('order', {'side': 'new', 'strings': ['bytes FF', 'U+00E9']},
+                 f"the new machine's sort table orders bytes FF and {e} "
+                 'otherwise than that machine measured them'),
+                ('not compared', 'no file', 'no file')):
+            for encoding in ('utf-8', 'ascii'):
+                with self.subTest(why=why, encoding=encoding):
+                    g = copy.deepcopy(self.groups()[0])
+                    g['findings'] = [{'kind': 'not from tables', 'why': why,
+                                      'text': written}]
+                    db = self.made()
+                    rs.write_step11(db, self.SIDES, self.VERDICTS,
+                                    self.CODESETS, [g], self.stored(), [],
+                                    encoding)
+                    self.assertEqual(
+                        rd.step11_findings(db)['groups'][0]['findings'],
+                        [{'kind': 'not from tables', 'why': why, 'text':
+                          said if encoding == 'utf-8'
+                          else said.replace(e, 'U+00E9')}])
 
     def test_the_drawing_refuses(self):
         """What the rows hold and no drawing can give back as step 11
@@ -13489,11 +13521,11 @@ class StepElevensWarningsStored(unittest.TestCase):
     with its verdicts (write_step11) and read back as written
     (step11_warnings), and what report_data draws back from them
     (report_data.step11_warnings, what of their data the database holds
-    already drawn, report_data.stored11): each refusal of the writer of
-    step 11's rows, each CHECK on step 11's text and on step 11 among the
-    steps by a row only it refuses, what is drawn, in the order step 11
-    prints it, and each refusal report_data.step11_warnings makes of the
-    rows it draws, with its message."""
+    already drawn, report_data.stored11, and their text): each refusal of
+    the writer of step 11's rows, each CHECK on a row of the table by a row
+    only it refuses, what is drawn, in the order step 11 prints it, and
+    each refusal report_data.step11_warnings makes of the rows it draws,
+    with its message."""
 
     SIDES = StepElevensChecksStored.SIDES
     VERDICTS = StepElevensChecksStored.VERDICTS
@@ -13508,12 +13540,13 @@ class StepElevensWarningsStored(unittest.TestCase):
         rs.create(db)
         return db
 
-    def written(self, bangs, stored=None, codesets=None):
+    def written(self, bangs, stored=None, codesets=None, encoding='utf-8'):
         db = self.made()
         rs.write_step11(db, self.SIDES, self.VERDICTS,
                         codesets or self.CODESETS,
                         StepElevensChecksStored().groups(),
-                        stored or StepElevensChecksStored.stored(), bangs)
+                        stored or StepElevensChecksStored.stored(), bangs,
+                        encoding)
         return db
 
     def refused(self, call, message, error=rs.StoreError):
@@ -13521,72 +13554,76 @@ class StepElevensWarningsStored(unittest.TestCase):
             call()
 
     def test_written_and_read_back(self):
-        """Each `!!` as written, in order: its kind, its data with its
-        keys in their order, its text as printed (a name not UTF-8 in it
-        too); none where step 11 wrote none, None where it wrote no
+        """Each `!!` as written, in order: its kind and its data with its keys
+        in their order, a name not UTF-8 in it too; the encoding of the output
+        beside them; none where step 11 wrote none, None where it wrote no
         machines."""
-        odd = 'sv_SE.\udce9'
-        bangs = [('other_encoding', {'z': 1, 'a': [{'y': 2, 'b': 3}]},
-                  '!! other\n   ' + odd),
-                 ('closing', {}, '!! closing')]
-        got = rs.step11_warnings(self.written(bangs))
+        bangs = [('other_encoding', {'z': 1, 'a': [{'y': 2, 'b': [
+                     'sv_SE.\udce9']}]}), ('closing', {})]
+        encoding, got = rs.step11_warnings(self.written(
+            bangs, encoding='ISO-8859-15'))
+        self.assertEqual(encoding, 'ISO-8859-15')
         self.assertEqual(json.dumps(got), json.dumps(
             [list(b) for b in bangs]))
-        self.assertEqual(got[0][2], '!! other\n   ' + odd)
-        self.assertEqual(rs.step11_warnings(self.written([])), [])
+        self.assertEqual(rs.step11_warnings(self.written([])), ('utf-8', []))
         self.assertIsNone(rs.step11_warnings(self.made()))
 
     def test_the_writer_refuses(self):
-        """BANGS neither a list nor a tuple, a `!!` not of three, its kind
-        not a name or not UTF-8, its data not an object or not JSON, its
-        text not a `!!` block or not bytes surrogateescape can give:
-        refused, nothing written."""
+        """BANGS neither a list nor a tuple, a `!!` not of two, its kind
+        not a name or not UTF-8, its data not an object or not JSON; an
+        output with no encoding, or one that is no name: refused, nothing
+        written."""
         db = self.made()
-        for bangs, message in (
-                ({}, 'gave the `!!`'),
-                ([('closing', {})], '`!!` 0 is'),
-                ([('', {}, '!! x')], 'the kind of `!!` 0'),
-                ([(3, {}, '!! x')], 'the kind of `!!` 0'),
-                ([('\udcff', {}, '!! x')], 'is not UTF-8'),
-                ([('closing', [], '!! x')], 'is not an object'),
-                ([('closing', {'x': {1}}, '!! x')], 'is not JSON'),
-                ([('closing', {}, 'x')], 'is not a `!!` block'),
-                ([('closing', {}, None)], 'is not a `!!` block'),
-                ([('closing', {}, '!! \ud83d')], "`!!` 0, closing: '!! ")):
-            with self.subTest(message=message):
+        for bangs, encoding, message in (
+                ({}, 'utf-8', 'gave the `!!`'),
+                ([('closing', {}, '!! x')], 'utf-8', '`!!` 0 is'),
+                ([('', {})], 'utf-8', 'the kind of `!!` 0'),
+                ([(3, {})], 'utf-8', 'the kind of `!!` 0'),
+                ([('\udcff', {})], 'utf-8', 'is not UTF-8'),
+                ([('closing', [])], 'utf-8', 'is not an object'),
+                ([('closing', {'x': {1}})], 'utf-8', 'is not JSON'),
+                ([], None, "the encoding of step 11's output"),
+                ([], '', "the encoding of step 11's output")):
+            with self.subTest(message=message, encoding=encoding):
                 self.refused(lambda: rs.write_step11(
                     db, self.SIDES, self.VERDICTS, self.CODESETS,
                     StepElevensChecksStored().groups(),
-                    StepElevensChecksStored.stored(), bangs), message)
+                    StepElevensChecksStored.stored(), bangs, encoding),
+                    message)
         self.assertIsNone(rs.step11(db))
 
     def test_the_table_refuses(self):
-        """A row the writer would refuse, put in by hand: step 11's with
-        no text, step 1's with one, a text that is not a `!!` block or not
-        bytes, a step the table does not hold (with no text, so that the
-        steps' own CHECK alone refuses it); and a position twice."""
+        """A row the writer would refuse, put in by hand, that one CHECK
+        alone refuses: a step the table does not hold, a position below 0, no
+        kind, data that is not an object or not text, each of `warning`; a
+        second row, and an encoding that is no name, of step11_output; and a
+        position twice."""
         import sqlite3
-        sql = ('INSERT INTO warning (step, pos, kind, data, text) '
-               'VALUES (?, ?, ?, ?, ?)')
-        for row in ((11, 0, 'closing', '{}', None),
-                    (1, 0, 'code_not_compared', '{}', b'!! x'),
-                    (11, 0, 'closing', '{}', b'x'),
-                    (11, 0, 'closing', '{}', b'!!x'),
-                    (11, 0, 'closing', '{}', '!! x'),
-                    (12, 0, 'closing', '{}', None)):
+        bang = ('INSERT INTO warning (step, pos, kind, data) '
+                'VALUES (?, ?, ?, ?)')
+        out = 'INSERT INTO step11_output (id, encoding) VALUES (?, ?)'
+        good = [(bang, (11, 0, 'closing', '{}')), (out, (1, 'utf-8'))]
+        for sql, row in ((bang, (12, 0, 'closing', '{}')),
+                         (bang, (11, -1, 'closing', '{}')),
+                         (bang, (11, 0, '', '{}')),
+                         (bang, (11, 0, 'closing', '[]')),
+                         (bang, (11, 0, 'closing', b'{}')),
+                         (out, (2, 'utf-8')), (out, (1, '')),
+                         (out, (1, None)), (out, (1, b'utf-8'))):
             with self.subTest(row=row):
                 c = sqlite3.connect(self.made(), isolation_level=None)
                 try:
                     with self.assertRaises(sqlite3.IntegrityError):
                         c.execute(sql, row)
+                    for x in good:
+                        c.execute(*x)
                 finally:
                     c.close()
         c = sqlite3.connect(self.made(), isolation_level=None)
         try:
-            c.execute(sql, (11, 0, 'closing', '{}', b'!! x'))
-            c.execute(sql, (1, 0, 'code_not_compared', '{}', None))
+            c.execute(*good[0])
             with self.assertRaises(sqlite3.IntegrityError):
-                c.execute(sql, (11, 0, 'same_build', '{}', b'!! y'))
+                c.execute(bang, (11, 0, 'same_build', '{}'))
         finally:
             c.close()
 
@@ -13597,38 +13634,39 @@ class StepElevensWarningsStored(unittest.TestCase):
         on the old machine), the closing's from the verdicts, the locales
         not on the new machine from theirs, before their PostgreSQL names,
         which, like those of the refused one, are drawn from the old
-        machine's encodings; what stored11 keeps of each."""
+        machine's encodings; the text of each one from its data, the block
+        step 11 prints (locale_order.bang_block); and what stored11 keeps
+        of each."""
+        import locale_order as lo
         stored = StepElevensChecksStored.stored()
         stored['parts']['control']['old']['C'] = {'state': 'not byte order'}
         pg = {'o': {'codeset': 'UTF-8', 'alias': 'none', 'spelling': 'none',
                     'reach': 'imported'}}
-        other = {'groups': [], 'same': None}
-        bangs = [('control_failed', {}, '!! control'),
-                 ('not_on_new_machine', {}, '!! only old'),
-                 ('other_encoding', other, '!! other'),
-                 ('closing', {}, '!! closing')]
+        other = {'groups': [{'encoding': 'BIG5', 'names': ['zh_TW']}],
+                 'same': [], 'told': False, 'unknown': [], 'errors': [],
+                 'whole': [], 'other': []}
+        bangs = [('control_failed', {}), ('not_on_new_machine', {}),
+                 ('other_encoding', other), ('closing', {})]
         # r's, and the C library's of stored(), earlier format on both.
         refused = [b for b in StepElevensChecksStored.bangs()
-                   if b[0] == 'glibc_refused'] + [
-            ('libc_earlier_format', {}, '!! libc')]
-        got = rd.step11_warnings(self.written(refused + bangs, stored))
-        self.assertEqual(json.dumps(got[0]['data']), json.dumps(
+                   if b[0] == 'glibc_refused'] + [('libc_earlier_format', {})]
+        got = rd.step11_warnings(self.written(refused + bangs, stored), None)
+        self.assertEqual(json.dumps([w['data'] for w in got]), json.dumps([
             {'locales': refused[0][1]['locales'], 'postgres': {'r': {
                 'codeset': 'GBK', 'alias': 'none', 'spelling': 'none',
-                'reach': 'superuser'}}}))
-        self.assertEqual(json.dumps(got[2:]), json.dumps([
-            {'kind': 'control_failed', 'data': {'side': 'old',
-                                                'names': ['C']},
-             'text': '!! control'},
-            {'kind': 'not_on_new_machine',
-             'data': {'locales': ['o'], 'postgres': pg},
-             'text': '!! only old'},
-            {'kind': 'other_encoding', 'data': other, 'text': '!! other'},
-            {'kind': 'closing', 'data': {'state': 'tables'},
-             'text': '!! closing'}]))
-        self.assertEqual(got[1]['data'], {'side': 'both'})
-        self.assertEqual(rd.step11_warnings(self.written([])), [])
-        self.assertIsNone(rd.step11_warnings(self.made()))
+                'reach': 'superuser'}}},
+            {'side': 'both'}, {'side': 'old', 'names': ['C']},
+            {'locales': ['o'], 'postgres': pg}, other, {'state': 'tables'}]))
+        self.assertEqual([w['kind'] for w in got],
+                         [k for k, _ in refused + bangs])
+        for w in got:
+            self.assertEqual(w['text'], lo.bang_block(
+                w['kind'], w['data'], lo.Printing('utf-8', None)))
+        self.assertEqual(got[2]['text'].split('\n')[0],
+                         '!! Control FAILED on the OLD machine: C did not '
+                         'measure as byte order, which')
+        self.assertEqual(rd.step11_warnings(self.written([]), None), [])
+        self.assertIsNone(rd.step11_warnings(self.made(), None))
         self.assertEqual(rd.stored11('closing', {'state': 'tables'}), {})
         self.assertEqual(rd.stored11('control_failed', {'side': 'old'}), {})
         self.assertEqual(rd.stored11('not_on_new_machine', {
@@ -13638,6 +13676,186 @@ class StepElevensWarningsStored(unittest.TestCase):
             self.assertEqual(rd.stored11(kind, {
                 'locales': [{'name': 'o'}], 'postgres': pg}),
                 {'locales': [{'name': 'o'}]})
+
+    # A group of characters and one of bytes whose rules change, as the
+    # checks hold it, and what its `!!` says of them on an output of UTF-8.
+    CHANGED = {
+        'ctype_characters_changed': (
+            [{'chars': ['U+A7C5'], 'classified': True,
+              'upper': {'old': 'U+A7C5', 'new': 'U+0282'}},
+             {'chars': ['U+0378'], 'classified': False,
+              'classes': {'old': [], 'new': ['alpha']}}],
+            {'locales': 1, 'names': ['a'], 'label': 'LC_CTYPE_group_1',
+             'count': 2, 'classified': [{
+                 'character': 'U+A7C5',
+                 'change': 'gains the capital \u0282 (U+0282)'}],
+             'who': '1 locale(s): a'}, 'character_groups', ('classified',)),
+        'ctype_bytes_changed': (
+            [{'bytes': ['B7'], 'lower': {'old': 'B7', 'new': 'CC'}}],
+            {'locales': 1, 'names': [], 'label': 'LC_CTYPE_group_2',
+             'bytes': [{'byte': 'B7',
+                        'change': 'gains the small letter 0xCC'}],
+             'who': 'the 1 locale(s) compared on both machines'},
+            'byte_groups', ('bytes',)),
+        'euc_characters_changed': (
+            [{'chars': ['U+00E9'], 'classified': True,
+              'upper': {'old': 'U+00E9', 'new': 'U+00C9'}}],
+            {'groups': [{'encoding': 'UTF-8', 'names': ['a']}], 'count': 1,
+             'classified': [{'character': 'U+00E9',
+                             'change': 'gains the capital \u00c9 (U+00C9)'}],
+             'label': 'LC_CTYPE_group_3', 'who': '1 locale(s) (UTF-8: a)'},
+            'euc', ('classified', 'groups')),
+    }
+
+    def test_what_changes_in_a_group_is_drawn_from_the_checks(self):
+        """The characters the old machine classified, with what changes in
+        each, and the bytes, which a `!!` on the character rules says of its
+        group, are drawn from the group the checks hold, two of one kind each
+        from its own, and shown as the output of step 11 could print them:
+        of UTF-8 with the character itself, of ASCII with its number alone;
+        never as this process's output can."""
+        stored = StepElevensChecksStored.stored()
+        ctype = stored['parts']['ctype']
+        bangs, want = [('libc_earlier_format', {})], []
+        for kind, (changes, data, at, drawn) in self.CHANGED.items():
+            groups = (ctype['euc']['character_groups'] if at == 'euc'
+                      else ctype[at])
+            for name in ('a', 'b'):
+                here = json.loads(json.dumps(changes))
+                said = json.loads(json.dumps(data))
+                if name == 'b' and kind == 'ctype_characters_changed':
+                    here = here[1:]
+                    said.update(count=1, classified=[])
+                groups.append({'names': [name], 'changes': here})
+                written = rd.stored11(kind, said)
+                self.assertFalse(set(written) & {'who', *drawn}, kind)
+                bangs.append((kind, written))
+                want.append(said)
+        for encoding in ('utf-8', 'ascii'):
+            with self.subTest(encoding=encoding):
+                got = rd.step11_warnings(self.written(
+                    bangs, stored, encoding=encoding), None)[1:]
+                there = json.loads(json.dumps(want))
+                if encoding == 'ascii':
+                    for d in there:
+                        for x in d.get('classified', ()):
+                            x['change'] = x['change'].replace(
+                                '\u0282 (U+0282)', 'U+0282').replace(
+                                '\u00c9 (U+00C9)', 'U+00C9')
+                self.assertEqual(json.dumps([w['data'] for w in got]),
+                                 json.dumps(there))
+                self.assertEqual(
+                    '\ua7c5 (U+A7C5 LATIN' in got[0]['text'],
+                    encoding == 'utf-8')
+                self.assertEqual(got[0]['text'].isascii(),
+                                 encoding == 'ascii')
+
+    def test_who_a_change_names_is_drawn(self):
+        """Every kind whose head names its locales (locale_order.WHO) is
+        written without those words, which are drawn from the rest of its
+        data."""
+        import locale_order as lo
+        self.assertEqual({k for k, v in rd.DRAWN11.items()
+                          if v and 'who' in v}, set(lo.WHO))
+        sequences = [{'bytes': 'C3 A9', 'old': 'U+00E9', 'new': 'U+0041'}]
+        for kind, more in (('utf8_changed', {}),
+                           ('utf8_one_side', {'side': 'old', 'why': []})):
+            with self.subTest(kind=kind):
+                data = dict(more, locales=2, sequences=sequences,
+                            label='LC_CTYPE_group_1',
+                            who='2 locale(s) of UTF-8')
+                written = rd.stored11(kind, data)
+                self.assertNotIn('who', written)
+                for encoding in ('utf-8', 'ascii'):
+                    got = rd.step11_warnings(self.written(
+                        [(kind, written), ('libc_earlier_format', {})],
+                        encoding=encoding), None)
+                    self.assertEqual(json.dumps(got[0]['data']),
+                                     json.dumps(data))
+                    self.assertEqual('\u00e9 (U+00E9 LATIN' in
+                                     got[0]['text'], encoding == 'utf-8')
+
+    def test_reasons_made_of_values(self):
+        """A reason step 11 makes of values is written as those values, with
+        no word of the sentence and without the old machine's encoding,
+        which the locale's row holds, and drawn as it said it: an encoding
+        that changed, alone or beside another reason and its machine, first
+        or not; a locale measured over different strings. One made of texts
+        alone is written as its text."""
+        import locale_order as lo
+        change = lo.encoding_changed('EUC-JP', 'UTF-8')
+        back = ('the way back is not known', 'old')
+        for why, said, stored in (
+                (change, 'its encoding changed from EUC-JP on the old machine '
+                 'to UTF-8 on the new one', {'encoding_now': 'UTF-8'}),
+                (lo.reasons_said([(change, None)]), 'Its encoding changed '
+                 'from EUC-JP on the old machine to UTF-8 on the new one',
+                 {'reasons': [{'encoding_now': 'UTF-8'}]}),
+                (lo.reasons_said([(change, None), back]), 'Its encoding '
+                 'changed from EUC-JP on the old machine to UTF-8 on the new '
+                 'one and the way back is not known (on the old machine)',
+                 {'reasons': [{'encoding_now': 'UTF-8'}, 'the way back is '
+                              'not known (on the old machine)']}),
+                (lo.reasons_said([back, (change, None)]), 'the way back is '
+                 'not known (on the old machine) and its encoding changed '
+                 'from EUC-JP on the old machine to UTF-8 on the new one',
+                 {'reasons': ['the way back is not known (on the old '
+                              'machine)', {'encoding_now': 'UTF-8'}]}),
+                (lo.different_strings((9091, 'EUC-JP'), (12, 'UTF-8')),
+                 'measured over different strings on the two machines (9,091 '
+                 'as EUC-JP, then 12 as UTF-8), so the orders cannot be '
+                 'compared', {'strings': [9091, 12],
+                              'encoding_now': 'UTF-8'}),
+                (lo.reasons_said([back]), 'the way back is not known (on the '
+                 'old machine)', 'the way back is not known (on the old '
+                 'machine)')):
+            with self.subTest(said=said):
+                self.assertEqual(why, said)
+                got = json.loads(json.dumps(lo.stored_values([why])))
+                self.assertEqual(got, [stored])
+                again = rd._why_said(got[0], 'EUC-JP')
+                self.assertIs(type(again), str)
+                self.assertEqual(again, said)
+
+    def test_the_euc_not_checked_are_drawn_from_the_checks(self):
+        """The `!!` on the locales of EUC whose character rules were not
+        checked is written with none of its data, drawn from the part of the
+        checks that names each: its reasons once, each with its machine and
+        its locales by encoding, the old machine's, or the new one's where
+        only that is of EUC."""
+        stored = StepElevensChecksStored.stored()
+        stored['parts']['ctype']['euc']['not_checked'] = [
+            {'name': 'a', 'side': 'both',
+             'why': {'encoding_now': 'BIG5'}},
+            {'name': 'zh_TW', 'side': 'both',
+             'why': {'encoding_now': 'EUC-TW'}},
+            {'name': 'r', 'side': 'old', 'why': 'iconv_open said x'}]
+        data = {'reasons': [
+            {'why': 'iconv_open said x', 'side': 'old', 'groups': [
+                {'encoding': 'EUC-KR', 'names': ['r']}]},
+            {'why': 'Its encoding changed from BIG5 on the old machine to '
+                    'EUC-TW on the new one', 'side': 'both', 'groups': [
+                        {'encoding': 'EUC-TW', 'names': ['zh_TW']}]},
+            {'why': 'Its encoding changed from EUC-JP on the old machine to '
+                    'BIG5 on the new one', 'side': 'both', 'groups': [
+                        {'encoding': 'EUC-JP', 'names': ['a']}]}]}
+        data['reasons'].sort(key=lambda x: (x['why'].lower(), x['side']))
+        self.assertEqual(rd.stored11('euc_not_checked', data), {})
+        got = rd.step11_warnings(self.written(
+            [('euc_not_checked', {}), ('libc_earlier_format', {})], stored,
+            codesets=dict(self.CODESETS, a='EUC-JP', zh_TW='BIG5',
+                          r='EUC-KR')), None)
+        self.assertEqual(json.dumps(got[0]['data']), json.dumps(data))
+
+    def test_the_characters_file_as_audit_sh_gives_it(self):
+        """The path step 11's `!!` name, joined as audit.sh joins it: a
+        folder given with a / at its end keeps both."""
+        for folder in ('/x', '/x/', 'x'):
+            with self.subTest(folder=folder):
+                self.assertEqual(
+                    rd.characters_file(SimpleNamespace(out_dir=folder,
+                                                       pair='a.b')),
+                    folder + '/measured_order_characters.a.b.tsv')
 
     # Each `!!` whose locales are listed by encoding, always the old
     # machine's: what is drawn of a run whose old machine holds a in EUC-JP
@@ -13652,13 +13870,17 @@ class StepElevensWarningsStored(unittest.TestCase):
              'groups': BY_ENCODING[:1]},
             {'side': 'new', 'to': 'BIG5', 'why': ['w']}),
         'euc_sequences_changed': (
-            {'groups': BY_ENCODING, 'sequences': ['s'], 'label': 'l',
+            {'groups': BY_ENCODING, 'sequences': [
+                {'bytes': 'A1 A1', 'old': 'U+0041', 'new': 'U+0042'}],
+             'label': 'l',
              'who': '2 locale(s) (EUC-JP: a; EUC-TW: zh_TW)'},
-            {'sequences': ['s'], 'label': 'l'}),
+            {'sequences': [
+                {'bytes': 'A1 A1', 'old': 'U+0041', 'new': 'U+0042'}],
+             'label': 'l'}),
         'euc_characters_changed': (
             {'groups': BY_ENCODING[1:], 'count': 1, 'classified': [],
              'label': 'l', 'who': '1 locale(s) (EUC-TW: zh_TW)'},
-            {'count': 1, 'classified': [], 'label': 'l'}),
+            {'count': 1, 'label': 'l'}),
         'euc_same': ({'other': False, 'groups': BY_ENCODING},
                      {'other': False}),
         'euc_ascii_same': ({'side': 'old', 'groups': BY_ENCODING},
@@ -13677,11 +13899,15 @@ class StepElevensWarningsStored(unittest.TestCase):
                 stored = rd.stored11(kind, data)
                 self.assertEqual(stored, dict(written, names=[
                     n for g in data['groups'] for n in g['names']]))
+                s = StepElevensChecksStored.stored()
+                if kind == 'euc_characters_changed':
+                    s['parts']['ctype']['euc']['character_groups'] = [
+                        {'names': ['zh_TW'], 'changes': []}]
                 got = rd.step11_warnings(self.written(
-                    [(kind, stored, '!! x'),
-                     ('libc_earlier_format', {}, '!! libc')], codesets=cs))
-                self.assertEqual(json.dumps(got[0]), json.dumps(
-                    {'kind': kind, 'data': data, 'text': '!! x'}))
+                    [(kind, stored), ('libc_earlier_format', {})], s,
+                    codesets=cs), None)
+                self.assertEqual(json.dumps(got[0]['data']),
+                                 json.dumps(data))
 
     def test_the_drawing_refuses(self):
         """A `!!` written with what is drawn (a check's data, the
@@ -13690,24 +13916,24 @@ class StepElevensWarningsStored(unittest.TestCase):
         they print that is not written."""
         # The C library's, earlier format on both in stored(), which its
         # checks print.
-        libc = [('libc_earlier_format', {}, '!! libc')]
+        libc = [('libc_earlier_format', {})]
         bad = StepElevensChecksStored.stored()
         bad['parts']['control']['old']['C'] = {'state': 'not byte order'}
         for bangs, stored, message in (
-                ([('closing', {'state': 'tables'}, '!! c')], None,
+                ([('closing', {'state': 'tables'})], None,
                  r"closing, holds \['state'\], which are drawn"),
-                ([('control_failed', {'side': 'old'}, '!! c')],
+                ([('control_failed', {'side': 'old'})],
                  bad, r"control_failed, holds \['side'\]"),
-                ([('not_on_new_machine', {'locales': ['o'], 'postgres': {}},
-                   '!! o')], None, r"holds \['locales', 'postgres'\]"),
-                ([('control_failed', {}, '!! c')], None,
+                ([('not_on_new_machine', {'locales': ['o'], 'postgres': {}})],
+                 None, r"holds \['locales', 'postgres'\]"),
+                ([('control_failed', {})], None,
                  'is a control_failed the checks do not print'),
-                ([('closing', {}, '!! c')], bad,
+                ([('closing', {})], bad,
                  r"the checks print \['control_failed'\], which step 11 "
                  'did not write')):
             with self.subTest(message=message):
                 self.refused(lambda: rd.step11_warnings(self.written(
-                    libc + bangs, stored)), message, rd.ReportError)
+                    libc + bangs, stored), None), message, rd.ReportError)
 
 
 class StepTwosNamesStored(unittest.TestCase):
@@ -13862,7 +14088,7 @@ class StepTwosNamesStored(unittest.TestCase):
         v = measured_verdicts((['a', 'c'], ['b', 'c']))
         rs.write_step11(db, [('o', 'a' * 64), ('n', 'b' * 64)], v,
                         _harness.codesets_of(v), [],
-                        _harness.bare_checks(v), [])
+                        _harness.bare_checks(v), [], 'utf-8')
         for names, message in (
                 ((['a', 'c', 'x'], ['b', 'c']),
                  "on the old machine \\['x'\\], which step 11 did not"),

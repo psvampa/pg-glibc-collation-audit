@@ -1935,8 +1935,8 @@ def _need_tags(repo, tags):
 # listed_from_db, by_name_from_db): audit.sh's summary draws the list
 # from there too (step2-list). Step 11 records each machine's label and the
 # sha256 of its measurement, each locale's verdict, its groups of what
-# changed, its checks, what it says of its SQL files and its `!!`
-# (run_store.write_step11).
+# changed, its checks, what it says of its SQL files, the encoding of its
+# output and its `!!` (run_store.write_step11).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 

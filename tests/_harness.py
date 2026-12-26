@@ -5609,7 +5609,10 @@ def step11_written(text, recs, where, whence):
     and in order, with
     the same text; each one is read by report_data.warning_item (a kind it
     does not know is refused) and its data is in its text (data_in_text).
-    Returns RECS."""
+    A text drawn back is written by the function step 11 prints it with
+    (locale_order.bang_block): this sees a block printed and not kept, or
+    kept and not printed; a mistake inside that function, the fixed answers
+    do (answers_held). Returns RECS."""
     import report_data as rd
     texts = [w['text'] for w in recs]
     blocks = step11_blocks(text)
@@ -5624,16 +5627,43 @@ def step11_written(text, recs, where, whence):
     return recs
 
 
-def step11_recs(db, out):
+def step11_recs(db, out, characters_to):
     """What step 11 wrote of its `!!` into the run's database DB, each
     {'kind', 'data', 'text'} as report_data draws it back
     (report_data.step11_warnings), where it printed its report (OUT, its
-    stdout); none where it printed none: refused before its report, the
-    rows it may have written with its verdicts were never printed."""
+    stdout), CHARACTERS_TO the path of its characters file or None; none
+    where it printed none: refused before its report, the rows it may have
+    written with its verdicts were never printed."""
     import report_data as rd
     if not any(ln.startswith('Old machine: ') for ln in out.split('\n')):
         return []
-    return rd.step11_warnings(db) or []
+    return rd.step11_warnings(db, characters_to) or []
+
+
+# Words of the sentences step 11 makes of values (locale_order.Said), one of
+# each function that makes one.
+OF_VALUES = ('ncoding changed from ', 'measured over different strings',
+             ' sort tables on the ', ' is not made of sequences of ',
+             "'s sort table orders ", "'s sort table tells ")
+
+
+def step11_values_held(db, where):
+    """No row step 11 wrote into the run's database DB holds a sentence it
+    made of values: the values are there in its place, each value once
+    (locale_order.stored_values), and report_data makes the sentence again.
+    A step 11 that wrote none holds none."""
+    import contextlib
+    import sqlite3
+    with contextlib.closing(sqlite3.connect(db)) as c:
+        rows = c.execute(
+            "SELECT 'warning', data FROM warning WHERE step = 11 UNION ALL "
+            "SELECT 'check_part', data FROM check_part UNION ALL "
+            "SELECT 'change_finding', data FROM change_finding").fetchall()
+    for table, data in rows:
+        for words in OF_VALUES:
+            if words in data:
+                raise AssertionError(f'{where}: a row of {table} in {db} '
+                                     f'holds the sentence "...{words}..."')
 
 
 def no_warnings_file(path, where):
@@ -5664,7 +5694,12 @@ def check_step11_warnings(r, out_dir, path):
                                  f'warnings are {w!r}')
         return
     db = os.path.join(out_dir, f'run.{slug}.sqlite')
-    recs = rd.step11_warnings(db)
+    # The characters file audit.sh gave step 11, in the folder the run was
+    # given (this one can be a copy of it).
+    import run_store as rs
+    ran = os.fsdecode(rs.read(db).out_dir)
+    recs = rd.step11_warnings(
+        db, f'{ran}/measured_order_characters.{slug}.tsv')
     if not recs:
         raise AssertionError(f'step 11 ran and wrote none of its `!!` in '
                              f'{db}')
@@ -5859,7 +5894,7 @@ def codesets_of(verdicts, over=()):
 
 
 def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
-                 codesets=()):
+                 codesets=(), encoding='utf-8'):
     """SIDES and VERDICTS, {name: (verdict, basis)} as a test gives them,
     written into DB as step 11 writes them (run_store.write_step11): each
     changed locale a locale of the one group of GROUPS that holds it, or,
@@ -5870,7 +5905,8 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
     locale_order.stored_checks gives them, or, where None, those of a run
     whose verdicts are all a test writes (bare_checks); BANGS, its `!!` as
     run_store.write_step11 takes them, none by default (step 11's warnings
-    are then not reported); and CODESETS, codesets_of's OVER."""
+    are then not reported); CODESETS, codesets_of's OVER; and ENCODING,
+    its output's."""
     import run_store as rs
     changed = sorted(n for n, x in verdicts.items()
                      if tuple(x) == rs.CHANGED)
@@ -5882,7 +5918,7 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
                                 if n not in changed},
                     codesets_of(verdicts, codesets), out,
                     bare_checks(verdicts) if checks is None else checks,
-                    list(bangs))
+                    list(bangs), encoding)
 
 
 def _with_db(tmp):
@@ -5904,7 +5940,7 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
     (report_data.step11_stored, None where it wrote none), held on every
     comparison in two halves. report_data's readers, which audit.sh
     runs on the data at the end of a run, read it here too, against the
-    run's `!!` (WARNINGS, as report.json holds step 11's warnings), its
+    run's `!!` (WARNINGS, step11_written's records under 'items'), its
     verdicts and its characters file (`characters`, its text, None where
     none was written), the report read or not. And where the report is
     read, the holders of this module hold the data to what
@@ -7538,6 +7574,14 @@ def _sql_to_of(argv):
             else None)
 
 
+def _characters_to_of(argv):
+    """The --characters-to of a comparison's argv, or None where it has
+    none."""
+    argv = [str(x) for x in argv]
+    return (argv[argv.index('--characters-to') + 1]
+            if '--characters-to' in argv else None)
+
+
 def _characters_of(argv, out):
     """The characters file a comparison wrote to its argv's
     --characters-to; None where it was given none, or printed no report
@@ -7586,8 +7630,9 @@ def held_main(main, stdout, kept=None):
             finally:
                 out = stdout.getvalue()[start:]
                 no_warnings_file(path, 'main()')
-                recs = step11_written(out, step11_recs(db, out), 'main()',
-                                      db)
+                recs = step11_written(out, step11_recs(
+                    db, out, _characters_to_of(argv)), 'main()', db)
+                step11_values_held(db, 'main()')
                 drawn = step11_drawn(db) or {}
                 data = step11_data_of(db)
                 step11_counts_held(out, _summary_of(argv, out, 'main()'),
@@ -7643,7 +7688,9 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
             out = out.decode('utf-8')
         where = ' '.join(map(str, argv))
         no_warnings_file(path, where)
-        recs = step11_written(out, step11_recs(db, out), where, db)
+        recs = step11_written(out, step11_recs(
+            db, out, _characters_to_of(argv)), where, db)
+        step11_values_held(db, where)
         drawn = step11_drawn(db) or {}
         data = step11_data_of(db)
         step11_counts_held(out, _summary_of(argv, out, where), data, where,
@@ -7674,7 +7721,7 @@ def step11_data_of(db):
 
 def _keep(kept, data, recs, drawn):
     """Fill KEPT with what a comparison wrote of step 11: its checks and
-    SQL (DATA, step11_data_of), its `!!` as report.json holds them, and its
+    SQL (DATA, step11_data_of), its `!!` as step11_written gives them, and its
     verdicts, counts, measurements and findings as drawn from its database
     (DRAWN, step11_drawn). A comparison that wrote none fails here, rather
     than leave a test that asks for them nothing to read; KEPT is then
