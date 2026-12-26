@@ -134,10 +134,10 @@ file, which it prints from these rows: how its measurement names the machine
 (locale_order.machine_label) and the measurement's sha256; each other locale's
 name (its bytes) with step 11's verdict and what decided it
 (locale_order.VERDICT_WORDS) and the old machine's encoding of it; each group
-of what changed (locale_order.change_groups), a row for each of its locales,
+of what changed (locale_order.stored_groups), a row for each of its locales,
 with its encoding on each machine, one for each run of strings that moved and
-one for each of its other findings; each check part less what is drawn
-(CHECK_DRAWN, a control's 'not in the file'), each locale's line of the
+one for each other finding stored_groups gives it; each check part less what is
+drawn (CHECK_DRAWN, a control's 'not in the file'), each locale's line of the
 character rules and of upper(), lower() and ILIKE, and the
 SQL files' state, files and entries, as locale_order.stored_checks gives them;
 each `!!`, its data as report_data.stored11 gives it; and where a finding, a

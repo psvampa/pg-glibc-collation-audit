@@ -5554,8 +5554,8 @@ MEASURED = {'both': 'on both machines',
 
 def locale_findings(old, new, o, n, naming, tables=None, route=None):
     """[(kind, data)]: what changed between two measurements of a locale, in
-    the order the report prints it, each data with the Naming its strings
-    are named through.
+    the order the report prints it, its strings by their places in the list
+    measured (change_data names them).
 
     What moved and how many strings sort differently against another are
     found when the order changed; how pairs of strings are told apart,
@@ -14125,9 +14125,8 @@ def summary_text(answer, printing):
 
 def characters_notes(answer, run, printing):
     """The notes under the characters file's rows, from ANSWER and RUN, its
-    Places: every `!!` but those only its rows say (the locales measured only
-    in part, not compared by their sort tables, refused, not measured or not on
-    the new machine), each line of the checks and the locales their sort tables
+    Places: every `!!` but those whose locales have rows of their own
+    (FILE_ROWS), each line of the checks and the locales their sort tables
     alone found unchanged, each whole on one line."""
     out = list(run('warning'))
     if run('tables disagree'):
@@ -14207,8 +14206,8 @@ def characters_text(answer, printing):
     of strings, or a chain of neighbours, is one) under its locales or the
     label of their group; the locales NOT known to be unchanged, and those
     unchanged only as far as measured, with rows of their own, so that the
-    file does not read them as unchanged; and what else the report says, as
-    notes under the rows. The last line counts what is above it, so that a
+    file does not read them as unchanged; and, as notes under the rows, what
+    characters_notes gives. The last line counts what is above it, so that a
     file cut short says so by itself."""
     run = Places(answer, rows=True)
     rows = [(sorted(g['locales']), change_rows(g, printing))
@@ -15718,10 +15717,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         die(msg + (verdicts_removed(os.environ[g.RUN_DB_ENV]) if stored
                    else ''))
 
-    # Each machine, each locale's verdict, the groups of what changed, the
-    # checks, what is said of the SQL files, the encoding of the output and
-    # each `!!` less what is drawn of it, into the run's database, before
-    # any file: the report, the summary and the characters file are printed
+    # What step 11 found, into the run's database (verdicts_stored), before any
+    # file: the report, the summary and the characters file are printed
     # from what is read back of it. By hand, with no run's database, from
     # what is in memory.
     failed, stored = verdicts_stored(

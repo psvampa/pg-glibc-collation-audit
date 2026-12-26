@@ -37,15 +37,15 @@ and its short title. Step 11's
 verdicts and each machine as its measurement names it are rows of the
 run's database (run_store.step11), from which its counts are drawn
 (step11_counts), and so is each group of locales it found changed, with
-what moved in it and its sort table (run_store.step11_groups), from
-which its findings are drawn (step11_findings), and so are its checks
-beside the order but the line on the character sets, and what it
-prints of the SQL files it wrote, each file's number of tests and each
-entry no file checks but those of locales not known to be unchanged,
-with its reason and what it is about (run_store.step11_checks); the
-rest of its checks and SQL, that line and those entries included, is
-drawn from these, its verdicts, its groups, its `!!` and the old
-machine's encodings (step11_stored; run_store.old_codesets).
+what moved in it and its sort table (run_store.step11_groups), from which, with
+why their sort tables were not compared (run_store.step11_beside), its findings
+are drawn (step11_findings), and so are its checks beside the order but the
+line on the character sets, and what it prints of the SQL files it wrote, each
+file's number of tests and each entry no file checks but those of locales not
+known to be unchanged, with its reason and what it is about
+(run_store.step11_checks); the rest of its checks and SQL, that line and those
+entries included, is drawn from these, its verdicts, its groups, its `!!` and
+the old machine's encodings (step11_stored; run_store.old_codesets).
 
 load() is the strict reader: a key missing or added, or a state outside
 its list, is an error, never a default.
@@ -781,7 +781,7 @@ def step11_findings(db):
     (names_bytes, locale_order.names_bytes) and the place of the heading the
     report prints it under (printed_under, from locale_order.
     changes_printed), and what moved less the strings it is tested against,
-    which the characters file alone names; several, whether a name of several
+    which report.json does not hold; several, whether a name of several
     code points is named (locale_order.several_named); and tables_only."""
     import locale_order
     import run_store as rs

@@ -10529,7 +10529,7 @@ class NamedWithTheMachinesCharmaps(unittest.TestCase):
     machine's own TIS-620 charmap from its --extract file.
 
     Freezes the names of a locale that is not UTF-8 as the old machine's
-    charmap gives them, on both routes (the changes, Naming; the sort
+    charmap gives them, on both routes (the changes, string_token; the sort
     table's names, table_naming): TIS-620 has no character at 80 to 9F,
     which Python's codec reads as U+0080..U+009F. The oracle is the same
     file read by this test's own pattern (charmap_oracle). Without a
@@ -20660,9 +20660,13 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         """A locale short on both machines is in two groups; a group whose
         data leaves it out, its other names still in the line, is
         refused (review of 24.1c-1, round 2)."""
-        bang, = m.in_part_bangs(m.in_part_groups(
+        groups = m.in_part_groups(
             {'aa_AA': [('old', 'X', [b'\x80']), ('new', 'Y', [b'\x81'])],
-             'bb_BB': [('new', 'Y', [b'\x81'])]}), {})
+             'bb_BB': [('new', 'Y', [b'\x81'])]})
+        # By machine and charmap, as the run's database gives them back.
+        self.assertEqual([(g['side'], g['charmap']) for g in groups],
+                         [('new', 'Y'), ('old', 'X')])
+        bang, = m.in_part_bangs(groups, {})
         text = m.bang_block(bang.kind, bang.data,
                             m.Printing('utf-8', '/x/c.tsv'))
         _harness.data_in_text(bang.kind, bang.data, text)
