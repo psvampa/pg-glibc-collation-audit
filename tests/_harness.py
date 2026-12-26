@@ -5602,8 +5602,8 @@ def step11_blocks(text):
 
 
 def step11_written(text, recs, where, whence):
-    """The `!!` step 11 printed in `text` against RECS, what it wrote of
-    them ({'kind', 'data', 'text'}, drawn back from the run's database by
+    """The `!!` step 11 printed in `text` against RECS, the run's own
+    ({'kind', 'data', 'text'}, drawn from the run's database by
     report_data.step11_warnings; or those with their class and title too,
     read from the file a hand run names; WHENCE says which), one by one
     and in order, with
@@ -5628,8 +5628,8 @@ def step11_written(text, recs, where, whence):
 
 
 def step11_recs(db, out, characters_to):
-    """What step 11 wrote of its `!!` into the run's database DB, each
-    {'kind', 'data', 'text'} as report_data draws it back
+    """Step 11's `!!`, from the run's database DB, each
+    {'kind', 'data', 'text'} as report_data draws it
     (report_data.step11_warnings), where it printed its report (OUT, its
     stdout), CHARACTERS_TO the path of its characters file or None; none
     where it printed none: refused before its report, it leaves no row of
@@ -5679,7 +5679,7 @@ def no_warnings_file(path, where):
 
 def check_step11_warnings(r, out_dir, path):
     """Step 11's `!!` in the run of the report `r` read from `path`, held
-    to what step 11 wrote of them into the run's database: where it ran,
+    to those the run's database gives: where it ran,
     some (every report closes with one), and its log's blocks and the
     report's warnings of step 11 are those, one by one; where it did not
     run, no warnings; and no warnings file of step 11 in the folder
@@ -5864,14 +5864,14 @@ def table_alone_group(names):
 
 
 def bare_checks(verdicts):
-    """Step 11's checks and SQL as the run's database holds them
+    """Step 11's checks as the run's database holds them
     (locale_order.stored_checks), of a run whose VERDICTS, {name:
     (verdict, basis)} as step 11 writes them, are all a test writes: C
     and POSIX measured as byte order on each machine that holds them,
     money, the C library's processes, upper(), lower() and ILIKE and the
-    character rules of files of an earlier format, and no SQL file asked
-    for: no line of any locale (the character sets are drawn from the
-    verdicts, the groups and step 11's `!!`)."""
+    character rules of files of an earlier format: no line of any locale (the
+    character sets are drawn from the verdicts, the groups and step 11's
+    `!!`)."""
     on = {'old': {n for n, (v, _) in verdicts.items() if v != 'only new'},
           'new': {n for n, (v, _) in verdicts.items() if v != 'only old'}}
     return {'parts': {
@@ -5882,8 +5882,7 @@ def bare_checks(verdicts):
                           'new': {'state': 'earlier format'}, 'note': False},
         'postgres_use': {'state': 'not checked'},
         'ctype': {'state': 'earlier format', 'utf8': {'names': []}}},
-        'lines': {},
-        'sql': {'state': 'not asked', 'files': [], 'entries': []}}
+        'lines': {}}
 
 
 def codesets_of(verdicts, over=()):
@@ -5896,20 +5895,22 @@ def codesets_of(verdicts, over=()):
 
 
 def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
-                 codesets=(), encoding='utf-8', in_part=(), not_compared=()):
+                 codesets=(), encoding='utf-8', in_part=(), not_compared=(),
+                 sql=None):
     """SIDES and VERDICTS, {name: (verdict, basis)} as a test gives them,
     written into DB as step 11 writes them (run_store.write_step11): each
     changed locale a locale of the one group of GROUPS that holds it, or,
     where none does, of a group of its own that its sort table alone
     found (table_alone_group); a group of GROUPS that holds no changed
     locale is left out (one that holds a locale not changed besides,
-    run_store's writer refuses); CHECKS, its checks and SQL as
+    run_store's writer refuses); CHECKS, its checks as
     locale_order.stored_checks gives them, or, where None, those of a run
     whose verdicts are all a test writes (bare_checks); BANGS, its `!!` as
     run_store.write_step11 takes them, none by default (step 11's warnings
     are then not reported); CODESETS, codesets_of's OVER; ENCODING, its
-    output's; and what two `!!` give in part, whole (IN_PART,
-    NOT_COMPARED), none by default."""
+    output's; what two `!!` give in part, whole (IN_PART,
+    NOT_COMPARED), none by default; and SQL, what its SQL files test
+    (locale_order.SqlFacts), None, by default, where not asked for them."""
     import run_store as rs
     changed = sorted(n for n, x in verdicts.items()
                      if tuple(x) == rs.CHANGED)
@@ -5921,7 +5922,7 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
                     codesets_of(verdicts, codesets), out,
                     bare_checks(verdicts) if checks is None else checks,
                     list(bangs), encoding, list(in_part),
-                    list(not_compared))
+                    list(not_compared), sql)
 
 
 def _with_db(tmp):
@@ -5937,8 +5938,8 @@ def _with_db(tmp):
 def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
                        counts, findings, db, unread=None,
                        characters=None, sql_to=None):
-    """What step 11 wrote of its checks and SQL files, DATA, {'checks',
-    'sql'} as report_data draws them from the run's database
+    """What step 11 says of its checks and SQL files, DATA, {'checks',
+    'sql', 'files'} as report_data draws them from the run's database
     (report_data.step11_stored, None where it wrote none), held on every
     comparison in two halves. report_data's readers, which audit.sh
     runs on the data at the end of a run, read it here too, against the
@@ -5961,7 +5962,7 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
     printed, as verdicts written with no report printed are. DB: that
     database, which the holders of the groups name.
     SQL_TO: the run's --sql-to, None where it was given none; what step
-    11 wrote of its SQL files is held to it on every comparison
+    11 says of its SQL files is held to it on every comparison
     (step11_sql_files_held).
     UNREAD is why the readers cannot read this
     report (a test whose locale names they cannot split): then the text
@@ -6287,8 +6288,8 @@ def step11_names_held(r, s, verdicts, warnings, path, where):
 
 
 def step11_sql_files_held(sql, sql_to, path, where):
-    """What step 11 wrote of its SQL files (locale_order.sql_data) into the
-    run's database PATH, as report_data draws it, against the run: written
+    """What step 11 says of its SQL files (locale_order.sql_data), as
+    report_data draws it from the run's database PATH, against the run: written
     where it was given --sql-to (SQL_TO), not asked where it was not; and
     against the files themselves, read by confirm_sql: the encodings it
     wrote, each one's number of tests (its last line), and the entries no
@@ -6325,8 +6326,8 @@ def step11_sql_files_held(sql, sql_to, path, where):
 
 def step11_sql_held(r, sql, sql_to, path, where):
     """What the report says of the SQL files, read by parse_report (R),
-    against what step 11 wrote of them into the run's database PATH
-    (SQL, as report_data draws it): each file's
+    against what report_data draws of them from the run's database PATH
+    (SQL): each file's
     encoding, number of tests and name, in order; each entry no file
     checks, its line whole from its names and reason, and the line under
     it whole from its "also" words, or none; and no such block where the
@@ -7603,8 +7604,8 @@ def _characters_of(argv, out):
 def held_main(main, stdout, kept=None):
     """main() of locale_order.py, run in process with its stdout sent to
     the StringIO `stdout`, under glibc_locale_data.WARNINGS_ENV, which it
-    writes nothing to: what it printed and what it wrote of its `!!` into
-    its database agree, and so do its checks and SQL files in its
+    writes nothing to: the `!!` it printed and those its database gives
+    agree, and so do its checks and SQL files in its
     database and its outputs
     (step11_counts_held, its summary and characters file read
     from the --summary-to and --characters-to of sys.argv, its SQL files
@@ -7660,8 +7661,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
                  **kw):
     """subprocess.run(argv, capture_output=True, **kw) of a
     `locale_order.py --compare`, under glibc_locale_data.WARNINGS_ENV,
-    which it writes nothing to: what it printed and what it wrote of its
-    `!!` into its database agree, and so do its checks and SQL files in
+    which it writes nothing to: the `!!` it printed and those its database
+    gives agree, and so do its checks and SQL files in
     its database and its outputs
     (step11_counts_held, with the summary of its --summary-to,
     the characters file of its --characters-to and the SQL files of its
@@ -7715,8 +7716,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
 
 
 def step11_data_of(db):
-    """{'checks', 'sql'}, what step 11 wrote into the run's database DB
-    of its checks and its SQL files, as report_data draws them
+    """{'checks', 'sql', 'files'}, step 11's checks and its SQL files, as
+    report_data draws them from the run's database DB
     (report_data.step11_stored); None where it wrote none."""
     import report_data as rd
     return rd.step11_stored(db)
