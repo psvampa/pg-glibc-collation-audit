@@ -5757,6 +5757,41 @@ def check_step11_counts(r, out_dir, path):
                        warnings=r['warnings']['step11'],
                        verdicts=drawn['verdicts'], counts=drawn['counts'],
                        findings=drawn['findings'], sql_to=prefix, db=db)
+    step11_also_rows_held(text, db, log)
+
+
+def step11_also_rows_held(characters, db, where):
+    """Each group of locales of the characters file (CHARACTERS, its text,
+    None where the run wrote none) closes with the row of the names
+    PostgreSQL gives them that the old machine's encodings, as the run's
+    database DB holds them (run_store.old_codesets), give, or with none
+    where they give none: the file prints it from the measurement."""
+    import locale_order as lo
+    import report_data as rd
+    import run_store as rs
+    if characters is None:
+        return
+    old, pg = rd._old_names(rs.old_codesets(db))
+    every = {lo.shown(n).translate(lo.TSV_ESCAPES): n
+             for n in rs.step11(db)[1]}
+    said = {}
+    for line in characters.split('\n')[2:]:
+        if line and not line.startswith('# '):
+            label, finding, _, how = line.split('\t')[:4]
+            said.setdefault(label, None)
+            if finding == 'also in PostgreSQL':
+                said[label] = how
+    for label, got in said.items():
+        # A group's rows can stand under its label, which is no locale's
+        # name.
+        names = ([] if re.fullmatch(r'\w+_group_\d+', label) else
+                 [every[x] for x in label.split(',')])
+        rows = lo.also_rows(names, pg, old)
+        want = rows[0][2] if rows else None
+        if got != want:
+            raise AssertionError(
+                f'{where}: the characters file closes {label[:200]} with the '
+                f'PostgreSQL names {got!r}, {db} gives {want!r}')
 
 
 def step11_drawn(db):
@@ -5782,12 +5817,9 @@ def table_alone_group(names, k):
     """A group of what changed (locale_order.change_groups) of NAMES that
     its sort table alone found, printed under K: no finding of step 11,
     its table changed with no levels on one machine; each locale's
-    encodings not known, and no other name PostgreSQL gives it."""
+    encodings not known."""
     return {'findings': [], 'found_by': 'its sort table alone',
-            'locales': {n: {'codeset': {'new': 'unknown', 'old': 'unknown'},
-                            'postgres': {'alias': 'none',
-                                         'reach': 'anywhere',
-                                         'spelling': 'none'}}
+            'locales': {n: {'codeset': {'new': 'unknown', 'old': 'unknown'}}
                         for n in sorted(names)},
             'names_bytes': False, 'pairs_by': 'none', 'printed_under': k,
             'sort_table': {'reason': 'no levels on one machine',
@@ -5817,7 +5849,17 @@ def bare_checks(verdicts):
         'sql': {'state': 'not asked', 'files': [], 'entries': []}}
 
 
-def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=()):
+def codesets_of(verdicts, over=()):
+    """The old machine's encoding of each locale of VERDICTS it holds, the
+    changed ones aside (their groups give theirs), as run_store.write_step11
+    takes them: UTF-8, but what OVER, {name: encoding}, gives."""
+    import run_store as rs
+    return {**{n: 'UTF-8' for n, x in verdicts.items()
+               if x[0] != 'only new' and tuple(x) != rs.CHANGED}, **dict(over)}
+
+
+def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
+                 codesets=()):
     """SIDES and VERDICTS, {name: (verdict, basis)} as a test gives them,
     written into DB as step 11 writes them (run_store.write_step11): each
     changed locale a locale of the one group of GROUPS that holds it, or,
@@ -5826,9 +5868,9 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=()):
     locale is left out (one that holds a locale not changed besides,
     run_store's writer refuses); CHECKS, its checks and SQL as
     locale_order.stored_checks gives them, or, where None, those of a run
-    whose verdicts are all a test writes (bare_checks); and BANGS, its
-    `!!` as run_store.write_step11 takes them, none by default (step 11's
-    warnings are then not reported)."""
+    whose verdicts are all a test writes (bare_checks); BANGS, its `!!` as
+    run_store.write_step11 takes them, none by default (step 11's warnings
+    are then not reported); and CODESETS, codesets_of's OVER."""
     import run_store as rs
     changed = sorted(n for n, x in verdicts.items()
                      if tuple(x) == rs.CHANGED)
@@ -5837,7 +5879,8 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=()):
     out += [table_alone_group([n], len(out) + i) for i, n in
             enumerate(n for n in changed if n not in held)]
     rs.write_step11(db, sides, {n: x for n, x in verdicts.items()
-                                if n not in changed}, out,
+                                if n not in changed},
+                    codesets_of(verdicts, codesets), out,
                     bare_checks(verdicts) if checks is None else checks,
                     list(bangs))
 
@@ -7556,6 +7599,9 @@ def held_main(main, stdout, kept=None):
                                    counts=drawn.get('counts'),
                                    findings=drawn.get('findings'),
                                    sql_to=_sql_to_of(argv))
+                if drawn:
+                    step11_also_rows_held(_characters_of(argv, out), db,
+                                          'main()')
                 if kept is not None:
                     _keep(kept, data, recs, drawn)
                 answers_held(answers_of(out, argv))
@@ -7608,6 +7654,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
                            counts=drawn.get('counts'),
                            findings=drawn.get('findings'),
                            sql_to=_sql_to_of(argv))
+        if drawn:
+            step11_also_rows_held(_characters_of(argv, out), db, where)
         if data_to is not None:
             shutil.copy(db, data_to)
         if kept is not None:

@@ -1274,7 +1274,7 @@ def sql_of(r, g):
     """The entry no SQL file checks that is about this group's order, if
     any: the one whose names are its locales as the SQL files write them
     (locale_order.ascii_name; report_data.step11_stored draws each such
-    entry from one group, _sql_order_drawn)."""
+    entry from one group)."""
     names = [locale_order.ascii_name(x) for x in g['locales']]
     return [(i, x) for i, x in enumerate(r['step11']['sql']['not_checked'])
             if x['about'] == 'order' and x['names'] == names]
