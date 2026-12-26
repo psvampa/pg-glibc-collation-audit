@@ -13893,9 +13893,10 @@ class StepElevensChecksStored(unittest.TestCase):
                 self.refused(call, message, rd.ReportError)
 
 class StepElevensWarningsStored(unittest.TestCase):
-    """run_store's rows of `warning` of step 11, its `!!`, written once
+    """run_store's rows of `warning` of step 11, written once
     with its verdicts (write_step11) and read back as written
-    (step11_warnings), and what report_data draws back from them
+    (step11_warnings), and the `!!` report_data draws from them and from
+    its machines' rows
     (report_data.step11_warnings, what of their data the database holds
     already drawn, report_data.stored11, and their text): each refusal of
     the writer of step 11's rows, each CHECK on a row of the table by a row

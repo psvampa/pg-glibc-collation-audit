@@ -5602,8 +5602,8 @@ def step11_blocks(text):
 
 
 def step11_written(text, recs, where, whence):
-    """The `!!` step 11 printed in `text` against RECS, what it wrote of
-    them ({'kind', 'data', 'text'}, drawn back from the run's database by
+    """The `!!` step 11 printed in `text` against RECS, the run's own
+    ({'kind', 'data', 'text'}, drawn from the run's database by
     report_data.step11_warnings; or those with their class and title too,
     read from the file a hand run names; WHENCE says which), one by one
     and in order, with
@@ -5628,8 +5628,8 @@ def step11_written(text, recs, where, whence):
 
 
 def step11_recs(db, out, characters_to):
-    """What step 11 wrote of its `!!` into the run's database DB, each
-    {'kind', 'data', 'text'} as report_data draws it back
+    """Step 11's `!!`, from the run's database DB, each
+    {'kind', 'data', 'text'} as report_data draws it
     (report_data.step11_warnings), where it printed its report (OUT, its
     stdout), CHARACTERS_TO the path of its characters file or None; none
     where it printed none: refused before its report, it leaves no row of
@@ -5679,7 +5679,7 @@ def no_warnings_file(path, where):
 
 def check_step11_warnings(r, out_dir, path):
     """Step 11's `!!` in the run of the report `r` read from `path`, held
-    to what step 11 wrote of them into the run's database: where it ran,
+    to those the run's database gives: where it ran,
     some (every report closes with one), and its log's blocks and the
     report's warnings of step 11 are those, one by one; where it did not
     run, no warnings; and no warnings file of step 11 in the folder
@@ -7604,8 +7604,8 @@ def _characters_of(argv, out):
 def held_main(main, stdout, kept=None):
     """main() of locale_order.py, run in process with its stdout sent to
     the StringIO `stdout`, under glibc_locale_data.WARNINGS_ENV, which it
-    writes nothing to: what it printed and what it wrote of its `!!` into
-    its database agree, and so do its checks and SQL files in its
+    writes nothing to: the `!!` it printed and those its database gives
+    agree, and so do its checks and SQL files in its
     database and its outputs
     (step11_counts_held, its summary and characters file read
     from the --summary-to and --characters-to of sys.argv, its SQL files
@@ -7661,8 +7661,8 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
                  **kw):
     """subprocess.run(argv, capture_output=True, **kw) of a
     `locale_order.py --compare`, under glibc_locale_data.WARNINGS_ENV,
-    which it writes nothing to: what it printed and what it wrote of its
-    `!!` into its database agree, and so do its checks and SQL files in
+    which it writes nothing to: the `!!` it printed and those its database
+    gives agree, and so do its checks and SQL files in
     its database and its outputs
     (step11_counts_held, with the summary of its --summary-to,
     the characters file of its --characters-to and the SQL files of its

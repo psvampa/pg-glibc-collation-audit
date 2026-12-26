@@ -686,8 +686,8 @@ SIGNS = ('<', '>')
 # sort table, with the number of its reason, each reason once, with whether it
 # is a check of a table whose items are the same bytes on both machines.
 
-# Step 11's checks beside the order (locale_order.compare's check_data) and
-# what its SQL files test, each value once: the checks in
+# Step 11's checks beside the order (locale_order.compare's check_data),
+# each value once, and what its SQL files test: the checks in
 # the form locale_order.stored_checks gives them: each check part as
 # compact JSON, less what is drawn from the rows of step 11
 # (report_data.step11_stored): money's count compared, three counts of the

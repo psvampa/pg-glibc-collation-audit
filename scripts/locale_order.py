@@ -13410,8 +13410,8 @@ def report_warnings(blocks, g):
     """Write each block of report_blocks as data (g.record_warning) to the
     file the caller names (glibc_locale_data.WARNINGS_ENV), once the
     report is printed, under its Bang's kind and data: a comparison run by
-    hand, with no run's database. Under audit.sh they are rows of the
-    run's database instead (verdicts_stored)."""
+    hand, with no run's database. Under audit.sh that database gives them
+    instead (verdicts_stored)."""
     for bang, text in blocks:
         g.record_warning(bang.kind, bang.data, text)
 
@@ -13626,8 +13626,8 @@ def machines_order(machines):
 
 def order_bangs(machines):
     """[`!!`]: the one that two MACHINES (machines_order) alone decide, the
-    first step 11 prints: they are of one build, or their order cannot be told,
-    both of the version of the old one; none otherwise."""
+    first step 11 prints: they are of one build, or their order cannot be told;
+    none otherwise."""
     order = machines_order(machines)
     if order == 'same':
         return [bang('same_build', {})]
@@ -14832,7 +14832,7 @@ def confirm_groups(groups, aliases, machines, unknown, ctype, why_none,
     step 11 could not measure, glibc refuses, or the new machine lacks,
     which are not known to be unchanged and have no pair. An encoding with
     no test gets no file, so that no file reads as "0 of 0". Every locale
-    given is in a file or among what none checks, once (all_said).
+    given is in a file or among what none checks (all_said).
 
     The characters whose rules (LC_CTYPE) change go to the UTF8 file, one
     group of locales with the same changes at a time, under one of its
@@ -14979,10 +14979,10 @@ EVERY_CTYPE = 'the character rules (LC_CTYPE) of every locale'
 def all_said(groups, unknown, ctype, why_none, by_encoding, not_checked):
     """A LookupError where a locale confirm_groups was given is neither in a
     group of its files (BY_ENCODING) nor among what none checks
-    (NOT_CHECKED), or is twice: those not known to be unchanged, those of a
-    group of what changed, those of a group of the character rules, and those
-    whose character rules step 11 could not compare. A locale left out of both
-    would read as one with nothing to test."""
+    (NOT_CHECKED), or is there twice for one of these: as not known to be
+    unchanged, as of a group of what changed, and for its character rules, of a
+    group of theirs or not compared. A locale left out of both would read as
+    one with nothing to test."""
     given = [('unknown', x) for names in unknown.values() for x in names]
     given += [('order', x) for names, _, _ in groups for x in names]
     given += [('ctype', x) for g in ctype.get('character_groups', ())
@@ -15802,8 +15802,6 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         [d for kind, d in table_found if kind == 'tables not compared'],
         [x for kind, d in table_found if kind == 'tables disagree'
          for x in d['names']], postgres_data(o, pg_names, o), sides,
-        # A locale that could not be measured takes part as well: whether
-        # PostgreSQL imported it does not depend on the measurement.
         {'refused': sorted(refused), 'unmeasured': sorted(unmeasured),
          'only old': only_old}, None)
     sql_files = []
@@ -15908,7 +15906,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # By hand, with no run's database, each `!!` block is written as data
     # to the file the caller names once it is printed, never before: a run
     # that stops before the report would have written a block it never
-    # printed. Under audit.sh they are rows of its database, above.
+    # printed.
     if not os.environ.get(g.RUN_DB_ENV):
         report_warnings(blocks, g)
     return 0

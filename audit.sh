@@ -616,9 +616,9 @@ banner() {
 # Each step's output is teed so the summary can quote it back. `set -o pipefail`
 # is what makes the tee'd status the step's own status rather than tee's.
 # Steps 1 and 2 write their `!!` into the run's database
-# (glibc_locale_data.step1_warn, filter_lc_collate_changes.step2_warn),
-# and so does step 11, which does not run through run_step
-# (locale_order.verdicts_stored).
+# (glibc_locale_data.step1_warn, filter_lc_collate_changes.step2_warn);
+# step 11, which does not run through run_step, writes there what its
+# own are drawn from (locale_order.verdicts_stored).
 run_step() {
   local num=$1; shift
   local log="$OUT_DIR/step$num.$PAIR.log"
