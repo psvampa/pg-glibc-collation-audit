@@ -5640,8 +5640,8 @@ def step11_recs(db, out, characters_to):
     return rd.step11_warnings(db, characters_to) or []
 
 
-# Words of the sentences step 11 makes of values (locale_order.Said), one of
-# each function that makes one.
+# Words of each sentence step 11 makes of values (locale_order.Said); one
+# that joins several reasons holds the words of one of these.
 OF_VALUES = ('ncoding changed from ', 'measured over different strings',
              ' sort tables on the ', ' is not made of sequences of ',
              "'s sort table orders ", "'s sort table tells ")
@@ -5923,9 +5923,8 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
 
 def _with_db(tmp):
     """A run's database of its own in TMP (run_store.create), which a
-    comparison writes its verdicts, groups, checks, SQL and `!!` into as
-    under audit.sh (glibc_locale_data.RUN_DB_ENV), so that every
-    comparison's are read."""
+    comparison writes what it writes of step 11 into as under audit.sh
+    (glibc_locale_data.RUN_DB_ENV), so that every comparison's is read."""
     import run_store as rs
     db = os.path.join(tmp, 'run.sqlite')
     rs.create(db)

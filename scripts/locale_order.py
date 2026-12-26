@@ -7337,10 +7337,8 @@ def use_row(cp, hexed, before, now):
 def use_held(d):
     """D, use_texts' data, after checking each state, kind and line it holds
     is one of its constants (run_store.USE_STATES and USE_LINES, and its
-    own USE_LOCALE_KINDS, SEQUENCE_STATES and BACK_STATES): a value
-    outside USE_STATES or USE_LINES would refuse the run where step 11 writes
-    it (run_store.write_step11), one outside the other three only at its end,
-    where report_data reads them."""
+    own USE_LOCALE_KINDS, SEQUENCE_STATES and BACK_STATES); a
+    ValueError that names each other value."""
     import run_store as rs
     got = {('state', d['state'])}
     got |= {('line', v) for k in ('lines', 'added') for v in d.get(k, {}).values()}
@@ -8499,10 +8497,8 @@ CTYPE_SIDES = ('both', 'old', 'new')
 def ctype_held(d):
     """D, ctype_texts' data, after checking each state, line, class and side
     it holds is one of its constants (run_store.CTYPE_STATES and
-    CTYPE_LINES, and its own CTYPE_CLASSES and CTYPE_SIDES): a state or a
-    line outside them would refuse the run where step 11 writes it
-    (run_store.write_step11), a class or a side only at its end, where
-    report_data reads them."""
+    CTYPE_LINES, and its own CTYPE_CLASSES and CTYPE_SIDES); a
+    ValueError that names each other value."""
     import run_store as rs
     got = {('state', d['state'])}
     got |= {('line', v) for v in d.get('lines', {}).values()}
@@ -15523,10 +15519,10 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         except OSError as e:
             give_up(f'cannot write {final}: {e}')
     # Each machine, each locale's verdict, the groups of what changed, the
-    # checks, what is said of the SQL files and each `!!` block, into the
-    # run's database once the summary, the characters file and the SQL
-    # files are written and before the report is printed: a run that gives
-    # up above leaves none there.
+    # checks, what is said of the SQL files, the encoding of the output and
+    # each `!!` less what is drawn of it, into the run's database once the
+    # summary, the characters file and the SQL files are written and before
+    # the report is printed: a run that gives up above leaves none there.
     failed = verdicts_stored(old_raw, new_raw, counts, verdicts,
                              {x: o[x].get('codeset') or 'unknown'
                               for x in verdicts if x in o},

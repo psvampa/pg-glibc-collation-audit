@@ -11,13 +11,14 @@ step 1's `!!` and the order check's words, written by the sides
 (glibc_locale_data.compared_sides), then step 2's aliases, rules, names
 not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
-what changed, checks, what it says of its SQL files and `!!`, written by
-step 11 (locale_order.compare) before the sides; read by step 0,
-latest-elN, the sides, audit.sh (the order check's words), the steps
-after them and report_data.py, which draws everything else from them.
+what changed, checks, what it says of its SQL files, the encoding of its
+output and `!!`, written by step 11 (locale_order.compare) before the
+sides; read by step 0, latest-elN, the sides, audit.sh (the order check's
+words), the steps after them and report_data.py, which draws everything
+else from them.
 This file holds the schema and the only code that writes or reads it.
 
-Twenty-nine tables. `run`, one row:
+Its tables. `run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
