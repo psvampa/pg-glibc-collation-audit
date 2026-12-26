@@ -138,8 +138,9 @@ report_data.stored11 gives it. A changed locale's verdict is its row of
 change_locale (step11). The names PostgreSQL may know a locale of the old
 machine by, and where it lets it be used, are drawn from that machine's
 encoding of every one (old_codesets; report_data._old_names), and so are the
-encodings step 11 lists locales by, where they are that machine's. The names
-measured on each machine, for which step 2's rules by name are drawn, are
+encodings step 11 lists locales by, where they are that machine's in every
+case (locale_order.stored_checks, report_data.DRAWN11). The names measured
+on each machine, for which step 2's rules by name are drawn, are
 drawn from these (measured), each verdict's words from what decided it,
 report.json's step 11 counts (each machine's label and how many locales fall
 under each verdict, report_data.step11_counts), what its findings hold beside
@@ -662,7 +663,8 @@ GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
 # lines of upper(), lower() and ILIKE, each line of a locale, and a
 # control's 'not in the file' (the line on the character sets is drawn
 # whole, from step 11's verdicts, groups and `!!`, and is no part), and
-# its locales by the old machine's encoding as their names; a row
+# postgres_use.back and ctype.euc.ascii_alone, lists of locales by the old
+# machine's encoding, as the locales' names; a row
 # for each locale on both machines with its line of each, where either
 # part has lines (NULL for the character rules of a locale glibc refuses,
 # drawn from the verdicts, and of C and POSIX, drawn from the name, for
@@ -2271,8 +2273,8 @@ def step11(path):
     """((old, new), {name: (verdict, basis)}): each machine as step 11's
     measurement names it (Step11) and step 11's verdict for each locale of
     either machine (a changed one's, CHANGED, from its row of
-    change_locale), as step 11 wrote them into the run PATH holds, every
-    row checked; None where it wrote none; a StoreError otherwise, and
+    change_locale), as step 11 wrote them into the run PATH holds, each
+    checked; None where it wrote none; a StoreError otherwise, and
     where the machines' table holds rows and the locales' none, or the
     other way round."""
     if not os.path.isfile(path):
@@ -2313,7 +2315,7 @@ def step11(path):
         if not isinstance(b, bytes):
             raise StoreError(f'{path}: the verdict of {b!r}: not a name')
         verdicts[b.decode('utf-8', 'surrogateescape')] = (v, basis)
-    # Each row held as the writer holds it: a row of `verdict` is never
+    # Each verdict held as the writer holds it: a row of `verdict` is never
     # a changed one, whose verdict is its row of change_locale.
     _step11_rows(f'{path}: ', sides)
     _verdict_rows(f'{path}: ', verdicts)

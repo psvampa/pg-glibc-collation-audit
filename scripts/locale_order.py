@@ -13488,8 +13488,8 @@ def also_rows(names, pg_names, locales):
 
 def sql_data(files, not_checked, also=lambda names: None):
     """What step 11 says of the SQL files it wrote, as data
-    (verdicts_stored writes it into the run's database once, stored_checks),
-    which sql_lines prints: FILES, confirm_groups' files,
+    (verdicts_stored writes into the run's database what of it is not drawn
+    from other rows, stored_checks), which sql_lines prints: FILES, confirm_groups' files,
     as each one's encoding and number of tests, in their order; and
     NOT_CHECKED, confirm_groups' not_checked, as each entry's names,
     reason and what it is about, in their order, and what else PostgreSQL
@@ -14427,8 +14427,8 @@ def stored_checks(checks, sql, groups):
     run's database holds them (run_store.write_step11), each value once:
     {'parts': each check part less what report_data.step11_stored draws
     from step 11's rows (run_store.CHECK_DRAWN, a control's 'not in the
-    file', the encoding of locales listed by the old machine's), but the
-    line on the character sets, drawn whole from them and from step 11's
+    file', the encodings postgres_use.back and ctype.euc.ascii_alone list
+    their locales by), but the line on the character sets, drawn whole from them and from step 11's
     `!!`; 'lines': {each locale with a line: (its line of
     the character rules, None where it is drawn: refused, built in, or no
     lines; its line of upper(), lower() and ILIKE, None where there are

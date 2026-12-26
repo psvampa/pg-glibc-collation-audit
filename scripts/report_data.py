@@ -511,8 +511,8 @@ def step11_stored(db):
     line) and the three counts drawn from them (_use_drawn); the lines of
     the character rules, a refused locale's 'refused', drawn from the
     verdicts, and C's and POSIX's 'built in', drawn from the name; the
-    encoding of each locale listed by the old machine's; each entry no SQL
-    file checks of the locales glibc refuses, step 11 could not measure or
+    encodings postgres_use.back and ctype.euc.ascii_alone list their locales
+    by, the old machine's; each entry no SQL file checks of the locales glibc refuses, step 11 could not measure or
     the new machine lacks, from their verdicts; the names of each entry
     about a group's order, from its group, and of the entry of the locales
     whose character rules step 11 could not compare, from their lines; and
@@ -642,9 +642,9 @@ def _charmaps_drawn(bang, groups, verdicts):
 
 
 def _use_drawn(where, u, lines):
-    """The data on upper(), lower() and ILIKE (locale_order.use_texts) as
-    step 11 wrote it, U, given its LINES, {locale on both machines: its
-    line}, and, where it checked them wholly, the counts of the line on
+    """The data on upper(), lower() and ILIKE (locale_order.use_texts), U,
+    given its LINES, {locale on both machines: its line}, and, where step
+    11 checked them wholly, the counts of the line on
     what converts drawn from them: those of each line, less, for what
     converts, the locales another line names in their place (the groups,
     what converts back otherwise, what changed on the way back, what is
@@ -848,10 +848,9 @@ def _sql_also_held(where, entries, warned):
     known to be unchanged is what locale_order.also_from says of its names,
     from the PostgreSQL names the `!!` of the locales glibc refuses, that
     could not be measured or are not on the new machine give them (WARNED,
-    step 11's warnings); none where it says nothing. An entry about a
-    group's order is drawn from its group (step11_stored), and one about the
-    character rules names locales the data gives no names of: neither is
-    held here; nor is one about locales not known to be unchanged where the
+    step 11's warnings); none where it says nothing. The also of an entry
+    about a group's order is not held here, nor that of one about the
+    character rules, whose locales the data gives no names of; nor is one about locales not known to be unchanged where the
     warnings were not reported, which the page says (as _warned_held).
     The also it holds is drawn by step11_stored from the encodings those
     names are drawn from (_old_names)."""
@@ -883,8 +882,8 @@ def _sql_also_held(where, entries, warned):
 
 def _sql_groups_held(where, entries, groups):
     """No group of step 11's findings has two entries no SQL file checks
-    about its order (each drawn from its group by step11_stored, its names
-    as the SQL files write them, locale_order.ascii_name)."""
+    about its order (each one's names drawn from its group by
+    step11_stored, as the SQL files write them, locale_order.ascii_name)."""
     import locale_order
     named = [[locale_order.ascii_name(x) for x in g['locales']]
              for g in groups]
@@ -1262,9 +1261,9 @@ def _back_side_ok(x):
 
 def _use_shape(where, u):
     """Every key of step 11's data on upper(), lower() and ILIKE, as its
-    state picks them, and the values the run's database keeps as step 11
-    wrote them, but its state and the lines of the locales on both machines,
-    which run_store holds (write_step11)."""
+    state picks them, and the values the run's database keeps, but its
+    state and the lines of the locales on both machines, which run_store
+    holds (write_step11)."""
     import run_store as rs
     lists = {'checked': USE_LISTS + ['converts', 'one_byte', 'left_out',
                                      'elsewhere'],

@@ -4095,9 +4095,8 @@ class TheReaderIsStrict(_Folder):
                 {'encoding': 'A', 'names': ['y']}])),
             ('not by encoding', lambda r: use(r).update(back=[
                 {'encoding': 'A', 'names': ['y', 'x']}])),
-            # A locale under two encodings, in back, which the run's
-            # database keeps as step 11 wrote it (a name twice in left_out
-            # it refuses, run_store._left_out).
+            # A locale under two encodings, in back (a name twice in left_out
+            # the run's database refuses, run_store._left_out).
             ('not by encoding', lambda r: use(r).update(back=[
                 {'encoding': 'A', 'names': ['sv_SE']},
                 {'encoding': 'B', 'names': ['sv_SE']}])),
@@ -9949,9 +9948,8 @@ class TheSummaryPage(_Folder):
             r['step11']['counts']['unchanged_as_far_as_measured'] = 1
         add('machines, unchanged as far as measured', 'on_machines', far)
         def no_sql_file(r):
-            # Its "also" as step11_stored would draw it from the group
-            # (report_data.step11_stored), from sv_SE's PostgreSQL
-            # names: another spelling here.
+            # Its "also" and the spelling it says, both written here by
+            # hand.
             r['step11']['findings']['groups'][0]['locales']['sv_SE'][
                 'postgres']['spelling'] = 'sv_SE.ISO-8859-1'
             r['step11']['sql']['not_checked'].append({
@@ -12961,7 +12959,8 @@ class StepElevensChecksStored(unittest.TestCase):
     its SQL files (check_part, check_line, sql_state, sql_file,
     sql_entry), written once with its verdicts, groups and `!!`
     (write_step11) and read back as written (step11_checks), and what
-    report_data draws back from them and from its `!!` (step11_stored):
+    report_data draws back from them, from its `!!` and from the old
+    machine's encodings (step11_stored):
     each refusal of the writer, each CHECK and key of the tables by a row
     only it refuses, one refusal of step11 reached through the reader, and
     each refusal of the drawing, with its message."""
@@ -13596,8 +13595,9 @@ class StepElevensWarningsStored(unittest.TestCase):
         written but for what the database holds already (DRAWN11): a
         check's data from the checks (control_failed, its C not byte order
         on the old machine), the closing's from the verdicts, the locales
-        not on the new machine from theirs, before its PostgreSQL names;
-        what stored11 keeps of each."""
+        not on the new machine from theirs, before their PostgreSQL names,
+        which, like those of the refused one, are drawn from the old
+        machine's encodings; what stored11 keeps of each."""
         stored = StepElevensChecksStored.stored()
         stored['parts']['control']['old']['C'] = {'state': 'not byte order'}
         pg = {'o': {'codeset': 'UTF-8', 'alias': 'none', 'spelling': 'none',
@@ -13685,8 +13685,8 @@ class StepElevensWarningsStored(unittest.TestCase):
 
     def test_the_drawing_refuses(self):
         """A `!!` written with what is drawn (a check's data, the
-        closing's state, the locales not on the new machine), a check's
-        `!!` the checks do not print, and one they print that is not
+        closing's state, the locales not on the new machine and their
+        PostgreSQL names), a check's `!!` the checks do not print, and one they print that is not
         written."""
         # The C library's, earlier format on both in stored(), which its
         # checks print.
