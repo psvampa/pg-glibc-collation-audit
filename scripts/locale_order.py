@@ -5009,9 +5009,10 @@ def postgres_entries(data):
 
 
 def also_known_as(names, pg_names, locales):
-    """What else a PostgreSQL user may call the locales of one change or
-    of one finding, and, for those PostgreSQL never imports, where a
-    database or CREATE COLLATION can use them."""
+    """What else a PostgreSQL user may call the locales of a group of the
+    characters file, or of an entry no SQL file checks, and, for those
+    PostgreSQL never imports, where a database or CREATE COLLATION can use
+    them."""
     return also_from(names, postgres_of(names, pg_names, locales))
 
 
@@ -13684,8 +13685,9 @@ def run_bangs(found, ctx):
 
 class Drawn:
     """The characters file's view of the run's findings, taken a kind at a
-    time in the order the file holds them. done() raises if a kind present
-    was never taken, so a finding cannot drop out of the file unseen."""
+    time, those that are notes in the order the file holds them (the rows
+    are sorted with the changes). done() raises if a kind present was never
+    taken, so a finding cannot drop out of the file unseen."""
 
     def __init__(self, found):
         self.by_kind = {}
@@ -13921,8 +13923,9 @@ def use_said(bangs, d):
     """The lines on upper(), lower() and ILIKE in their order: BANGS, the
     run's `!!` on them, and the lines without one, from use_texts' data D:
     on the locales whose text only the new machine converts, after the `!!`
-    on an error on the new machine alone (use_error_new) and before every
-    other, and on what converts, the last."""
+    on a file of an earlier format and on an error on the new machine alone
+    (use_error_new) and before every other, and on what converts, the
+    last."""
     first = [b for b in bangs if b.kind in ('use_earlier_format',
                                             'use_error_new')]
     return (first + use_back_said(d) + bangs[len(first):]
@@ -13943,7 +13946,8 @@ def ctype_said(bangs, d):
     """The lines on the character rules in their order: BANGS, the run's
     `!!` on them, and the lines without one, from ctype_texts' data D: what
     changed; where its rows are (Rows); what was the same or not
-    compared (ctype_sames); the locales not checked; and those of EUC."""
+    compared (ctype_sames); the locales not checked; and those of EUC. With
+    a file of an earlier format, its `!!`, then the first two alone."""
     changed = [b for b in bangs if b.kind in CTYPE_ROWS]
     kinds = {CTYPE_ROWS[b.kind] for b in changed}
     where = [Rows(' and '.join(x for x in ('character', 'byte',
@@ -15679,8 +15683,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
 
     if characters_to:
         # Every string and pair, nothing cut at LIST_LIMIT: the report and
-        # the summary say how many and name this file. Written first, like
-        # the summary, so that a list that cannot be written stops the run
+        # the summary say how many and name this file. The first file
+        # written, so that a list that cannot be written stops the run
         # before anything points at it; written under another name, and given
         # its own only once the summary is written too. The last line counts
         # what is above it, so that a file cut short says so by itself.

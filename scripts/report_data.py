@@ -507,8 +507,8 @@ COUNT_KEYS = ['changed', 'unchanged', 'unchanged_as_far_as_measured',
 def step11_stored(db):
     """{'checks', 'sql'}: step 11's checks beside the order
     (locale_order.compare's check_data) and what it says of its SQL files
-    (locale_order.sql_data), as compare prints them, from what it wrote into
-    the run's database DB (run_store.step11_checks, step11, step11_groups
+    (locale_order.sql_data), as compare works them out, from what it wrote
+    into the run's database DB (run_store.step11_checks, step11, step11_groups
     and step11_warnings), each value written drawn back: a control's 'not in
     the file', on a machine that does not hold C or POSIX; money's count
     compared, the locales on both machines less those whose decimals were

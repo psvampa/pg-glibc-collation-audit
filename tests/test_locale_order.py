@@ -5181,8 +5181,9 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
         self.assertFalse(os.path.exists(summary))
 
     def test_a_summary_that_cannot_be_written_leaves_no_list(self):
-        """The list is written first, under another name, and takes its own
-        only once the summary is written: a run that died leaves neither."""
+        """The list is written before the summary, under another name, and
+        takes its own only once the summary is written: a run that died
+        leaves neither."""
         chars = os.path.join(self.tmp, 'list-of-a-dead-run.tsv')
         rc, out, err = run_compare(
             RHEL9, RHEL10, '--characters-to', chars, '--summary-to',
@@ -5194,8 +5195,8 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
     def test_a_list_cut_short_on_disk_is_not_left_behind(self):
         """A file size limit stops the write half way: the run is refused,
         and no list that reads as if fewer locales changed is left. The
-        limit is above the run's database, written before (438,272 bytes),
-        and below the list (1,367,325)."""
+        limit is above the run's database, written before (about 440 KB),
+        and below the list (about 1.4 MB)."""
         import resource
         chars = os.path.join(self.tmp, 'cut-list.tsv')
 
@@ -5321,7 +5322,8 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
     table alone found and its `!!` to what report_data draws of them; each
     read back otherwise stops the comparison before a line is printed, and
     takes back what it wrote (the first-format files of RHEL8 and RHEL9,
-    whose changed locales are counted from their list, cut to a few)."""
+    whose changed locales are counted from their list, cut to a few but in
+    the test of the `!!`)."""
 
     @classmethod
     def setUpClass(cls):
@@ -5391,9 +5393,9 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
         self.assertIn("the run's database", err)
 
     def test_a_verdict_read_back_otherwise_stops_the_run(self):
-        """A changed locale written and not read back: the counts printed
-        held to the verdicts read back, not to those in memory (4
-        counted changed, 3 read back)."""
+        """A changed locale written and not read back: the counts compare
+        worked out held to the verdicts read back, not to those in memory
+        (4 counted changed, 3 read back)."""
         import run_store as rs
         real = rs.step11
 
@@ -5507,9 +5509,9 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
                          "cannot read back step 11's `!!`: planted")
 
     def test_c_or_posix_its_table_alone_found_drawn_otherwise(self):
-        """C or POSIX among the locales report_data draws as found by
-        their sort tables alone, where step 11 found none so: the
-        comparison stops."""
+        """C, or a locale not built in, among the locales report_data
+        draws as found by their sort tables alone, where step 11 found none
+        so: the comparison stops."""
         import report_data as rd
         real = rd.step11_findings
         for name in ('C', 'de_DE.utf8'):
@@ -7962,9 +7964,10 @@ class FindingKinds(unittest.TestCase):
         return out
 
     def test_each_kind_is_counted_alike_in_the_three(self):
-        """Every kind of finding of a change, from describe_change itself:
-        its count in the report's lines, in the summary's phrase and in the
-        rows of the file is the same, named and counted as too many."""
+        """Every kind of finding of a change, from the functions that print
+        it (described): its count in the report's lines, in the summary's
+        phrase and in the rows of the file is the same, named and counted as
+        too many."""
         seen = {kind: set() for kind in LOCALE_KINDS}
         sides = set()
         for limit in (m.LIST_LIMIT, 0):
@@ -8075,9 +8078,10 @@ class FindingKinds(unittest.TestCase):
                 self.assertEqual(seen[kind], {m.LIST_LIMIT, 0})
 
     def test_every_relation_is_held_to_the_text(self):
-        """LEVELS, and the changes above, each from describe_change itself,
-        its data held to the report's lines, the summary's phrase and the
-        rows of the file (_harness.step11_levels_held), the pairs named
+        """LEVELS, and the changes above, each from the functions that print
+        it (described), its data held to the report's lines, the summary's
+        phrase and the rows of the file (_harness.step11_levels_held), the
+        pairs named
         and counted as too many: between them every relation, a test pair
         compared from the end and one not, a chain no level shows, a level
         one machine measured no pair for, and two chains, each pair
@@ -8192,9 +8196,10 @@ class FindingKinds(unittest.TestCase):
         """Every way step 11 says two strings read from the sort tables
         are told apart (locale_order.table_state: at a level of four, one
         the beginning of the other or not, by their bytes, or not at all),
-        as it was before and as it is now, each from describe_change
-        itself through the report's lines, the summary's phrase and the
-        rows of the file, held to its data (_harness.step11_levels_held);
+        as it was before and as it is now, each from the functions that
+        print it (described) through the report's lines, the summary's
+        phrase and the rows of the file, held to its data
+        (_harness.step11_levels_held);
         and a pair one the beginning of the other the same way on both
         machines, with the text after it that sorts it differently, and
         without one, undecided."""
@@ -8267,7 +8272,7 @@ class FindingKinds(unittest.TestCase):
 
     def test_the_holder_refuses_table_pairs_written_wrong(self):
         """_harness.step11_levels_held, given a change read from the sort
-        tables as describe_change gives it (a pair one the beginning of
+        tables as described gives it (a pair one the beginning of
         the other on both machines, with its test of two texts), refuses
         each thing planted alone, for the reason named: the measured test
         pairs changed or left out beside the pairs; the pairs read in the
@@ -20868,8 +20873,9 @@ class ThePrintedComesFromTheAnswer(unittest.TestCase):
                 m.run_bangs([(kind, {'text': '!! no kind'})], {})
 
     def test_anything_that_stops_it_takes_the_rows_back(self):
-        """An error of the code, or Ctrl-C, while the database is read back
-        or the report is drawn: raised as it is, no row and no file left."""
+        """An error of the code while the database is read back, or Ctrl-C
+        while the summary is worked out: raised as it is, no row and no file
+        left."""
         import report_data as rd
         for at, name, stop in ((rd, 'step11_findings', KeyError('x')),
                                (m, 'summary_text', KeyboardInterrupt())):
@@ -22679,7 +22685,7 @@ class ReasonsAndTestTexts(unittest.TestCase):
     # ---------------------------------------------- the words printed
 
     def undecided_change(self, filed):
-        """describe_change of FindingKinds' change read from the tables
+        """described of FindingKinds' change read from the tables
         whose pair is one the beginning of the other on both machines,
         no text sorting it differently: not decided (FILED: whether a
         characters file is written)."""
@@ -23255,7 +23261,7 @@ class TableGate(unittest.TestCase):
 class StepElevensDrawingHeld(Checks):
     """What report_data draws of step 11's checks and SQL from the run's
     database rather than reads (step11_stored), held to what compare
-    prints them from (drawn_apart, which verdicts_stored runs on every
+    worked out (drawn_apart, which verdicts_stored runs on every
     comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW, as
     drawn_run makes them.
 
@@ -23310,8 +23316,8 @@ class StepElevensDrawingHeld(Checks):
         """Each key of CHECK_DRAWN, the line on the character sets, a
         control not in the file and the names and also of the SQL entries
         drawn, each moved alone, and each count drawn as a number of another
-        type of the same value: the drawing and what compare prints differ
-        there, and only there."""
+        type of the same value: the drawing and what compare worked out
+        differ there, and only there."""
         import run_store as rs
         d = self.drawn_run()
         cases = []

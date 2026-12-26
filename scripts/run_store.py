@@ -13,9 +13,9 @@ not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
 what changed, checks, what it says of its SQL files, the encoding of its
 output and `!!`, written by step 11 (locale_order.compare) before the
-sides; read by step 0, latest-elN, the sides, audit.sh (the order check's
-words), the steps after them and report_data.py, which draws everything
-else from them.
+sides, which prints its report and its summary from them; read by step 0,
+latest-elN, the sides, audit.sh (the order check's words), the steps after
+them and report_data.py, which draws everything else from them.
 This file holds the schema and the only code that writes or reads it.
 
 Its tables. `run`, one row:
@@ -147,7 +147,8 @@ report_data.DRAWN11). The names measured on each machine, for which step 2's
 rules by name are drawn, are drawn from these (measured), each verdict's words
 from what decided it, report.json's step 11 counts (each machine's label and
 how many locales fall under each verdict, report_data.step11_counts), what its
-findings hold beside the groups (report_data.step11_findings: several, and
+findings hold beside the groups (report_data.step11_findings: the place of the
+heading each is printed under, several, and
 tables_only, C and POSIX from their verdict and control), what its checks and
 SQL hold beside these rows (report_data.step11_stored: the line on the
 character sets from its `!!` too) and what its `!!` hold beside them
