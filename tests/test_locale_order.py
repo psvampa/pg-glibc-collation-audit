@@ -5250,9 +5250,9 @@ class WhatStep11Writes(SmallFiles, Variants):
         self.assertFalse(os.path.exists(db))
 
     def test_one_test_alone_names_why_its_report_is_not_read(self):
-        """Every other comparison of the suite has its counts held to its
-        report: a second report the readers cannot read is a case to fix
-        in them, not one more to leave out."""
+        """Every other comparison held_main or held_compare runs has its
+        counts held to its report: a second report the readers cannot read
+        is a case to fix in them, not one more to leave out."""
         # Any value but None or the name passed on, with any spacing: the
         # holders take it by keyword only.
         given = re.compile(r'\bcounts_unread\s*=\s*(?!None\b|counts_unread\b)')
@@ -22839,26 +22839,25 @@ class StepElevensDrawingHeld(Checks):
     """What report_data draws of step 11's checks and SQL from the run's
     database rather than reads (step11_stored), held to what compare
     prints them from (drawn_apart, which verdicts_stored runs on every
-    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW
-    with every one of them drawn.
+    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW, as
+    drawn_run makes them.
 
     Freezes: a value drawn otherwise left unseen because it is drawn, not
     written; a count drawn as a number of another type (2.0, True) taken
     for the count."""
 
     def drawn_run(self):
-        """What report_data draws back of the checks and SQL of a run with
-        every drawn value in it (_harness.held_main's kept data): the
-        machines' UTF-8 charmap given, de_DE.utf8's table changed (its
-        character set checked, en_US.utf8 and sv_SE.utf8 decided by their
-        tables; a group, whose order no SQL file checks and whose other
-        PostgreSQL names are said), ja_JP.utf8 not measured on the old
-        machine, its table not read (an entry of locales not known), POSIX
-        not in the new machine's file (its control there 'not in the file';
-        only on the old machine, an entry of locales not known), and
-        sv_SE.utf8's character rules not read on the old machine (an entry
-        of the locales whose rules step 11 could not compare, its names
-        drawn from their lines)."""
+        """What report_data draws back of the checks and SQL of a run
+        (_harness.held_main's kept data) with: the machines' UTF-8 charmap
+        given, de_DE.utf8's table changed (its character set checked,
+        en_US.utf8 and sv_SE.utf8 decided by their tables; a group, whose order
+        no SQL file checks and whose other PostgreSQL names are said),
+        ja_JP.utf8 not measured on the old machine, its table not read (an
+        entry of locales not known), POSIX not in the new machine's file (its
+        control there 'not in the file'; only on the old machine, an entry of
+        locales not known), and sv_SE.utf8's character rules not read on the
+        old machine (an entry of the locales whose rules step 11 could not
+        compare, its names drawn from their lines)."""
         root = os.path.join(self.tmp, 'charmaps-of-both')
         os.mkdir(root)
         with open(os.path.join(root, 'UTF-8'), 'w', encoding='latin-1') as f:
@@ -22897,7 +22896,7 @@ class StepElevensDrawingHeld(Checks):
         import run_store as rs
         d = self.drawn_run()
         cases = []
-        # Every key the run's database draws of a check part, present in
+        # Every key of a check part never written (CHECK_DRAWN), present in
         # this run: the family is run_store's, not a list of this test's.
         for part, keys in rs.CHECK_DRAWN.items():
             for key in keys:
@@ -22940,11 +22939,10 @@ class StepElevensDrawingHeld(Checks):
         cases.append(('control.new.POSIX', 'checks.control',
                       lambda x: x['checks']['control']['new'].__setitem__(
                           'POSIX', {'state': 'byte order'})))
-        # The entries no SQL file checks whose names, and for a group's order
-        # and the locales not known to be unchanged whose also, are drawn:
-        # two of locales not known (the also of one, ja_JP.utf8's, said), one
-        # of an order, one of the locales whose character rules were not
-        # compared.
+        # The entries no SQL file checks whose names are drawn, and their
+        # also: two of locales not known (the also of one, ja_JP.utf8's,
+        # said), one of an order, one of the locales whose character rules
+        # were not compared.
         entries = d['sql']['not_checked']
         drawn = [i for i, x in enumerate(entries)
                  if x['about'] in ('unknown', 'order')
@@ -23629,8 +23627,8 @@ class Step11NamesHeldByName(Checks):
                     self.held(r, s, k)
         # And from the text: an "also" line the run printed under one
         # refused locale moved to the other, read through the holder
-        # (step11_counts_held) as audit.sh's runs and every comparison of
-        # the suite are.
+        # (step11_counts_held) as audit.sh's runs and every comparison
+        # held_main or held_compare runs are.
         lines = out.split('\n')
         at = [i for i, x in enumerate(lines)
               if 'also, in PostgreSQL: database locale th_TH.TIS-620' in x]
@@ -23678,10 +23676,10 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
     """What a comparison wrote of step 11, kept for a test to read
     (_harness.held_compare's KEPT), and the holder's readers of the counts,
     the groups and the `!!` named by verdict, run on every comparison
-    (_harness.step11_counts_held), each refusing a verdict, a `!!`, a row
-    of the characters file, an entry no SQL file checks or a count the
-    report or its summary prints, of the first-format pair changed by
-    hand."""
+    held_main or held_compare runs (_harness.step11_counts_held), each
+    refusing a verdict, a `!!`, a row of the characters file, an entry no SQL
+    file checks or a count the report or its summary prints, of the
+    first-format pair changed by hand."""
 
     @classmethod
     def setUpClass(cls):
@@ -23724,6 +23722,46 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
             v['verdict'] for v in self.kept['verdicts'].values())
         self.assertEqual((tally['changed'], tally['far'], tally['only old']),
                          (14, 849, 2))
+
+    def test_the_old_machines_encodings_are_its_files(self):
+        """The encoding the run's database holds of each locale of the old
+        machine, the changed ones too, is the one its file gives."""
+        import run_store as rs
+        with open(RHEL8_V1, encoding='utf-8') as f:
+            locales = json.load(f)['locales']
+        got = rs.old_codesets(self.db)
+        self.assertEqual(got, {n: r['codeset'] for n, r in locales.items()})
+        self.assertGreater(len(set(got.values())), 20)
+
+    def test_the_names_that_close_a_group_are_held(self):
+        """_harness.step11_also_rows_held refuses a group of the characters
+        file closed with other names than the database's encodings give, or
+        with none; a locale of it that did not change written with another
+        encoding; and holds the file as it is."""
+        import sqlite3
+        held = _harness.step11_also_rows_held
+        held(self.characters, self.db, 'this test')
+        held(None, self.db, 'this test')
+        lines = self.characters.split('\n')
+        at = next(i for i, x in enumerate(lines)
+                  if '\talso in PostgreSQL\t' in x)
+        for text in (lines[:at] + lines[at + 1:],
+                     lines[:at] + [lines[at].replace('collation', 'x', 1)
+                                   .replace('locale', 'x')] + lines[at + 1:]):
+            with self.assertRaisesRegex(AssertionError, 'with the PostgreSQL '
+                                        'names'):
+                held('\n'.join(text), self.db, 'this test')
+        db = os.path.join(self.tmp, 'edited.sqlite')
+        shutil.copy(self.db, db)
+        c = sqlite3.connect(db)
+        self.assertEqual(c.execute(
+            "UPDATE verdict SET codeset_old = x'41' WHERE name = "
+            "CAST('en_US.utf8' AS BLOB)").rowcount, 1)
+        c.commit()
+        c.close()
+        with self.assertRaisesRegex(AssertionError, 'with the PostgreSQL '
+                                    'names'):
+            held(self.characters, db, 'this test')
 
     def test_kept_fails_where_nothing_was_written(self):
         kept = {'left': 'over'}

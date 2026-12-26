@@ -127,26 +127,29 @@ sql_entry) and its `!!` (rows of `warning`), written by step 11
 report and before it prints it: how its measurement names the machine
 (locale_order.machine_label) and the measurement's sha256; each other
 locale's name (its bytes) with step 11's verdict and what decided it
-(locale_order.VERDICT_WORDS); each group of what changed
-(locale_order.change_groups), a row for each of its locales and one for
-each of its findings; each check part less what is drawn (CHECK_DRAWN),
-each locale's line of the character rules and of upper(), lower() and
-ILIKE, and the SQL files' state, files and entries, as
+(locale_order.VERDICT_WORDS) and the old machine's encoding of it; each
+group of what changed (locale_order.change_groups), a row for each of its
+locales, with its encoding on each machine, and one for each of its
+findings; each check part less what is drawn (CHECK_DRAWN, a control's
+'not in the file'), each locale's line of the character rules and of upper(),
+lower() and ILIKE, and the SQL files' state, files and entries, as
 locale_order.stored_checks gives them; each `!!`, its data as
 report_data.stored11 gives it. A changed locale's verdict is its row of
-change_locale (step11). The names measured on each machine, for which
-step 2's rules by name are drawn, are drawn from these (measured), each
-verdict's words from what decided it, report.json's step 11 counts (each
-machine's label and how many locales fall under each verdict,
-report_data.step11_counts), what its findings hold beside the groups
-(report_data.step11_findings: several, and tables_only, C and POSIX from
-their verdict and control), what its checks and SQL hold beside these
-rows (report_data.step11_stored: the line on the character sets and the
-also of the entries of locales not known to be unchanged from its `!!`
-too) and what its `!!` hold beside them (report_data.step11_warnings)
-from these tables: none of these is a row of its own. A run has none
-where step 11 did not run (no machines' files) or stopped before it
-wrote them.
+change_locale (step11). The names PostgreSQL may know a locale of the old
+machine by, and where it lets it be used, are drawn from that machine's
+encoding of every one (old_codesets; report_data._old_names), and so are the
+encodings step 11 lists locales by, where they are that machine's in every
+case (locale_order.stored_checks, report_data.DRAWN11). The names measured
+on each machine, for which step 2's rules by name are drawn, are
+drawn from these (measured), each verdict's words from what decided it,
+report.json's step 11 counts (each machine's label and how many locales fall
+under each verdict, report_data.step11_counts), what its findings hold beside
+the groups (report_data.step11_findings: several, and tables_only, C and POSIX
+from their verdict and control), what its checks and SQL hold beside these
+rows (report_data.step11_stored: the line on the character sets from its `!!`
+too) and what its `!!` hold beside them (report_data.step11_warnings) from
+these tables: none of these is a row of its own. A run has none where step 11
+did not run (no machines' files) or stopped before it wrote them.
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -198,7 +201,8 @@ writer of step 11's tables (write_step11) refuses anything but two
 machines, an empty label, a sha256 that is not 64 lowercase hex, no
 locale, a name that is no bytes `locale -a` gives, a verdict and what
 decided it that are not a pair of VERDICT_BASES, a firm C or POSIX not
-built in or a firm built-in locale that is neither, a group or a finding
+built in or a firm built-in locale that is neither, encodings of the old
+machine that are not one for each locale it holds, a group or a finding
 that is not of its shape, a locale in two groups or with a verdict too,
 checks or SQL not of the form stored_checks gives (_stored_rows: a part
 missing, added or holding what is drawn, a state outside its set, a line
@@ -215,11 +219,12 @@ place, a finding that names its kind twice, a group with no locale and
 details that are not JSON; they run the writer's check of each row on
 what they read (_step11_rows, _verdict_rows, _group_rows) and give none
 where step 11 wrote none. The reader of the checks and the SQL
-(step11_checks) reads its five tables as the writer wrote them, and the
-reader of its `!!` (step11_warnings) its rows of `warning`, their rows
-checked by the writer before it wrote them, in the same call, and held
-by the tables' CHECKs and keys; both give none where step 11 wrote
-none.
+(step11_checks) reads its five tables as the writer wrote them, the
+reader of its `!!` (step11_warnings) its rows of `warning`, and that of
+the old machine's encodings (old_codesets) the rows of `verdict` and
+change_locale, their rows checked by the writer before it wrote them, in
+the same call, and held by the tables' CHECKs and keys; the three give
+none where step 11 wrote none.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
@@ -615,7 +620,9 @@ CREATE TABLE traced (
 # and its sha256, by side; and each locale of either machine but the
 # changed ones, its bytes, with the verdict step 11 gives it and what
 # decided it (locale_order.VERDICT_WORDS, whose words are drawn from the
-# pair). A changed locale is a row of change_locale, below, and step11()
+# pair), and its encoding on the old machine, as nl_langinfo gives it, in
+# bytes ('unknown' where not read, NULL where only the new machine has the
+# locale). A changed locale is a row of change_locale, below, and step11()
 # gives it the verdict CHANGED. The names measured on each machine, for
 # which step 2's rules by name are drawn, are drawn from these, never
 # written.
@@ -629,26 +636,22 @@ VERDICT_BASES = (('firm', 'built in'),
 # glibc's built-in locales, as the table holds their names.
 BUILT_IN = (b'C', b'POSIX')
 STEP11_COLUMNS = ('side', 'label', 'measurement_sha256')
-VERDICT_COLUMNS = ('name', 'verdict', 'basis')
+VERDICT_COLUMNS = ('name', 'verdict', 'basis', 'codeset_old')
 # Step 11's groups of what changed (locale_order.change_groups), each once:
-# a row per group, a row per changed locale (its group, its encodings and
-# the names PostgreSQL may know it by, kept as its name is, in bytes: the
-# names are made from it, the encodings read by nl_langinfo), a row per
-# finding of a group (its
-# kind, and its details as compact JSON, read by report_data's readers of
-# each kind). C or POSIX where its sort table alone found it unchanged,
-# step 11 not measuring it, is drawn from its verdict and its control
-# (report_data.step11_findings), never written.
+# a row per group, a row per changed locale (its group and its encoding on
+# each machine, kept as its name is, in bytes), a row per finding of a
+# group (its kind, and its details as compact JSON, read by report_data's
+# readers of each kind). C or POSIX where its sort table alone found it
+# unchanged, step 11 not measuring it, is drawn from its verdict and its
+# control (report_data.step11_findings), never written.
 FOUND_BY = ('step 11', 'its sort table alone')
 PAIRS_BY = ('tables', 'measured', 'run', 'none')
-REACHES = ('imported', 'anywhere', 'superuser')
 FINDING_KINDS = ('moved', 'reversed', 'not from tables', 'probes changed',
                  'left out', 'told apart', 'did not move', 'no test text',
                  'undecided', 'proven')
 GROUP_COLUMNS = ('grp', 'printed_under', 'found_by', 'names_bytes',
                  'pairs_by', 'sort_table')
-LOCALE_COLUMNS = ('name', 'grp', 'codeset_old', 'codeset_new', 'alias',
-                  'spelling', 'reach')
+LOCALE_COLUMNS = ('name', 'grp', 'codeset_old', 'codeset_new')
 FINDING_COLUMNS = ('grp', 'pos', 'kind', 'data')
 GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
               'printed_under', 'sort_table')
@@ -659,7 +662,9 @@ GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
 # (report_data.step11_stored): money's count compared, three counts of the
 # lines of upper(), lower() and ILIKE, each line of a locale, and a
 # control's 'not in the file' (the line on the character sets is drawn
-# whole, from step 11's verdicts, groups and `!!`, and is no part); a row
+# whole, from step 11's verdicts, groups and `!!`, and is no part), and
+# postgres_use.back and ctype.euc.ascii_alone, lists of locales by the old
+# machine's encoding, as the locales' names; a row
 # for each locale on both machines with its line of each, where either
 # part has lines (NULL for the character rules of a locale glibc refuses,
 # drawn from the verdicts, and of C and POSIX, drawn from the name, for
@@ -667,11 +672,11 @@ GROUP_KEYS = ('findings', 'found_by', 'locales', 'names_bytes', 'pairs_by',
 # left out, drawn from it, and for a part with no lines); whether the SQL
 # files were asked for, each file with its encoding and number of tests,
 # each entry no file checks about the order of a group (its group's
-# number; its names and also drawn from the group) or about the character
+# number; its names drawn from the group) or about the character
 # rules (the names, but those of the locales whose rules step 11 could not
 # compare, drawn from their lines), by position; the entries of locales
-# not known to be unchanged are drawn whole (their names from the
-# verdicts, their also from the names step 11's `!!` give them).
+# not known to be unchanged are drawn whole, their names from the
+# verdicts; what else PostgreSQL calls the locales of an entry is drawn.
 # locale_order.compare's check_data keys but 'charmaps'; CHECK_DRAWN, the
 # keys of each part drawn, never written.
 CHECK_PARTS = ('control', 'money', 'postgres_libc', 'postgres_use', 'ctype')
@@ -751,6 +756,10 @@ CREATE TABLE verdict (
   verdict TEXT NOT NULL,
   basis TEXT NOT NULL CHECK ({' OR '.join(_pair(v, b)
                                           for v, b in VERDICT_BASES)}),
+  codeset_old BLOB CHECK (codeset_old IS NULL
+                          OR (typeof(codeset_old) = 'blob'
+                              AND length(codeset_old) > 0)),
+  CHECK ((codeset_old IS NULL) = (verdict = 'only new')),
   CHECK (verdict <> 'firm' OR (basis = 'built in') = (name IN (
          {', '.join("X'" + n.hex() + "'" for n in BUILT_IN)})))
 )""", f"""
@@ -773,12 +782,7 @@ CREATE TABLE change_locale (
   codeset_old BLOB NOT NULL CHECK (typeof(codeset_old) = 'blob'
                                  AND length(codeset_old) > 0),
   codeset_new BLOB NOT NULL CHECK (typeof(codeset_new) = 'blob'
-                                 AND length(codeset_new) > 0),
-  alias BLOB NOT NULL CHECK (typeof(alias) = 'blob'
-                           AND length(alias) > 0),
-  spelling BLOB NOT NULL CHECK (typeof(spelling) = 'blob'
-                              AND length(spelling) > 0),
-  reach TEXT NOT NULL CHECK ({_in('reach', REACHES)})
+                                 AND length(codeset_new) > 0)
 )""", f"""
 CREATE TABLE change_finding (
   grp INTEGER NOT NULL CHECK ({_count('grp')}),
@@ -815,9 +819,8 @@ CREATE TABLE sql_entry (
   grp INTEGER CHECK (grp IS NULL OR ({_count('grp')})),
   names TEXT CHECK (names IS NULL OR (typeof(names) = 'text'
                                       AND names GLOB '[[]*]')),
-  also TEXT CHECK (also IS NULL OR ({_name('also')})),
   CHECK ((about = 'order') = (grp IS NOT NULL)),
-  CHECK (about <> 'order' OR (names IS NULL AND also IS NULL)),
+  CHECK (about <> 'order' OR names IS NULL),
   CHECK (about <> 'ctype' OR (names IS NULL) = (why IS {CTYPE_UNKNOWN!r}))
 )""")
 
@@ -1735,9 +1738,8 @@ def aliases(path):
 
 
 def _measured_name(what, name):
-    """NAME, a name `locale -a` gave or one made from it or measured with
-    it (a changed locale's encodings and PostgreSQL names), as step 11's
-    tables hold it: its bytes (a name not UTF-8 is read with
+    """NAME, a name `locale -a` gave or an encoding measured with it, as
+    step 11's tables hold it: its bytes (a name not UTF-8 is read with
     surrogateescape, as locale_order writes it)."""
     if not isinstance(name, str) or name == '':
         raise StoreError(f'{what} {name!r} is not a name')
@@ -1884,6 +1886,18 @@ def _verdict_rows(where, verdicts):
     return rows
 
 
+def _codesets(verdicts, codesets):
+    """{name: bytes} of CODESETS, {name: the old machine's encoding of it,
+    'unknown' where not read}, which must hold exactly the locales of
+    VERDICTS that machine holds: all but those only on the new one."""
+    held = {n for n, (v, _) in verdicts.items() if v != 'only new'}
+    if not isinstance(codesets, dict) or set(codesets) != held:
+        raise StoreError('step 11 gave the encodings of the old machine '
+                         f'{codesets!r}, not one for each of its locales')
+    return {n: _measured_name(f'{n!r} old codeset', cs)
+            for n, cs in codesets.items()}
+
+
 def _step11_rows(where, sides):
     """SIDES, (old, new), each (label, measurement's sha256), as the table
     holds them."""
@@ -1948,21 +1962,13 @@ def _group_rows(where, groups, verdicts):
                 raise StoreError(f'{w}: {name!r} has another verdict '
                                  'already')
             seen.add(name)
-            if not (isinstance(e, dict) and sorted(e) == ['codeset',
-                                                           'postgres']
+            if not (isinstance(e, dict) and sorted(e) == ['codeset']
                     and isinstance(e['codeset'], dict)
-                    and sorted(e['codeset']) == ['new', 'old']
-                    and isinstance(e['postgres'], dict)
-                    and sorted(e['postgres']) == ['alias', 'reach',
-                                                  'spelling']):
+                    and sorted(e['codeset']) == ['new', 'old']):
                 raise StoreError(f'{w}: {name!r} is {e!r}')
-            parts = [_measured_name(f'{w}: {name!r} {part}', v)
-                     for part, v in (('old codeset', e['codeset']['old']),
-                                     ('new codeset', e['codeset']['new']),
-                                     ('alias', e['postgres']['alias']),
-                                     ('spelling', e['postgres']['spelling']))]
-            _one_of(f'{w}: {name!r} reach', e['postgres']['reach'], REACHES)
-            lrows.append((b, k, *parts, e['postgres']['reach']))
+            lrows.append((b, k, *(
+                _measured_name(f'{w}: {name!r} {side} codeset',
+                               e['codeset'][side]) for side in SIDES)))
         for p, x in enumerate(g['findings']):
             if not isinstance(x, dict):
                 raise StoreError(f'{w}: finding {p} is {x!r}')
@@ -2092,7 +2098,7 @@ def _sql_rows(where, sql, lines, ngroups):
     (SQL_STATES), nothing else where not; each file, (encoding, tests),
     its encoding a name of capitals, digits and _, one test or more; each
     entry no file checks but those of locales not known to be unchanged,
-    (about, why, group, names, also), about the order of a group of
+    (about, why, group, names), about the order of a group of
     NGROUPS (its group only) or about character rules, its names drawn
     where they are those whose rules step 11 could not compare and a list
     of names otherwise; the entry of the locales whose character rules
@@ -2121,17 +2127,14 @@ def _sql_rows(where, sql, lines, ngroups):
     unread = 0
     for pos, e in enumerate(sql['entries']):
         w = f'{where}SQL entry {pos}'
-        if not (isinstance(e, (list, tuple)) and len(e) == 5):
+        if not (isinstance(e, (list, tuple)) and len(e) == 4):
             raise StoreError(f'{w} is {e!r}')
-        about, why, grp, names, also = e
+        about, why, grp, names = e
         _one_of(f'{w}: about', about, SQL_STORED_ABOUT)
         _text(f'{w}: why', why)
-        if also is not None:
-            _text(f'{w}: also', also)
         if about == 'order':
             if not (isinstance(grp, int) and not isinstance(grp, bool)
-                    and 0 <= grp < ngroups) or names is not None \
-                    or also is not None:
+                    and 0 <= grp < ngroups) or names is not None:
                 raise StoreError(f'{w} is {e!r}')
         elif grp is not None:
             raise StoreError(f'{w} is {e!r}')
@@ -2144,7 +2147,7 @@ def _sql_rows(where, sql, lines, ngroups):
             raise StoreError(f'{w}: its names are {names!r}')
         erows.append((pos, about, why, grp,
                       None if names is None else
-                      json.dumps(names, separators=(',', ':')), also))
+                      json.dumps(names, separators=(',', ':'))))
     if unread != int(any(c == 'not checked' for c, _ in lines.values())):
         named = sum(1 for c, _ in lines.values() if c == 'not checked')
         raise StoreError(f'{where}{unread} SQL entry(ies) of the locales '
@@ -2200,12 +2203,13 @@ def _bang_rows(where, bangs):
     return rows
 
 
-def write_step11(path, sides, verdicts, groups, checks, bangs):
+def write_step11(path, sides, verdicts, codesets, groups, checks, bangs):
     """Once, before step 11 prints its report: SIDES, (old, new), each
     machine as its measurement names it and the measurement's sha256;
     VERDICTS, {name: (verdict, basis)}, step 11's verdict for each locale
     of either machine but the changed ones and what decided it
-    (VERDICT_BASES); GROUPS, its groups of what changed (locale_order.
+    (VERDICT_BASES); CODESETS, the old machine's encoding of each of those
+    it holds (_codesets); GROUPS, its groups of what changed (locale_order.
     change_groups), whose locales are the changed ones; CHECKS, its
     checks beside the order and what it says of its SQL files, as
     locale_order.stored_checks gives them (_stored_rows); and BANGS, its
@@ -2213,6 +2217,9 @@ def write_step11(path, sides, verdicts, groups, checks, bangs):
     other table holds, its text) (_bang_rows). At least one locale."""
     srows = _step11_rows('', sides)
     vrows = _verdict_rows('', verdicts)
+    old = _codesets(verdicts, codesets)
+    vrows = [(b, v, basis, old.get(name)) for name, (b, v, basis)
+             in zip(verdicts, vrows)]
     grows, lrows, frows = _group_rows('', groups, verdicts)
     every = dict(verdicts)
     every.update((name, CHANGED) for g in groups for name in g['locales'])
@@ -2231,14 +2238,14 @@ def write_step11(path, sides, verdicts, groups, checks, bangs):
             _empty(c, 'step11', path, "step 11's machines")
             c.executemany('INSERT INTO step11 (side, label, '
                           'measurement_sha256) VALUES (?, ?, ?)', srows)
-            c.executemany('INSERT INTO verdict (name, verdict, basis) '
-                          'VALUES (?, ?, ?)', vrows)
+            c.executemany('INSERT INTO verdict (name, verdict, basis, '
+                          'codeset_old) VALUES (?, ?, ?, ?)', vrows)
             c.executemany('INSERT INTO change_group (grp, printed_under, '
                           'found_by, names_bytes, pairs_by, sort_table) '
                           'VALUES (?, ?, ?, ?, ?, ?)', grows)
             c.executemany('INSERT INTO change_locale (name, grp, '
-                          'codeset_old, codeset_new, alias, spelling, '
-                          'reach) VALUES (?, ?, ?, ?, ?, ?, ?)', lrows)
+                          'codeset_old, codeset_new) '
+                          'VALUES (?, ?, ?, ?)', lrows)
             c.executemany('INSERT INTO change_finding (grp, pos, kind, '
                           'data) VALUES (?, ?, ?, ?)', frows)
             c.executemany('INSERT INTO check_part (part, data) '
@@ -2250,7 +2257,7 @@ def write_step11(path, sides, verdicts, groups, checks, bangs):
             c.executemany('INSERT INTO sql_file (pos, encoding, tests) '
                           'VALUES (?, ?, ?)', qfrows)
             c.executemany('INSERT INTO sql_entry (pos, about, why, grp, '
-                          'names, also) VALUES (?, ?, ?, ?, ?, ?)', qerows)
+                          'names) VALUES (?, ?, ?, ?, ?)', qerows)
             c.executemany('INSERT INTO warning (step, pos, kind, data, '
                           'text) VALUES (?, ?, ?, ?, ?)', wrows)
             c.execute('COMMIT')
@@ -2266,8 +2273,8 @@ def step11(path):
     """((old, new), {name: (verdict, basis)}): each machine as step 11's
     measurement names it (Step11) and step 11's verdict for each locale of
     either machine (a changed one's, CHANGED, from its row of
-    change_locale), as step 11 wrote them into the run PATH holds, every
-    row checked; None where it wrote none; a StoreError otherwise, and
+    change_locale), as step 11 wrote them into the run PATH holds, each
+    checked; None where it wrote none; a StoreError otherwise, and
     where the machines' table holds rows and the locales' none, or the
     other way round."""
     if not os.path.isfile(path):
@@ -2308,7 +2315,7 @@ def step11(path):
         if not isinstance(b, bytes):
             raise StoreError(f'{path}: the verdict of {b!r}: not a name')
         verdicts[b.decode('utf-8', 'surrogateescape')] = (v, basis)
-    # Each row held as the writer holds it: a row of `verdict` is never
+    # Each verdict held as the writer holds it: a row of `verdict` is never
     # a changed one, whose verdict is its row of change_locale.
     _step11_rows(f'{path}: ', sides)
     _verdict_rows(f'{path}: ', verdicts)
@@ -2320,6 +2327,29 @@ def step11(path):
             raise StoreError(f'{path}: {name!r} has two verdicts')
         verdicts[name] = CHANGED
     return sides, verdicts
+
+
+def old_codesets(path):
+    """{locale: the old machine's encoding of it, 'unknown' where not
+    read}, of every locale that machine holds, the changed ones (their rows
+    of change_locale) and the others (`verdict`) alike, as step 11 wrote
+    them into the run PATH holds. The rows are not checked again here: the
+    writer checked each one before it wrote them, in the same call, and the
+    tables' CHECKs and keys hold them. None where step 11 wrote no machines
+    (step11); a StoreError where step11 refuses the run or the tables
+    cannot be read."""
+    if step11(path) is None:
+        return None
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            rows = c.execute('SELECT name, codeset_old FROM verdict WHERE '
+                             'codeset_old IS NOT NULL UNION ALL SELECT name, '
+                             'codeset_old FROM change_locale '
+                             'ORDER BY name').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    return {b.decode('utf-8', 'surrogateescape'):
+            cs.decode('utf-8', 'surrogateescape') for b, cs in rows}
 
 
 def _json_back(what, text):
@@ -2357,9 +2387,8 @@ def step11_groups(path):
             grows = c.execute('SELECT grp, printed_under, found_by, '
                               'names_bytes, pairs_by, sort_table FROM '
                               'change_group ORDER BY grp').fetchall()
-            lrows = c.execute('SELECT name, grp, codeset_old, codeset_new, '
-                              'alias, spelling, reach FROM change_locale '
-                              'ORDER BY name').fetchall()
+            lrows = c.execute('SELECT name, grp, codeset_old, codeset_new '
+                              'FROM change_locale ORDER BY name').fetchall()
             frows = c.execute('SELECT grp, pos, kind, data FROM '
                               'change_finding ORDER BY grp, pos').fetchall()
         except sqlite3.Error as e:
@@ -2375,21 +2404,17 @@ def step11_groups(path):
                        'sort_table': _json_back(f'{path}: group {k} sort '
                                                 'table', st)})
     named = {}
-    for b, k, *parts, reach in lrows:
+    for b, k, *parts in lrows:
         if not (isinstance(k, int) and 0 <= k < len(groups)):
             raise StoreError(f'{path}: the changed locale {b!r} is of the '
                              f'group {k!r}')
-        for part, x in zip(('old codeset', 'new codeset', 'alias',
-                            'spelling'), parts):
+        for part, x in zip(('old codeset', 'new codeset'), parts):
             if not isinstance(x, bytes):
                 raise StoreError(f'{path}: the {part} of the changed locale '
                                  f'{b!r} is {x!r}, not a name')
-        co, cn, alias, spelling = (x.decode('utf-8', 'surrogateescape')
-                                   for x in parts)
+        co, cn = (x.decode('utf-8', 'surrogateescape') for x in parts)
         named[b.decode('utf-8', 'surrogateescape')] = (k, {
-            'codeset': {'new': cn, 'old': co},
-            'postgres': {'alias': alias, 'reach': reach,
-                         'spelling': spelling}})
+            'codeset': {'new': cn, 'old': co}})
     for name in sorted(named):
         k, e = named[name]
         groups[k]['locales'][name] = e
@@ -2431,7 +2456,7 @@ def step11_checks(path):
             qrows = c.execute('SELECT id, state FROM sql_state').fetchall()
             frows = c.execute('SELECT pos, encoding, tests FROM sql_file '
                               'ORDER BY pos').fetchall()
-            erows = c.execute('SELECT pos, about, why, grp, names, also '
+            erows = c.execute('SELECT pos, about, why, grp, names '
                               'FROM sql_entry ORDER BY pos').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
@@ -2441,9 +2466,8 @@ def step11_checks(path):
             'sql': {'state': qrows[0][1],
                     'files': [(enc, tests) for _, enc, tests in frows],
                     'entries': [(about, why, grp,
-                                 None if names is None else json.loads(names),
-                                 also)
-                                for _, about, why, grp, names, also in erows]}}
+                                 None if names is None else json.loads(names))
+                                for _, about, why, grp, names in erows]}}
 
 
 def step11_warnings(path):

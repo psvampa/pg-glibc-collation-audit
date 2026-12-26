@@ -6773,6 +6773,12 @@ def by_codeset_data(names, codesets):
             for cs, group in sorted(groups.items())]
 
 
+def names_of(groups):
+    """The names by_codeset_data's GROUPS list, from which, and each one's
+    encoding, it gives them again."""
+    return [n for g in groups for n in g['names']]
+
+
 def codeset_said(groups):
     """by_codeset, printed from by_codeset_data's groups."""
     return '; '.join(f'{g["encoding"]}: {", ".join(map(shown, g["names"]))}'
@@ -9037,8 +9043,7 @@ def euc_texts(model, euc, wide_of, rows):
             same.update((n, c) for n, c in group.items() if n not in apart)
             continue
         groups = by_codeset_data(group, group)
-        listed = (f'{sum(len(g["names"]) for g in groups)} locale(s) '
-                  f'({codeset_said(groups)})')
+        listed = euc_who(groups)
         if other:
             label = f'LC_CTYPE_group_{sum(1 for r in rows if "label" in r) + 1}'
             d = {'groups': groups, 'sequences': sequences_data(
@@ -9143,6 +9148,13 @@ def euc_texts(model, euc, wide_of, rows):
             'euc_not_checked', {'reasons': reasons})})
         rows += ctype_not_checked_rows(data['not_checked'])
     return found, tail, data
+
+
+def euc_who(groups):
+    """The locales a change of euc_texts names, by_codeset_data's GROUPS,
+    as its head names them."""
+    return (f'{sum(len(g["names"]) for g in groups)} locale(s) '
+            f'({codeset_said(groups)})')
 
 
 def euc_ascii_said(x, same):
@@ -13475,18 +13487,17 @@ def also_rows(names, pg_names, locales):
 
 
 def sql_data(files, not_checked, also=lambda names: None):
-    """What step 11 says of the SQL files it wrote, as data
-    (verdicts_stored writes it into the run's database once, stored_checks),
-    which sql_lines prints: FILES, confirm_groups' files,
-    as each one's encoding and number of tests, in their order; and
-    NOT_CHECKED, confirm_groups' not_checked, as each entry's names,
-    reason and what it is about, in their order, and what else PostgreSQL
-    calls those locales:
-    the function ALSO, given the names as written there, gives the line
-    the report prints, and its words after the constant ALSO go under
-    'also', left out where it gives none. Two entries can give the same
-    reason, so the entries are a list. Only for a run given --sql-to: a run that is not
-    writes {'state': 'not asked'} (compare)."""
+    """What step 11 says of the SQL files it wrote, as data (verdicts_stored
+    writes into the run's database what of it is not drawn from other rows,
+    stored_checks), which sql_lines prints: FILES, confirm_groups' files, as
+    each one's encoding and number of tests, in their order; and NOT_CHECKED,
+    confirm_groups' not_checked, as each entry's names, reason and what it is
+    about, in their order, and what else PostgreSQL calls those locales: the
+    function ALSO, given the names as written there, gives the line the report
+    prints, and its words after the constant ALSO go under 'also', left out
+    where it gives none. Two entries can give the same reason, so the entries
+    are a list. Only for a run given --sql-to: a run that is not writes
+    {'state': 'not asked'} (compare)."""
     def entry(names, why, about):
         said = also(names)
         return {'names': list(names), 'why': why, 'about': about,
@@ -14160,31 +14171,31 @@ VERDICT_WORDS = {
 }
 
 
-def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
+def verdicts_stored(old_raw, new_raw, counts, verdicts, codesets, groups,
                     built_in, several, checks, sql, blocks):
     """Write each machine (as its measurement names it, the label of
     COUNTS, step11_counts, which the report and the summary print, and
     the measurement's sha256), VERDICTS (verdicts_by_name: every locale
-    but the changed ones), GROUPS (change_groups, whose locales are the
-    changed ones), CHECKS (check_data) and SQL (sql_data), each value
-    once (stored_checks), and BLOCKS, the report's `!!` blocks
-    (report_blocks), each with its kind, what of its data no other table
-    holds (report_data.stored11) and its text, into the run's database,
-    under audit.sh (glibc_locale_data.RUN_DB_ENV): what rules_beside
-    reads of step 11, and what step 2's names measured and report.json's
-    counts, findings, checks, SQL and `!!` are drawn from; then read them
-    back and hold COUNTS to them (counts_held); SEVERAL, whether the note
-    under the changes says how a name of several code points reads, to
-    what the groups read back call for (report_data.several_of); CHECKS
-    and SQL, from which the report prints them, to what report_data
-    draws back of them (report_data.step11_stored); BUILT_IN (C or POSIX
-    where its table alone found it unchanged, step 11 not measuring it)
-    to the C and POSIX report_data draws among the locales its table
-    alone found (report_data.step11_findings, from their verdicts and
-    their control); and BLOCKS, which the report prints, to what
-    report_data draws back of them, each one's kind, data and text, in
-    their order (report_data.step11_warnings). By hand, nothing is
-    written or held. Returns an error, or None."""
+    but the changed ones), CODESETS ({name: the old machine's encoding} of
+    those it holds, 'unknown' where not read), GROUPS (change_groups, whose
+    locales are the changed ones), CHECKS (check_data) and SQL (sql_data),
+    each value once (stored_checks), and BLOCKS, the report's `!!` blocks
+    (report_blocks), each with its kind, what of its data no other table holds
+    (report_data.stored11) and its text, into the run's database, under
+    audit.sh (glibc_locale_data.RUN_DB_ENV): what rules_beside reads of step
+    11, and what step 2's names measured and report.json's counts, findings,
+    checks, SQL and `!!` are drawn from; then read them back and hold COUNTS
+    to them (counts_held); SEVERAL, whether the note under the changes says
+    how a name of several code points reads, to what the groups read back call
+    for (report_data.several_of); CHECKS and SQL, from which the report prints
+    them, to what report_data draws back of them (report_data.step11_stored);
+    BUILT_IN (C or POSIX where its table alone found it unchanged, step 11 not
+    measuring it) to the C and POSIX report_data draws among the locales its
+    table alone found (report_data.step11_findings, from their verdicts and
+    their control); and BLOCKS, which the report prints, to what report_data
+    draws back of them, each one's kind, data and text, in their order
+    (report_data.step11_warnings). By hand, nothing is written or held.
+    Returns an error, or None."""
     import glibc_locale_data as g
     db = os.environ.get(g.RUN_DB_ENV)
     if not db:
@@ -14199,7 +14210,8 @@ def verdicts_stored(old_raw, new_raw, counts, verdicts, groups,
                               hashlib.sha256(raw).hexdigest())
                              for side, raw in (('old', old_raw),
                                                ('new', new_raw))],
-                        verdicts, groups, stored_checks(checks, sql, groups),
+                        verdicts, codesets, groups,
+                        stored_checks(checks, sql, groups),
                         [(kind, rd.stored11(kind, data), text)
                          for kind, data, text in bangs])
     except rs.StoreError as e:
@@ -14365,7 +14377,7 @@ def change_locales(names, o, n, pg_names):
     and the names PostgreSQL may know it by, taken from the old machine,
     as for every other line (also_known_as). The heading of each change
     and the names under it print from these (heading, change_also), and
-    change_groups writes them."""
+    change_groups writes the encodings."""
     pg = postgres_of(names, pg_names, o)
     return {x: {'codeset': (o[x].get('codeset'), n[x].get('codeset')),
                 'postgres': pg[x]} for x in names}
@@ -14380,7 +14392,7 @@ def change_also(names, entries):
 def change_groups(measured, groups, entries):
     """step 11's groups of what changed, as data: a list of one group per set
     of locales measured alike, sorted by their names, each with its locales
-    (their encodings and PostgreSQL names, from ENTRIES), the heading it prints
+    (their encodings, from ENTRIES), the heading it prints
     under (printed_under: its place among GROUPS, the changes as the report
     prints them, where groups that read alike share one), whether step 11 found
     it or its sort table alone, its findings (change_data), whether they name a
@@ -14397,13 +14409,9 @@ def change_groups(measured, groups, entries):
                                                    key=lambda m: m[0]):
         locales = {}
         for x in names:
-            (before, now), (cs, alias, spelling, reach) = (
-                entries[x]['codeset'], entries[x]['postgres'])
+            before, now = entries[x]['codeset']
             locales[x] = {'codeset': {'old': before or 'unknown',
-                                      'new': now or 'unknown'},
-                          'postgres': {'alias': alias or 'none',
-                                       'spelling': spelling or 'none',
-                                       'reach': reach}}
+                                      'new': now or 'unknown'}}
         out.append({'locales': locales, 'printed_under': printed[lines],
                     'found_by': ('step 11' if data is not None
                                  else 'its sort table alone'),
@@ -14418,16 +14426,16 @@ def stored_checks(checks, sql, groups):
     run's database holds them (run_store.write_step11), each value once:
     {'parts': each check part less what report_data.step11_stored draws
     from step 11's rows (run_store.CHECK_DRAWN, a control's 'not in the
-    file'), but the line on the character sets, drawn whole from them and
-    from step 11's `!!`; 'lines': {each locale with a line: (its line of
-    the character rules, None where it is drawn: refused, built in, or no
-    lines; its line of upper(), lower() and ILIKE, None where there are
+    file', the encodings postgres_use.back and ctype.euc.ascii_alone list
+    their locales by), but the line on the character sets, drawn whole from
+    them and from step 11's `!!`; 'lines': {each locale with a line: (its
+    line of the character rules, None where it is drawn: refused, built in,
+    or no lines; its line of upper(), lower() and ILIKE, None where there are
     none or it is drawn: a locale of postgres_use.left_out)}, 'sql':
     {'state', 'files': [(encoding, tests)], 'entries': [(about, why, the
     number of the group of GROUPS (change_groups) it names, or None; its
-    names, None where drawn; its also, None where none or drawn)] of
-    every entry but those of locales not known to be unchanged, drawn
-    whole from the verdicts and from step 11's `!!`}}. A value the
+    names, None where drawn)] of every entry but those of locales not
+    known to be unchanged, drawn whole; no entry's also, drawn}}. A value the
     database cannot draw back as CHECKS and SQL hold it is refused when
     it is read back (verdicts_stored)."""
     import run_store as rs
@@ -14442,6 +14450,11 @@ def stored_checks(checks, sql, groups):
         for name in [n for n, x in side.items()
                      if x.get('state') == 'not in the file']:
             del side[name]
+    # Locales listed by encoding, always the old machine's: their names.
+    if 'back' in parts['postgres_use']:
+        parts['postgres_use']['back'] = names_of(parts['postgres_use']['back'])
+    for x in parts['ctype'].get('euc', {}).get('ascii_alone', ()):
+        x['names'] = names_of(x.pop('groups'))
     # A locale left out, where upper(), lower() and ILIKE are checked
     # wholly, is a name of postgres_use.left_out, from which its line is
     # drawn.
@@ -14462,11 +14475,11 @@ def stored_checks(checks, sql, groups):
         elif e['about'] == 'order':
             entries.append(('order', e['why'],
                             named.index(e['names']) if e['names'] in named
-                            else -1, None, None))
+                            else -1, None))
         else:
             entries.append(('ctype', e['why'], None,
                             None if e['why'] == rs.CTYPE_UNKNOWN
-                            else e['names'], e.get('also')))
+                            else e['names']))
     return {'parts': parts, 'lines': lines,
             'sql': {'state': 'written',
                     'files': [(f['encoding'], f['tests'])
@@ -14837,8 +14850,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # cluster being upgraded had its collations created there.
     pg_names = postgres_names(o)
     # Each changed locale's encodings and PostgreSQL names, from which the
-    # heading of its change and the names under it print, and the data of
-    # each group measured alike (change_groups).
+    # heading of its change and the names under it print, and, from the
+    # encodings, the data of each group measured alike (change_groups).
     entries = change_locales(changed, o, n, pg_names)
     groups_found = change_groups(measured, groups, entries)
     # C and POSIX where their table alone found them unchanged, step 11
@@ -15127,6 +15140,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # files are written and before the report is printed: a run that gives
     # up above leaves none there.
     failed = verdicts_stored(old_raw, new_raw, counts, verdicts,
+                             {x: o[x].get('codeset') or 'unknown'
+                              for x in verdicts if x in o},
                              groups_found, built_in_only, several,
                              check_data, sql, blocks)
     if failed:
