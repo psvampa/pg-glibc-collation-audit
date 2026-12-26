@@ -5649,9 +5649,10 @@ OF_VALUES = ('ncoding changed from ', 'measured over different strings',
 
 
 def step11_values_held(db, where):
-    """No row step 11 wrote into the run's database DB holds a sentence it
-    made of values: the values are there in its place, each value once
-    (locale_order.stored_values), and report_data makes the sentence again.
+    """No row of `warning`, check_part or change_finding step 11 wrote into the
+    run's database DB holds a sentence it made of values: the values are there
+    in its place, each value once (locale_order.stored_values), and report_data
+    makes the sentence again.
     A step 11 that wrote none holds none."""
     import contextlib
     import sqlite3
@@ -5801,13 +5802,14 @@ def step11_also_rows_held(characters, db, where):
     None where the run wrote none) closes with the row of the names
     PostgreSQL gives them that the old machine's encodings, as the run's
     database DB holds them (run_store.old_codesets), give, or with none
-    where they give none: the file prints it from the measurement."""
+    where they give none."""
     import locale_order as lo
     import report_data as rd
     import run_store as rs
     if characters is None:
         return
     old, pg = rd._old_names(rs.old_codesets(db))
+    postgres = lo.postgres_data(old, pg, old)
     every = {lo.shown(n).translate(lo.TSV_ESCAPES): n
              for n in rs.step11(db)[1]}
     said = {}
@@ -5822,7 +5824,7 @@ def step11_also_rows_held(characters, db, where):
         # name.
         names = ([] if re.fullmatch(r'\w+_group_\d+', label) else
                  [every[x] for x in label.split(',')])
-        rows = lo.also_rows(names, pg, old)
+        rows = lo.also_rows(names, postgres)
         want = rows[0][2] if rows else None
         if got != want:
             raise AssertionError(
@@ -5850,13 +5852,13 @@ def step11_drawn(db):
 
 
 def table_alone_group(names):
-    """A group of what changed (locale_order.change_groups) of NAMES that
+    """A group of what changed (locale_order.stored_groups) of NAMES that
     its sort table alone found: no finding of step 11, its table changed
     with no levels on one machine; each locale's encodings not known."""
     return {'findings': [], 'found_by': 'its sort table alone',
             'locales': {n: {'codeset': {'new': 'unknown', 'old': 'unknown'}}
                         for n in sorted(names)},
-            'names_bytes': False, 'pairs_by': 'none',
+            'moved': [], 'pairs_by': 'none',
             'sort_table': {'reason': 'no levels on one machine',
                            'state': 'changed', 'step11': 'same'}}
 
@@ -5894,7 +5896,7 @@ def codesets_of(verdicts, over=()):
 
 
 def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
-                 codesets=(), encoding='utf-8'):
+                 codesets=(), encoding='utf-8', in_part=(), not_compared=()):
     """SIDES and VERDICTS, {name: (verdict, basis)} as a test gives them,
     written into DB as step 11 writes them (run_store.write_step11): each
     changed locale a locale of the one group of GROUPS that holds it, or,
@@ -5905,8 +5907,9 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
     locale_order.stored_checks gives them, or, where None, those of a run
     whose verdicts are all a test writes (bare_checks); BANGS, its `!!` as
     run_store.write_step11 takes them, none by default (step 11's warnings
-    are then not reported); CODESETS, codesets_of's OVER; and ENCODING,
-    its output's."""
+    are then not reported); CODESETS, codesets_of's OVER; ENCODING, its
+    output's; and what two `!!` give in part, whole (IN_PART,
+    NOT_COMPARED), none by default."""
     import run_store as rs
     changed = sorted(n for n, x in verdicts.items()
                      if tuple(x) == rs.CHANGED)
@@ -5917,7 +5920,8 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
                                 if n not in changed},
                     codesets_of(verdicts, codesets), out,
                     bare_checks(verdicts) if checks is None else checks,
-                    list(bangs), encoding)
+                    list(bangs), encoding, list(in_part),
+                    list(not_compared))
 
 
 def _with_db(tmp):
@@ -5938,10 +5942,11 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
     (report_data.step11_stored, None where it wrote none), held on every
     comparison in two halves. report_data's readers, which audit.sh
     runs on the data at the end of a run, read it here too, against the
-    run's `!!` (WARNINGS, step11_written's records under 'items'), its
-    verdicts and its characters file (`characters`, its text, None where
-    none was written), the report read or not. And where the report is
-    read, the holders of this module hold the data to what
+    run's `!!` (WARNINGS, step 11's warnings as report.json holds them or, for
+    a comparison on its own, step11_written's records under 'items', with no
+    class nor title), its verdicts and its characters file (`characters`, its
+    text, None where none was written), the report read or not. And where the
+    report is read, the holders of this module hold the data to what
     test_locale_order's readers take from the text it printed:
     parse_report of its report (`report`) and parse_summary of its
     summary (`summary`, None where it wrote none). Which part each
@@ -7736,7 +7741,8 @@ def step11_kept(out_dir, slug):
     """What an audit.sh run in OUT_DIR wrote of step 11 for the pair SLUG:
     its checks and SQL as drawn from its database (step11_data_of), and
     its `!!`, verdicts, counts and findings as its report.json holds them
-    (report_data.load), each in the form _keep gives a comparison's. Step
+    (report_data.load), in the form _keep gives a comparison's, its `!!` with
+    their class and title. Step
     11 not run, or step 11 or its warnings not reported, fails here."""
     import report_data as rd
     r = rd.load(os.path.join(out_dir, f'report.{slug}.json'))
