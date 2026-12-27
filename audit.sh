@@ -201,9 +201,10 @@ UNTOUCHED_OUT=1
 RESOLVED=""; NODE_TMP=""; ORDER_UNPRINTED=""; RUN_TMP=""
 SAID=""; SAYING=""; RUN_DB=""; STOPPED_DB=""; ENDED=""; BEGAN=""
 # The exit code of a run that stops: the one of the command that failed, or
-# the one `stop` is given, which every refusal below uses. With none, a
-# signal ended the run: $? is then whatever the command before it left
-# (measured on bash 3.2, 4.4, 5.1 and 5.2).
+# the one `stop` is given, which every refusal below uses. With none, the
+# run was ended from outside (a signal, or no process to be had): $? after
+# a signal is whatever the command before it left (measured on bash 3.2,
+# 4.4, 5.1 and 5.2).
 CODE=""
 stop() { CODE=$1; exit "$1"; }
 on_exit() {

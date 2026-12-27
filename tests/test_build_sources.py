@@ -3768,6 +3768,8 @@ class _AuditOnBuilds:
             cls.out[label] = (p.returncode,
                               (p.stdout + p.stderr).decode('utf-8',
                                                            'replace'))
+            _harness.outcome_held(p.returncode, p.stderr.decode(
+                'utf-8', 'backslashreplace'), out, {})
             check_report(*cls.out[label], out)
             console_held(cls.out[label][1], out)
 
@@ -4792,6 +4794,8 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         # which test_nothing_is_downloaded compares with cls.out['read'].
         cls.unread = (p.returncode,
                       (p.stdout + p.stderr).decode('utf-8', 'replace'))
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
         check_report(*cls.unread, out)
         console_held(cls.unread[1], out)
 

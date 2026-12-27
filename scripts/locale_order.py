@@ -15242,7 +15242,7 @@ def stored_texts(db):
 
 def not_ended_lines(db):
     """The `!!` over a report printed by hand from the database of a run
-    that did not get to its end, with what it said when it stopped; none
+    that did not get to its end, with why where it stopped; none
     under audit.sh, whose run is still going, nor where it ended."""
     import glibc_locale_data as g
     import run_store as rs

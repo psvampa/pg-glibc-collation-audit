@@ -751,6 +751,8 @@ def outcome_held(rc, err, out_dir, before):
     'ended', and prints nothing there; any other leaves one, 'stopped', with
     the same exit code (none for a signal) and a reason ERR opens with; one
     refused before it starts (its command line, an old python3) leaves none.
+    Not for a run ended by a signal nor one that printed no reason, whose
+    reason is run_store.why_stopped's words: their tests read the database.
     BEFORE: run_databases before the run. Returns the reason."""
     import sqlite3
     wrote = [p for p, was in run_databases(out_dir).items()

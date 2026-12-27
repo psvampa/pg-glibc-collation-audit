@@ -934,8 +934,8 @@ CREATE TABLE ctype_initcap (
 # (create): 'not ended' until audit.sh says otherwise, so that a run cut
 # with no warning (kill -9, a power cut) stays so; 'ended', written by its
 # last line alone; or 'stopped', written by on_exit, with its exit code
-# (NULL where bash gives none: a signal) and what the run printed on its
-# error output.
+# (NULL where bash gives none: it was ended from outside) and why
+# (why_stopped).
 OUTCOMES = ('not ended', 'stopped', 'ended')
 OUTCOME_COLUMNS = ('id', 'began', 'state', 'code', 'why')
 
@@ -1134,9 +1134,9 @@ def write_outcome(path, began, state, code, why=None):
 
 
 def synced(path):
-    """Every file of the pair of the run PATH holds, beside it, on the disk,
-    those in the machines' folders included: before it is said to have
-    ended, which a power cut must not outlive its files."""
+    """Put on the disk every file of the pair of the run PATH holds, beside
+    it, those in the machines' folders included, before the run is said to
+    have ended: after a power cut, 'ended' is not there without them."""
     folder, name = os.path.split(os.path.abspath(path))
     pair = name[len('run.'):-len('.sqlite')]
     found = [folder]
@@ -1183,8 +1183,9 @@ def outcome(path):
 
 def why_stopped(said, code):
     """WHY of a run that stopped: SAID, the bytes it printed on its error
-    output, those that are not UTF-8 written as \\xNN, after the signal
-    where one ended it; where it printed none, what its exit code tells."""
+    output, those that are not UTF-8 written as \\xNN, after a line on how
+    it ended where CODE is None or above 128; where it printed nothing,
+    that it did not."""
     text = said.replace(b'\0', b'').decode('utf-8', 'backslashreplace')
     text = text.strip('\n')
     if code is None:

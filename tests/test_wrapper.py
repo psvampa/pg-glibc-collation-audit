@@ -47,7 +47,8 @@ import run_store as rs
 
 from _harness import (ANSWERS_DIR, CONSOLES_DIR, GLIBC_CLONE, NO_GPG,
                       Step2Report, console_held, materialise_tag, no_key_gpg,
-                      step11_kept, swap_alpha_beta, tag_charmaps)
+                      outcome_held, step11_kept, swap_alpha_beta,
+                      tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
                                parse_summary, parse_rules_beside,
@@ -3300,8 +3301,8 @@ class WrapperStoresHowItEnds(HeldRun, unittest.TestCase):
     another of its pair, or cannot write (29.36)."""
 
     def test_a_signal_while_the_end_is_stored_does_not_cut_it(self):
-        """Ctrl-C twice, `timeout`, a terminal that closes: the second
-        signal comes while on_exit stores how the run ended."""
+        """As the second of Ctrl-C twice, `timeout` or a terminal that
+        closes comes: while on_exit stores how the run ended."""
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(signal=sig.name):
                 p, work, out, tmp = self.start(
@@ -3799,6 +3800,8 @@ class WrapperRunFromInsideAnotherClone(unittest.TestCase):
                            cwd=cls.other, env=env, capture_output=True)
         cls.rc = p.returncode
         cls.out = (p.stdout + p.stderr).decode('utf-8', 'replace')
+        outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), cls.out_dir, {})
         check_report(cls.rc, cls.out, cls.out_dir)
         console_held(cls.out, cls.out_dir)
         cls.refs_after = git('for-each-ref')
