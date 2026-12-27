@@ -3056,12 +3056,15 @@ class WrapperKilledAlone(unittest.TestCase):
             'fi\n'
             'exec "$REAL_PYTHON3" "$@"\n')
 
-    # A terminal of its own with audit.sh in it, whose pid goes to the
-    # file its first argument names: killed, the terminal closes.
+    # A terminal of its own with a shell in it, audit.sh its child, as a
+    # user's is; the shell's pid, their process group's, goes to the file its
+    # first argument names. Killed, the terminal closes, and once the shell
+    # has gone nothing can read it.
     TERMINAL = ('import os, pty, sys\n'
                 'pid, fd = pty.fork()\n'
                 'if pid == 0:\n'
-                '    os.execv(sys.argv[2], sys.argv[2:])\n'
+                '    os.execv("/bin/bash", ["bash", "-c", "\\"$@\\"; exit"]\n'
+                '             + ["sh"] + sys.argv[2:])\n'
                 'with open(sys.argv[1] + ".new", "w") as f:\n'
                 '    f.write(str(pid))\n'
                 'os.rename(sys.argv[1] + ".new", sys.argv[1])\n'
@@ -3290,13 +3293,22 @@ class WrapperKilledAlone(unittest.TestCase):
                 self.assertEqual(os.listdir(tmp), [], got)
 
     def test_a_terminal_that_closes(self):
-        """The hangup of a closed terminal: where on_exit ran, which its
-        TMPDIR left empty tells, the end is stored, though nothing it starts
-        can read that terminal; where a second hangup ended bash before it,
-        the database stays not ended."""
+        """The hangup of a closed terminal, before the run's database is in
+        its folder and after: where on_exit ran, which its TMPDIR left empty
+        tells, the end is stored, though Python does not start on that
+        terminal (macOS); where a second hangup ended bash before it, the
+        database stays not ended."""
+        for hold, name in ((r'--unpack \S*/new\.tar ',
+                            f'stopped.{OLD}..{MID}'),
+                           (r'filter_lc_collate_changes\.py ',
+                            pair_slug(OLD, MID))):
+            with self.subTest(hold):
+                self.closed_at(hold, f'run.{name}.sqlite')
+
+    def closed_at(self, hold, name):
         p, work, out, tmp = self.start(
             (OLD, MID, '--old-node', self.old, '--new-node', self.new),
-            hold=r'filter_lc_collate_changes\.py ', terminal=True)
+            hold=hold, terminal=True)
         self.wait_held(p, work)
         with open(os.path.join(work, 'pid'), encoding='utf-8') as f:
             pid = int(f.read())
@@ -3318,14 +3330,17 @@ class WrapperKilledAlone(unittest.TestCase):
             time.sleep(0.05)
         else:
             self.fail('the run outlived its terminal')
-        state, code, why = self.ended(os.path.join(
-            out, 'run.%s.sqlite' % pair_slug(OLD, MID)))
+        left = [os.path.join(where, x) for where, _, files in os.walk(tmp)
+                for x in files if x == 'run.sqlite']
         if os.listdir(tmp):
-            self.assertEqual((state, code, why), ('not ended', None, None))
-        else:
-            self.assertEqual((state, code), ('stopped', None))
-            self.assertTrue(why.startswith('the run was ended from outside'),
-                            why)
+            # Its database not moved yet stays where it was made.
+            self.assertEqual(
+                self.ended(left[0] if left else os.path.join(out, name)),
+                ('not ended', None, None))
+            return
+        state, code, why = self.ended(os.path.join(out, name))
+        self.assertEqual((state, code), ('stopped', None))
+        self.assertTrue(why.startswith('the run was ended from outside'), why)
 
     def test_cut_while_its_database_is_put_in_the_folder(self):
         """Copied there and not yet removed from TMPDIR: the copy goes, and
@@ -3345,10 +3360,16 @@ class WrapperKilledAlone(unittest.TestCase):
 
     def test_two_runs_of_one_pair_in_one_folder(self):
         """The first, at its last line, does not say that the second ended,
-        whose database took the place of its own: it stops, and says so."""
+        whose database took the place of its own: it stops, and says so.
+        The database a run of these sides left when it stopped before its
+        pair was named goes once a later one names it."""
         a, work_a, out, _ = self.start((OLD, MID),
                                        hold=r'run_store\.py ended ')
         self.wait_held(a, work_a)
+        for end in ('', '-journal'):
+            with open(os.path.join(out, f'run.stopped.{OLD}..{MID}.sqlite'
+                                   + end), 'w', encoding='utf-8') as f:
+                f.write('earlier\n')
         b, work_b, _, _ = self.start(
             (OLD, MID), hold=r'filter_lc_collate_changes\.py ', folder=out)
         self.wait_held(b, work_b)
@@ -3362,6 +3383,8 @@ class WrapperKilledAlone(unittest.TestCase):
         got = b.communicate(timeout=120)[0].decode('utf-8', 'replace')
         self.assertEqual(b.returncode, 0, got)
         self.assertEqual(self.ended(db), ('ended', 0, None))
+        self.assertEqual([n for n in os.listdir(out)
+                          if n.startswith('run.stopped.')], [])
 
     def test_a_folder_nothing_can_be_written_in(self):
         """The reason is printed all the same, and so is why the database
