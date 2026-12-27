@@ -109,6 +109,10 @@ machines, 1.b is the stronger answer.
 ./audit.sh glibc-2.28 glibc-2.34
 ```
 
+Exit code 0 means the run finished. Any other means it did not, and what it
+printed may not be the whole answer
+([how to tell](docs/commands.md#how-to-tell-whether-a-run-finished)).
+
 It runs the steps in order and ends with a consolidated summary. What each
 step asks, and what the run leaves unsettled, is in
 [docs/commands.md](docs/commands.md). What this exact command prints, on

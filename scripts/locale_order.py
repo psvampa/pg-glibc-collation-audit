@@ -15240,12 +15240,41 @@ def stored_texts(db):
             summary_text(answer, printing), answer.encoding)
 
 
+def not_ended_lines(db):
+    """The `!!` over a report printed by hand from the database of a run
+    that did not get to its end, with why where it stopped; none
+    under audit.sh, whose run is still going, nor where it ended."""
+    import glibc_locale_data as g
+    import run_store as rs
+    if os.environ.get(g.RUN_DB_ENV):
+        return []
+    try:
+        _, state, code, why = rs.outcome(db)
+    except rs.StoreError as e:
+        die(f'cannot read how the run ended: {e}')
+    if state == 'ended':
+        return []
+    if state == 'stopped':
+        said = ['!! The run this is from stopped before its end'
+                + (f' (exit code {code}).' if code else '.')
+                + ' Why:'] + ['   ' + x for x in why.split('\n')]
+    else:
+        said = ['!! The run this is from did not get to its end, or has not '
+                'yet: it was cut', '   short with no reason written, or is '
+                'still running.']
+    return said + ['']
+
+
 def print_stored(db, summary_to=None):
     """Print step 11's report (stored_texts), for audit.sh, and for the user
     when their run stopped before audit.sh printed it; and write its summary,
     which audit.sh prints at the end, to SUMMARY_TO: one reading of the
-    database for the two."""
+    database for the two. Each opens with a `!!` where that run did not end
+    (not_ended_lines)."""
     *texts, encoding = stored_texts(db)
+    ended = [x.encode(encoding, 'backslashreplace').decode(encoding)
+             for x in not_ended_lines(db)]
+    texts = [ended + x for x in texts]
     report, brief = (''.join(line + '\n' for line in x).encode(
         encoding, 'surrogateescape') for x in texts)
     if summary_to:
@@ -15997,7 +16026,9 @@ def main():
                          'glibc than its tag is refused')
     ap.add_argument('--summary-to', metavar='FILE',
                     help='with --compare or --report: also write the report '
-                         'in brief to FILE, as audit.sh\'s summary prints it')
+                         'in brief to FILE, as audit.sh\'s summary prints '
+                         'it (with --report, after a `!!` if its run did '
+                         'not end)')
     ap.add_argument('--characters-to', metavar='FILE',
                     help='with --compare: also write every character, other '
                          'string and pair found, by locale, to FILE '
@@ -16005,7 +16036,7 @@ def main():
     ap.add_argument('--report', metavar='RUN_DB',
                     help='print step 11\'s report from the run\'s database '
                          'audit.sh made (run.<pair>.sqlite), as audit.sh '
-                         'prints it')
+                         'prints it, after a `!!` if that run did not end')
     ap.add_argument('--rules-beside', metavar='RUN_DB',
                     help='print the lines that set step 2\'s rules '
                          'beside step 11\'s verdicts, both from the run\'s '

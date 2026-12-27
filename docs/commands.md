@@ -193,6 +193,34 @@ measurement holds no charmaps, so step 11 checks only the new machine's,
 names the strings of a locale not in UTF-8 by their bytes, and says so.
 Step 2 is a run of its own: `./audit.sh` with each machine's build (1.a).
 
+### How to tell whether a run finished
+
+A run that finished exits with 0. Any other exit code means it did not, and
+what it printed may not be the whole answer. The reason is on its error
+output, unless it was cut from outside (a kill, Ctrl-C).
+
+The run's database says it too, for whoever opens the folder later. The
+folder is `/tmp/pg-glibc-collation-audit`, or the one `PG_GLIBC_AUDIT_OUT`
+names:
+
+```sh
+sqlite3 /tmp/pg-glibc-collation-audit/run.glibc-2.28..glibc-2.34.sqlite 'SELECT began, state, code, why FROM outcome'
+```
+
+| `state` | What it means |
+|---|---|
+| `ended` | the run finished, and every file it writes is there |
+| `stopped` | it stopped before its end: `why` is the reason, and `code` its exit code, if it had one |
+| `not ended` | it is still running, or it was cut short (a kill, a closed terminal, a power cut, a full disk) before it could write why |
+
+A run that stops before it knows which two versions it compares, for
+instance because a machine's file is cut short, leaves
+`run.stopped.<old>..<new>.sqlite` instead, named after the two sides as you
+typed them. A run that could not start, such as one with a mistyped option,
+leaves no database. In both cases the `run.<old>..<new>.sqlite` of an earlier
+run stays as it was, and may say `ended`: `began` is when the run it belongs
+to began.
+
 ## Command 2 — whether `C.UTF-8`'s order changed
 
 `sql/c_utf8_probe.sql`, run on each machine, the two outputs compared. It

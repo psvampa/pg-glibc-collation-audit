@@ -1892,6 +1892,19 @@ def _asked(build):
 LINE_READER = ('locale/programs/linereader.c', 'locale/programs/linereader.h')
 
 
+def _git_said(argv, cwd=None):
+    """Run a git command that reaches the network. What it says on its error
+    output is an error only when it fails: then it goes there, and this
+    process ends with its exit code (128 and its number for a signal, as a
+    shell gives it); otherwise it is printed as the rest is."""
+    p = subprocess.run(argv, cwd=cwd, stderr=subprocess.PIPE)
+    said = p.stderr.decode('utf-8', 'backslashreplace')
+    if p.returncode:
+        sys.stderr.write(said)
+        sys.exit(p.returncode if p.returncode > 0 else 128 - p.returncode)
+    print(said, end='', flush=True)
+
+
 def _need_tags(repo, tags):
     """Fetch tags once when one of `tags` is missing from the clone; die
     naming any still missing. A clone older than a build lacks the tag the
@@ -1904,9 +1917,7 @@ def _need_tags(repo, tags):
         return
     print("Refs not present locally: %s -- fetching tags..."
           % ' '.join(missing), flush=True)
-    p = subprocess.run(['git', 'fetch', '--tags', '--quiet'], cwd=repo)
-    if p.returncode:
-        sys.exit(p.returncode)
+    _git_said(['git', 'fetch', '--tags', '--quiet'], cwd=repo)
     found = resolve_commits(repo, tags)
     for t in tags:
         if t not in found:
@@ -1944,7 +1955,8 @@ def _need_tags(repo, tags):
 # its output, its `!!` and the locales measured in part or not compared by
 # their sort tables (run_store.write_step11), from which its report, its
 # summary, its characters file and its SQL files are printed
-# (locale_order.verdicts_stored, print_stored).
+# (locale_order.verdicts_stored, print_stored). Set, it also says that the
+# run is still going (locale_order.not_ended_lines).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -2745,10 +2757,8 @@ def compared_sides(here, old, new):
         # change how localedef reads its input (require_full_history), and a
         # shallow clone can answer no for a tag that holds one.
         print("Cloning glibc (full history, blobs on demand)...", flush=True)
-        p = subprocess.run(['git', 'clone', '--filter=blob:none',
-                            '--no-checkout', MIRROR_URL, repo])
-        if p.returncode:
-            sys.exit(p.returncode)
+        _git_said(['git', 'clone', '--filter=blob:none', '--no-checkout',
+                   MIRROR_URL, repo])
     names = (old, new)
     tags = [n for n in names if not is_build_name(n)]
     # The tags git must hold: the arguments that are tags, and the upstream
@@ -2759,8 +2769,7 @@ def compared_sides(here, old, new):
     if tags:
         refuse_build_commits(repo, resolve_commits(repo, tags))
     sides = [n if n in tags else side(repo, n, make=True) for n in names]
-    with contextlib.redirect_stdout(sys.stderr):
-        status, nothing, given = pair_given(repo, sides[0], sides[1])
+    status, nothing, given = pair_given(repo, sides[0], sides[1])
     builds = [sd for sd in sides if not _is_tag(sd)]
     machines = [sd for sd in builds if is_machine(sd)]
     rebuilt = [sd for sd in builds if not is_machine(sd)]
@@ -2773,9 +2782,8 @@ def compared_sides(here, old, new):
     write_side_classes(repo, sides)
     store_machines(machines)
     facts = pair_facts(repo, sides[0], sides[1])
-    with contextlib.redirect_stdout(sys.stderr):
-        for kind, data in given:
-            step1_warn(kind, data, facts)
+    for kind, data in given:
+        step1_warn(kind, data, facts)
     # What is printed below, written into the run's database part by
     # part and printed from it (_stored); the machines' rows, written
     # above (store_machines), only read back (_drawn).
@@ -3638,7 +3646,7 @@ def _main(argv):
         return 0
     if argv and argv[0] == 'sides':
         # What the run compares (compared_sides), which audit.sh prints
-        # under "What was compared", stdout and stderr as one.
+        # under "What was compared"; its errors, when the run ends.
         if len(argv) != 3:
             die("usage: glibc_locale_data.py sides <old> <new>")
         here = os.path.dirname(os.path.abspath(__file__))

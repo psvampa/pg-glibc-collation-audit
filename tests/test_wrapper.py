@@ -21,6 +21,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -42,10 +43,12 @@ from _harness import (COMPARED_BANNER, DEFAULT_OUT_DIR, STEP2_LISTED,
 import filter_lc_collate_changes as step2
 import glibc_locale_data as g
 import locale_order as lom
+import run_store as rs
 
 from _harness import (ANSWERS_DIR, CONSOLES_DIR, GLIBC_CLONE, NO_GPG,
                       Step2Report, console_held, materialise_tag, no_key_gpg,
-                      step11_kept, swap_alpha_beta, tag_charmaps)
+                      outcome_held, step11_kept, swap_alpha_beta,
+                      tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
                                parse_summary, parse_rules_beside,
@@ -136,6 +139,9 @@ MACHINE_FILE_MADE_TAGS = ("A machine's file made both sides read their tags; "
 # files there (16.211), with that folder.
 LEFT_NOTHING = ('This run left nothing in {}; none of the files there is '
                 'from this run.')
+# And of one that had started: its database, under the sides as typed.
+LEFT_ONLY = ('This run left only {}/run.stopped.{}.sqlite, which says why it '
+             'stopped; no other file there is from this run.')
 
 
 def nothing_gone(word, old, new):
@@ -179,6 +185,9 @@ USAGE = [
     '       locale sources, each locale of the old machine step 11 names is',
     "       set beside step 2's rules for it; otherwise the run says what",
     '       step 2 compared.',
+    '',
+    '       Exit code 0 means the run finished. Any other means it did',
+    '       not, and what it printed may not be the whole answer.',
 ]
 
 REINDEX = SUMMARY_STEP2
@@ -2980,9 +2989,9 @@ class WrapperOneTagFromTheFiles(_PrintedHeldRefuses, unittest.TestCase):
 @needs_clone
 class WrapperCutShortBeforeItWrites(unittest.TestCase):
     """A run cut short by SIGTERM (a kill) while
-    latest-elN waits for the mirror has written nothing in its folder, and
-    says so: bash 3.2 hands the EXIT trap 0 after SIGTERM, so the sentence
-    may not hang on the exit code (16.211)."""
+    latest-elN waits for the mirror leaves only its database in its folder,
+    and says so: bash 3.2 hands the EXIT trap 0 after SIGTERM, so the
+    sentence may not hang on the exit code (16.211)."""
 
     def test_sigterm_while_the_mirror_does_not_answer(self):
         out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-cut-')
@@ -3019,24 +3028,18 @@ class WrapperCutShortBeforeItWrites(unittest.TestCase):
         # Killed by the signal; or bash's 128 + 15, as some bash report it.
         self.assertIn(p.returncode, (-signal.SIGTERM, 128 + signal.SIGTERM),
                       got)
-        self.assertEqual(os.listdir(out_dir), [os.path.basename(earlier)])
-        self.assertEqual(flat(got).count(LEFT_NOTHING.format(out_dir)), 1,
+        name = 'glibc-2.28..latest-el9'
+        self.assertEqual(sorted(os.listdir(out_dir)),
+                         [os.path.basename(earlier),
+                          f'run.stopped.{name}.sqlite'])
+        self.assertEqual(flat(got).count(LEFT_ONLY.format(out_dir, name)), 1,
                          got)
 
 
-@needs_clone
-class WrapperKilledAlone(unittest.TestCase):
-    """A signal to audit.sh alone (kill <pid>, pkill -f audit.sh) reaches no
-    step it runs. Until the run's database is in its folder it waits for
-    the local step under way, so that step cannot lay a file out again
-    after on_exit removed it (16.339), and stops latest-elN, which may
-    wait on the mirror
-    for minutes; either way it then ends by that signal (bash 5 ends a
-    SIGQUIT there with 131) and no process of the run is left. Once the
-    database is there, a kill ends it at once, as before.
-
-    A python3 earlier in PATH holds the step named until the test lets it
-    go, so the signal lands while that step runs, every time."""
+class HeldRun:
+    """An audit.sh run stopped at one of its steps for a test to signal: a
+    python3 earlier in PATH holds the step named until the test lets it go,
+    so the signal lands while that step runs, every time."""
 
     HOLD = ('#!/bin/sh\n'
             'if printf \'%s\\n\' "$*" | grep -qE -- "$HOLD_WHAT"; then\n'
@@ -3045,19 +3048,53 @@ class WrapperKilledAlone(unittest.TestCase):
             'fi\n'
             'exec "$REAL_PYTHON3" "$@"\n')
 
+    # A terminal of its own with a shell in it, audit.sh its child, as a
+    # user's is; the shell's pid, their process group's, goes to the file its
+    # first argument names. Killed, the terminal closes, and once the shell
+    # has gone nothing can read it.
+    TERMINAL = ('import os, pty, sys\n'
+                'pid, fd = pty.fork()\n'
+                'if pid == 0:\n'
+                '    os.execv("/bin/bash", ["bash", "-c", "\\"$@\\"; exit"]\n'
+                '             + ["sh"] + sys.argv[2:])\n'
+                'with open(sys.argv[1] + ".new", "w") as f:\n'
+                '    f.write(str(pid))\n'
+                'os.rename(sys.argv[1] + ".new", sys.argv[1])\n'
+                'try:\n'
+                '    while os.read(fd, 65536):\n'
+                '        pass\n'
+                'except OSError:\n'
+                '    pass\n')
+
+    # Holds `place` between the database copied into the folder and its
+    # removal from TMPDIR: run_store.move calls os.remove there.
+    HALFWAY = ('import os, sys, time\n'
+               'real = os.remove\n'
+               'def remove(path, **k):\n'
+               '    if sys.argv[1:2] == ["place"]:\n'
+               '        d = os.environ["HOLD_DIR"]\n'
+               '        open(d + "/held", "w").close()\n'
+               '        while not os.path.exists(d + "/go"):\n'
+               '            time.sleep(0.02)\n'
+               '    real(path, **k)\n'
+               'os.remove = remove\n')
+
     @classmethod
     def setUpClass(cls):
         cls.old = node_file('old.tar', cut_few(RHEL8), OLD, sources=False)
         cls.new = node_file('new.tar', cut_few(RHEL9), MID, sources=False)
 
-    def start(self, args, hold='^$', env_extra=None):
+    def start(self, args, hold='^$', env_extra=None, folder=None,
+              terminal=False):
         """audit.sh in a process group of its own, a step held; the folders
-        it writes in (its output folder and TMPDIR) and the hold's."""
+        it writes in (its output folder, FOLDER when given, and TMPDIR)
+        and the hold's. In a TERMINAL, the process is the terminal's."""
         work = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-')
         self.addCleanup(shutil.rmtree, work, ignore_errors=True)
         out, tmp, bin_ = (os.path.join(work, d) for d in ('out', 'tmp', 'bin'))
+        out = folder or out
         for d in (out, tmp, bin_):
-            os.makedirs(d)
+            os.makedirs(d, exist_ok=True)
         with open(os.path.join(out, 'left-by-an-earlier-run.txt'), 'w',
                   encoding='utf-8') as f:
             f.write('earlier\n')
@@ -3070,7 +3107,11 @@ class WrapperKilledAlone(unittest.TestCase):
                    HOLD_WHAT=hold, HOLD_DIR=work,
                    REAL_PYTHON3=shutil.which('python3'),
                    **(env_extra or {}))
-        p = subprocess.Popen([os.path.join(REPO_ROOT, 'audit.sh'), *args],
+        run = [os.path.join(REPO_ROOT, 'audit.sh'), *args]
+        if terminal:
+            run = [sys.executable, '-c', self.TERMINAL,
+                   os.path.join(work, 'pid'), *run]
+        p = subprocess.Popen(run,
                              cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, start_new_session=True)
 
@@ -3108,7 +3149,8 @@ class WrapperKilledAlone(unittest.TestCase):
             time.sleep(0.05)
         return True
 
-    def assertEndsBy(self, p, sig, out, tmp, sentence=True, codes=None):
+    def assertEndsBy(self, p, sig, out, tmp, sentence=True, codes=None,
+                     name='glibc-2.28..glibc-2.34'):
         try:
             p.wait(timeout=120)
         except subprocess.TimeoutExpired:
@@ -3126,11 +3168,46 @@ class WrapperKilledAlone(unittest.TestCase):
         # Ended by the signal itself, as a run cut short ends today, or by
         # one of the codes the caller gives.
         self.assertIn(p.returncode, codes or (-sig,), got)
-        self.assertEqual(os.listdir(out), ['left-by-an-earlier-run.txt'], got)
+        stored = f'run.stopped.{name}.sqlite'
+        self.assertEqual(sorted(os.listdir(out)), [
+            'left-by-an-earlier-run.txt'] + [stored] * (
+                sentence or p.returncode > 0), got)
         if sentence:
             self.assertEqual(os.listdir(tmp), [], got)
-            self.assertEqual(flat(got).count(LEFT_NOTHING.format(out)), 1, got)
+            self.assertEqual(flat(got).count(LEFT_ONLY.format(out, name)), 1,
+                             got)
+        if sentence or p.returncode > 0:
+            import sqlite3
+            c = sqlite3.connect(os.path.join(out, stored))
+            state, code, why = c.execute(
+                'SELECT state, code, why FROM outcome').fetchone()
+            c.close()
+            # bash 5 gives a SIGQUIT's code, 131; no other is known.
+            self.assertEqual((state, code), (
+                'stopped', 131 if p.returncode == 131 else None))
+            self.assertTrue(why.startswith(
+                'the run stopped with exit code 131' if code else
+                'the run was ended from outside'), why)
         return got
+
+    def ended(self, path):
+        """(state, exit code, why) of the run the database at PATH holds."""
+        return rs.outcome(path)[1:]
+
+    def go(self, work):
+        open(os.path.join(work, 'go'), 'w').close()
+
+
+@needs_clone
+class WrapperKilledAlone(HeldRun, unittest.TestCase):
+    """A signal to audit.sh alone (kill <pid>, pkill -f audit.sh) reaches no
+    step it runs. Until the run's database is in its folder it waits for
+    the local step under way, so that step cannot lay a file out again
+    after on_exit removed it (16.339), and stops latest-elN, which may
+    wait on the mirror
+    for minutes; either way it then ends by that signal (bash 5 ends a
+    SIGQUIT there with 131) and no process of the run is left. Once the
+    database is there, a kill ends it at once, as before."""
 
     def test_while_each_machines_file_is_laid_out(self):
         for side, name, sig in (('old', 'old', signal.SIGTERM),
@@ -3179,16 +3256,20 @@ class WrapperKilledAlone(unittest.TestCase):
                 self.addCleanup(conn.close)
                 (os.killpg if group else os.kill)(p.pid, sig)
                 if sig != signal.SIGQUIT:
-                    self.assertEndsBy(p, sig, out, tmp)
+                    self.assertEndsBy(p, sig, out, tmp,
+                                      name='glibc-2.28..latest-el9')
                     continue
                 # SIGQUIT ends macOS's bash 3.2 by the signal without its EXIT
                 # trap: no sentence, and its TMPDIR files left (the sides
-                # resolved and the run's database not yet moved). bash 5 (CI,
+                # resolved, what it said as errors, and the run's database
+                # not yet moved, which says 'not ended'). bash 5 (CI,
                 # Linux) exits 131 and runs the trap, which then says the
                 # sentence and removes them.
                 got = self.assertEndsBy(p, sig, out, tmp, sentence=False,
-                                        codes=(-sig, 128 + sig))
-                said = flat(got).count(LEFT_NOTHING.format(out))
+                                        codes=(-sig, 128 + sig),
+                                        name='glibc-2.28..latest-el9')
+                said = flat(got).count(LEFT_ONLY.format(
+                    out, 'glibc-2.28..latest-el9'))
                 if p.returncode == -sig:
                     self.assertEqual(said, 0, got)
                 else:
@@ -3209,8 +3290,205 @@ class WrapperKilledAlone(unittest.TestCase):
         except subprocess.TimeoutExpired:
             self.fail('audit.sh waited for the step under way')
         self.assertEqual(p.returncode, -signal.SIGTERM, got)
-        self.assertNotIn('This run left nothing', flat(got))
+        self.assertNotIn('This run left', flat(got))
         self.assertEqual(os.listdir(tmp), [], got)
+
+
+@needs_clone
+class WrapperStoresHowItEnds(HeldRun, unittest.TestCase):
+    """What on_exit and the script's last line leave of how a run ended, in
+    its database and on its error output, where the run is cut, meets
+    another of its pair, or cannot write (29.36)."""
+
+    def test_a_signal_while_the_end_is_stored_does_not_cut_it(self):
+        """As the second of Ctrl-C twice, `timeout` or a terminal that
+        closes comes: while on_exit stores how the run ended."""
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=sig.name):
+                p, work, out, tmp = self.start(
+                    (OLD, MID, '--old-node', self.old),
+                    hold=r'run_store\.py stopped ')
+                self.wait_held(p, work)
+                os.killpg(p.pid, sig)
+                time.sleep(0.3)
+                self.go(work)
+                got = p.communicate(timeout=60)[0].decode('utf-8', 'replace')
+                self.assertEqual(p.returncode, 2, got)
+                name = f'run.stopped.{OLD}..{MID}.sqlite'
+                state, code, why = self.ended(os.path.join(out, name))
+                self.assertEqual((state, code), ('stopped', 2))
+                self.assertIn('go together', why)
+                self.assertEqual(os.listdir(tmp), [], got)
+
+    def test_a_terminal_that_closes(self):
+        """The hangup of a closed terminal, before the run's database is in
+        its folder and after: where on_exit ran, which its TMPDIR left empty
+        tells, the end is stored, though Python does not start on that
+        terminal (macOS); where a second hangup ended bash before it, the
+        database stays not ended."""
+        for hold, name in ((r'--unpack \S*/new\.tar ',
+                            f'stopped.{OLD}..{MID}'),
+                           (r'filter_lc_collate_changes\.py ',
+                            pair_slug(OLD, MID))):
+            with self.subTest(hold):
+                self.closed_at(hold, f'run.{name}.sqlite')
+
+    def closed_at(self, hold, name):
+        p, work, out, tmp = self.start(
+            (OLD, MID, '--old-node', self.old, '--new-node', self.new),
+            hold=hold, terminal=True)
+        self.wait_held(p, work)
+        with open(os.path.join(work, 'pid'), encoding='utf-8') as f:
+            pid = int(f.read())
+
+        def stop():
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        self.addCleanup(stop)
+        p.kill()
+        p.wait()
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(pid, 0)
+            except (ProcessLookupError, PermissionError):
+                break
+            time.sleep(0.05)
+        else:
+            self.fail('the run outlived its terminal')
+        left = [os.path.join(where, x) for where, _, files in os.walk(tmp)
+                for x in files if x == 'run.sqlite']
+        if os.listdir(tmp):
+            # Its database not moved yet stays where it was made.
+            self.assertEqual(
+                self.ended(left[0] if left else os.path.join(out, name)),
+                ('not ended', None, None))
+            return
+        state, code, why = self.ended(os.path.join(out, name))
+        self.assertEqual((state, code), ('stopped', None))
+        self.assertTrue(why.startswith('the run was ended from outside'), why)
+
+    def test_cut_while_its_database_is_put_in_the_folder(self):
+        """Copied there and not yet removed from TMPDIR: the copy goes, and
+        the run is left as any other that stopped before its pair was
+        named."""
+        hook = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-h-')
+        self.addCleanup(shutil.rmtree, hook, ignore_errors=True)
+        with open(os.path.join(hook, 'sitecustomize.py'), 'w',
+                  encoding='utf-8') as f:
+            f.write(self.HALFWAY)
+        p, work, out, tmp = self.start((OLD, MID),
+                                       env_extra={'PYTHONPATH': hook})
+        self.wait_held(p, work)
+        self.assertIn('run.%s.sqlite' % pair_slug(OLD, MID), os.listdir(out))
+        os.killpg(p.pid, signal.SIGTERM)
+        self.assertEndsBy(p, signal.SIGTERM, out, tmp)
+
+    def test_two_runs_of_one_pair_in_one_folder(self):
+        """The first, at its last line, does not say that the second ended,
+        whose database took the place of its own: it stops, and says so.
+        The database a run of these sides left when it stopped before its
+        pair was named goes once a later one names it."""
+        a, work_a, out, _ = self.start((OLD, MID),
+                                       hold=r'run_store\.py ended ')
+        self.wait_held(a, work_a)
+        for end in ('', '-journal'):
+            with open(os.path.join(out, f'run.stopped.{OLD}..{MID}.sqlite'
+                                   + end), 'w', encoding='utf-8') as f:
+                f.write('earlier\n')
+        b, work_b, _, _ = self.start(
+            (OLD, MID), hold=r'filter_lc_collate_changes\.py ', folder=out)
+        self.wait_held(b, work_b)
+        self.go(work_a)
+        got = a.communicate(timeout=60)[0].decode('utf-8', 'replace')
+        self.assertEqual(a.returncode, 2, got)
+        self.assertIn('is not of this run any more', flat(got))
+        db = os.path.join(out, 'run.%s.sqlite' % pair_slug(OLD, MID))
+        self.assertEqual(self.ended(db), ('not ended', None, None))
+        self.go(work_b)
+        got = b.communicate(timeout=120)[0].decode('utf-8', 'replace')
+        self.assertEqual(b.returncode, 0, got)
+        self.assertEqual(self.ended(db), ('ended', 0, None))
+        self.assertEqual([n for n in os.listdir(out)
+                          if n.startswith('run.stopped.')], [])
+
+    def test_a_folder_nothing_can_be_written_in(self):
+        """The reason is printed all the same, and so is why the database
+        could not be kept."""
+        fd, taken = tempfile.mkstemp(prefix='pg-glibc-wrapper-killed-f-')
+        os.close(fd)
+        self.addCleanup(os.remove, taken)
+        out = os.path.join(taken, 'out')
+        p = subprocess.run([os.path.join(REPO_ROOT, 'audit.sh'), OLD, MID,
+                            '--old-node', self.old], cwd=REPO_ROOT,
+                           env=dict(os.environ, PG_GLIBC_AUDIT_OUT=out),
+                           capture_output=True)
+        got = flat(p.stderr.decode('utf-8', 'replace'))
+        self.assertEqual(p.returncode, 2, got)
+        self.assertTrue(got.startswith('error: --old-node and --new-node go '
+                                       'together'), got)
+        self.assertIn('error: run_store: ', got)
+        self.assertEqual(got.count(LEFT_NOTHING.format(out)), 1, got)
+
+    def test_the_error_output_closed(self):
+        """What the run says goes to its database, and nothing of bash's
+        own on the closed output."""
+        out = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-c-')
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        p = subprocess.run(['bash', '-c', './audit.sh "$@" 2>&-', 'x', OLD,
+                            MID, '--old-node', self.old], cwd=REPO_ROOT,
+                           env=dict(os.environ, PG_GLIBC_AUDIT_OUT=out),
+                           capture_output=True)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (2, b'', b''))
+        self.assertEqual(self.ended(os.path.join(
+            out, f'run.stopped.{OLD}..{MID}.sqlite')), (
+                'stopped', 2, "error: --old-node and --new-node go together: "
+                "one machine's file\n       alone compares nothing"))
+
+    def failing(self, program, text):
+        """audit.sh with TEXT, a shell script, run in PROGRAM's place."""
+        work = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-s-')
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        out, tmp, bin_ = (os.path.join(work, d) for d in ('out', 'tmp', 'bin'))
+        for d in (out, tmp, bin_):
+            os.makedirs(d)
+        with open(os.path.join(bin_, program), 'w', encoding='utf-8') as f:
+            f.write(text)
+        os.chmod(os.path.join(bin_, program), 0o755)
+        p = subprocess.run(
+            [os.path.join(REPO_ROOT, 'audit.sh'), OLD, MID], cwd=REPO_ROOT,
+            env=dict(os.environ, PG_GLIBC_AUDIT_OUT=out, TMPDIR=tmp,
+                     PATH=bin_ + os.pathsep + os.environ['PATH'],
+                     REAL_PYTHON3=shutil.which('python3')),
+            capture_output=True)
+        self.assertEqual(os.listdir(tmp), [])
+        return p.returncode, flat(p.stderr.decode('utf-8', 'replace')), out
+
+    def test_a_step_that_stops_the_run_and_says_nothing(self):
+        rc, got, out = self.failing(
+            'python3', '#!/bin/sh\ncase "$*" in *" resolve "*) exit 7 ;; '
+            'esac\nexec "$REAL_PYTHON3" "$@"\n')
+        self.assertEqual(rc, 7, got)
+        self.assertTrue(got.startswith(
+            'error: the run stopped, exit code 7, and printed no reason.'),
+            got)
+        self.assertEqual(self.ended(os.path.join(
+            out, f'run.stopped.{OLD}..{MID}.sqlite')),
+            ('stopped', 7, 'the run printed no reason; its exit code is 7'))
+
+    def test_no_room_for_what_the_run_says(self):
+        """The room is taken before anything can be kept there: what the
+        program that takes it says is the reason, and the run does not say
+        that there was none."""
+        rc, got, out = self.failing(
+            'head', '#!/bin/sh\necho "head: no space" >&2\nexit 1\n')
+        self.assertEqual(rc, 1, got)
+        self.assertTrue(got.startswith('head: no space'), got)
+        self.assertNotIn('printed no reason', got)
+        self.assertEqual(got.count(LEFT_NOTHING.format(out)), 1, got)
+        self.assertEqual(os.listdir(out), [])
 
 
 @needs_clone
@@ -3228,26 +3506,28 @@ class WrapperNodeFileRefused(unittest.TestCase):
     def assertRefusedBeforeTheSides(self, *args, tags=(OLD, MID),
                                     untouched=True):
         """The run is refused, and a file already in its folder (an earlier
-        run's, or the user's) is still there; a run refused before it wrote
-        there says that none of the files there is its own, one refused
-        after it (untouched=False) does not (16.211)."""
+        run's, or the user's) is still there; a run refused before its pair
+        was named says that no file there but its database is its own, one
+        refused after it (untouched=False) does not (16.211)."""
         earlier = os.path.join(self.out_dir, 'step2_changed_collate.'
                                'glibc-2.28-1.el8..glibc-2.34-1.el9.txt')
         with open(earlier, 'w', encoding='utf-8') as f:
             f.write('left by an earlier run\n')
+        name = '..'.join(tags)
         before = set(os.listdir(self.out_dir))
         rc, out = run_wrapper(*tags, *args, out_dir=self.out_dir)
         if untouched:
-            # What the sentence says: the run left nothing there.
-            self.assertEqual(set(os.listdir(self.out_dir)), before)
+            # What the sentence says: the run left only its database there.
+            self.assertEqual(set(os.listdir(self.out_dir)),
+                             before | {f'run.stopped.{name}.sqlite'})
         self.assertEqual(rc, 2, out[-2000:])
         self.assertNotIn(COMPARED_BANNER, out)
         self.assertNotIn('Tag provenance', out)
         self.assertNotIn('AUDIT SUMMARY', out)
         self.assertTrue(os.path.exists(earlier))
-        self.assertEqual(flat(out).count(LEFT_NOTHING.format(self.out_dir)),
+        self.assertEqual(flat(out).count(LEFT_ONLY.format(self.out_dir, name)),
                          1 if untouched else 0, out[-2000:])
-        self.assertEqual(flat(out).count('This run left nothing'),
+        self.assertEqual(flat(out).count('This run left'),
                          1 if untouched else 0)
         return flat(out)
 
@@ -3427,13 +3707,26 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
                 p = subprocess.run(['bash', '-c', lines[at + 2]],
                                    capture_output=True)
                 self.assertEqual((p.returncode, p.stderr), (0, b''))
-                report = p.stdout.decode('utf-8')
+                # The report opens with how the run it is from ended.
+                text = p.stdout.decode('utf-8')
+                begins = text.index('Old machine: ')
+                ended, report = text[:begins], text[begins:]
+                import sqlite3
+                c = sqlite3.connect(db)
+                why, = c.execute('SELECT why FROM outcome').fetchone()
+                c.close()
+                self.assertEqual(ended, (
+                    '!! The run this is from stopped before its end (exit '
+                    'code 1). Why:\n' + ''.join(
+                        f'   {x}\n' for x in why.split('\n')) + '\n'))
+                self.assertIn('injected: this step stops the run', why)
                 self.assertTrue(report.startswith('Old machine: '),
                                 report[:300])
                 _harness.answers_held({'report.txt': report})
         # The last run's again, its database cut in a write: a step after step
-        # 11 killed there (a closed terminal, a timeout) leaves its journal,
-        # which a reader opened read-only refuses (run_store.rolled_back).
+        # 11 killed there with audit.sh (kill -9, a power cut) leaves its
+        # journal, which a reader opened read-only refuses
+        # (run_store.rolled_back).
         w = subprocess.Popen([sys.executable, '-c', (
             'import sqlite3, time\n'
             f'c = sqlite3.connect({db!r}, isolation_level=None)\n'
@@ -3507,6 +3800,8 @@ class WrapperRunFromInsideAnotherClone(unittest.TestCase):
                            cwd=cls.other, env=env, capture_output=True)
         cls.rc = p.returncode
         cls.out = (p.stdout + p.stderr).decode('utf-8', 'replace')
+        outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), cls.out_dir, {})
         check_report(cls.rc, cls.out, cls.out_dir)
         console_held(cls.out, cls.out_dir)
         cls.refs_after = git('for-each-ref')

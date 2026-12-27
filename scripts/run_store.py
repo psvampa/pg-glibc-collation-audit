@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 """The run's facts, run.<pair>.sqlite in the output folder: made by
-audit.sh before step 0, its tables and no run (create), in a folder
-audit.sh makes for it under TMPDIR, where step 0 writes what it read of
-each side (glibc_locale_data's `machines`) and latest-elN what it
+audit.sh before step 0, its tables, no run and 'not ended' (create), in a
+folder audit.sh makes for it under TMPDIR, where step 0 writes what it read
+of each side (glibc_locale_data's `machines`) and latest-elN what it
 resolved of each N (glibc_locale_data's `latest`), and moved into the
 output folder under the pair's name once the pair is named, with what
-audit.sh alone knows of the run written first (place); then the commit
-made for each build, what 'What was compared' says, each side's class,
-step 1's `!!` and the order check's words, written by the sides
-(glibc_locale_data.compared_sides), then step 2's aliases, rules, names
-not traced, character set check and `!!`, written by step 2
+audit.sh alone knows of the run written first (place), or as
+run.stopped.<the sides as typed>.sqlite when the run stops before that
+(stopped); then the commit made for each build, what 'What was compared'
+says, each side's class, step 1's `!!` and the order check's words, written
+by the sides (glibc_locale_data.compared_sides), then step 2's aliases,
+rules, names not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
-what changed, checks, what its SQL files test, the encoding of its
-output, `!!` and what two of them give in part, whole, written before the sides
-by step 11 (locale_order.compare), from which its report, its summary, its
-characters file and its SQL files are printed; read by step 0, latest-elN, the
-sides, audit.sh, the steps after them and
-report_data.py, which draws everything else from them. This file holds the
-schema and the only code that writes or reads it.
+what changed, checks, what its SQL files test, the encoding of its output,
+`!!` and what two of them give in part, whole, written before the sides by
+step 11 (locale_order.compare), from which its report, its summary, its
+characters file and its SQL files are printed; and last how the run ended,
+written by audit.sh (ended, stopped); read by step 0, latest-elN, the
+sides, audit.sh, the steps after them and report_data.py, which draws
+everything else from them. This file holds the schema and the only code
+that writes or reads it.
 
-Its tables. `run`, one row:
+Its tables. `outcome`, one row from the moment the database is made: when
+the run began, and how it ended (the comment above OUTCOMES).
+
+`run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -164,12 +169,17 @@ tables: none of these is a row of its own. A run has none where step 11 did not
 run (no machines' files), stopped before it wrote them, or gave up after it did
 (remove_step11).
 
-The writer refuses a value outside its set, one machine's file or one
-typed side without the other, an empty value, a second write of the
-classes or of the order words, order words whose classes are not those
-written, a commit that is not 40 or 64 lowercase hex, and a build
-already written (one given twice in one write, with one commit, is one
-row). The reader refuses a file that is missing or not a database,
+The writer of `outcome` refuses a database that is another run's (began)
+and a second end, but for a run that ended and is then stopped, which stays
+ended; its reader (outcome) refuses a file that is missing or not a
+database, other columns, and anything but one row.
+
+The writer of `run` and `build` refuses a value outside its set, one
+machine's file or one typed side without the other, an empty value, a
+second write of the classes or of the order words, order words whose
+classes are not those written, a commit that is not 40 or 64 lowercase hex,
+and a build already written (one given twice in one write, with one commit,
+is one row). The reader refuses a file that is missing or not a database,
 without its table or with other columns, a `run` with no row or more
 than one, a NULL where a value is required, a value outside its set, a
 build named twice or whose commit is not one, and the order words not
@@ -247,6 +257,9 @@ usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
                           --out-dir=DIR [--old-node=FILE --new-node=FILE]
                           [--old-asked=SIDE --new-asked=SIDE]
+       run_store.py ended --db=PATH --began=WHEN
+       run_store.py stopped --db=PATH --began=WHEN --said=FILE [--code=N]
+                            [--to=DEST] [--half=PATH]
 """
 import argparse
 import collections
@@ -254,6 +267,7 @@ import contextlib
 import json
 import os
 import re
+import signal
 import sqlite3
 import sys
 import urllib.parse
@@ -916,6 +930,29 @@ CREATE TABLE ctype_initcap (
   CHECK (old <> new)
 )""")
 
+# How the run ended, one row from the moment the database is made
+# (create): 'not ended' until audit.sh says otherwise, so that a run cut
+# with no warning (kill -9, a power cut) stays so; 'ended', written by its
+# last line alone; or 'stopped', written by on_exit, with its exit code
+# (NULL where bash gives none: it was ended from outside) and why
+# (why_stopped).
+OUTCOMES = ('not ended', 'stopped', 'ended')
+OUTCOME_COLUMNS = ('id', 'began', 'state', 'code', 'why')
+
+OUTCOME_SCHEMA = f"""
+CREATE TABLE outcome (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  began TEXT NOT NULL CHECK (typeof(began) = 'text' AND began <> ''),
+  state TEXT NOT NULL CHECK ({_in('state', OUTCOMES)}),
+  code INTEGER CHECK (code IS NULL OR (typeof(code) = 'integer'
+                                       AND code BETWEEN 0 AND 255)),
+  why TEXT CHECK (why IS NULL OR (typeof(why) = 'text' AND why <> '')),
+  CHECK (CASE state WHEN 'not ended' THEN code IS NULL AND why IS NULL
+                    WHEN 'ended' THEN code IS 0 AND why IS NULL
+                    ELSE code IS NOT 0 AND why IS NOT NULL END)
+)
+"""
+
 LATEST_COLUMNS = ('major', 'folder', 'stamp')
 
 LATEST_SCHEMA = f"""
@@ -996,7 +1033,11 @@ def _one_of(what, value, allowed):
 
 def create(path):
     """A new database at PATH holding every table and no run yet
-    (write_run). PATH must not exist, nor its journal."""
+    (write_run), but when it began, which is returned: only who gives it
+    back writes how the run ended (write_outcome). PATH must not exist, nor
+    its journal."""
+    import datetime
+    began = datetime.datetime.now().astimezone().isoformat(' ')
     for p in (path, path + '-journal'):
         if os.path.lexists(p):
             raise StoreError(f'{p} is there already: an earlier run\'s')
@@ -1004,6 +1045,9 @@ def create(path):
         try:
             c.execute('BEGIN')
             c.execute(SCHEMA)
+            c.execute(OUTCOME_SCHEMA)
+            c.execute('INSERT INTO outcome (id, began, state) '
+                      "VALUES (1, ?, 'not ended')", (began,))
             c.execute(BUILD_SCHEMA)
             for table in COMPARED_SCHEMA:
                 c.execute(table)
@@ -1021,6 +1065,7 @@ def create(path):
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot make the tables: {e}')
+    return began
 
 
 def write_run(path, old, new, out_dir, machines=None, asked=None):
@@ -1059,11 +1104,129 @@ def write_run(path, old, new, out_dir, machines=None, asked=None):
             raise StoreError(f'{path}: cannot write the run: {e}')
 
 
+def write_outcome(path, began, state, code, why=None):
+    """How the run PATH holds ended, once: 'ended', or 'stopped' with its
+    exit code (None: bash gave none) and WHY. A run that ended stays so:
+    a signal between its last line and its exit takes nothing back. BEGAN is
+    what create gave this run: another run of the same two sides, at the
+    same time in the same folder, has put its own database there."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there: the run was never created')
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            cur = c.execute('UPDATE outcome SET state = ?, code = ?, why = ? '
+                            "WHERE began = ? AND state = 'not ended'",
+                            (state, code, why, began))
+            if cur.rowcount != 1:
+                now = c.execute('SELECT began, state FROM outcome').fetchall()
+                c.execute('ROLLBACK')
+                if [b for b, _ in now] != [began]:
+                    raise StoreError(f'{path} is not of this run any more: '
+                                     f'another one with the same two sides '
+                                     f'began in the same folder')
+                if state != 'stopped' or now != [(began, 'ended')]:
+                    raise StoreError(f'{path}: {state!r} written over {now}')
+                return
+            c.execute('COMMIT')
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot write how the run ended: {e}')
+
+
+def synced(path):
+    """Put on the disk every file of the pair of the run PATH holds, beside
+    it, those in the machines' folders included, before the run is said to
+    have ended: after a power cut, 'ended' is not there without them."""
+    folder, name = os.path.split(os.path.abspath(path))
+    pair = name[len('run.'):-len('.sqlite')]
+    found = [folder]
+    for n in os.listdir(folder):
+        if f'.{pair}.' in n and n != name:
+            top = os.path.join(folder, n)
+            found.append(top)
+            for where, folders, files in os.walk(top):
+                found += [os.path.join(where, x) for x in folders + files]
+    for f in found:
+        if not os.path.isfile(f) and not os.path.isdir(f):
+            continue
+        fd = os.open(f, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        except OSError:
+            # Some file systems refuse it for a folder, never a file.
+            if not os.path.isdir(f):
+                raise
+        finally:
+            os.close(fd)
+
+
+def outcome(path):
+    """(when it began, state, exit code, why) of the run PATH holds: how it
+    ended."""
+    if not os.path.isfile(path):
+        raise StoreError(f'{path} is not there')
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            cols = tuple(r[1] for r in
+                         c.execute('PRAGMA table_info(outcome)'))
+            if sorted(cols) != sorted(OUTCOME_COLUMNS):
+                raise StoreError(f'{path}: the table outcome has the columns '
+                                 f'{cols}')
+            rows = c.execute('SELECT began, state, code, why '
+                             'FROM outcome').fetchall()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot read: {e}')
+    if len(rows) != 1:
+        raise StoreError(f'{path} holds {len(rows)} outcomes, not one')
+    return rows[0]
+
+
+def why_stopped(said, code):
+    """WHY of a run that stopped: SAID, the bytes it printed on its error
+    output, those that are not UTF-8 written as \\xNN, after a line on how
+    it ended where CODE is None or above 128; where it printed nothing,
+    that it did not."""
+    text = said.replace(b'\0', b'').decode('utf-8', 'backslashreplace')
+    text = text.strip('\n')
+    if code is None:
+        by = ('the run was ended from outside (for example a kill, Ctrl-C, '
+              'or its terminal closed)')
+    elif code <= 128:
+        return text or f'the run printed no reason; its exit code is {code}'
+    else:
+        # Not that the signal ended it: git gives 129 for an option it does
+        # not know.
+        try:
+            by = signal.Signals(code - 128).name
+        except ValueError:
+            by = f'signal {code - 128}'
+        by = f'the run stopped with exit code {code}, the one {by} gives'
+    return by + (f'. It printed:\n{text}' if text else
+                 ', and printed no reason')
+
+
+def half_placed(path, began):
+    """Remove the database at PATH if a run cut while it was put there left
+    it: this run's own (BEGAN), or one with no table yet."""
+    if not os.path.isfile(path):
+        return
+    rolled_back(path)
+    with contextlib.closing(_connect(path, 'ro')) as c:
+        try:
+            ours = not c.execute('SELECT count(*) FROM sqlite_master'
+                                 ).fetchone()[0] or \
+                c.execute('SELECT began FROM outcome').fetchall() == [(began,)]
+        except sqlite3.Error:
+            return
+    if ours:
+        os.remove(path)
+
+
 def move(path, dest):
     """The database PATH holds copied whole into DEST through SQLite,
-    then PATH removed. DEST must not exist, nor its journal: audit.sh
-    removes those an earlier run left; a folder DEST cannot be made in is
-    refused as SQLite words it."""
+    then PATH removed. DEST must not exist, nor its journal: audit.sh, or
+    `stopped`, removes those an earlier run left; a folder DEST cannot be
+    made in is refused as SQLite words it."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
     for p in (dest, dest + '-journal'):
@@ -1074,6 +1237,9 @@ def move(path, dest):
         try:
             src.backup(dst)
         except sqlite3.Error as e:
+            # Not left there: a file with no table says nothing of its run.
+            with contextlib.suppress(OSError):
+                os.remove(dest)
             raise StoreError(f'{dest}: cannot write the run: {e}')
     try:
         os.remove(path)
@@ -2924,10 +3090,20 @@ def main(argv=None):
     pl.add_argument('--new-node')
     pl.add_argument('--old-asked')
     pl.add_argument('--new-asked')
+    en = sub.add_parser('ended')
+    en.add_argument('--db', required=True)
+    en.add_argument('--began', required=True)
+    st = sub.add_parser('stopped')
+    st.add_argument('--db', required=True)
+    st.add_argument('--began', required=True)
+    st.add_argument('--code', type=int)
+    st.add_argument('--said', required=True)
+    st.add_argument('--to')
+    st.add_argument('--half')
     a = ap.parse_args(argv)
     try:
         if a.cmd == 'create':
-            create(a.db)
+            print(create(a.db))
         elif a.cmd == 'place':
             nodes = (a.old_node, a.new_node)
             if (nodes[0] is None) != (nodes[1] is None):
@@ -2940,9 +3116,27 @@ def main(argv=None):
                       tuple(os.fsencode(n) for n in nodes),
                       None if asked[0] is None else asked)
             move(a.db, a.to)
+        elif a.cmd == 'ended':
+            synced(a.db)
+            write_outcome(a.db, a.began, 'ended', 0)
+        elif a.cmd == 'stopped':
+            with open(a.said, 'rb') as f:
+                said = f.read()
+            # The room it took, for the write below on a full disk.
+            os.remove(a.said)
+            write_outcome(a.db, a.began, 'stopped', a.code,
+                          why_stopped(said, a.code))
+            if a.half:
+                half_placed(a.half, a.began)
+            if a.to:
+                os.makedirs(os.path.dirname(a.to), exist_ok=True)
+                for p in (a.to, a.to + '-journal'):
+                    if os.path.lexists(p):
+                        os.remove(p)
+                move(a.db, a.to)
         else:
-            ap.error('create or place')
-    except StoreError as e:
+            ap.error('create, place, ended or stopped')
+    except (StoreError, OSError) as e:
         print(f'error: run_store: {e}', file=sys.stderr)
         return 2
     return 0

@@ -3012,7 +3012,7 @@ class ABuildIsASide(unittest.TestCase):
         self.assertIn("!! Not checked for these builds:", out)
         self.assertIn("checked above against the upstream tag",
                       flat(out))
-        self.assertNotIn('DIRECTION', p.stderr.decode())
+        self.assertNotIn('DIRECTION', out + p.stderr.decode())
         # A `!!` a build's check gave reaches the run, naming the build.
         self.assertIn('!! %s: charmaps NOT checked against '
                       'glibc-locale-source: no zstd reader' % B283, flat(out))
@@ -3768,6 +3768,8 @@ class _AuditOnBuilds:
             cls.out[label] = (p.returncode,
                               (p.stdout + p.stderr).decode('utf-8',
                                                            'replace'))
+            _harness.outcome_held(p.returncode, p.stderr.decode(
+                'utf-8', 'backslashreplace'), out, {})
             check_report(*cls.out[label], out)
             console_held(cls.out[label][1], out)
 
@@ -4400,7 +4402,7 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
     """With a build on either side, --old-node and --new-node are read, and
     what stops a run before the sides is said with its reason."""
 
-    def refused(self, *args, mirror=None):
+    def refused(self, *args, mirror=None, left=()):
         out = tempfile.mkdtemp(prefix='audit_refuse_')
         self.addCleanup(shutil.rmtree, out, True)
         env = dict(os.environ, PG_GLIBC_AUDIT_OUT=out)
@@ -4412,7 +4414,9 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
         self.assertEqual(p.returncode, 2, p.stderr.decode()[-2000:])
         self.assertNotIn(COMPARED_BANNER, p.stdout.decode())
         self.assertNotIn('provenance', p.stdout.decode())
-        self.assertEqual(os.listdir(out), [])
+        self.assertEqual(os.listdir(out), list(left))
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
         return flat(p.stderr.decode())
 
     def test_each_machines_file_is_not_refused(self):
@@ -4428,12 +4432,15 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
         err = flat(p.stderr.decode())
         self.assertEqual(p.returncode, 2, err[-2000:])
         self.assertIn("the old node's file could not be used", err)
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
 
     def test_a_latest_that_cannot_be_resolved_stops_the_run(self):
         """A mirror that cannot be read: the run stops before the sides with
         the reason, and no side is read as a tag."""
         said = self.refused('latest-el8', 'latest-el9',
-                            mirror='file:///nowhere/')
+                            mirror='file:///nowhere/',
+                            left=['run.stopped.latest-el8..latest-el9.sqlite'])
         self.assertIn('error: cannot resolve latest-el8: could not read '
                       'file:///nowhere/pub/rocky/8/BaseOS/source/tree/'
                       'repodata/repomd.xml', said)
@@ -4791,6 +4798,8 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         # which test_nothing_is_downloaded compares with cls.out['read'].
         cls.unread = (p.returncode,
                       (p.stdout + p.stderr).decode('utf-8', 'replace'))
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
         check_report(*cls.unread, out)
         console_held(cls.unread[1], out)
 

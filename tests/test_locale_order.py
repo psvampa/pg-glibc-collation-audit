@@ -5284,11 +5284,26 @@ class WhatStep11Writes(SmallFiles, Variants):
                     unittest.mock.patch.object(
                         m, 'stored_texts', return_value=(
                             ['\u00fc'], ['x', '\u00fc'], encoding)), \
+                    unittest.mock.patch.object(
+                        m, 'not_ended_lines', return_value=[]), \
                     contextlib.redirect_stdout(out):
                 self.assertEqual(m.print_stored('x', brief), 0)
             self.assertEqual(out.buffer.getvalue(), want)
             with open(brief, 'rb') as f:
                 self.assertEqual(f.read(), b'x\n' + want)
+
+    def test_how_its_run_ended_opens_the_report_and_the_summary(self):
+        out = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+        brief = os.path.join(self.tmp, 'brief-ended.txt')
+        with unittest.mock.patch.object(
+                m, 'stored_texts', return_value=(['r'], ['s'], 'ascii')), \
+                unittest.mock.patch.object(
+                    m, 'not_ended_lines', return_value=['!! \u00e9', '']), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(m.print_stored('x', brief), 0)
+        self.assertEqual(out.buffer.getvalue(), b'!! \\xe9\n\nr\n')
+        with open(brief, 'rb') as f:
+            self.assertEqual(f.read(), b'!! \\xe9\n\ns\n')
 
     def test_step_11_drawn_from_a_run_it_wrote_nothing_in(self):
         """What --report prints, asked of a run's database step 11 left
@@ -5309,6 +5324,43 @@ class WhatStep11Writes(SmallFiles, Variants):
             self.assertEqual(cm.exception.code, 2)
             self.assertIn(words, ''.join(
                 c.args[0] for c in err.write.call_args_list))
+
+    def test_a_report_by_hand_opens_with_how_its_run_ended(self):
+        """Where the run did not end; nothing under audit.sh, whose run is
+        still going, and a database that does not say it refused."""
+        import run_store as rs
+        import glibc_locale_data as g
+        env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
+        db = os.path.join(self.tmp, 'how-it-ended.sqlite')
+        cut = ['!! The run this is from did not get to its end, or has not '
+               'yet: it was cut',
+               '   short with no reason written, or is still running.', '']
+        opens = '!! The run this is from stopped before its end'
+        for end, want in (
+                (None, cut),
+                (('stopped', 2, 'error: x\n  y'),
+                 [opens + ' (exit code 2). Why:', '   error: x',
+                  '     y', '']),
+                (('stopped', None, 'cut'),
+                 [opens + '. Why:', '   cut', '']),
+                (('ended', 0, None), [])):
+            with self.subTest(end=end), \
+                    unittest.mock.patch.dict(os.environ, env, clear=True):
+                began = rs.create(db)
+                if end:
+                    rs.write_outcome(db, began, *end)
+                self.assertEqual(m.not_ended_lines(db), want)
+                with unittest.mock.patch.dict(os.environ,
+                                              {g.RUN_DB_ENV: db}):
+                    self.assertEqual(m.not_ended_lines(db), [])
+                os.remove(db)
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                self.assertRaises(SystemExit) as cm, \
+                unittest.mock.patch('sys.stderr') as err:
+            m.not_ended_lines(db)
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('cannot read how the run ended: ', ''.join(
+            c.args[0] for c in err.write.call_args_list))
 
     def test_one_test_alone_names_why_its_report_is_not_read(self):
         """Every other comparison held_main or held_compare runs has its
@@ -20950,7 +21002,8 @@ class ThePrintedComesFromTheAnswer(unittest.TestCase):
                 "SELECT name FROM sqlite_master WHERE type = 'table'")]
             self.assertIn('change_finding', tables)
             self.assertEqual({t: n for t in tables for n, in c.execute(
-                f'SELECT count(*) FROM {t}') if n}, {'warning': 1})
+                f'SELECT count(*) FROM {t}') if n},
+                {'outcome': 1, 'warning': 1})
             self.assertEqual(c.execute('SELECT step, kind FROM warning')
                              .fetchall(), [(1, self.OTHER)])
         finally:
