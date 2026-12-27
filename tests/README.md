@@ -21,7 +21,7 @@ this tool shipped, or a way of losing one, and its docstring says which.
 | `test_pure_functions.py` | no | the algorithmic core: ellipsis matching, the `copy` graph, locale names and their aliases |
 | `test_locale_order.py` | no | step 11: the comparison on three real machines' measurements, the file each machine writes, and the progress lines |
 | `test_confirm_sql.py` | no | the SQL files step 11 writes for PostgreSQL (`--sql-to`), and `scripts/confirm_sql.py read` on outputs PostgreSQL printed for them (`confirm_sql/`) |
-| `test_report_data.py` | no | the run's data file, `report.<pair>.json`, that `scripts/report_data.py` writes from the files a run left and the run's facts, `run.<pair>.sqlite`, that `scripts/run_store.py` writes and reads, and report_data's strict reader; and the summary page `scripts/report_html.py` writes beside it, `report.<pair>.html`: states no run of the suite prints, and pages broken one way at a time that the page's check refuses (what each `audit.sh` run of the suite checks against its own summary and its page is in `_harness.check_report`; how a run ended is held in `_harness.outcome_held`) |
+| `test_report_data.py` | no | the data the summary page is drawn from, that `scripts/report_data.py` makes from the run's database, `run.<pair>.sqlite` (`scripts/run_store.py` writes and reads it), and the files a run left, and checks whole; and the page `scripts/report_html.py` writes beside the database, `report.<pair>.html`: states no run of the suite prints, and pages broken one way at a time that the page's check refuses (what each `audit.sh` run of the suite checks against its own summary and its page is in `_harness.check_report`; how a run ended is held in `_harness.outcome_held`) |
 | `test_parallel_runner.py` | no | guards against losing tests quietly, in the parallel runner and in a test file run on its own |
 | `test_published_claims.py` | no | the figures, links and paths the documentation publishes |
 
@@ -48,6 +48,11 @@ A test that runs `audit.sh` must, when it ends, have compared as many
 consoles as are kept for it, and every kept file must name a test that
 exists.
 
+The summary page of each of those runs is kept beside them, in
+`pages/<test id>.<n>.html`, and compared the same way
+(`_harness.page_bare`), but for the time it says it was written. Any
+browser opens one.
+
 Every output of step 11 the suite makes, by `audit.sh` or by
 `locale_order.py` alone, is held the same way (`_harness.answers_held`) to
 `step11/<test id>.<n>.<output>`, where `n` counts the test's runs of step 11
@@ -55,9 +60,9 @@ that made any: its report, its summary, its characters file, its SQL files
 and the rules beside its verdicts; of a run of `audit.sh`, its characters and
 SQL files. The characters and SQL files are kept with gzip.
 
-When a change to what `audit.sh` or step 11 prints is meant, write the files
-again and read their diff before committing it (git shows none for the files
-kept with gzip: compare those uncompressed, with `gzip -dc`):
+When a change to what `audit.sh`, its page or step 11 gives is meant, write
+the files again and read their diff before committing it (git shows none for
+the files kept with gzip: compare those uncompressed, with `gzip -dc`):
 
 ```sh
 PG_GLIBC_WRITE_CONSOLES=1 python3 tests/run_parallel.py test_wrapper \

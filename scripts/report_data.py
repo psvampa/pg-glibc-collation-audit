@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
-"""The run's data file, report.<pair>.json, assembled at the end of audit.sh
-from what the steps already wrote (their files and run.<pair>.sqlite),
-beside the text, which it does not change.
+"""The data the summary page (scripts/report_html.py) is drawn from: read().
+It is made from what the steps wrote (run.<pair>.sqlite, and the files of
+the run's folder), and nothing is written. The page does not show all of it.
 
 Every section is always there. What a run did not do is a state with its
 reason, never an absent key or a null, so that a reader cannot take "this
@@ -47,8 +46,8 @@ prints of the SQL files, each one's number of tests and each entry no file
 checks, are drawn from these, its verdicts, its groups, its `!!` and the old
 machine's encodings (step11_stored; run_store.old_codesets).
 
-load() is the strict reader: a key missing or added, or a state outside
-its list, is an error, never a default.
+held() is strict: a key missing or added, or a state outside its list, is
+an error, never a default.
 
 The run's facts (the sides, the machines' files, the output folder and
 the sides as typed for latest-elN, which audit.sh writes; the order
@@ -58,17 +57,11 @@ them (run_args): the route and the pair's word by pair_noun's and
 pair_word's rules over the classes, the side that is a tag on the sides
 route, whether step 11 ran (audit.sh runs it exactly when the machines'
 files are given), the pair's name.
-
-usage: report_data.py --db OUT_DIR/run.<pair>.sqlite
 """
-import argparse
 import glob
 import json
 import os
 import re
-import sys
-
-FORMAT = 'pg-glibc-audit-report/1'
 
 ROUTES = ('tags', 'builds', 'sides')
 ORDERS = ('same', 'forward', 'undetermined')
@@ -293,7 +286,7 @@ def rules_drawn(a):
 
 def step2_rules(drawn):
     """Step 2's record of what it prints of its rules (DRAWN's), its state
-    'compared' given as 'reported'. load() (_rules) holds it to step 2's
+    'compared' given as 'reported'. held() (_rules) holds it to step 2's
     own record: 'not compared' only where step 2 compared nothing, with
     the same reason."""
     out = _sorted(drawn.record)
@@ -339,7 +332,7 @@ def charmaps_drawn(a):
     database, drawn by the function its text is drawn with
     (filter_lc_collate_changes.charmaps_from_db), each state 'compared'
     given as 'reported'; both 'not reported' where step 2 did not get to
-    the check. load() checks them."""
+    the check. held() checks them."""
     import filter_lc_collate_changes as flc
     import run_store as rs
     db = f'run.{a.pair}.sqlite'
@@ -397,7 +390,7 @@ def step2_section(a, run, drawn_by_name):
         if rules_s['state'] == 'not compared':
             chars_s = {'state': 'not compared', 'why': rules_s['why']}
         else:
-            # Its rows held by load (_rules).
+            # Its rows held by held (_rules).
             chars_s = {'state': 'reported',
                        'columns': RULES_CHARACTER_COLUMNS,
                        'rows': [line.split('\t')
@@ -682,7 +675,7 @@ def step11_counts(sides, verdicts):
     each machine as its measurement names it (locale_order.machine_label) and
     how many locales it holds (all but those only on the other machine), and
     how many fall under each verdict, as the report counts them (locale_order.
-    step11_counts): unchanged is firm and far alike. load() checks every
+    step11_counts): unchanged is firm and far alike. held() checks every
     one of them."""
     import locale_order
     tally = {v: 0 for v in VERDICTS}
@@ -690,8 +683,7 @@ def step11_counts(sides, verdicts):
         tally[v] += 1
     every = len(verdicts)
     old, new = (locale_order.machine_label(m.version, m.build) for m in sides)
-    # 'state' first, then each key in the order of its name, as report.json
-    # has held them.
+    # 'state' first, then each key in the order of its name.
     return {'state': 'reported',
             'changed': tally['changed'],
             'machines': {
@@ -783,7 +775,7 @@ def step11_findings(db):
     (names_bytes, locale_order.names_bytes) and the place of the heading the
     report prints it under (printed_under, from locale_order.
     changes_printed), and what moved less the strings it is tested against,
-    which report.json does not hold; several, whether a name of several
+    which the page's data does not hold; several, whether a name of several
     code points is named (locale_order.several_named); and tables_only."""
     import locale_order
     import run_store as rs
@@ -795,8 +787,7 @@ def step11_findings(db):
         locale_order.changes_printed(
             groups, locale_order.Printing(encoding, None))) for k in of}
     # 'groups', 'several', 'state', 'tables_only', and the keys of each
-    # group and finding: in the order of their names, as report.json has held
-    # them.
+    # group and finding: in the order of their names.
     return {'groups': [dict(sorted(dict(
                 g, printed_under=under[k],
                 names_bytes=locale_order.names_bytes(g['findings']),
@@ -1075,7 +1066,7 @@ def _check_bangs(c):
     prints them, which step11_warnings pairs with its rows, the kinds in
     no particular order; each one's keys in the order step 11 gives them
     (locale_order.money_data's locales changed, libc_why_data's reasons
-    named), which report.json keeps: the checks drawn from the run's
+    named), which the page's data keeps: the checks drawn from the run's
     database (step11_stored) have their keys sorted."""
     out = []
     ctl = c['control']
@@ -1145,7 +1136,7 @@ def _checks(where, c, counts, warned):
     compared the character rules, reported its warnings and checked upper(),
     lower() and ILIKE, wholly or in part, the machine whose converter of EUC
     does not open, held by _euc_ascii_sides. The line on the character sets
-    load() holds to the verdicts, the groups and the `!!` of the same run
+    held() holds to the verdicts, the groups and the `!!` of the same run
     (_charmaps_held)."""
     _use(f'{where}.postgres_use', c['postgres_use'], counts, warned)
     _ctype(f'{where}.ctype', c['ctype'], warned)
@@ -3181,8 +3172,7 @@ NOTE_STATES = ('printed', 'not printed', 'fallback')
 
 
 def _sorted(v):
-    """V with the keys of each of its objects sorted, at every level: the
-    order the data file gives compared's."""
+    """V with the keys of each of its objects sorted, at every level."""
     if isinstance(v, dict):
         return {k: _sorted(v[k]) for k in sorted(v)}
     if isinstance(v, list):
@@ -3253,7 +3243,6 @@ def build(a):
     drawn_by_name = by_name_drawn(a)
     step2 = step2_section(a, run, drawn_by_name)
     return {
-        'format': FORMAT,
         'pair': {'old': a.old, 'new': a.new, 'slug': a.pair},
         'run': run,
         'compared': compared_section(a),
@@ -3393,7 +3382,7 @@ def _rules(where, s2, some, run, pair, w, step11):
     rc = s2['rules_characters']
     if rc['state'] == 'reported':
         seen = set()
-        # Each a row of four strings (load, before this).
+        # Each a row of four strings (held, before this).
         for i, row in enumerate(rc['rows']):
             n, state, every, chars = row
             if n in seen or state != 'differs' or every not in ('yes', 'no') \
@@ -3458,7 +3447,7 @@ def _rules(where, s2, some, run, pair, w, step11):
         raise ReportError(f'{where}.added.state is {a["state"]!r} with '
                           f'{len(added)} file(s) and the old side a '
                           f'{run["old_class"]}')
-    # Step 2's `!!` are reported wherever its rules are (load).
+    # Step 2's `!!` are reported wherever its rules are (held).
     notice = _warnings_of(w, 'step2', 'added_not_at_old')
     rest = [n for n in added if n != 'C.UTF-8']
     if a['state'] == 'notice' and rest:
@@ -3570,7 +3559,7 @@ def _rules(where, s2, some, run, pair, w, step11):
 
 
 def _step2_said(where, s2):
-    """The sentences report.json holds of step 2's character set check
+    """The sentences the page's data holds of step 2's character set check
     and of its transliterations, once each record's facts are held
     (_character_sets, _transliteration): exactly those its state and its
     lists say it printed (_said). The character set check: compared, its
@@ -3822,7 +3811,7 @@ def _character_sets(where, s2, some, w):
     shown = lambda n: 'C.UTF-8' if n == 'C' else g.shown(n)
     ru, ls = s2['rules'], s2['listed']
     if ru['state'] == 'reported':
-        # Step 2's `!!` are reported wherever its rules are (load).
+        # Step 2's `!!` are reported wherever its rules are (held).
         lw = _warnings_of(w, 'step2', 'rules_not_compared')
         already = {n for x in ru['differ'] for n in x['names']}
         already |= {n for d in lw for g_ in d['groups']
@@ -4019,7 +4008,7 @@ def _transliteration(where, s2, w):
     shown = lambda n: 'C.UTF-8' if n == 'C' else g.shown(n)
     ru, ls = s2['rules'], s2['listed']
     if ru['state'] == 'reported':
-        # Step 2's `!!` are reported wherever its rules are (load).
+        # Step 2's `!!` are reported wherever its rules are (held).
         lw = _warnings_of(w, 'step2', 'rules_not_compared')
         already = {n for x in ru['differ'] for n in x['names']}
         already |= {n for d in lw for g_ in d['groups']
@@ -5330,7 +5319,7 @@ def _tokens(x):
 
 
 def _counts_held(w, c, verdicts):
-    """Step 11's counts C (as report.json holds them): every count, each
+    """Step 11's counts C (as the page's data holds them): every count, each
     machine's, that they add up as the line of totals says, and that the
     VERDICTS of the same run ({locale: {'verdict', 'words'}}) count them
     so."""
@@ -5372,7 +5361,7 @@ def _counts_held(w, c, verdicts):
 def _warned_held(where, verdicts, groups, warned):
     """The `!!` of step 11 that name locales by their verdict against the
     VERDICTS of the same run ({locale: {'verdict', 'words'}}; WARNED, step
-    11's warnings as report.json holds them), each rule with its own
+    11's warnings as the page's data holds them), each rule with its own
     refusal:
     not_measured names exactly the locales not measured;
     not_on_new_machine exactly those only on the old machine, each once;
@@ -5385,9 +5374,9 @@ def _warned_held(where, verdicts, groups, warned):
     measured and those not measured, and no more than those; and no more
     of those unchanged as far as measured left out of its names than its
     cut lists count (which ones a list cuts, the run's database holds and
-    report.json does not). glibc_refused, which names the refused ones, is held
-    by _verdicts_held. Where the warnings were not reported, which locales they
-    name is not known, and none of this is held."""
+    the page's data does not). glibc_refused, which names the refused ones, is
+    held by _verdicts_held. Where the warnings were not reported, which locales
+    they name is not known, and none of this is held."""
     if warned['state'] != 'reported':
         return
     by = {v: set() for v in VERDICTS}
@@ -5452,16 +5441,13 @@ def _warned_held(where, verdicts, groups, warned):
                f'{len(allowed)} it can name')
 
 
-def load(path):
-    """The report at PATH, checked whole: every key, and every state from
-    its list. Raises ReportError on anything else."""
-    with open(path, encoding='utf-8') as f:
-        r = json.load(f)
+def held(r):
+    """R, the data the page of a run is drawn from (build), checked whole:
+    every key, and every state from its list. Raises ReportError on anything
+    else."""
     _no_null('report', r)
-    _keys('report', r, ['format', 'pair', 'run', 'compared', 'step2',
-                        'step11', 'warnings'])
-    if r['format'] != FORMAT:
-        raise ReportError(f'format {r["format"]!r}, not {FORMAT!r}')
+    _keys('report', r, ['pair', 'run', 'compared', 'step2', 'step11',
+                        'warnings'])
     _keys('pair', r['pair'], ['old', 'new', 'slug'])
     run = r['run']
     _keys('run', run, ['route', 'order', 'nothing_compared', 'old_class',
@@ -5710,7 +5696,7 @@ def load(path):
     return r
 
 
-# ---------------------------------------------------------------- main
+# ------------------------------------------------- a run, from its database
 
 def run_args(db):
     """What the sections read of the run, from the facts run_store holds
@@ -5748,35 +5734,7 @@ def run_args(db):
         new_asked=r.new_asked or '', step11=given)
 
 
-def main(argv=None):
-    import run_store
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('--db', required=True)
-    db = ap.parse_args(argv).db
-    try:
-        a = run_args(db)
-    except (OSError, ValueError, ReportError, run_store.StoreError) as e:
-        print(f'error: cannot write the data file of the run in {db}: {e}',
-              file=sys.stderr)
-        return 1
-    path = _file(a.out_dir, f'report.{a.pair}.json')
-    partial = path + '.partial'
-    try:
-        report = build(a)
-        with open(partial, 'w', encoding='utf-8') as f:
-            json.dump(report, f, ensure_ascii=False, indent=1)
-            f.write('\n')
-        load(partial)
-        os.replace(partial, path)
-    except (OSError, ValueError, ReportError, run_store.StoreError) as e:
-        try:
-            os.remove(partial)
-        except OSError:
-            pass
-        print(f'error: cannot write {path}: {e}', file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == '__main__':
-    sys.exit(main())
+def read(db):
+    """The data the summary page of the run in DB is drawn from (build),
+    checked (held)."""
+    return held(build(run_args(db)))

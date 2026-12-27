@@ -101,7 +101,7 @@ to and the names the new side builds a file only it holds under; and
 why it compared nothing, or the names of its list no SUPPORTED lists;
 where it compared, the last of step 2's rows, where it compared nothing
 the first. What step 2 prints of its rules, its characters file, its Removed
-list and report.json's three parts of them are drawn from these two, the
+list and report_data's three parts of them are drawn from these two, the
 run's row, the machines' rows and step 1's `!!` of the entries not read
 (filter_lc_collate_changes.rules_from_db), never written.
 
@@ -109,7 +109,7 @@ run's row, the machines' rows and step 1's `!!` of the entries not read
 `charmap_unsearched`, step 2's character set check and its
 transliterations, written where step 2 got to the check, where it
 compared nothing too (the comment above CHARMAP_STATES). What step 2
-prints of them and report.json's two parts of them are drawn from these
+prints of them and report_data's two parts of them are drawn from these
 four, the run's row, the build table, the machines' rows and step 2's
 notes (filter_lc_collate_changes.charmaps_from_db), never written.
 
@@ -157,7 +157,7 @@ report_data._old_names), and so are the encodings step 11 lists locales by,
 where they are that machine's in every case (locale_order.stored_checks,
 report_data.DRAWN11). The names measured on each machine, for which step 2's
 rules by name are drawn, are drawn from these (measured), each verdict's words
-from what decided it, report.json's step 11 counts (each machine's label and
+from what decided it, the page's step 11 counts (each machine's label and
 how many locales fall under each verdict, report_data.step11_counts), what its
 findings hold beside the groups (report_data.step11_findings: whether each
 names a string by its bytes, the place of the heading each is printed under,
@@ -446,7 +446,7 @@ Step0 = collections.namedtuple('Step0', ['given', 'build', 'unread'])
 # a file only it holds under; and, once, why it compared nothing, or what
 # it adds under its list, which says it got to the end of its rules
 # (rules_notes). Its text, its characters file, its Removed list and
-# report.json's three parts of them are drawn from these, the run's row,
+# report_data's three parts of them are drawn from these, the run's row,
 # the machines' rows and step 1's `!!` of the entries not read
 # (filter_lc_collate_changes.rules_from_db).
 RULE_STATES = ('same', 'differs', 'not compared')
@@ -511,7 +511,7 @@ RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt'])
 # name, by list and position (the four lists of the character set check,
 # the three of the transliterations); `charmap_unsearched`, each changed
 # charmap the search for locales a distro can build skipped, with why.
-# What step 2 prints of them and report.json's two parts are drawn from
+# What step 2 prints of them and report_data's two parts are drawn from
 # these (filter_lc_collate_changes.charmaps_from_db), never written.
 CHARMAP_STATES = ('compared', 'not run', 'nothing')
 TRANSLIT_STATES = ('no change', 'compared')
@@ -2457,7 +2457,7 @@ def _bang_rows(where, bangs):
     11 prints them, as `warning` holds them: each kind a
     name, its data an object (what of it no other table holds,
     report_data.stored11) as compact JSON with its keys in their order,
-    which report.json keeps."""
+    in which they are drawn back."""
     if not isinstance(bangs, (list, tuple)):
         raise StoreError(f'{where}step 11 gave the `!!` {bangs!r}')
     rows = []

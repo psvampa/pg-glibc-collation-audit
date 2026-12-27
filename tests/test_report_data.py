@@ -1,19 +1,18 @@
-"""scripts/report_data.py: the run's data file, report.<pair>.json, assembled
-from the files the steps wrote, and load(), its strict reader; and
-scripts/report_html.py, the summary page written beside it (TheSummaryPage).
+"""scripts/report_data.py: the data the summary page is drawn from, made from
+the run's database and the files the steps wrote, and held(), which checks it
+whole; and scripts/report_html.py, the summary page (TheSummaryPage).
 
 What each audit.sh run of the suite that reaches its summary is checked
-against is in _harness.check_report. This module holds the files of each
-kind of run read back, and what no run reaches: a file a step did not
-write (each one said as 'not reported', never as an empty list), a file
-cut short, and a report that load() must
-refuse (a key missing or added, a state outside its list, a null, another
-format, facts that do not hang together). The `!!`: one of every kind
-with its title (warning_item); step 11's, rows of the run's database
-(warnings_rows), and the items of them load() refuses (AWarningRefused);
-step 0's, drawn from its rows of the run's database (step0_rows); and
-those of steps 1 and 2, rows of the run's database (step1_rows,
-StepOnesWarningsStored; step2_warnings, StepTwosWarningsStored)."""
+against is in _harness.check_report. This module holds the files of each kind
+of run read back, and what no run reaches: a file a step did not write (each
+one said as 'not reported', never as an empty list), a file cut short, and a
+page's data that held() must refuse (a key missing or added, a state outside
+its list, a null, facts that do not hang together). The `!!`: one of every
+kind with its title (warning_item); step 11's, rows of the run's database
+(warnings_rows), and the items of them held() refuses (AWarningRefused); step
+0's, drawn from its rows of the run's database (step0_rows); and those of
+steps 1 and 2, rows of the run's database (step1_rows, StepOnesWarningsStored;
+step2_warnings, StepTwosWarningsStored)."""
 import contextlib
 import copy
 import html
@@ -36,6 +35,20 @@ import report_data as rd
 import run_store as rs
 
 PAIR = 'glibc-2.28..glibc-2.34'
+
+
+def held_whole(r):
+    """A copy of R, a page's data a test made, as rd.held gives it back."""
+    return rd.held(copy.deepcopy(r))
+
+
+def page_main(argv):
+    """report_html.main() as audit.sh runs it at its end, its run still
+    going (glibc_locale_data.RUN_DB_ENV)."""
+    import glibc_locale_data as g
+    import report_html
+    with mock.patch.dict(os.environ, {g.RUN_DB_ENV: argv[0]}):
+        return report_html.main(argv)
 
 
 def write(d, name, text):
@@ -200,7 +213,7 @@ def step2_warnings(d, rows):
 
 def worded(rec):
     """A record of step 2's character set check (it has 'charmaps') or of
-    its transliterations, with the sentences report.json holds of it
+    its transliterations, with the sentences the page's data holds of it
     worded as step 2 words them (node_charmaps), the sides' words left as
     their field names; a text it had is worded again."""
     import node_charmaps as nc
@@ -220,9 +233,9 @@ _STEP2_CHARMAPS = {}
 
 def charmap_rows(d, cs, tr=None):
     """Step 2's character set check and its transliterations of the run
-    in the folder D, CS and TR as report.json's step2.character_sets and
-    step2.transliteration hold them (their text aside), TR read only
-    where CS compared: their facts (run_store.Charmaps), which run_db
+    in the folder D, CS and TR as step2.character_sets and
+    step2.transliteration of the page's data hold them (their text aside), TR
+    read only where CS compared: their facts (run_store.Charmaps), which run_db
     writes into each database it creates for D from now on
     (run_store.write_charmaps), as step 2 writes them; one commit, one
     tree and not read are step 2's nothing compared, which its notes and
@@ -461,8 +474,8 @@ CHECKS = {'control': {s: {'C': {'state': 'byte order'},
                        'builtin': ['C']}}
 
 
-# One `!!` of each kind as report.json holds it (kind, data), with the title
-# KINDS makes of it: every kind, so that a title no run of the suite
+# One `!!` of each kind as the page's data holds it (kind, data), with the
+# title KINDS makes of it: every kind, so that a title no run of the suite
 # reaches is still read here.
 SAMPLES = {
     'same_commit': ({'old': 'glibc-2.34', 'new': 'glibc-2.34'},
@@ -1145,13 +1158,8 @@ class _Folder(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d, True)
 
     def written(self, **over):
-        """main() on the folder, then load() of what it wrote."""
-        a = args(self.d, **over)
-        self.assertEqual(rd.main(['--db', run_db(a)]), 0)
-        self.assertEqual(sorted(n for n in os.listdir(self.d)
-                                if n.startswith('report.')),
-                         [f'report.{PAIR}.json'])
-        return rd.load(os.path.join(self.d, f'report.{PAIR}.json'))
+        """The data the page of the run in the folder is drawn from (read)."""
+        return rd.read(run_db(args(self.d, **over)))
 
 
 class EveryFileWritten(_Folder):
@@ -1807,7 +1815,7 @@ _RULE = '=' * 64
 class ThePrintedAgainstTheFile(_Folder):
     """_harness.check_warnings and check_summary_warnings, which every
     audit.sh run of the suite that reaches its summary passes through: the
-    `!!` blocks step 2 prints are the step's warnings in the data file, one
+    `!!` blocks step 2 prints are the step's warnings in the page's data, one
     by one (drawn from the run's database, like those of steps 0 and 1, and
     held to what it printed all the same); and the
     summary's warnings block is the blocks printed above 'What was compared'
@@ -1840,7 +1848,7 @@ class ThePrintedAgainstTheFile(_Folder):
     def check(self, texts, step1=''):
         _harness.check_warnings(self.report(texts),
                                 self.OUT.format('', step1, self.LOG),
-                                os.path.join(self.d, f'report.{PAIR}.json'))
+                                os.path.join(self.d, f'report.{PAIR}.html'))
 
     def test_the_blocks_of_a_step(self):
         self.assertEqual(_harness.text_bang_blocks(self.LOG), self.BLOCKS)
@@ -1904,13 +1912,13 @@ class ThePrintedAgainstTheFile(_Folder):
         with self.assertRaisesRegex(AssertionError, 'warnings of step1'):
             _harness.check_warnings(r, self.OUT.format('', '', self.LOG),
                                     os.path.join(
-                                        self.d, f'report.{PAIR}.json'))
+                                        self.d, f'report.{PAIR}.html'))
 
     def test_step1_is_not_held_to_what_it_printed(self):
         """Step 1's are drawn, data and text, from the rows it wrote
         into the run's database (glibc_locale_data.step1_items), as it
         printed them: check_summary_warnings holds what it printed."""
-        self.check(self.BLOCKS, '!! not in the data file\n')
+        self.check(self.BLOCKS, '!! not in the data\n')
 
     SUMMARY = ('Listed:\n'
                '!! not this one, above the block\n'
@@ -1925,7 +1933,7 @@ class ThePrintedAgainstTheFile(_Folder):
             self.OUT.format(*(''.join(b + '\n' for b in x)
                               for x in (step0, step1, step2)))
             + self.SUMMARY.format(''.join(b + '\n' for b in printed)),
-            os.path.join(self.d, f'report.{PAIR}.json'))
+            os.path.join(self.d, f'report.{PAIR}.html'))
 
     def test_the_summary_repeats_steps_0_to_2_once_each(self):
         """In order, a text two steps printed once; no warning, no block.
@@ -1936,7 +1944,7 @@ class ThePrintedAgainstTheFile(_Folder):
         self.summary([one], [two, one], ['!! zero', one, two], ['!! zero'])
         with self.assertRaises(AssertionError):
             self.summary([one], [two, one], [one, two], ['!! zero'])
-        r = os.path.join(self.d, f'report.{PAIR}.json')
+        r = os.path.join(self.d, f'report.{PAIR}.html')
         none = self.OUT.format('', '', '')
         _harness.check_summary_warnings(self.report([]), none, r)
         for printed in ([one], [two, one], [one, two, one],
@@ -2058,8 +2066,8 @@ class TheSummarysWarnings(_Folder):
 
 
 class AWarningRefused(_Folder):
-    """A `!!` of step 11 in report.json that is not a known kind with its
-    data: refused by load() (its keys, warning_item), planted after the
+    """A `!!` of step 11 in the page's data that is not a known kind with its
+    data: refused by held() (its keys, warning_item), planted after the
     three `!!` of a machines' run step 11 gives (the other tests' good rows)
     and the control's they add; no kind of these is one report_data holds to
     step 11's records. And a line of the file a hand run names for its `!!`
@@ -2078,17 +2086,14 @@ class AWarningRefused(_Folder):
     def planted(self, item):
         r = copy.deepcopy(self.good)
         r['warnings']['step11']['items'].append(item)
-        p = os.path.join(self.d, 'planted.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        return p
+        return r
 
     def refused(self, item, said):
-        """ITEM planted, refused by load() in the words SAID (a pattern):
+        """ITEM planted, refused by held() in the words SAID (a pattern):
         a refusal is held by its message, so that one for another reason
         (a title not its kind's) does not stand in for it."""
         with self.assertRaisesRegex(rd.ReportError, said):
-            rd.load(self.planted(item))
+            held_whole(self.planted(item))
 
     def line(self, kind='same_tree', data=None, text='!! x', **more):
         """An item of KIND, its class its kind's (KINDS) and its title its
@@ -2102,7 +2107,7 @@ class AWarningRefused(_Folder):
 
     def test_the_good_line_is_read(self):
         # Three of warnings_rows, the control's it adds and this one.
-        self.assertEqual(len(rd.load(self.planted(self.line()))['warnings'][
+        self.assertEqual(len(held_whole(self.planted(self.line()))['warnings'][
             'step11']['items']), 5)
 
     def test_an_unknown_kind(self):
@@ -2175,8 +2180,8 @@ class AFileNotWritten(_Folder):
 
     def test_rules_beside_where_step2_did_not_get_there(self):
         """Step 2 did not get to the end of its rules: the rules beside step
-        11's verdicts are 'not reported', naming the database; and a report
-        that says they are set beside is refused for that (load), never a
+        11's verdicts are 'not reported', naming the database; and data
+        that says they are set beside is refused for that (held), never a
         crash on the rules by name that are not there."""
         step2_files(self.d, **MACHINES)
         step11_files(self.d)
@@ -2186,15 +2191,10 @@ class AFileNotWritten(_Folder):
             'state': 'not reported',
             'why': f'step 2 did not get to the end of its rules in '
                    f'run.{PAIR}.sqlite'})
-        path = os.path.join(self.d, f'report.{PAIR}.json')
-        with open(path, encoding='utf-8') as f:
-            r = json.load(f)
         r['step11']['rules_beside'] = {'state': 'set beside'}
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(rd.ReportError, 'is set beside with no '
                                     'rules by name from step 2'):
-            rd.load(path)
+            held_whole(r)
 
     def test_step2_list_not_written(self):
         """Step 2 did not get to the end of its rules (no notes): its list
@@ -2261,7 +2261,7 @@ class AFileCutShort(_Folder):
 
     def refused(self, **over):
         a = args(self.d, **over)
-        self.assertEqual(rd.main(['--db', run_db(a)]), 1)
+        self.assertEqual(page_main([run_db(a)]), 1)
         self.assertEqual([n for n in os.listdir(self.d)
                           if n.startswith('report.')], [])
 
@@ -2307,8 +2307,8 @@ class AFileCutShort(_Folder):
 
 
 class TheReaderIsStrict(_Folder):
-    """load() refuses whatever is not exactly the format: each case is a
-    report that load() read whole, with one thing changed."""
+    """Data that held() passed whole, with one thing changed in each case:
+    refused."""
 
     def setUp(self):
         super().setUp()
@@ -2326,25 +2326,18 @@ class TheReaderIsStrict(_Folder):
         good = self.written(**ON_MACHINES)
         # Step 2's: one of a change and, [1], one not checked, each the
         # item warning_item reads it as (no run of these rows gives them:
-        # C differs in none, and no name is untraced), which load() reads
+        # C differs in none, and no name is untraced), which held() passes
         # back whole.
         good['warnings']['step2']['items'] = [
             rd.warning_item(f'x:{i}', k, SAMPLES[k][0], f'!! {k}')
             for i, k in enumerate(('c_utf8_differs', 'names_untraced'))]
-        p = os.path.join(self.d, 'good.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(good, f)
-        self.good = rd.load(p)
-        os.remove(p)
+        self.good = held_whole(good)
 
     def refuses(self, change):
         r = copy.deepcopy(self.good)
         change(r)
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaises(rd.ReportError):
-            rd.load(p)
+            held_whole(r)
 
     def test_findings_that_do_not_hang_together(self):
         """Step 11's findings, each written wrong alone, refused for the
@@ -2584,10 +2577,7 @@ class TheReaderIsStrict(_Folder):
         r = copy.deepcopy(self.good)
         no_bytes(r)
         untested_bytes(r, 2)
-        p = os.path.join(self.d, 'untested.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(p), r)
+        self.assertEqual(held_whole(r), r)
         # The string of bytes E5 moved, and U+00E5, the same number, did
         # not: spans of strings of two kinds are kept apart.
         r = copy.deepcopy(self.good)
@@ -2595,18 +2585,13 @@ class TheReaderIsStrict(_Folder):
                                  runs=[['bytes E5', 'bytes E5']])
         found(r, 'did not move').update(count=2, characters=2,
                                         runs=[['U+00E4', 'U+00E5']])
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(p), r)
+        self.assertEqual(held_whole(r), r)
         for name, change, msg in cases:
             with self.subTest(case=name):
                 r = copy.deepcopy(self.good)
                 change(r)
-                p = os.path.join(self.d, 'changed.json')
-                with open(p, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
-                    rd.load(p)
+                    held_whole(r)
 
     def test_pairs_read_from_the_tables_that_do_not_hang_together(self):
         """A group whose pairs were read from the sort tables (told apart
@@ -2777,7 +2762,7 @@ class TheReaderIsStrict(_Folder):
                 lambda r: chain(r, 0)['test'].update(
                     text=['U+00e4', 'U+00E5'])),
              ".test.text is ['U+00e4', 'U+00E5']"),
-            # findings.several, a key load() asks for, and a bool.
+            # findings.several, a key held() asks for, and a bool.
             ('several left out',
              lambda r: r['step11']['findings'].pop('several'),
              "has the keys ['groups', 'state', 'tables_only'], not "
@@ -2930,36 +2915,27 @@ class TheReaderIsStrict(_Folder):
             ('another way', lambda r: group(r).update(pairs_by='x'),
              '.pairs_by is'),
         ]
-        p = os.path.join(self.d, 'changed.json')
         r = tables(copy.deepcopy(self.good))
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(p), r)
+        self.assertEqual(held_whole(r), r)
         # Read alike, not one the beginning of the other, with a test
         # text; and pairs proven unchanged, counted: both read whole.
         chain(r, 0).update(before='table 1')
         found(r, 'told apart')['pairs'][0]['before'] = 'table 1'
         group(r)['findings'].append({'kind': 'proven', PROVEN: 3})
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(p), r)
+        self.assertEqual(held_whole(r), r)
         # A pair not decided between two machines that compare bytes:
         # its relation, 'bytes start', names no string, and a group that
         # names none by its bytes is read whole.
         undecided(r).update(pairs=[['U+0061', 'U+0062']],
                             relations=[['bytes start', 'bytes start']])
         group(r)['names_bytes'] = False
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(p), r)
+        self.assertEqual(held_whole(r), r)
         # Between a machine that compares bytes and one whose table tells
         # the pair apart at level 1, either way round: read whole.
         for rel in (['bytes start', 'table 1 start'],
                     ['table 1 start', 'bytes start'], ['bytes', 'table 1']):
             undecided(r)['relations'] = [rel]
-            with open(p, 'w', encoding='utf-8') as f:
-                json.dump(r, f)
-            self.assertEqual(rd.load(p), r)
+            self.assertEqual(held_whole(r), r)
         undecided(r)['relations'] = [['bytes start', 'bytes start']]
         # A test text of several code points, which the note under the
         # changes explains; one in bytes with a space, which it does not;
@@ -2969,17 +2945,13 @@ class TheReaderIsStrict(_Folder):
                     ['U+00E4', 'U+00E4']):
             t = tables(copy.deepcopy(self.good))
             chain(t, 0)['test']['text'] = txt
-            with open(p, 'w', encoding='utf-8') as f:
-                json.dump(t, f)
-            self.assertEqual(rd.load(p), t)
+            self.assertEqual(held_whole(t), t)
         for name, change, msg in cases:
             with self.subTest(case=name):
                 r = copy.deepcopy(self.good)
                 change(r)
-                with open(p, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
-                    rd.load(p)
+                    held_whole(r)
 
     def test_the_postgres_names_of_the_locales_not_known(self):
         """Each `!!` of locales not known to be unchanged writes the
@@ -3050,7 +3022,7 @@ class TheReaderIsStrict(_Folder):
         gives them (the `!!`'s), none where it says nothing; an entry about
         a group's order or the character rules is not held, nor one of
         locales not known where the warnings were not reported. Each written
-        otherwise alone refused; and load() runs it on the run's entries and
+        otherwise alone refused; and held() runs it on the run's entries and
         step 11's `!!`."""
         pg = copy.deepcopy(PG_AMPM)
         warned = {'state': 'reported', 'items': [rd.warning_item(
@@ -3077,23 +3049,19 @@ class TheReaderIsStrict(_Folder):
             with self.subTest(case=name):
                 with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
                     rd._sql_also_held('x', entries, w)
-        # load() runs it on the run's entries and step 11's `!!`, as
-        # main() reads back the report it writes at the end of an audit.sh
-        # run: the entry the run's database draws of two locales only on the
-        # old machine, its also from their encodings, read whole; written
-        # otherwise in the report than their `!!` say, refused.
+        # held() runs it on the run's entries and step 11's `!!`: the entry
+        # the run's database draws of two locales only on the old machine, its
+        # also from their encodings, read whole; written otherwise in the
+        # report than their `!!` say, refused.
         self.only_old_folder()
         r = self.written(**ON_MACHINES)
         self.assertEqual(r['step11']['sql']['not_checked'][0], UNKNOWN_SQL)
         r['step11']['sql']['not_checked'][0]['also'] = 'database locale x'
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(rd.ReportError, re.escape(
                 "step11.sql.not_checked[0].also is 'database locale x', its "
                 "names say 'collation \"en_US@ampm\" where the database "
                 "encoding is UTF-8; database locale en_US.UTF-8@ampm'")):
-            rd.load(p)
+            held_whole(r)
 
     def sort_table(self, r, table, rows=(), found_by='step 11'):
         """R with its one group's sort table TABLE, found by FOUND_BY,
@@ -3243,10 +3211,7 @@ class TheReaderIsStrict(_Folder):
                 r = change(copy.deepcopy(self.good))
                 if name.endswith(', not measured'):
                     r['step11']['checks']['charmaps']['checked'] = 0
-                p = os.path.join(self.d, 'read.json')
-                with open(p, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
-                self.assertEqual(rd.load(p), r)
+                self.assertEqual(held_whole(r), r)
 
         def wrong(t, rws=rows, found_by='step 11'):
             return lambda r: self.sort_table(r, t, rws, found_by)
@@ -3462,18 +3427,15 @@ class TheReaderIsStrict(_Folder):
             with self.subTest(case=name):
                 r = copy.deepcopy(self.good)
                 change(r)
-                p = os.path.join(self.d, 'changed.json')
-                with open(p, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
-                    rd.load(p)
+                    held_whole(r)
 
     def test_verdicts_closing_and_character_sets_that_do_not_hang_together(
             self):
         """Step 11's verdicts' words, its closing, the locales its tables
         alone decided and its line on the character sets, each written
         wrong alone in the reader's example, refused for the reason named:
-        what load() runs each check on."""
+        what held() runs each check on."""
         def closing(state):
             def change(r):
                 for i in r['warnings']['step11']['items']:
@@ -3512,11 +3474,8 @@ class TheReaderIsStrict(_Folder):
             with self.subTest(case=name):
                 r = copy.deepcopy(self.good)
                 change(r)
-                p = os.path.join(self.d, 'changed.json')
-                with open(p, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError, re.escape(msg)):
-                    rd.load(p)
+                    held_whole(r)
 
     def test_each_tie_of_the_closing_and_the_character_sets(self):
         """Each check of _verdict_basis, _verdicts_held, _closing_held and
@@ -3712,13 +3671,7 @@ class TheReaderIsStrict(_Folder):
                           'naming': {'state': 'record'}})
 
     def test_the_unchanged_report_is_read(self):
-        p = os.path.join(self.d, 'same.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(self.good, f)
-        self.assertEqual(rd.load(p), self.good)
-
-    def test_another_format(self):
-        self.refuses(lambda r: r.update(format='pg-glibc-audit-report/2'))
+        self.assertEqual(held_whole(self.good), self.good)
 
     def test_a_section_missing(self):
         for key in ('run', 'compared', 'step2', 'step11', 'warnings'):
@@ -3746,24 +3699,18 @@ class TheReaderIsStrict(_Folder):
                 r = copy.deepcopy(self.good)
                 for p in parts:
                     r['step2'][p] = dict(nr)
-                path = os.path.join(self.d, 'changed.json')
-                with open(path, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError,
                                             r'only \[.*\] of the rules, '
                                             'their characters and Removed '
                                             'are not reported'):
-                    rd.load(path)
+                    held_whole(r)
         # The three, and step 2's `!!`, which it reports where it got to
         # its notes, not reported (filter_lc_collate_changes.step2_ended).
         r = copy.deepcopy(self.good)
         for p in three:
             r['step2'][p] = dict(nr)
         r['warnings']['step2'] = {'state': 'not reported', 'why': 'no notes'}
-        path = os.path.join(self.d, 'changed.json')
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(path)['step2']['rules'], nr)
+        self.assertEqual(held_whole(r)['step2']['rules'], nr)
         # Step 2's `!!` reported where its rules are not, or not where they
         # are: refused.
         for gone in (three, ()):
@@ -3774,11 +3721,9 @@ class TheReaderIsStrict(_Folder):
                 if not gone:
                     r['warnings']['step2'] = {'state': 'not reported',
                                               'why': 'no notes'}
-                with open(path, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError,
                                             'warnings.step2 is '):
-                    rd.load(path)
+                    held_whole(r)
 
     def test_a_state_outside_its_list(self):
         for path in (('step2', 'listed'), ('step2', 'removed'),
@@ -3798,33 +3743,27 @@ class TheReaderIsStrict(_Folder):
 
     def test_counts_reported_wherever_step_11_is(self):
         """Step 11's counts, drawn from its verdicts, are reported wherever
-        step 11 is: a report.json that says they are not, refused by their
+        step 11 is: data that says they are not, refused by their
         state."""
         r = copy.deepcopy(self.good)
         self.assertEqual(r['step11']['state'], 'reported')
         r['step11']['counts'] = {'state': 'not reported',
                                  'why': 'the step wrote no verdicts'}
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(rd.ReportError,
                                     r'step11\.counts\.state'):
-            rd.load(p)
+            held_whole(r)
 
     def test_findings_reported_wherever_step_11_is(self):
         """Step 11's findings, drawn from what it wrote into the run's
-        database, are reported wherever step 11 is: a report.json that
+        database, are reported wherever step 11 is: data that
         says they are not, refused by their state."""
         r = copy.deepcopy(self.good)
         self.assertEqual(r['step11']['state'], 'reported')
         r['step11']['findings'] = {'state': 'not reported',
                                    'why': 'the step wrote no groups'}
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(rd.ReportError,
                                     r'step11\.findings\.state'):
-            rd.load(p)
+            held_whole(r)
 
     def test_checks_and_sql_reported_wherever_step_11_is(self):
         """In the report this class reads, of a run whose step 11 wrote
@@ -3880,10 +3819,7 @@ class TheReaderIsStrict(_Folder):
         self.refuses(swapped)
         r = copy.deepcopy(self.good)
         right(r)
-        p = os.path.join(self.d, 'right.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(p), r)
+        self.assertEqual(held_whole(r), r)
 
     def test_the_sql_files_held_to_the_folder(self):
         """The SQL files the run's database gives, where an audit.sh run
@@ -4040,11 +3976,8 @@ class TheReaderIsStrict(_Folder):
             with self.subTest(why=why, line=change.__code__.co_firstlineno):
                 r = copy.deepcopy(self.good)
                 change(r)
-                p = os.path.join(self.d, 'changed.json')
-                with open(p, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError, why):
-                    rd.load(p)
+                    held_whole(r)
 
     def test_the_checks_constants_are_locale_orders(self):
         """The results and reasons the reader allows are those locale_order
@@ -4382,10 +4315,7 @@ class TheReaderIsStrict(_Folder):
         ]
         good = copy.deepcopy(self.good)
         self.use_rich(good)
-        p = os.path.join(self.d, 'rich.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(good, f)
-        self.assertEqual(rd.load(p), good)
+        self.assertEqual(held_whole(good), good)
         # sv_SE's error on the new machine alone, where what the old one
         # does is not known because its file tried one character: the old
         # machine's column converts (UNSAID), read whole.
@@ -4393,19 +4323,14 @@ class TheReaderIsStrict(_Folder):
         as_kind(unsaid, 'use_error_one_side',
                 {'side': 'new', 'reason': 'unknown', 'why': ['w']},
                 [r_('converts', 'error')])
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(unsaid, f)
-        self.assertEqual(rd.load(p), unsaid)
+        self.assertEqual(held_whole(unsaid), unsaid)
         for why, change in cases:
             with self.subTest(why=why, line=change.__code__.co_firstlineno):
                 r = copy.deepcopy(good)
                 change(r)
                 retitle(r)
-                p = os.path.join(self.d, 'changed.json')
-                with open(p, 'w', encoding='utf-8') as f:
-                    json.dump(r, f)
                 with self.assertRaisesRegex(rd.ReportError, why):
-                    rd.load(p)
+                    held_whole(r)
 
     def test_the_use_constants_are_locale_orders(self):
         """The kinds the reader allows for upper(), lower() and ILIKE
@@ -5005,10 +4930,7 @@ class TheReaderIsStrict(_Folder):
     def refuses_by(self, change):
         r = copy.deepcopy(self.good)
         change(r)
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        rd.load(p)
+        held_whole(r)
 
     def test_the_euc_side_is_that_of_upper_and_lower(self):
         """The machine whose converter of EUC does not open, for each
@@ -5017,7 +4939,7 @@ class TheReaderIsStrict(_Folder):
         lines on upper(), lower() and ILIKE say it, an error on the new
         machine, on the old one or on both; each wrong alone, in either
         direction, is refused; a locale of another encoding in those lines
-        is not one of them; and the check runs through load()."""
+        is not one of them; and the check runs through held()."""
         def run(alone, same, new, back, both, other=()):
             c = {'ctype': {'state': 'compared', 'euc': {'ascii_alone': [
                 {'side': s, 'groups': [{'encoding': 'E', 'names': n}]}
@@ -5166,10 +5088,7 @@ class TheReaderIsStrict(_Folder):
             r['step2']['transliteration'] = {'state': 'one commit'}
         r = copy.deepcopy(self.good)
         all_three_kept(r)
-        p = os.path.join(self.d, 'kept.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        self.assertEqual(rd.load(p), r)
+        self.assertEqual(held_whole(r), r)
 
     def test_a_warning_whose_list_or_title_is_not_its_kinds(self):
         """Each item is held to KINDS: its list, its title, its data."""
@@ -5200,13 +5119,10 @@ class TheReaderIsStrict(_Folder):
         for change in (no_warnings, no_step11):
             r = copy.deepcopy(self.good)
             change(r)
-            p = os.path.join(self.d, 'changed.json')
-            with open(p, 'w', encoding='utf-8') as f:
-                json.dump(r, f)
             with self.subTest(change=change.__name__), \
                     self.assertRaisesRegex(rd.ReportError,
                                            'warnings.step11 is not run'):
-                rd.load(p)
+                held_whole(r)
 
     def test_step0_not_run_with_the_machines_given(self):
         def change(r):
@@ -5219,7 +5135,7 @@ class TheReaderIsStrict(_Folder):
         self.refuses(change)
 
     def test_a_warning_that_names_a_locale_otherwise_than_its_verdict(self):
-        """load() holds step 11's `!!` named by verdict to the verdicts
+        """held() holds step 11's `!!` named by verdict to the verdicts
         (_warned_held): a locale said not on the new machine that the
         verdicts say changed is refused."""
         def change(r):
@@ -5228,17 +5144,14 @@ class TheReaderIsStrict(_Folder):
                 {'locales': ['sv_SE'], 'postgres': pg_of('sv_SE')}, '!! x'))
         r = copy.deepcopy(self.good)
         change(r)
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(rd.ReportError,
                                     r"not_on_new_machine names \['sv_SE'\], "
                                     r"the verdicts \[\]"):
-            rd.load(p)
+            held_whole(r)
 
 
     def test_a_warning_that_counts_a_changed_locale_its_table_names(self):
-        """load() hands _warned_held the groups of step 11's findings: C
+        """held() hands _warned_held the groups of step 11's findings: C
         unchanged only as far as measured, and a cut list of the locales
         not compared by their sort table that counts one more than C,
         where the only changed one, sv_SE, has a line of its table:
@@ -5257,13 +5170,10 @@ class TheReaderIsStrict(_Folder):
         self.assertEqual(len(k), 1)
         items[k[0]] = rd.warning_item('x', 'closing', {'state': 'plain'},
                                       items[k[0]]['text'])
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(rd.ReportError,
                                     'tables_not_compared counts 2, more than '
                                     'the 1 it can name'):
-            rd.load(p)
+            held_whole(r)
 
 
 class StepElevensWarningsNameTheVerdicts(unittest.TestCase):
@@ -5407,14 +5317,11 @@ class StepElevensWarningsNameTheVerdicts(unittest.TestCase):
 
 class StepTwosRulesHangTogether(_Folder):
     """step2.rules (drawn from step 2's rows), each fact written wrong alone,
-    refused by load() for the reason named, on two machines and on two
+    refused by held() for the reason named, on two machines and on two
     tags; and the controls that a right change is read."""
 
     def read(self, r):
-        p = os.path.join(self.d, 'changed.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        return rd.load(p)
+        return held_whole(r)
 
     def check(self, good, cases, controls=()):
         self.assertEqual(self.read(copy.deepcopy(good)), good)
@@ -5434,7 +5341,7 @@ class StepTwosRulesHangTogether(_Folder):
 
     @staticmethod
     def reworded(r):
-        """The sentences report.json holds of step 2's character set
+        """The sentences the page's data holds of step 2's character set
         check and of its transliterations worded again from the records
         as a case left them (worded), so that each case is refused for
         the fact it changes; the sentences' own rule has cases of its own
@@ -5637,7 +5544,7 @@ class StepTwosRulesHangTogether(_Folder):
 class StepTwosTransliterationHangsTogether(_Folder):
     """step2.transliteration (drawn from step 2's character set check in
     the run's database), each fact
-    written wrong alone, refused by load() for the reason named, on two
+    written wrong alone, refused by held() for the reason named, on two
     tags, on two machines and where the character set check did not run;
     and the controls that a right change is read. On two machines also
     step 2's rules by name, each name's mark held to the rows of both
@@ -5842,7 +5749,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
             # The strongest of two rows of one file: transliteration over
             # not compared (collation_keys.LISTED_STATES).
             ('charmap is', lambda r: self.two_rows(r, 'not compared')),
-            # With step 2's `!!` not reported (its rules with them, load),
+            # With step 2's `!!` not reported (its rules with them, held),
             # a mark with no row is still refused where it is not 'not
             # compared'.
             ('charmap is', lambda r: (
@@ -5876,7 +5783,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
     @staticmethod
     def unreported(r):
         """Step 2's `!!` not reported, and its rules, their characters and
-        Removed with them (load()): step 2 did not get to its notes."""
+        Removed with them (held()): step 2 did not get to its notes."""
         r['warnings'].update(step2=rd.not_reported('x'))
         for part in ('rules', 'rules_characters', 'removed'):
             r['step2'][part] = rd.not_reported('x')
@@ -6013,7 +5920,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
 class StepTwosCharacterSetsHangTogether(_Folder):
     """step2.character_sets (drawn from step 2's character set check in
     the run's database), each fact
-    written wrong alone, refused by load() for the reason named, on two
+    written wrong alone, refused by held() for the reason named, on two
     tags, on two machines and where the check did not run; and the
     controls that a right change is read."""
 
@@ -6353,7 +6260,7 @@ def _items(*pairs):
         {'kind': k, 'data': d, 'text': f'!! {k}'} for k, d in pairs]}
 
 
-# A state no section of the data file has.
+# A state no section of the page's data has.
 NOT_YET = {'state': 'not yet reported', 'why': 'x'}
 
 
@@ -6481,10 +6388,10 @@ def builds_run(old=R8, new=R9, latest=None):
 
 
 class StepTwosSentences(_Folder):
-    """The sentences report.json holds of step 2's character set check
+    """The sentences the page's data holds of step 2's character set check
     and of its transliterations (node_charmaps: text, and each printed
     row's text),
-    against the rule load() holds them to by their state and lists
+    against the rule held() holds them to by their state and lists
     (report_data._step2_said): each part and each row's line missing,
     empty, of another part or more than printed, refused, on both
     records (rows: the character set check's two of each printed list,
@@ -6715,7 +6622,7 @@ class StepTwosSentences(_Folder):
 
 
 class WhatWasComparedHangsTogether(unittest.TestCase):
-    """compared in load(): the facts report_data._compared ties to others
+    """compared in held(): the facts report_data._compared ties to others
     of the same run, a case for each tie that refuses one wrong value, and
     the forms of a real run no run of the suite prints."""
 
@@ -7370,16 +7277,16 @@ class WhatWasComparedRead(_Folder):
                     self.section()
 
     def test_a_refusal_of_what_the_sides_wrote_ends_main(self):
-        """report_data.main() on a run whose sides wrote a version of no
+        """report_html.main() on a run whose sides wrote a version of no
         side: the refusal named after 'error: cannot write', exit 1, and
-        neither the data file nor its .partial left."""
+        neither the page nor its .partial left."""
         step2_files(self.d)
         db = run_db(args(self.d))
         rs.write_tags(db, [('a' * 12, 'no-gpg', 'd')] * 2)
         rs.write_tag_versions(db, {'glibc-2.99': '2.99'})
         err = io.StringIO()
         with mock.patch('sys.stderr', err):
-            self.assertEqual(rd.main(['--db', db]), 1)
+            self.assertEqual(page_main([db]), 1)
         self.assertIn('error: cannot write', err.getvalue())
         self.assertIn('versions of', err.getvalue())
         self.assertEqual([n for n in os.listdir(self.d)
@@ -7396,20 +7303,17 @@ class TheSummaryPage(_Folder):
     """scripts/report_html.py: the summary page of a report, held to it by
     _harness.report_page_held, the check that every audit.sh run of the
     suite reaching its summary passes through check_report. Here, states
-    of a report that no run of the suite prints: most written by
-    report_data.main() from this module's files of a run, then one part
-    changed and read back through load(); some built straight and not
-    read back (load=False), which load() refuses: their change does not
-    keep what load() checks against the rest of the report. And pages
+    of a report that no run of the suite prints: most drawn by
+    report_data.read() from this module's files of a run, then one part
+    changed and passed through held(); some built straight and not
+    passed (load=False), which held() refuses: their change does not
+    keep what held() checks against the rest of the report. And pages
     broken one way at a time, each refused, beside a change the check
     does not hold (a line break); and report_html.main()."""
 
     def loaded(self, r):
-        """`r` written as the run's data file and read back by load()."""
-        path = os.path.join(self.d, f'report.{PAIR}.json')
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
-        return rd.load(path)
+        """`r` passed by held()."""
+        return held_whole(r)
 
     def fresh(self):
         """The folder emptied of the files of the case before, and what
@@ -7446,7 +7350,7 @@ class TheSummaryPage(_Folder):
         """on_machines with, first among the entries no SQL file checks,
         one of locales not known to be unchanged (UNKNOWN_SQL), and no
         `!!` that names them: a run no step 11 writes, for the page alone,
-        not read back by load()."""
+        not passed by held()."""
         r = self.on_machines()
         r['step11']['sql']['not_checked'].insert(0, dict(UNKNOWN_SQL))
         return r
@@ -7511,7 +7415,7 @@ class TheSummaryPage(_Folder):
         """Two machines' files, and a warning of every kind
         report_data.KINDS knows, each block reported: so the page shows
         each warning of class "change" in its section and each of class
-        "not checked" under Not verified. Not read back by load(), whose
+        "not checked" under Not verified. Not passed by held(), whose
         check of each warning's data against the run these do not pass;
         the page check reads only their kind, class, title and text, but
         for the warnings the LC_CTYPE section draws as groups
@@ -7550,19 +7454,19 @@ class TheSummaryPage(_Folder):
         return r
 
     def page(self, r, load=True):
-        """The page of `r` (read back by load() first, unless not
+        """The page of `r` (passed by held() first, unless not
         `load`), where the check looks for it, held; its text, the tags
         taken out."""
         import report_html
         if load:
             r = self.loaded(r)
-        path = os.path.join(self.d, f'report.{PAIR}.json')
-        with open(path[:-5] + '.html', 'w', encoding='utf-8') as f:
+        path = os.path.join(self.d, f'report.{PAIR}.html')
+        with open(path, 'w', encoding='utf-8') as f:
             f.write(report_html.render(r))
         _harness.report_page_held(path, r)
-        with open(path[:-5] + '.html', encoding='utf-8') as f:
+        with open(path, encoding='utf-8') as f:
             page = f.read()
-        os.remove(path[:-5] + '.html')
+        os.remove(path)
         page = re.sub(r'<style>.*?</style>', '', page, flags=re.S)
         return self.flat(html.unescape(re.sub(r'<[^>]+>', ' ', page)))
 
@@ -7594,7 +7498,7 @@ class TheSummaryPage(_Folder):
     def test_parts_not_done(self):
         """A part the run did not do or could not know, in the states no
         run of the suite prints, shown with its state in capitals and its
-        reason where the data file gives one; and lists that hold
+        reason where the page's data gives one; and lists that hold
         nothing, said where they would be."""
         cases = [
             ('on_machines', lambda r: r.__setitem__('step11', {
@@ -7621,7 +7525,7 @@ class TheSummaryPage(_Folder):
                 'state': 'not reported', 'why': 'no record'}),
              ['NOT REPORTED - no record']),
             # Step 2's rules, their characters and Removed, and its `!!`:
-            # not reported together (report_data.load).
+            # not reported together (report_data.held).
             ('on_tags', lambda r: [r['step2'].__setitem__(p, {
                 'state': 'not reported', 'why': 'no rules'})
                 for p in ('rules', 'rules_characters', 'removed')]
@@ -7709,7 +7613,7 @@ class TheSummaryPage(_Folder):
         """Each box's outline by its count (24.4-4a), with a locale only
         on the new machine and one only on the old, which no other page
         built here draws in the boxes: their boxes turn yellow and red.
-        Not read back by load(), which refuses them (step 2 gives no
+        Not passed by held(), which refuses them (step 2 gives no
         rules for those names)."""
         r = self.on_machines()
         r['step11']['verdicts']['zz_ZZ'] = {
@@ -7961,7 +7865,7 @@ class TheSummaryPage(_Folder):
         self.assertEqual(text.count('NOT VERIFIED in PostgreSQL'), 4)
 
     def test_a_group_has_one_entry_of_its_order_at_most(self):
-        """load(): a group has one entry no SQL file checks about its
+        """held(): a group has one entry no SQL file checks about its
         order at most; an entry about the
         character rules (LC_CTYPE) of the same locales is not that group's
         (16.413): the group is not marked, the entry is counted in Not
@@ -8224,7 +8128,7 @@ class TheSummaryPage(_Folder):
                                    'a link on the new machine'],
              'counted': False}]
         # Not compared: the entry not read step 2 counted, one name more
-        # (load() holds the sum to step 2's warnings).
+        # (held() holds the sum to step 2's warnings).
         t = r['step2']['rules']['totals']
         t.update(names=t['names'] + 1, not_compared=t['not_compared'] + 1)
         return self.loaded(r)
@@ -8308,7 +8212,7 @@ class TheSummaryPage(_Folder):
 
     def not_measured(self, r, names):
         """R with no group (no_group) and each of NAMES a locale step 11
-        could not measure, counted; not read back by load(), which refuses
+        could not measure, counted; not passed by held(), which refuses
         it (step 2 gives no rules for these names)."""
         self.no_group(r)
         for n in names:
@@ -8322,7 +8226,7 @@ class TheSummaryPage(_Folder):
         """R with each of NAMES a locale glibc refused on both machines,
         counted, and the `!!` of step 11 that says so, in locale_order's
         REFUSED words (its kind glibc_refused, its title report_data's),
-        its block reported; not read back by load(), which refuses it."""
+        its block reported; not passed by held(), which refuses it."""
         import locale_order
         import report_data
         for n in names:
@@ -8395,7 +8299,7 @@ class TheSummaryPage(_Folder):
                                     "\\['step11/verdicts far'\\]"):
             _harness._empty_sources_done(r, 'changed:none')
         good = report_html.render(r)
-        path = os.path.join(self.d, f'report.{PAIR}.json')
+        path = os.path.join(self.d, f'report.{PAIR}.html')
         y = ('<span class="loc" data-k="step11/verdicts" data-p="step11/'
              'verdicts/yy_YY/verdict" data-v="far">yy_YY</span>')
         whole = re.search(r'<p class="hint" data-part="changed:far">'
@@ -8409,7 +8313,7 @@ class TheSummaryPage(_Folder):
                  "step11/verdicts/yy_YY/verdict shows 'xx_XX'")):
             with self.subTest(old=old):
                 self.assertEqual(good.count(old), 1)
-                with open(path[:-5] + '.html', 'w', encoding='utf-8') as f:
+                with open(path, 'w', encoding='utf-8') as f:
                     f.write(good.replace(old, new))
                 with self.assertRaisesRegex(AssertionError, why):
                     _harness.report_page_held(path, r)
@@ -8462,7 +8366,7 @@ class TheSummaryPage(_Folder):
                                     "\\['step11/verdicts refused'\\]"):
             _harness._empty_sources_done(r, 'changed:none')
         good = report_html.render(r)
-        path = os.path.join(self.d, f'report.{PAIR}.json')
+        path = os.path.join(self.d, f'report.{PAIR}.html')
         y = ('<span class="loc" data-k="step11/verdicts" data-p="step11/'
              'verdicts/yy_YY/verdict" data-v="refused">yy_YY</span>')
         whole = re.search(r'<p class="hint" data-part="changed:refused">'
@@ -8476,7 +8380,7 @@ class TheSummaryPage(_Folder):
                  "step11/verdicts/yy_YY/verdict shows 'xx_XX'")):
             with self.subTest(old=old):
                 self.assertEqual(good.count(old), 1)
-                with open(path[:-5] + '.html', 'w', encoding='utf-8') as f:
+                with open(path, 'w', encoding='utf-8') as f:
                     f.write(good.replace(old, new))
                 with self.assertRaisesRegex(AssertionError, why):
                     _harness.report_page_held(path, r)
@@ -8515,10 +8419,10 @@ class TheSummaryPage(_Folder):
             'under Not verified. '), sec[-200:])
         self.assertNotIn('(none', sec)
         good = report_html.render(r)
-        path = os.path.join(self.d, f'report.{PAIR}.json')
+        path = os.path.join(self.d, f'report.{PAIR}.html')
         line = re.search(r'<p class="hint" data-part="changed:unmeasured">'
                          r'.*?</p>', good).group(0)
-        with open(path[:-5] + '.html', 'w', encoding='utf-8') as f:
+        with open(path, 'w', encoding='utf-8') as f:
             f.write(good.replace(line, ''))
         with self.assertRaisesRegex(
                 AssertionError, r"elements differ from what the data calls "
@@ -8539,7 +8443,7 @@ class TheSummaryPage(_Folder):
         r = self.on_machines()
         self.not_measured(r, ('yy_YY', 'zz_ZZ'))
         good = report_html.render(r)
-        path = os.path.join(self.d, f'report.{PAIR}.json')
+        path = os.path.join(self.d, f'report.{PAIR}.html')
         loc = ('<span class="loc" data-k="step11/verdicts" data-p="step11/'
                'verdicts/{0}/verdict" data-v="unmeasured">{0}</span>')
         y, z = loc.format('yy_YY'), loc.format('zz_ZZ')
@@ -8555,7 +8459,7 @@ class TheSummaryPage(_Folder):
                  shows + "'yy_YY' as 'changed'")):
             with self.subTest(old=old, new=new):
                 self.assertEqual(good.count(old), 1)
-                with open(path[:-5] + '.html', 'w', encoding='utf-8') as f:
+                with open(path, 'w', encoding='utf-8') as f:
                     f.write(good.replace(old, new))
                 with self.assertRaisesRegex(AssertionError, why):
                     _harness.report_page_held(path, r)
@@ -8599,7 +8503,7 @@ class TheSummaryPage(_Folder):
         (on pages of fabricated()). And a line break, which the check does
         not hold and passes."""
         import report_html
-        path = os.path.join(self.d, f'report.{PAIR}.json')
+        path = os.path.join(self.d, f'report.{PAIR}.html')
         UNREAD = (r'<p class="hint"><span data-d="unread">2</span> '
                   r'entries[^<]*</p>')
         cases = (
@@ -9165,7 +9069,7 @@ class TheSummaryPage(_Folder):
                 broken, k = re.subn(parted(rx), renamed(repl), page, count=1,
                                     flags=re.S)
                 self.assertEqual(k, 1)
-                with open(path[:-5] + '.html', 'w', encoding='utf-8') as f:
+                with open(path, 'w', encoding='utf-8') as f:
                     f.write(broken)
                 if why is None:
                     _harness.report_page_held(path, r)
@@ -9184,8 +9088,8 @@ class TheSummaryPage(_Folder):
         characters the old machine classified, new ones that are now
         letters, punctuation or another class, a list past the 60 the
         page draws, a group with no new character and one with none
-        classified, two bytes in a group, two sequences. Not read back by
-        load()."""
+        classified, two bytes in a group, two sequences. Not passed by
+        held()."""
         r = self.on_every_kind()
         items = r['warnings']['step11']['items']
         kinds = [w['kind'] for w in items]
@@ -9651,12 +9555,12 @@ class TheSummaryPage(_Folder):
     def test_what_not_compared_counts(self):
         """Under step 2's totals, what their "not compared" counts: the
         files of one side only and, the rest, the names step 2's
-        warnings give a reason for, a number (load() holds the sum: step
+        warnings give a reason for, a number (held() holds the sum: step
         2's warnings are reported wherever its rules are)."""
         r = self.on_tags()
         t = r['step2']['rules']['totals']
         t.update(names=t['names'] + 1, not_compared=t['not_compared'] + 1)
-        # As load() holds it: step 2's warnings name the one left.
+        # As held() holds it: step 2's warnings name the one left.
         r['warnings']['step2'] = {'state': 'reported', 'items': [
             {'kind': 'rules_not_compared', 'class': 'not checked',
              'title': 'Sort rules of 1 locale, listed in the summary',
@@ -9671,14 +9575,14 @@ class TheSummaryPage(_Folder):
                       text[text.index('Not verified What this run'):])
 
     def test_the_state_table_is_closed(self):
-        """Every state report_data.load decides is either a record of the
+        """Every state report_data.held decides is either a record of the
         page's table (_harness.PAGE_STATES, its call in PAGE_STATE_SITES,
         the same states) or in PAGE_NOT_READ, never both; every other record
         of the table is one the run's database holds to a list of run_store
         (PAGE_STATES_STORED, the same states); and on the pages built from a
-        run and read back by load() (on_machines ... on_unread_none_gone),
+        run and passed by held() (on_machines ... on_unread_none_gone),
         the renderer reads no record of PAGE_NOT_READ and every record of
-        PAGE_STATE_SITES that load() decided there; those pages decide every
+        PAGE_STATE_SITES that held() decided there; those pages decide every
         record of PAGE_STATE_SITES but the two named below. A call added to
         report_data, a state added to a record of PAGE_STATES, or a record
         of PAGE_NOT_READ the renderer starts reading on those pages is red
@@ -9706,7 +9610,7 @@ class TheSummaryPage(_Folder):
             for s, how in states.items():
                 self.assertTrue(how in ('done', 'group')
                                 or isinstance(how, list), (rec, s))
-        # Each value load() decided, by its call, on each page; then what
+        # Each value held() decided, by its call, on each page; then what
         # the renderer reads of it.
         by_line = [(a, b, k) for k, (a, b, _) in calls.items()]
 
@@ -9811,7 +9715,7 @@ class TheSummaryPage(_Folder):
     def on_states(self, change):
         """The machines' report, a second group of step 11 (its first
         finding only, sv_SE renamed xx_YY), and CHANGE(r) applied; not
-        read back by load(), which refuses it."""
+        passed by held(), which refuses it."""
         r = self.on_machines()
         gs = r['step11']['findings']['groups']
         g = copy.deepcopy(gs[0])
@@ -9949,7 +9853,7 @@ class TheSummaryPage(_Folder):
 
     def fabricated(self):
         """Each page built here, as (name, report): each report of a
-        state no run of the suite prints, read back by load() where load()
+        state no run of the suite prints, passed by held() where held()
         accepts it; a part not done of each kind; what step 11 could not
         settle of a group; the parts of the page only rare data reaches;
         and two members of the lists the page draws that no other page
@@ -10027,7 +9931,7 @@ class TheSummaryPage(_Folder):
                            ('latest', ['compared', 'latest'])):
             add('tags, not reported: ' + what, 'on_tags', setp(path, nr))
         # Step 2's rules, their characters and Removed, and its `!!`: not
-        # reported together (report_data.load).
+        # reported together (report_data.held).
         add("tags, not reported: step 2's rules", 'on_tags',
             lambda r: [setp(['step2', p], nr)(r)
                        for p in ('rules', 'rules_characters', 'removed')]
@@ -10115,8 +10019,8 @@ class TheSummaryPage(_Folder):
                 x['charmaps'] = {'state': 'none', 'why': 'none in the file'}
         add('machines, the charmaps of both none', 'on_machines', two_charmaps)
 
-        # Not read back by load(), which refuses each of these: their
-        # change does not keep what load() checks against the rest of the
+        # Not passed by held(), which refuses each of these: their
+        # change does not keep what held() checks against the rest of the
         # report.
 
         def all_done(r):
@@ -10146,7 +10050,7 @@ class TheSummaryPage(_Folder):
             'on_machines', lambda r: (no_group(r),
                                       self.far(r, ('xx_XX', 'yy_YY'))),
             load=False)
-        # Two members too, not read back by load(): step 2 gives no rules
+        # Two members too, not passed by held(): step 2 gives no rules
         # for the names not measured, and the verdicts do not give the
         # group the locale added to it.
 
@@ -10211,40 +10115,73 @@ class TheSummaryPage(_Folder):
             bytes_run, load=False)
         return out
 
-    def test_written_beside_the_data_file(self):
-        """main(): the page beside the data file it reads, nothing
-        printed; a data file load() refuses gives exit 1, why on stderr,
-        and no page nor .partial; a wrong call, exit 2."""
+    def test_written_beside_the_database(self):
+        """main(): the page beside the run's database, nothing printed; a
+        run read() refuses gives exit 1, why on stderr, and no page nor
+        .partial; a wrong call, exit 2."""
         import contextlib
         import io
         import report_html
         step2_files(self.d)
-        self.written()
-        path = os.path.join(self.d, f'report.{PAIR}.json')
+        db = run_db(args(self.d))
+        path = os.path.join(self.d, f'report.{PAIR}.html')
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(report_html.main([path]), 0)
+            self.assertEqual(page_main([db]), 0)
         self.assertEqual((out.getvalue(), err.getvalue()), ('', ''))
         self.assertEqual(sorted(n for n in os.listdir(self.d)
                                 if n.startswith('report.')),
-                         [f'report.{PAIR}.html', f'report.{PAIR}.json'])
-        _harness.report_page_held(path, rd.load(path))
-        os.remove(path[:-5] + '.html')
-        with open(path, encoding='utf-8') as f:
-            r = json.load(f)
-        r['step11']['state'] = 'not yet run'
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
+                         [f'report.{PAIR}.html'])
+        _harness.report_page_held(path, rd.read(db))
+        os.remove(path)
+        real = rd.build
         err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            self.assertEqual(report_html.main([path]), 1)
+        with mock.patch.object(rd, 'build', lambda a: dict(
+                real(a), step11={'state': 'not yet run'})), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(report_html.main([db]), 1)
         self.assertIn('error: cannot write', err.getvalue())
-        self.assertEqual(sorted(n for n in os.listdir(self.d)
-                                if n.startswith('report.')),
-                         [f'report.{PAIR}.json'])
+        self.assertEqual([n for n in os.listdir(self.d)
+                          if n.startswith('report.')], [])
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(report_html.main([]), 2)
-            self.assertEqual(report_html.main([path, path]), 2)
+            self.assertEqual(report_html.main([db, db]), 2)
+            self.assertEqual(report_html.main([path]), 2)
+
+
+class ThePageOfARunThatDidNotEnd(_Folder):
+    """report_html.py by hand on the database of a run that did not get to
+    its end: the page opens with a box that says so, with why where the run
+    stopped; none where it ended, nor under audit.sh."""
+
+    def box(self, change):
+        import sqlite3
+        import report_html
+        step2_files(self.d)
+        db = run_db(args(self.d))
+        with contextlib.closing(sqlite3.connect(db)) as c:
+            c.execute(change)
+            c.commit()
+        self.assertEqual(report_html.main([db]), 0)
+        with open(os.path.join(self.d, f'report.{PAIR}.html'),
+                  encoding='utf-8') as f:
+            page = f.read()
+        got = re.findall(r'<div class="banner" data-part="not ended">(.*?)'
+                         r'</div>', page, re.S)
+        return [html.unescape(re.sub(r'<[^>]+>', '|', x)) for x in got]
+
+    def test_each_way_a_run_ended(self):
+        self.assertEqual(self.box('UPDATE outcome SET began = began'), [
+            '|The run this is from did not get to its end, or has not '
+            'yet: it was cut\nshort with no reason written, or is still '
+            'running.|'])
+        self.assertEqual(self.box(
+            "UPDATE outcome SET state = 'stopped', code = 7, "
+            "why = 'error: a < b'"), [
+            '|The run this is from stopped before its end (exit code '
+            '7). Why:\nerror: a < b|'])
+        self.assertEqual(self.box(
+            "UPDATE outcome SET state = 'ended', code = 0"), [])
 
 
 class _Elements(html.parser.HTMLParser):
@@ -10317,8 +10254,8 @@ class EachPartOfThePageBroken(_Folder):
 
     def held(self, r, page):
         """Whether the check passes PAGE as the page of R."""
-        path = os.path.join(self.d, f'report.{PAIR}.json')
-        with open(path[:-5] + '.html', 'w', encoding='utf-8') as f:
+        path = os.path.join(self.d, f'report.{PAIR}.html')
+        with open(path, 'w', encoding='utf-8') as f:
             f.write(page)
         try:
             _harness.report_page_held(path, r)
@@ -10581,7 +10518,7 @@ class EarlyWarningsHeld(unittest.TestCase):
                 _harness.early_one(rep, step, kind)
 
     def held(self, r, plants):
-        _harness.early_held(r, 'report.json')
+        _harness.early_held(r, 'the page')
         for name, old, new, words in plants:
             with self.subTest(name), self.assertRaisesRegex(AssertionError,
                                                             words):
@@ -10589,7 +10526,7 @@ class EarlyWarningsHeld(unittest.TestCase):
                             if r['warnings'][s]['state'] == 'reported'
                             for i in r['warnings'][s]['items'])
                 _harness.early_held(_harness.with_item_text(r, kind, old, new),
-                                    'report.json')
+                                    'the page')
 
     def test_added_rules_unknown(self):
         text = _block('Sort rules not known, of the locale files at '
@@ -10997,7 +10934,7 @@ class StepTwosWarningsStored(_Folder):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             db = run_db(args(self.d, **over))
-            self.assertEqual(rd.main(['--db', db]), 1)
+            self.assertEqual(page_main([db]), 1)
         self.assertIn(f"step 2's `!!`: {db}: ", err.getvalue())
         self.assertIn(message, err.getvalue())
         self.assertEqual([n for n in os.listdir(self.d)
@@ -12000,7 +11937,7 @@ class TheRunsFacts(unittest.TestCase):
     file missing, not a database, without its table or with other columns,
     with no row or two, a NULL where a value is required, a value outside
     its set, the order words not written yet: refused by the reader, never
-    read as a run. And report_data writes no report from a database it
+    read as a run. And no page is written from a database report_data
     refuses, nor from one that is not the file of the folder and pair it
     names."""
 
@@ -12059,8 +11996,7 @@ class TheRunsFacts(unittest.TestCase):
         step11_files(self.d)
         self.made((b'/home/dba/caf\xe9/rhel8.tar.gz', b'/m/new'))
         step2_stored(self.db, self.d, self.SIDES)
-        self.assertEqual(rd.main(['--db', self.db]), 0)
-        r = rd.load(os.path.join(self.d, f'report.{PAIR}.json'))
+        r = rd.read(self.db)
         self.assertEqual(r['run']['machines'],
                          {'state': 'given',
                           'old': '/home/dba/caf\\xe9/rhel8.tar.gz',
@@ -12759,7 +12695,7 @@ class TheRunsFacts(unittest.TestCase):
     def no_report(self, db=None):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            got = rd.main(['--db', db or self.db])
+            got = page_main([db or self.db])
         self.assertEqual(got, 1)
         self.assertEqual([n for n in os.listdir(self.d)
                           if n.startswith('report.')], [])
@@ -12785,7 +12721,7 @@ class TheRunsFacts(unittest.TestCase):
         there = os.path.join(d2, os.path.basename(self.db))
         shutil.copy(self.db, there)
         self.assertIn('the file of the run it holds', self.no_report(there))
-        self.assertEqual(rd.main(['--db', self.db]), 0)
+        self.assertEqual(page_main([self.db]), 0)
 
     def test_a_folder_named_with_two_slashes(self):
         """//tmp/x is the folder /tmp/x as given (PG_GLIBC_AUDIT_OUT, or
@@ -12798,9 +12734,9 @@ class TheRunsFacts(unittest.TestCase):
         rs.write_run(db, *self.SIDES, os.fsencode(out))
         rs.write_order(db, 'forward', 'none', 'tag', 'tag')
         self.assertEqual(rs.read(db).out_dir, os.fsencode(out))
-        self.assertEqual(rd.main(['--db', db]), 0)
+        self.assertEqual(page_main([db]), 0)
         self.assertEqual([n for n in os.listdir(self.d)
-                          if n.startswith('report.')], [f'report.{PAIR}.json'])
+                          if n.startswith('report.')], [f'report.{PAIR}.html'])
 
     def test_what_report_data_draws(self):
         """The route and the word by pair_noun's and pair_word's rules,
@@ -13185,7 +13121,7 @@ class StepElevensGroupsStored(unittest.TestCase):
                         _harness.bare_checks(v), [], 'utf-8', [], [], None)
         back = rs.step11_groups(db)
         # Each group's locales in the order of their names, each dict's
-        # keys in the order of their names, as report.json holds them.
+        # keys in the order of their names, as the page's data holds them.
         want = json.loads(json.dumps(groups, sort_keys=True))
         want[0]['locales'] = dict(sorted(want[0]['locales'].items()))
         self.assertEqual(back, want)
@@ -14139,7 +14075,7 @@ class StepElevensChecksStored(unittest.TestCase):
             {'side': 'old', 'groups': [{'encoding': 'BIG5',
                                         'names': ['zh_TW']}]}])
         # The changed locale's names, from its encoding, each dict's keys in
-        # the order report.json holds them; ko_KR.utf8 has an alias and a
+        # the order the page's data holds them; ko_KR.utf8 has an alias and a
         # spelling, and an alias another locale of its encoding has is none.
         g = _harness.table_alone_group(['ko_KR.utf8', 'de_DE.utf8'])
         for e in g['locales'].values():
@@ -15820,8 +15756,7 @@ class StepTwosCharmapsStored(unittest.TestCase):
 
     def test_report_data_gives_the_keys_in_order(self):
         """Each object of the two parts with its keys in order, at every
-        level (report_data._sorted), as report.json gives every part it
-        draws from the database."""
+        level (report_data._sorted)."""
         import json
         from types import SimpleNamespace
         db = os.path.join(self.d, 'run.p.sqlite')
@@ -16147,18 +16082,14 @@ class StepTwosRulesStored(unittest.TestCase):
         why, or rules where it says it compared nothing, refused."""
         def refused(**over):
             a = args(self.d, **over)
-            self.assertEqual(rd.main(['--db', run_db(a)]), 1)
+            self.assertEqual(page_main([run_db(a)]), 1)
         nothing_files(self.d)
         a = args(self.d, order_words='same commit tag tag tags')
-        self.assertEqual(rd.main(['--db', run_db(a)]), 0)
-        p = os.path.join(self.d, f'report.{PAIR}.json')
-        r = rd.load(p)
+        r = rd.read(run_db(a))
         r['step2']['rules_by_name']['nothing']['what'] = (
             'the two tags are other')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(rd.ReportError, 'rules.why'):
-            rd.load(p)
+            held_whole(r)
         nothing_files(self.d)
         step2_rows(self.d, {'a': rule('both')}, (None, []))
         refused(order_words='same commit tag tag tags')
