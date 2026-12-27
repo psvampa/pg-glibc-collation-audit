@@ -11754,6 +11754,7 @@ class HowTheRunEnded(unittest.TestCase):
                 ('no state', (1, 'b', None, 2, 'w')),
                 ('a state outside its set', (1, 'b', 'cut', 2, 'w')),
                 ('a code that is no number', (1, 'b', 'stopped', 'x', 'w')),
+                ('a code that is not whole', (1, 'b', 'stopped', 2.5, 'w')),
                 ('a code below 0', (1, 'b', 'stopped', -1, 'w')),
                 ('a code above 255', (1, 'b', 'stopped', 256, 'w')),
                 ('an empty why', (1, 'b', 'stopped', 2, '')),
@@ -11948,21 +11949,20 @@ class HowTheRunEnded(unittest.TestCase):
 class TheRunsFacts(unittest.TestCase):
     """scripts/run_store.py: the database made with no run and not ended,
     and moved whole once its run is written (create, place); what step 0
-    read of     each side, and step 0 stopped when the run's database is
-    not there;     what only audit.sh knows of the run and the order
-    check's words,     which the sides write and report_data reads
-    (run_args); each build's commit, which the sides record and the
-    steps read back, and the folder of each machine's file drawn from
-    the run (glibc_locale_data). Each value outside its     set, one
-    machine's file or one typed side without the other, an     empty value,
-    a second write of the order words: refused by the     writer, and by
-    the table's own checks for a row written past it. A     file missing,
-    not a database, without its table or with other     columns, with no
-    row or two, a NULL where a value is required, a     value outside its
-    set, the order words not written yet: refused by     the reader, never
-    read as a run. And report_data writes no report     from a database it
-    refuses, nor from one that is not the file of the     folder and pair
-    it names."""
+    read of each side, and step 0 stopped when the run's database is not
+    there; what only audit.sh knows of the run and the order check's words,
+    which the sides write and report_data reads (run_args); each build's
+    commit, which the sides record and the steps read back, and the folder
+    of each machine's file drawn from the run (glibc_locale_data). Each
+    value outside its set, one machine's file or one typed side without the
+    other, an empty value, a second write of the order words: refused by
+    the writer, and by the table's own checks for a row written past it. A
+    file missing, not a database, without its table or with other columns,
+    with no row or two, a NULL where a value is required, a value outside
+    its set, the order words not written yet: refused by the reader, never
+    read as a run. And report_data writes no report from a database it
+    refuses, nor from one that is not the file of the folder and pair it
+    names."""
 
     SIDES = ('glibc-2.28', 'glibc-2.34')
 

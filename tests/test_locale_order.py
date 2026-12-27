@@ -5292,6 +5292,19 @@ class WhatStep11Writes(SmallFiles, Variants):
             with open(brief, 'rb') as f:
                 self.assertEqual(f.read(), b'x\n' + want)
 
+    def test_how_its_run_ended_opens_the_report_and_the_summary(self):
+        out = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+        brief = os.path.join(self.tmp, 'brief-ended.txt')
+        with unittest.mock.patch.object(
+                m, 'stored_texts', return_value=(['r'], ['s'], 'ascii')), \
+                unittest.mock.patch.object(
+                    m, 'not_ended_lines', return_value=['!! \u00e9', '']), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(m.print_stored('x', brief), 0)
+        self.assertEqual(out.buffer.getvalue(), b'!! \\xe9\n\nr\n')
+        with open(brief, 'rb') as f:
+            self.assertEqual(f.read(), b'!! \\xe9\n\ns\n')
+
     def test_step_11_drawn_from_a_run_it_wrote_nothing_in(self):
         """What --report prints, asked of a run's database step 11 left
         empty, or of a file that is none: refused, naming it."""
