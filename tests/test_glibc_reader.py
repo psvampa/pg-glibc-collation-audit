@@ -1053,7 +1053,8 @@ class ReaderCacheKeepsOnlyRunAnswers(unittest.TestCase):
 
     def test_a_collate_kept_in_another_shape_is_computed_again(self):
         """The shape before backlog 15.2 part B2 kept (files, count); read as
-        today's, its count would be a list of ranges. Refused, computed."""
+        today's, its count would be the sha1 of the rules. Refused,
+        computed."""
         files = _small_tree()
         want = self.fresh(files)
         self.kept(files)

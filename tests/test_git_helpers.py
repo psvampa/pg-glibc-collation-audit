@@ -3063,11 +3063,11 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         git(self.repo, 'commit', '-q', '--allow-empty', '-m', 't1b')
         git(self.repo, 'tag', 't1b')
 
-    def check(self, old, new, **kw):
+    def check(self, old, new):
         """pair_check with its `!!` printed as found (node_charmaps.by_hand,
         what step2_warn does by hand)."""
         import node_charmaps as nc
-        return g.pair_check(self.repo, old, new, bang=nc.by_hand, **kw)
+        return g.pair_check(self.repo, old, new, bang=nc.by_hand)
 
     def word(self, old, new):
         """What audit.sh reads back (order-words) once the sides have

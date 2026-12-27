@@ -23,12 +23,12 @@ Why a kept answer is the answer:
     computed again, never taken as empty or as no run.
 
 What is kept is run()'s answer without the tokens of each LC_COLLATE
-statement: those are megabytes per locale. The kept collate holds a summary
-of them (_summary, below), and a sha1 of the statements glibc accepted, so
-that two sides' rules compare with no statement kept (_rules). What each
-line names, which step 2 lists for each locale whose rules differ, is kept
-apart, once per distinct map, named by its sha1 (_maps): a copy in each
-run would be 150 MB a tree. So are the statements each line starts, as
+statement: those are megabytes per locale. The kept collate holds which
+lines steer others (_summary, below), and a sha1 of the statements glibc
+accepted, so that two sides' rules compare with no statement kept (_rules).
+What each line names, which step 2 lists for each locale whose rules differ,
+is kept apart, once per distinct map, named by its sha1 (_maps): a copy in
+each run would be 150 MB a tree. So are the statements each line starts, as
 sha1s (statement_map), in a directory of their own. The answers are written
 as JSON, not pickle, so a damaged or planted entry can be wrong data, never
 code; only its shape is checked.

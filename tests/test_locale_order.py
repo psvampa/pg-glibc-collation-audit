@@ -325,8 +325,7 @@ SAME_BYTES = ({'by their bytes', 'at level 1'},
 
 def moved_characters(old_seq, new_seq):
     """The characters that moved, all but the most that kept their order
-    (locale_order.kept_in_order), sorted: a second way to the answer the
-    comparison gives through reordering()."""
+    (locale_order.kept_in_order, which the comparison uses too), sorted."""
     kept = m.kept_in_order(m.new_positions(old_seq, new_seq))
     return sorted(c for c, k in zip(old_seq, kept) if not k)
 

@@ -204,11 +204,12 @@ class Build(object):
 
 # What Red Hat's patches add to the keyword table of the upstream tag each
 # RHEL major is built from; the rest of the table, and whether its lr_getc
-# predates 2.36, come from the tag (glibc_tree). Both are measured: on
-# 2026-10-12 a 0x1A or 0xFF byte above LC_COLLATE stopped localedef on el8 and
-# el9 and not on el10, and codepoint_collation was a keyword on el9 and el10
-# and not on el8 (backlog 15.0), and tests/reader_oracle/ checks both on every
-# run. The rest of el8's table is taken as upstream 2.28's, not compared.
+# predates 2.36, come from the tag (glibc_tree). The additions and the lr_getc
+# are measured: on 2026-10-12 a 0x1A or 0xFF byte above LC_COLLATE stopped
+# localedef on el8 and el9 and not on el10, and codepoint_collation was a
+# keyword on el9 and el10 and not on el8 (backlog 15.0), and
+# tests/reader_oracle/ checks both on every run. The rest of el8's table is
+# taken as upstream 2.28's, not compared.
 RHEL_BUILDS = {
     'rhel8': {},
     'rhel9': {'codepoint_collation': ('tok_codepoint_collation', 0)},

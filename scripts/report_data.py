@@ -265,7 +265,8 @@ def tsv_rows(path, columns, header_prefix=''):
 # What step2.rules says (filter_lc_collate_changes.rules_drawn): of the
 # characters of a group whose rules differ (differ_groups); of the files only
 # the new side has: none, a plain block (the old side is a build), or a `!!`
-# (the old side is a tag or a commit); and why one is in no list of the builds.
+# (the old side is a tag or a commit); and why one is in no list of the
+# builds, or that its line is the C.UTF-8 `!!`'s.
 CHARACTER_STATES = ('listed', 'counted', 'none named', 'not known')
 ADDED_STATES = ('none', 'plain', 'notice')
 MISSING_STATES = ('not in SUPPORTED', 'not measured on that machine',

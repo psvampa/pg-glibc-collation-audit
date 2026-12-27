@@ -1081,11 +1081,10 @@ def pair_given(repo, old, new, commits=None):
     if status == 'reversed':
         die(f"{detail}.\n"
             f"       This pair is REVERSED. Every step takes <old_{one}> "
-            f"<new_{one}>, and reversed\n"
-            f"       they all run to the end: step 2 reports a deleted "
-            f"locale as a harmless\n"
-            f"       addition and compares every locale the wrong way "
-            f"round. Swap the arguments.")
+            f"<new_{one}>: the other way\n"
+            f"       round, a deleted locale would read as a harmless "
+            f"addition. Swap the\n"
+            f"       arguments.")
     # Whatever the order: a pair git cannot order, of one source tree,
     # compares nothing either; the clone holds such pairs on glibc's own
     # branches.
