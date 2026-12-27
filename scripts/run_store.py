@@ -3123,7 +3123,6 @@ def main(argv=None):
                 said = f.read()
             # The room it took, for the write below on a full disk.
             os.remove(a.said)
-            rolled_back(a.db)
             write_outcome(a.db, a.began, 'stopped', a.code,
                           why_stopped(said, a.code))
             if a.half:

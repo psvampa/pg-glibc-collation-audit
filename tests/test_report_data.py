@@ -11832,6 +11832,47 @@ class HowTheRunEnded(unittest.TestCase):
                 self.assertEqual(rs.outcome(to),
                                  (began, 'stopped', 2, 'error: x'))
 
+    def test_stopped_after_a_step_killed_in_a_write(self):
+        """Its journal is there: the write it was cut in is undone, and the
+        end stored."""
+        began = rs.create(self.db)
+        w = subprocess.Popen([sys.executable, '-c', (
+            'import sqlite3, time\n'
+            f'c = sqlite3.connect({self.db!r}, isolation_level=None)\n'
+            'c.execute("PRAGMA cache_size = 1")\n'
+            'c.execute("BEGIN IMMEDIATE")\n'
+            'c.execute("CREATE TABLE cut (x)")\n'
+            'for i in range(3000):\n'
+            '    c.execute("INSERT INTO cut VALUES (?)", ("x" * 900,))\n'
+            'print("writing", flush=True)\n'
+            'time.sleep(60)\n')], stdout=subprocess.PIPE)
+        self.addCleanup(w.stdout.close)
+        self.assertEqual(w.stdout.readline(), b'writing\n')
+        w.kill()
+        w.wait()
+        self.assertTrue(os.path.getsize(self.db + '-journal'))
+        write(self.d, 'said', 'error: x\n')
+        self.assertEqual(self.ran(
+            'stopped', f'--db={self.db}', f'--began={began}', '--code=1',
+            f'--said={self.d}/said'), (0, '', ''))
+        self.assertEqual(os.listdir(self.d), [os.path.basename(self.db)])
+        self.assertEqual(rs.outcome(self.db),
+                         (began, 'stopped', 1, 'error: x'))
+        import sqlite3
+        c = sqlite3.connect(self.db)
+        self.addCleanup(c.close)
+        self.assertEqual(c.execute("SELECT count(*) FROM sqlite_master "
+                                   "WHERE name = 'cut'").fetchone(), (0,))
+
+    def test_ended_puts_the_files_on_the_disk_first(self):
+        began = rs.create(self.db)
+        states = []
+        with mock.patch.object(rs, 'synced', lambda path: states.append(
+                rs.outcome(path)[1])):
+            self.assertEqual(self.ran('ended', f'--db={self.db}',
+                                      f'--began={began}'), (0, '', ''))
+        self.assertEqual(states, ['not ended'])
+
     def test_stopped_says_what_it_could_not_do(self):
         began = rs.create(self.db)
         rc, out, err = self.ran('stopped', f'--db={self.db}',
