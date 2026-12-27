@@ -136,6 +136,9 @@ MACHINE_FILE_MADE_TAGS = ("A machine's file made both sides read their tags; "
 # files there (16.211), with that folder.
 LEFT_NOTHING = ('This run left nothing in {}; none of the files there is '
                 'from this run.')
+# And of one that had started: its database, under the sides as typed.
+LEFT_ONLY = ('This run left only {}/run.stopped.{}.sqlite, which says why it '
+             'stopped; no other file there is from this run.')
 
 
 def nothing_gone(word, old, new):
@@ -3019,8 +3022,11 @@ class WrapperCutShortBeforeItWrites(unittest.TestCase):
         # Killed by the signal; or bash's 128 + 15, as some bash report it.
         self.assertIn(p.returncode, (-signal.SIGTERM, 128 + signal.SIGTERM),
                       got)
-        self.assertEqual(os.listdir(out_dir), [os.path.basename(earlier)])
-        self.assertEqual(flat(got).count(LEFT_NOTHING.format(out_dir)), 1,
+        name = 'glibc-2.28..latest-el9'
+        self.assertEqual(sorted(os.listdir(out_dir)),
+                         [os.path.basename(earlier),
+                          f'run.stopped.{name}.sqlite'])
+        self.assertEqual(flat(got).count(LEFT_ONLY.format(out_dir, name)), 1,
                          got)
 
 
@@ -3108,7 +3114,8 @@ class WrapperKilledAlone(unittest.TestCase):
             time.sleep(0.05)
         return True
 
-    def assertEndsBy(self, p, sig, out, tmp, sentence=True, codes=None):
+    def assertEndsBy(self, p, sig, out, tmp, sentence=True, codes=None,
+                     name='glibc-2.28..glibc-2.34'):
         try:
             p.wait(timeout=120)
         except subprocess.TimeoutExpired:
@@ -3126,10 +3133,26 @@ class WrapperKilledAlone(unittest.TestCase):
         # Ended by the signal itself, as a run cut short ends today, or by
         # one of the codes the caller gives.
         self.assertIn(p.returncode, codes or (-sig,), got)
-        self.assertEqual(os.listdir(out), ['left-by-an-earlier-run.txt'], got)
+        stored = f'run.stopped.{name}.sqlite'
+        self.assertEqual(sorted(os.listdir(out)), [
+            'left-by-an-earlier-run.txt'] + [stored] * (
+                sentence or p.returncode > 0), got)
         if sentence:
             self.assertEqual(os.listdir(tmp), [], got)
-            self.assertEqual(flat(got).count(LEFT_NOTHING.format(out)), 1, got)
+            self.assertEqual(flat(got).count(LEFT_ONLY.format(out, name)), 1,
+                             got)
+        if sentence or p.returncode > 0:
+            import sqlite3
+            c = sqlite3.connect(os.path.join(out, stored))
+            state, code, why = c.execute(
+                'SELECT state, code, why FROM outcome').fetchone()
+            c.close()
+            # bash 5 gives a SIGQUIT's code, 131; no other is known.
+            self.assertEqual((state, code), (
+                'stopped', 131 if p.returncode == 131 else None))
+            self.assertTrue(why.startswith(
+                'the run stopped with exit code 131' if code else
+                'the run was ended from outside'), why)
         return got
 
     def test_while_each_machines_file_is_laid_out(self):
@@ -3179,7 +3202,8 @@ class WrapperKilledAlone(unittest.TestCase):
                 self.addCleanup(conn.close)
                 (os.killpg if group else os.kill)(p.pid, sig)
                 if sig != signal.SIGQUIT:
-                    self.assertEndsBy(p, sig, out, tmp)
+                    self.assertEndsBy(p, sig, out, tmp,
+                                      name='glibc-2.28..latest-el9')
                     continue
                 # SIGQUIT ends macOS's bash 3.2 by the signal without its EXIT
                 # trap: no sentence, and its TMPDIR files left (the sides
@@ -3187,8 +3211,10 @@ class WrapperKilledAlone(unittest.TestCase):
                 # Linux) exits 131 and runs the trap, which then says the
                 # sentence and removes them.
                 got = self.assertEndsBy(p, sig, out, tmp, sentence=False,
-                                        codes=(-sig, 128 + sig))
-                said = flat(got).count(LEFT_NOTHING.format(out))
+                                        codes=(-sig, 128 + sig),
+                                        name='glibc-2.28..latest-el9')
+                said = flat(got).count(LEFT_ONLY.format(
+                    out, 'glibc-2.28..latest-el9'))
                 if p.returncode == -sig:
                     self.assertEqual(said, 0, got)
                 else:
@@ -3209,7 +3235,7 @@ class WrapperKilledAlone(unittest.TestCase):
         except subprocess.TimeoutExpired:
             self.fail('audit.sh waited for the step under way')
         self.assertEqual(p.returncode, -signal.SIGTERM, got)
-        self.assertNotIn('This run left nothing', flat(got))
+        self.assertNotIn('This run left', flat(got))
         self.assertEqual(os.listdir(tmp), [], got)
 
 
@@ -3235,19 +3261,21 @@ class WrapperNodeFileRefused(unittest.TestCase):
                                'glibc-2.28-1.el8..glibc-2.34-1.el9.txt')
         with open(earlier, 'w', encoding='utf-8') as f:
             f.write('left by an earlier run\n')
+        name = '..'.join(tags)
         before = set(os.listdir(self.out_dir))
         rc, out = run_wrapper(*tags, *args, out_dir=self.out_dir)
         if untouched:
-            # What the sentence says: the run left nothing there.
-            self.assertEqual(set(os.listdir(self.out_dir)), before)
+            # What the sentence says: the run left only its database there.
+            self.assertEqual(set(os.listdir(self.out_dir)),
+                             before | {f'run.stopped.{name}.sqlite'})
         self.assertEqual(rc, 2, out[-2000:])
         self.assertNotIn(COMPARED_BANNER, out)
         self.assertNotIn('Tag provenance', out)
         self.assertNotIn('AUDIT SUMMARY', out)
         self.assertTrue(os.path.exists(earlier))
-        self.assertEqual(flat(out).count(LEFT_NOTHING.format(self.out_dir)),
+        self.assertEqual(flat(out).count(LEFT_ONLY.format(self.out_dir, name)),
                          1 if untouched else 0, out[-2000:])
-        self.assertEqual(flat(out).count('This run left nothing'),
+        self.assertEqual(flat(out).count('This run left'),
                          1 if untouched else 0)
         return flat(out)
 
@@ -3427,7 +3455,19 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
                 p = subprocess.run(['bash', '-c', lines[at + 2]],
                                    capture_output=True)
                 self.assertEqual((p.returncode, p.stderr), (0, b''))
-                report = p.stdout.decode('utf-8')
+                # The report opens with how the run it is from ended.
+                text = p.stdout.decode('utf-8')
+                begins = text.index('Old machine: ')
+                ended, report = text[:begins], text[begins:]
+                import sqlite3
+                c = sqlite3.connect(db)
+                why, = c.execute('SELECT why FROM outcome').fetchone()
+                c.close()
+                self.assertEqual(ended, (
+                    '!! The run this is from stopped before its end (exit '
+                    'code 1). It said:\n' + ''.join(
+                        f'   {x}\n' for x in why.split('\n')) + '\n'))
+                self.assertIn('injected: this step stops the run', why)
                 self.assertTrue(report.startswith('Old machine: '),
                                 report[:300])
                 _harness.answers_held({'report.txt': report})

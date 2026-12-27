@@ -5284,6 +5284,8 @@ class WhatStep11Writes(SmallFiles, Variants):
                     unittest.mock.patch.object(
                         m, 'stored_texts', return_value=(
                             ['\u00fc'], ['x', '\u00fc'], encoding)), \
+                    unittest.mock.patch.object(
+                        m, 'not_ended_lines', return_value=[]), \
                     contextlib.redirect_stdout(out):
                 self.assertEqual(m.print_stored('x', brief), 0)
             self.assertEqual(out.buffer.getvalue(), want)
@@ -20950,7 +20952,8 @@ class ThePrintedComesFromTheAnswer(unittest.TestCase):
                 "SELECT name FROM sqlite_master WHERE type = 'table'")]
             self.assertIn('change_finding', tables)
             self.assertEqual({t: n for t in tables for n, in c.execute(
-                f'SELECT count(*) FROM {t}') if n}, {'warning': 1})
+                f'SELECT count(*) FROM {t}') if n},
+                {'outcome': 1, 'warning': 1})
             self.assertEqual(c.execute('SELECT step, kind FROM warning')
                              .fetchall(), [(1, self.OTHER)])
         finally:

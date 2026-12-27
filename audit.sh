@@ -180,30 +180,104 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # mirror, is stopped instead, below.
 # A signal to the whole group (Ctrl-C, a closed terminal) ends the step too,
 # as before; one ignored when the run started (nohup) stays ignored.
+#
+# How the run ended goes into its database (run_store.py, outcome) from
+# two places alone: the script's last line writes that it ended, and this
+# function that it stopped, whatever stopped it, with its exit code and
+# what it had printed on its error output. All of that output, this
+# script's own and every step's, goes to one file (SAID), which this
+# function also prints, last, on the real one (fd 3): nothing but an
+# error is written there, so nothing waits for it. A run this function
+# never sees end (SIGKILL, a power cut) leaves its database as it was
+# made: not ended.
 UNTOUCHED_OUT=1
 RESOLVED=""; NODE_TMP=""; ORDER_UNPRINTED=""; RUN_TMP=""
+SAID=""; SAYING=""; RUN_DB=""; STOPPED_DB=""; ENDED=""; BEGAN=""
+# The exit code of a run that stops: the one of the command that failed, or
+# the one `stop` is given, which every refusal below uses. With none, a
+# signal ended the run: $? is then whatever the command before it left
+# (measured on bash 3.2, 4.4, 5.1 and 5.2).
+CODE=""
+stop() { CODE=$1; exit "$1"; }
 on_exit() {
-  [ -z "$RESOLVED" ] || rm -f "$RESOLVED"
-  [ -z "$RUN_TMP" ] || rm -rf "$RUN_TMP"
-  [ -z "$NODE_TMP" ] || rm -rf "$NODE_TMP"
-  if [ -n "$UNTOUCHED_OUT" ]; then
-    echo "       This run left nothing in $OUT_DIR;" >&2
-    echo "       none of the files there is from this run." >&2
+  # A second signal (Ctrl-C twice, a terminal that closes, `timeout`), or a
+  # reader that is gone, does not cut what is below, tenths of a second; the
+  # run still ends by the signal that ended it.
+  trap '' INT TERM HUP QUIT PIPE
+  local left="" silent="" unstored=""
+  if [ -n "$SAID" ]; then
+    exec 2>&3 3>&-
+    # Its room was taken with zeros, which are not part of what was said.
+    LC_ALL=C tr -d '\0' < "$SAID" >&2 || true
+    if [ -n "$CODE" ] && [ -n "$SAYING" ] &&
+       [ -z "$(LC_ALL=C tr -d '\0' < "$SAID" | head -c 1)" ]; then
+      silent=1
+    fi
+  fi
+  # First what takes the most room: the disk may be full.
+  [ -z "$NODE_TMP" ] || rm -rf "$NODE_TMP" || true
+  [ -z "$RESOLVED" ] || rm -f "$RESOLVED" || true
+  # Before the pair is named, the database is still under TMPDIR: it goes
+  # into the folder under the sides as typed. `stopped` removes SAID once
+  # read. Off the terminal: Python does not start on one that has closed.
+  if [ -n "$ENDED" ] || [ -z "$BEGAN" ]; then
+    :
+  elif [ -n "$RUN_TMP" ] && [ -f "$RUN_TMP/run.sqlite" ]; then
+    unstored=$(python3 "$SCRIPTS/run_store.py" stopped \
+      --db="$RUN_TMP/run.sqlite" --began="$BEGAN" ${CODE:+"--code=$CODE"} \
+      --said="$SAID" --to="$STOPPED_DB" ${RUN_DB:+"--half=$RUN_DB"} \
+      2>&1 < /dev/null) && left=1 || true
+  elif [ -n "$RUN_DB" ] && [ -f "$RUN_DB" ]; then
+    unstored=$(python3 "$SCRIPTS/run_store.py" stopped --db="$RUN_DB" \
+      --began="$BEGAN" ${CODE:+"--code=$CODE"} \
+      --said="$SAID" 2>&1 < /dev/null) || true
+  fi
+  [ -z "$SAID" ] || rm -f "$SAID" || true
+  [ -z "$RUN_TMP" ] || rm -rf "$RUN_TMP" || true
+  # Printed last, and a line that cannot be printed changes nothing.
+  exit_lines >&2 || true
+}
+exit_lines() {
+  if [ -n "$silent" ]; then
+    echo "error: the run stopped, exit code $CODE, and printed no reason."
+  fi
+  [ -z "$unstored" ] || printf '%s\n' "$unstored"
+  if [ -n "$left" ]; then
+    echo "       This run left only $STOPPED_DB,"
+    echo "       which says why it stopped; no other file there is from this run."
+  elif [ -n "$UNTOUCHED_OUT" ]; then
+    echo "       This run left nothing in $OUT_DIR;"
+    echo "       none of the files there is from this run."
   fi
   if [ -n "$ORDER_UNPRINTED" ]; then
-    echo "note: step 11 compared the two measurements before the run stopped;" >&2
-    echo "      its report, not printed above, is what this prints:" >&2
+    echo "note: step 11 compared the two measurements before the run stopped;"
+    echo "      its report, not printed above, is what this prints:"
     printf '        python3 %q --report %q\n' "$SCRIPTS/locale_order.py" \
-      "$RUN_DB" >&2
+      "$RUN_DB"
   fi
 }
 trap on_exit EXIT
+set -E
+trap 'CODE=$?' ERR
 trap 'trap - TERM; kill -TERM $$' TERM
 trap 'trap - HUP; kill -HUP $$' HUP
 # The sides as the user typed them, into the run's facts when one is
 # latest-elN (run_store.py's --old-asked and --new-asked; LATEST_ASKED,
 # below).
 ASKED_OLD=$OLD; ASKED_NEW=$NEW; LATEST_ASKED=""
+# A run started with its error output closed goes on, as it always did.
+[ -e /dev/fd/2 ] || exec 2>/dev/null
+exec 3>&2
+SAID=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-said.XXXXXX")
+# 64 kB of it taken now: with the disk full when the run stops, what it
+# says is written over them, and is not lost.
+head -c 65536 /dev/zero > "$SAID"
+exec 2<>"$SAID"
+SAYING=1
+slug() { python3 "$SCRIPTS/glibc_locale_data.py" pair-slug "$1" "$2"; }
+STOPPED_DB="$OUT_DIR/run.stopped.$(slug "$OLD" "$NEW").sqlite"
+RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-run.XXXXXX")
+BEGAN=$(python3 "$SCRIPTS/run_store.py" create --db="$RUN_TMP/run.sqlite")
 RESOLVED=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-resolve.XXXXXX")
 python3 "$SCRIPTS/glibc_locale_data.py" resolve --to "$RESOLVED" "$OLD" "$NEW"
 # A build typed as `rpm -q glibc` prints it, with the architecture, is read
@@ -220,7 +294,7 @@ for kind in "$OLD_KIND" "$NEW_KIND"; do
     *)
       echo "error: the sides came back as '$OLD_KIND' and '$NEW_KIND', not tag" >&2
       echo "       or build. Not continuing." >&2
-      exit 1
+      stop 1
       ;;
   esac
 done
@@ -245,7 +319,7 @@ if { [ -n "$OLD_NODE" ] && [ -z "$NEW_NODE" ]; } ||
    { [ -z "$OLD_NODE" ] && [ -n "$NEW_NODE" ]; }; then
   echo "error: --old-node and --new-node go together: one machine's file" >&2
   echo "       alone compares nothing" >&2
-  exit 2
+  stop 2
 fi
 
 # The run's database (scripts/run_store.py), made here with its tables and
@@ -254,8 +328,6 @@ fi
 # resolved of each N (below); its run is written once the pair is named,
 # and it is moved into $OUT_DIR then (RUN_DB, below), so that a run
 # refused before that leaves the folder as it was (16.211).
-RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-run.XXXXXX")
-python3 "$SCRIPTS/run_store.py" create --db="$RUN_TMP/run.sqlite"
 
 # Each machine's file is checked and laid out here, before anything reads the
 # sides, because it names the build that machine runs, and the run reads
@@ -276,7 +348,7 @@ if [ -n "$OLD_NODE" ]; then
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
     if ! python3 "$SCRIPTS/locale_order.py" --unpack "$file" "$NODE_TMP/$side"; then
       echo "error: the $side node's file could not be used (above). Not continuing." >&2
-      exit 2
+      stop 2
     fi
   done
   # What it read of each side goes into the run's database (RUN_TMP,
@@ -340,7 +412,7 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   OLD=$(sed -n 1p "$RESOLVED"); NEW=$(sed -n 2p "$RESOLVED")
   if [ -z "$OLD" ] || [ -z "$NEW" ]; then
     echo "error: latest-elN came back as no build name. Not continuing." >&2
-    exit 1
+    stop 1
   fi
 fi
 # With a tag on one side only, that tag, which side it is, and the build on
@@ -363,7 +435,6 @@ export PYTHONUNBUFFERED=1
 # ${x//[^A-Za-z0-9_.@+-]/_} replaces each byte of a character outside ASCII
 # under LC_ALL=C, where pair_slug replaces the character once, and the summary
 # then looked for a file the step had written under another name.
-slug() { python3 "$SCRIPTS/glibc_locale_data.py" pair-slug "$1" "$2"; }
 PAIR=$(slug "$OLD" "$NEW")
 
 # Written until 29.4a by the sides and by this script: each build's commit
@@ -472,7 +543,7 @@ UNTOUCHED_OUT=""
 # before them, each side's class and every `!!` of step 1.
 RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
 mkdir -p "$OUT_DIR"
-rm -f "$RUN_DB" "$RUN_DB-journal"
+rm -f "$RUN_DB" "$RUN_DB-journal" "$STOPPED_DB" "$STOPPED_DB-journal"
 python3 "$SCRIPTS/run_store.py" place --db="$RUN_TMP/run.sqlite" \
   --to="$RUN_DB" --old="$OLD" --new="$NEW" --out-dir="$OUT_DIR" \
   ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
@@ -504,7 +575,7 @@ if [ -n "$OLD_NODE" ]; then
       # Unreachable as --unpack stands: it lays out one of the two or fails.
       echo "error: the $side node's file laid out neither its locale sources" >&2
       echo "       nor why they are missing. Not continuing." >&2
-      exit 2
+      stop 2
     fi
     if [ -d "$dir/charmaps" ]; then
       ORDER_CM+=("--$side-charmaps" "$dir/charmaps")
@@ -520,7 +591,7 @@ if [ -n "$OLD_NODE" ]; then
       # Unreachable as --unpack stands: it lays out one of the two or fails.
       echo "error: the $side node's file laid out neither its charmaps nor" >&2
       echo "       why they are missing. Not continuing." >&2
-      exit 2
+      stop 2
     fi
     if [ "$side" = old ]; then
       OLD_ORDER="$dir/locale_order.out"
@@ -589,13 +660,12 @@ if [ -n "$OLD_ORDER" ]; then
        --tags "$OLD_TAG" "$NEW_TAG" \
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \
        ${ORDER_CM[@]+"${ORDER_CM[@]}"} \
-       > "$RESOLVED" 2>&1; then
-    cat "$RESOLVED" >&2
+       > /dev/null 3>&-; then
     # The message above names the measurement as laid out; the reader
     # passed the two node files.
     echo "error: step 11 could not compare the measurements in $OLD_NODE" >&2
     echo "       and $NEW_NODE (above). Not continuing." >&2
-    exit 2
+    stop 2
   fi
   # Said by on_exit if the run stops before the report is printed below.
   ORDER_UNPRINTED=1
@@ -616,7 +686,7 @@ banner() {
 # step 11, which does not run through run_step, writes there what its
 # own are drawn from (locale_order.verdicts_stored).
 run_step() {
-  "$@" 2>&1 | cat
+  "$@" | cat
 }
 
 # What was compared: each side, where it was read from, where PostgreSQL
@@ -684,7 +754,7 @@ case $NOTHING in
   *)
     echo "error: the order check answered '$ORDER_WORDS', whose second word is none" >&2
     echo "       of commit, tree or none. Not continuing." >&2
-    exit 1
+    stop 1
     ;;
 esac
 case $ORDER in
@@ -706,7 +776,7 @@ case $ORDER in
     echo "       states this script handles (same, forward, undetermined;" >&2
     echo "       a reversed pair never gets here, the sides refuse it)." >&2
     echo "       Not continuing." >&2
-    exit 1
+    stop 1
     ;;
 esac
 # Each side's class, then the pair's word: one of the nine pairs
@@ -720,7 +790,7 @@ case "$OLD_CLASS $NEW_CLASS $WORD/$EXTRA" in
     echo "error: the order check answered '$ORDER_WORDS', whose last three words" >&2
     echo "       are not each side's class (tag, commit, build) and the pair's" >&2
     echo "       word (tags, builds, sides). Not continuing." >&2
-    exit 1
+    stop 1
     ;;
 esac
 
@@ -736,7 +806,7 @@ run_step python3 "$SCRIPTS/filter_lc_collate_changes.py" \
 if [ ! -f "$STEP2_LIST" ]; then
   echo "error: step 2 did not write $STEP2_LIST." >&2
   echo "       Not continuing." >&2
-  exit 1
+  stop 1
 fi
 
 # Step 11's report, its summary, which the run's own summary prints, and step
@@ -927,3 +997,7 @@ python3 "$SCRIPTS/report_data.py" --db "$RUN_DB"
 python3 "$SCRIPTS/report_html.py" "$REPORT_DATA"
 
 echo
+# The last line: the only one that says the run ended.
+python3 "$SCRIPTS/run_store.py" ended --db="$RUN_DB" \
+  --began="$BEGAN"
+ENDED=1

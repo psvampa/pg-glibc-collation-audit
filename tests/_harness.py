@@ -6,6 +6,7 @@ suite never writes into the shared /tmp output directory the scripts default to.
 """
 import atexit
 import collections
+import contextlib
 import functools
 import glob
 import gzip
@@ -732,6 +733,50 @@ def run_step(script, *args, out_dir=None):
     return _STEP_CACHE[key]
 
 
+def run_databases(out_dir):
+    """{path: what tells a file written anew} of the runs' databases in
+    OUT_DIR, for outcome_held."""
+    found = {}
+    for path in glob.glob(os.path.join(glob.escape(out_dir),
+                                       'run.*.sqlite')):
+        st = os.stat(path)
+        found[path] = (st.st_ino, st.st_mtime_ns, st.st_size)
+    return found
+
+
+def outcome_held(rc, err, out_dir, before):
+    """How an audit.sh run ended, as its database says, held to its exit
+    code RC (negative, as subprocess gives a signal) and to ERR, what it
+    printed on its error output: a run that exits 0 leaves one database,
+    'ended', and prints nothing there; any other leaves one, 'stopped', with
+    the same exit code (none for a signal) and a reason ERR opens with; one
+    refused before it starts (its command line, an old python3) leaves none.
+    BEFORE: run_databases before the run. Returns the reason."""
+    import sqlite3
+    wrote = [p for p, was in run_databases(out_dir).items()
+             if before.get(p) != was]
+    if rc and not wrote and re.search(
+            r'^(usage: |error: (audit\.sh needs python3|python3 did not run|'
+            r"could not read python3's version))", err, re.M):
+        return None
+    if len(wrote) != 1:
+        raise AssertionError(f'exit {rc}, and the databases written are '
+                             f'{wrote}: {err[-2000:]}')
+    with contextlib.closing(sqlite3.connect(wrote[0])) as c:
+        rows = c.execute('SELECT state, code, why FROM outcome').fetchall()
+    if rc == 0:
+        if rows != [('ended', 0, None)] or err:
+            raise AssertionError(f'exit 0, its database says {rows}, and it '
+                                 f'printed as errors {err!r}')
+        return None
+    (state, code, why), = rows
+    if state != 'stopped' or code != (rc if rc > 0 else None) or not (
+            err.startswith(why)):
+        raise AssertionError(f'exit {rc}, and its database says {rows}; it '
+                             f'printed as errors {err!r}')
+    return why
+
+
 def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
     """Run ./audit.sh as a subprocess. Returns (exit_code, stdout+stderr).
     check=False leaves check_report to the caller: only for a run whose
@@ -748,9 +793,12 @@ def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
         env.update(env_extra)
     RUN_REPORTS.pop(os.path.realpath(env.get('PG_GLIBC_AUDIT_OUT',
                                              DEFAULT_OUT_DIR)), None)
+    before = run_databases(env['PG_GLIBC_AUDIT_OUT'])
     p = subprocess.run([os.path.join(REPO_ROOT, 'audit.sh'), *args],
                        cwd=REPO_ROOT, env=env, capture_output=True)
     out = (p.stdout + p.stderr).decode('utf-8', 'replace')
+    outcome_held(p.returncode, p.stderr.decode('utf-8', 'backslashreplace'),
+                 env['PG_GLIBC_AUDIT_OUT'], before)
     if check:
         check_report(p.returncode, out, env['PG_GLIBC_AUDIT_OUT'])
     console_held(out, env['PG_GLIBC_AUDIT_OUT'])

@@ -15240,12 +15240,40 @@ def stored_texts(db):
             summary_text(answer, printing), answer.encoding)
 
 
+def not_ended_lines(db):
+    """The `!!` over a report printed by hand from the database of a run
+    that did not get to its end, with what it said when it stopped; none
+    under audit.sh, whose run is still going, nor where it ended."""
+    import glibc_locale_data as g
+    import run_store as rs
+    if os.environ.get(g.RUN_DB_ENV):
+        return []
+    try:
+        _, state, code, why = rs.outcome(db)
+    except rs.StoreError as e:
+        die(f'cannot read how the run ended: {e}')
+    if state == 'ended':
+        return []
+    if state == 'stopped':
+        said = ['!! The run this is from stopped before its end'
+                + (f' (exit code {code}).' if code else '.')
+                + ' It said:'] + ['   ' + x for x in why.split('\n')]
+    else:
+        said = ['!! The run this is from did not get to its end, or has not '
+                'yet: it was cut', '   with no reason written, or is still '
+                'running.']
+    return said + ['']
+
+
 def print_stored(db, summary_to=None):
     """Print step 11's report (stored_texts), for audit.sh, and for the user
     when their run stopped before audit.sh printed it; and write its summary,
     which audit.sh prints at the end, to SUMMARY_TO: one reading of the
     database for the two."""
     *texts, encoding = stored_texts(db)
+    ended = [x.encode(encoding, 'backslashreplace').decode(encoding)
+             for x in not_ended_lines(db)]
+    texts = [ended + x for x in texts]
     report, brief = (''.join(line + '\n' for line in x).encode(
         encoding, 'surrogateescape') for x in texts)
     if summary_to:
