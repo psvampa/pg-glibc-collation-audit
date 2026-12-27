@@ -1114,7 +1114,8 @@ def check_report(returncode, out, out_dir):
     run printed above 'What was compared' and the machines' files at its
     top, in step 2's section, in step 11's outputs, among the `!!` and in
     the summary is held to that data or, for step 11's texts, to what the
-    run's database gives. A run that printed the summary and has no
+    run's database gives; the summary's step 1 `!!`, to those the run printed
+    under 'What was compared'. A run that printed the summary and has no
     data file or no page fails here, whatever its exit code; no run leaves a
     report.*.partial. Called on every run of the suite that reaches the
     summary, with no run of its own, until the text is turned off (branch 24 of
