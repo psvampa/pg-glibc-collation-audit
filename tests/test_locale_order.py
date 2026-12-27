@@ -1799,7 +1799,8 @@ def charmaps_unchecked(text, names=None):
 
 
 def parse_summary(text):
-    """The block --summary-to writes for audit.sh, as names and counts.
+    """Step 11's summary, as --summary-to writes it and audit.sh prints it, as
+    names and counts.
 
     As strict as parse_report: every line is accounted for, and a count
     that disagrees with the names under it raises.
@@ -4235,9 +4236,9 @@ def order_of(path, name):
 # --- what audit.sh asks of the comparison -------------------------------------
 
 class SummaryForTheAudit(unittest.TestCase):
-    """--summary-to and --characters-to: the block audit.sh prints under its
-    summary, and the file of every character, other string and pair it
-    names.
+    """--summary-to and --characters-to: the block audit.sh prints in its
+    summary (--report draws it from the run's database), and the file of every
+    character, other string and pair it names.
 
     Freezes the summary as a second account of the comparison that could say
     less than the report: every locale the report names as changed, not
@@ -5163,7 +5164,7 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
                 self.assertIn('--compare', err)
 
     def test_a_summary_that_cannot_be_written_stops_the_run(self):
-        """Before the report, so that a run which cannot hand audit.sh its
+        """Before the report, so that a comparison which cannot write its
         summary prints nothing that reads like a result."""
         path = os.path.join(self.tmp, 'no-such-directory', 'summary.txt')
         rc, out, err = run_compare(RHEL8, RHEL9, '--summary-to', path)
@@ -5271,6 +5272,43 @@ class WhatStep11Writes(SmallFiles, Variants):
         self.assertNotIn('still there', p.stderr)
         self.assertEqual(os.listdir(out), [])
         self.assertFalse(os.path.exists(db))
+
+    def test_step_11s_texts_are_written_in_the_encoding_of_its_output(self):
+        """On a terminal that is not UTF-8 the summary's characters read as
+        the report's do: both in the encoding step 11 drew them for."""
+        for encoding, want in (('iso8859-1', b'\xfc\n'),
+                               ('utf-8', b'\xc3\xbc\n')):
+            out = io.TextIOWrapper(io.BytesIO(), encoding='ascii')
+            brief = os.path.join(self.tmp, 'brief.txt')
+            with self.subTest(encoding=encoding), \
+                    unittest.mock.patch.object(
+                        m, 'stored_texts', return_value=(
+                            ['\u00fc'], ['x', '\u00fc'], encoding)), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(m.print_stored('x', brief), 0)
+            self.assertEqual(out.buffer.getvalue(), want)
+            with open(brief, 'rb') as f:
+                self.assertEqual(f.read(), b'x\n' + want)
+
+    def test_step_11_drawn_from_a_run_it_wrote_nothing_in(self):
+        """What --report prints, asked of a run's database step 11 left
+        empty, or of a file that is none: refused, naming it."""
+        import run_store as rs
+        empty = os.path.join(self.tmp, 'no-step-11.sqlite')
+        rs.create(empty)
+        rs.write_run(empty, 'glibc-2.28', 'glibc-2.34', b'/out')
+        other = os.path.join(self.tmp, 'not-a-database.sqlite')
+        with open(other, 'w', encoding='utf-8') as f:
+            f.write('not a database\n')
+        for db, words in ((empty, f'step 11 wrote nothing in {empty}'),
+                          (other, 'cannot read back what step 11 wrote: ')):
+            with self.subTest(db=db), \
+                    self.assertRaises(SystemExit) as cm, \
+                    unittest.mock.patch('sys.stderr') as err:
+                m.stored_texts(db)
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn(words, ''.join(
+                c.args[0] for c in err.write.call_args_list))
 
     def test_one_test_alone_names_why_its_report_is_not_read(self):
         """Every other comparison held_main or held_compare runs has its
@@ -8787,7 +8825,8 @@ class ExtractOnTheCommandLine(unittest.TestCase):
         for args in (('--extract', '--compare', RHEL8, RHEL9),
                      ('--extract', '--unpack', 'x', 'y'),
                      ('--compare', RHEL8, RHEL9, '--unpack', 'x', 'y'),
-                     ('--compare', RHEL8, RHEL9, '--rules-beside', 'x', 'y'),
+                     ('--compare', RHEL8, RHEL9, '--rules-beside', 'x'),
+                     ('--rules-beside', 'x', '--report', 'x'),
                      ('--remove-sql', 'x', '--unpack', 'x', 'y')):
             with self.subTest(args=args):
                 rc, out, err = run_script(*args)
@@ -15300,7 +15339,7 @@ class ConverterCompared(PostgresUseCompared):
                 SCRIPT, '--compare', old, new, '--characters-to', chars,
                 '--summary-to', summary]), contextlib.redirect_stdout(stdout):
             self.assertEqual(_harness.held_main(m.main, stdout), 0)
-        # In the summary too, which audit.sh relays (review of PR 3).
+        # In the summary too (review of PR 3).
         with open(summary, encoding='utf-8') as f:
             lines = f.read().split('\n')
         at, = [i for i, x in enumerate(lines) if x.startswith(
@@ -20036,7 +20075,7 @@ class RulesBesideTheVerdicts(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
 
     def lines(self, verdicts, rules, **more):
-        """What rules_beside writes, as {names: line} below its lead, and
+        """What rules_beside prints, as {names: line} below its lead, and
         the lines that stand alone, after writing VERDICTS ({name: [state,
         words]}) into a run's database of its own (verdicts_db)."""
         import filter_lc_collate_changes as flc
@@ -20046,13 +20085,13 @@ class RulesBesideTheVerdicts(unittest.TestCase):
              'measurements': self.SHA,
              'charmaps': {'state': 'compared', 'why': None}, 'locales': rules}
         r.update(more)
-        out = os.path.join(self.dir, 'out.txt')
+        out = io.TextIOWrapper(io.BytesIO(), encoding='ascii')
         with unittest.mock.patch.object(flc, 'by_name_from_db',
-                                        return_value=r) as drawn:
-            self.assertEqual(m.rules_beside(db, out), 0)
+                                        return_value=r) as drawn, \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(m.rules_beside(db), 0)
         drawn.assert_called_once_with(db)
-        with open(out, encoding='utf-8', newline='') as f:
-            text = f.read()
+        text = out.buffer.getvalue().decode('utf-8')
         _harness.answers_held({'rules.txt': text})
         return parse_rules_beside(text)
 
@@ -20287,7 +20326,7 @@ class RulesBesideTheVerdicts(unittest.TestCase):
             with self.subTest(path=path), \
                     self.assertRaises(SystemExit) as cm, \
                     unittest.mock.patch('sys.stderr') as err:
-                m.rules_beside(path, os.path.join(self.dir, 'out.txt'))
+                m.rules_beside(path)
             self.assertEqual(cm.exception.code, 2)
             said = ''.join(c.args[0] for c in err.write.call_args_list)
             self.assertIn(words, flat(said))

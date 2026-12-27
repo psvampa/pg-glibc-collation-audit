@@ -2387,9 +2387,9 @@ class StepTwoReadsTheDiffGitWouldPrintByDefault(unittest.TestCase):
 
 
 def bang_blocks(out):
-    """The `!!` blocks of a step's output as audit.sh's warnings block reads
-    them: a line opening with `!!` and every line after it that opens with
-    three blanks, each block flattened to one line."""
+    """The `!!` blocks of a step's output: a line opening with `!!` and every
+    line after it that opens with three blanks, each block flattened to one
+    line."""
     blocks, cur = [], None
     for line in out.split('\n'):
         if line.startswith('!!'):

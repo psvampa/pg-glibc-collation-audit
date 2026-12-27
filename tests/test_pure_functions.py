@@ -3862,8 +3862,7 @@ class ADeletedStepIsNamedInEverySpelling(unittest.TestCase):
     """_harness.DELETED_STEP, which the runs and the examples are held to,
     finds a deleted step in every spelling the deleted texts used, step 1
     among them since step 9.5, and leaves alone what names no deleted
-    step: step 11, a step of the plan, the log 'What was compared' keeps
-    under step 1's name."""
+    step: step 11, a step of the plan."""
 
     def test_the_spellings(self):
         for text, found in (
@@ -3879,7 +3878,6 @@ class ADeletedStepIsNamedInEverySpelling(unittest.TestCase):
                  ['changed_locales.']),
                 ('Full report: step 11 above.', []),
                 ('step 9.3 deleted it', []),
-                ('step1.glibc-2.28..glibc-2.34.log', []),
                 ('step 2 reads the tags', [])):
             with self.subTest(text=text):
                 self.assertEqual(_harness.deleted_steps_named(text), found)

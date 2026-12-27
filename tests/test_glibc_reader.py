@@ -1450,8 +1450,7 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
                               b'END LC_COLLATE\n'),
             # A blank, and a newline the translated string makes, named
             # quoted: one prints as nothing visible, the other would end
-            # the line audit.sh relays from a `!!` block
-            # (glibc_locale_data.shown).
+            # the line of a `!!` block (glibc_locale_data.shown).
             'zz_BL': _HEAD + b'LC_COLLATE\ncopy " "\nEND LC_COLLATE\n',
             'zz_NL': _HEAD + b'LC_COLLATE\ncopy "a<U000A>b"\nEND LC_COLLATE\n',
             # The same in the two other messages that name a file: a place

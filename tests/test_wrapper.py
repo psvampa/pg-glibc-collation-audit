@@ -222,8 +222,8 @@ def step_text(out, n):
 def rules_beside(out):
     """What the run printed of step 2's rules beside step 11's verdict, as
     parse_rules_beside reads it: the lines under the Measured order footer
-    of the summary, which step 11's section must end with, the same (one
-    file, printed twice). Refuses a footer that is not there once."""
+    of the summary, which step 11's section must end with, the same (drawn
+    once, printed twice). Refuses a footer that is not there once."""
     summary = out.split('AUDIT SUMMARY', 1)[-1]
     lines = summary.splitlines()
     at = [i for i, line in enumerate(lines) if line == MEASURED_FOOTER]
@@ -481,9 +481,9 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
              {'at': OLD, 'named': 'tag', 'locales': ['ckb_IQ', 'mnw_MM']}),
             ('c_utf8_no_source', {'sides': [OLD, MID]})])
 
-    def test_check_report_holds_each_warning_to_the_log(self):
+    def test_check_report_holds_each_warning_to_what_step_2_printed(self):
         """The same run with step 2's last warning dropped from its
-        report: check_report refuses it, because step 2's log still holds
+        report: check_report refuses it, because step 2's section still holds
         the block (check_warnings; a copy of the folder, the run's own
         left as it is)."""
         import json
@@ -500,8 +500,7 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(r, f)
         with self.assertRaisesRegex(
-                AssertionError, re.escape(f'step2.{pair_slug(OLD, MID)}.log '
-                                          'holds the !! blocks')):
+                AssertionError, '^step 2 prints the !! blocks '):
             check_report(self.rc, self.out, copy)
 
     def test_check_report_holds_the_summary_to_the_warnings(self):
@@ -518,6 +517,23 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
         check_report(self.rc, self.out, self.out_dir)
         with self.assertRaises(AssertionError):
             check_report(self.rc, cut, self.out_dir)
+
+    def test_check_report_sees_a_warning_printed_and_not_kept(self):
+        """The same run's output with one more `!!` printed under 'What was
+        compared', or by step 2, that the run's database does not hold: the
+        summary, drawn from there, does not repeat it, and check_report
+        refuses the run."""
+        more = '!! Injected: printed, and not kept.\n   Its second line.\n\n'
+        for banner, words in (
+                ('== WHAT WAS COMPARED\n' + '=' * 64 + '\n',
+                 'the summary repeats the warnings'),
+                ("== STEP 2  Which locales' sort rules changed\n" + '=' * 64
+                 + '\n', 'step 2 prints the !! blocks')):
+            with self.subTest(banner=banner):
+                self.assertEqual(self.out.count(banner), 1)
+                with self.assertRaisesRegex(AssertionError, words):
+                    check_report(self.rc, self.out.replace(
+                        banner, banner + more), self.out_dir)
 
     def test_prints_the_published_example_whole(self):
         """examples/rhel8-to-rhel9-tags-only.txt is this run's output."""
@@ -1567,7 +1583,7 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
                   if n.startswith('report.') and n.endswith('.json')]
         path = os.path.join(self.out_dir, name)
         r = report_data.load(path)
-        _harness.check_step11_counts(r, self.out_dir, path)
+        _harness.check_step11_counts(r, self.out, self.out_dir, path)
         for part, change, holder in (
                 ('counts', lambda s: s['counts'].update(
                     changed=s['counts']['changed'] + 1),
@@ -1598,7 +1614,8 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
             # read plainly, never by a pattern that backtracks over them.
             with self.subTest(part=part):
                 with self.assertRaises(AssertionError) as e:
-                    _harness.check_step11_counts(bad, self.out_dir, path)
+                    _harness.check_step11_counts(bad, self.out,
+                                                 self.out_dir, path)
                 said = str(e.exception)
                 self.assertTrue(said.startswith(f'{path}: step 11 {part} '),
                                 said[:200])
@@ -1608,7 +1625,7 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
                                     'summary'):
             _harness.check_step11_counts(
                 dict(r, step11={'state': 'not reported', 'why': 'x'}),
-                self.out_dir, path)
+                self.out, self.out_dir, path)
         from unittest import mock
         real = report_data.step11_stored
         with mock.patch.object(
@@ -1617,7 +1634,7 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
             with self.assertRaisesRegex(AssertionError, "step 11's SQL files "
                                         "'not asked', but audit.sh always "
                                         'asks for them'):
-                _harness.check_step11_counts(r, self.out_dir, path)
+                _harness.check_step11_counts(r, self.out, self.out_dir, path)
         slug = name[len('report.'):-len('.json')]
         alone = tempfile.mkdtemp(prefix='pg-glibc-s11-')
         self.addCleanup(shutil.rmtree, alone)
@@ -1625,7 +1642,7 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         with self.assertRaisesRegex(AssertionError, 'step 11 wrote its '
                                     'verdicts, but did not run'):
             _harness.check_step11_counts(
-                dict(r, step11={'state': 'not run'}), alone,
+                dict(r, step11={'state': 'not run'}), self.out, alone,
                 os.path.join(alone, name))
         import sqlite3
         bare = os.path.join(tempfile.mkdtemp(prefix='pg-glibc-s11-'), 'out')
@@ -1643,7 +1660,8 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         c.close()
         with self.assertRaisesRegex(AssertionError, 'step 11 printed its '
                                     'report and wrote no verdicts'):
-            _harness.check_step11_counts(r, bare, os.path.join(bare, name))
+            _harness.check_step11_counts(r, self.out, bare,
+                                         os.path.join(bare, name))
 
     def test_a_step_11_warnings_file_in_the_folder_is_refused(self):
         """_harness.check_step11_warnings, which check_report runs on every
@@ -1662,12 +1680,12 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         self.addCleanup(shutil.rmtree, os.path.dirname(folder))
         shutil.copytree(self.out_dir, folder)
         path = os.path.join(folder, name)
-        _harness.check_step11_warnings(r, folder, path)
+        _harness.check_step11_warnings(r, self.out, folder, path)
         f = os.path.join(folder, f'step11.{slug}.warnings.jsonl')
         open(f, 'w', encoding='utf-8').close()
         with self.assertRaisesRegex(AssertionError, f'^{re.escape(f)} is '
                                     'there: audit.sh names no such file$'):
-            _harness.check_step11_warnings(r, folder, path)
+            _harness.check_step11_warnings(r, self.out, folder, path)
 
     def kept(self):
         """What the run wrote of step 11 (_harness.step11_kept), its one
@@ -1910,23 +1928,29 @@ class WrapperStaleStepLog(unittest.TestCase):
 
 
     def test_a_previous_runs_step_log_does_not_supply_this_runs_warnings(self):
-        """The warnings block globs every step*.PAIR.log in OUT_DIR, so a run
-        given both nodes' directories used to leave its notices behind for the
-        next run of the same pair to reprint as its own -- including "C.UTF-8:
-        built from ellipsis ranges on at least one of these nodes" from a run
-        that read no node. Conservative in direction, false in content, and
-        against this wrapper's own rule that every file it reads was written by
-        this run.
-        """
+        """Until 29.8 the warnings block read every step*.PAIR.log in OUT_DIR,
+        and a run given both nodes' directories once left its notices behind
+        for the next run of the same pair to reprint as its own. No log is
+        written or read now; one an earlier version left, and the texts of step
+        11 it kept to print again, are removed, so that none is taken for this
+        run's."""
         out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-stalelog-')
         self.addCleanup(shutil.rmtree, out_dir, ignore_errors=True)
         stale = os.path.join(out_dir, f'step9.{NEW}..{NEW}.log')
         with open(stale, 'w', encoding='utf-8') as fh:
             fh.write('!! a warning from a run that read a node\n'
                      '   with its indented continuation line\n')
+        left = [os.path.basename(stale)]
+        for name in ('step0.{}.log', 'step1.{}.log', 'step2.{}.log',
+                     'measured_order.{}.log', 'measured_order_summary.{}.txt',
+                     'measured_order_rules.{}.txt',
+                     'measured_order_rules.{}.log'):
+            left.append(name.format(f'{NEW}..{NEW}'))
+            shutil.copy(stale, os.path.join(out_dir, left[-1]))
         rc, out = run_wrapper(NEW, NEW, out_dir=out_dir)
         self.assertEqual(rc, 0, out)
         self.assertNotIn('a warning from a run that read a node', out)
+        self.assertEqual(sorted(set(left) & set(os.listdir(out_dir))), [])
 
 
 # --- --old-node and --new-node -------------------------------------------------
@@ -1997,7 +2021,7 @@ COULD_NOT_COMPARE_NODES = 'error: step 11 could not compare the measurements in'
 
 def first_warning(summary):
     """The first `!!` block under the summary's warnings, whitespace
-    collapsed: the one the step0 log carries, which names the files."""
+    collapsed: step 0's, which names the files."""
     warnings = section_body(summary, WARNINGS)
     if not warnings.startswith('!! '):
         raise AssertionError(f'no warning opens the block:\n{summary}')
@@ -3339,54 +3363,6 @@ class WrapperNodeFileRefused(unittest.TestCase):
                       "tag, glibc-2.34", out)
 
 
-@needs_clone
-class WrapperWarningsKeepEachBlockOnce(unittest.TestCase):
-    """16.168: the summary repeats each `!!` block once, by the whole
-    block: two identical blocks are one warning, and two that open with the
-    same line and go on otherwise are two (a key on the `!!` line alone
-    would eat the second). No step prints such blocks on its own, so step
-    1's are injected by a sitecustomize on PYTHONPATH, at the start of the
-    sides' output: check_report holds the summary to step 1's log
-    (check_summary_warnings), and step 2's to the `!!` it drew from its
-    rows, which no injected block can be."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-dedup-')
-        hook = os.path.join(cls.out_dir, 'hook')
-        os.makedirs(hook)
-        with open(os.path.join(hook, 'sitecustomize.py'), 'w',
-                  encoding='utf-8') as fh:
-            fh.write("import sys, textwrap\n"
-                     f"said = {step2.C_NO_VERSION!r}\n"
-                     "if sys.argv[0].endswith('glibc_locale_data.py') \\\n"
-                     "        and sys.argv[1:2] == ['sides']:\n"
-                     "    for tail in ('tail A.', 'tail A.', 'tail B.'):\n"
-                     "        text = ('!! Injected: one opening line.\\n'\n"
-                     "                + textwrap.fill(\n"
-                     "                    tail + ' ' + said, width=78,\n"
-                     "                    initial_indent='   ',\n"
-                     "                    subsequent_indent='   '))\n"
-                     "        print(text)\n"
-                     "        print()\n")
-        cls.rc, cls.out = run_wrapper(NEW, NEW, out_dir=cls.out_dir,
-                                      env_extra={'PYTHONPATH': hook})
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.out_dir, ignore_errors=True)
-
-    def test_identical_blocks_once_and_different_blocks_each(self):
-        self.assertEqual(self.rc, 0, self.out[-2000:])
-        self.assertEqual(compared_text(self.out).count(
-            '!! Injected: one opening line.'), 3)
-        warnings = summary_warnings(self.out)
-        self.assertEqual(warnings.count(
-            '!! Injected: one opening line. tail A.'), 1, warnings)
-        self.assertEqual(warnings.count(
-            '!! Injected: one opening line. tail B.'), 1, warnings)
-
-
 # What audit.sh says when a run stops after step 11 compared the two
 # measurements and before its report was printed (16.144).
 STEP11_NOT_PRINTED = ('note: step 11 compared the two measurements before '
@@ -3397,11 +3373,11 @@ STEP11_NOT_PRINTED = ('note: step 11 compared the two measurements before '
 class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
     """16.144: step 11 is worked out first and printed after 'What was
     compared' and step 2. When either of those stops the run, the exit code
-    stays theirs, no summary is printed, and the run names step 11's
-    report, which it had written. Each stop injected by a sitecustomize:
-    the sides refusing (a first clone with no network, say), step 2
-    failing. The machines' files hold no sources, so the pair is the two
-    tags and the report is named for them."""
+    stays theirs, no summary is printed, and the run names the command that
+    prints step 11's report from the run's database. Each stop injected by a
+    sitecustomize: the sides refusing (a first clone with no network, say),
+    step 2 failing. The machines' files hold no sources, so the pair is the two
+    tags and the run's database is named for them."""
 
     def run_stopped(self, where):
         out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-stop11-')
@@ -3423,6 +3399,11 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
         return out_dir, rc, out
 
     def test_each_stop_names_the_report(self):
+        """The command as printed, run by a shell, prints the report kept for
+        this test."""
+        import subprocess
+        import _harness
+        import sys
         for label, where in (
                 ('sides', "sys.argv[0].endswith('glibc_locale_data.py') "
                           "and sys.argv[1:2] == ['sides']"),
@@ -3434,11 +3415,53 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
                 self.assertIn('injected: this step stops the run', out)
                 self.assertNotIn('AUDIT SUMMARY', out)
                 self.assertNotIn('== STEP 11', out)
-                log = os.path.join(out_dir, 'measured_order.%s.log'
-                                   % pair_slug(OLD, MID))
-                self.assertTrue(os.path.getsize(log), out[-2000:])
-                self.assertIn(STEP11_NOT_PRINTED + ' its report, not '
-                              'printed above, is in ' + log, flat(out))
+                lines = out.split('\n')
+                at = lines.index(STEP11_NOT_PRINTED)
+                self.assertEqual(lines[at + 1], '      its report, not '
+                                 'printed above, is what this prints:')
+                db = os.path.join(out_dir, 'run.%s.sqlite'
+                                  % pair_slug(OLD, MID))
+                self.assertEqual(lines[at + 2:], [
+                    f'        python3 {_harness.REPO_ROOT}/scripts/'
+                    f'locale_order.py --report {db}', ''])
+                p = subprocess.run(['bash', '-c', lines[at + 2]],
+                                   capture_output=True)
+                self.assertEqual((p.returncode, p.stderr), (0, b''))
+                report = p.stdout.decode('utf-8')
+                self.assertTrue(report.startswith('Old machine: '),
+                                report[:300])
+                _harness.answers_held({'report.txt': report})
+        # The last run's again, its database cut in a write: a step after step
+        # 11 killed there (a closed terminal, a timeout) leaves its journal,
+        # which a reader opened read-only refuses (run_store.rolled_back).
+        w = subprocess.Popen([sys.executable, '-c', (
+            'import sqlite3, time\n'
+            f'c = sqlite3.connect({db!r}, isolation_level=None)\n'
+            'c.execute("PRAGMA cache_size = 1")\n'
+            'c.execute("BEGIN IMMEDIATE")\n'
+            'c.execute("CREATE TABLE cut (x)")\n'
+            'for i in range(3000):\n'
+            '    c.execute("INSERT INTO cut VALUES (?)", ("x" * 900,))\n'
+            'print("writing", flush=True)\n'
+            'time.sleep(60)\n')], stdout=subprocess.PIPE)
+        self.addCleanup(w.stdout.close)
+        self.assertEqual(w.stdout.readline(), b'writing\n')
+        w.kill()
+        w.wait()
+        self.assertTrue(os.path.getsize(db + '-journal'))
+        again = subprocess.run(['bash', '-c', lines[at + 2]],
+                               capture_output=True)
+        self.assertEqual((again.returncode, again.stderr, again.stdout),
+                         (0, b'', p.stdout))
+        self.assertFalse(os.path.exists(db + '-journal'))
+        # Each text is given in the encoding step 11 stored, its terminal's.
+        import sqlite3
+        import locale_order
+        c = sqlite3.connect(db)
+        c.execute("UPDATE step11_output SET encoding = 'iso8859-1'")
+        c.commit()
+        c.close()
+        self.assertEqual(locale_order.stored_texts(db)[2], 'iso8859-1')
 
 
 @needs_clone

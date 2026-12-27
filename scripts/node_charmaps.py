@@ -462,8 +462,8 @@ def by_hand(kind, stored, made, blank=True):
 
 def warn_text(head, items):
     """A `!!` block audit.sh repeats in its summary: the first line opens
-    with `!!`, every other with three blanks or more (audit.sh's warnings
-    block reads exactly that)."""
+    with `!!`, every other with three blanks or more, as the suite reads a
+    block (_harness.text_bang_blocks)."""
     return '\n'.join(
         [textwrap.fill(head, width=78, initial_indent='!! ',
                        subsequent_indent='   ')]

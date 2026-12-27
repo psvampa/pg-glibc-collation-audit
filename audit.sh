@@ -154,9 +154,9 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # SIGQUIT, Ctrl-\, which can end bash without running this function): its
 # temporary files gone, and, where step 11 had compared the two
 # measurements and a later step stopped the run before step 11's report was
-# printed, where that report is (16.144): it is worked out first (below),
-# and printed only after 'What was compared' and step 2. One function, set
-# once, so that no trap replaces another; it changes no exit code.
+# printed, the command that prints it (16.144): it is worked out first
+# (below), and printed only after 'What was compared' and step 2. One function,
+# set once, so that no trap replaces another; it changes no exit code.
 #
 # A run that stops before it writes in $OUT_DIR anything that outlives it
 # (the machines' files are laid out there under a temporary name, which
@@ -192,7 +192,9 @@ on_exit() {
   fi
   if [ -n "$ORDER_UNPRINTED" ]; then
     echo "note: step 11 compared the two measurements before the run stopped;" >&2
-    echo "      its report, not printed above, is in $ORDER_UNPRINTED" >&2
+    echo "      its report, not printed above, is what this prints:" >&2
+    printf '        python3 %q --report %q\n' "$SCRIPTS/locale_order.py" \
+      "$RUN_DB" >&2
   fi
 }
 trap on_exit EXIT
@@ -262,9 +264,9 @@ python3 "$SCRIPTS/run_store.py" create --db="$RUN_TMP/run.sqlite"
 # must be that build or its tag. A file that holds no locale sources, or
 # names a build that is not of RHEL 8, 9 or 10, makes both sides read their
 # tags when that side was given as its tag (given as the build itself, the
-# run is refused), and NODE_NOTE says so; the warnings block repeats it from the step0 log
-# written below. Laid out under a name of its own, and moved under the
-# pair's name once the pair is named.
+# run is refused), and NODE_NOTE says so; the warnings block repeats it
+# from what step 0 wrote into the run's database. Laid out under a name of its
+# own, and moved under the pair's name once the pair is named.
 OLD_TAG=$OLD; NEW_TAG=$NEW; NODE_NOTE=""
 if [ -n "$OLD_NODE" ]; then
   mkdir -p "$OUT_DIR"
@@ -407,6 +409,14 @@ OLD_VERDICTS="$OUT_DIR/measured_order_verdicts.$PAIR.json"
 # database now, goes with the steps' warnings files an earlier version
 # left (since 29.6d audit.sh names none).
 OLD_STEP11_DATA="$OUT_DIR/step11.$PAIR.data.json"
+# Written by audit.sh until 29.8: step 11's report, its summary and its
+# lines beside step 2's rules, kept to be printed again, which are drawn
+# from the run's database now; removed below like the files above, and so
+# are the logs of steps 0 to 2 (step[0-9]*.$PAIR.log).
+OLD_ORDER_LOG="$OUT_DIR/measured_order.$PAIR.log"
+OLD_ORDER_SUMMARY="$OUT_DIR/measured_order_summary.$PAIR.txt"
+OLD_CROSS="$OUT_DIR/measured_order_rules.$PAIR.txt"
+OLD_CROSS_LOG="$OUT_DIR/measured_order_rules.$PAIR.log"
 STEP2_LIST="$OUT_DIR/step2_changed_collate.$PAIR.txt"
 STEP2_REMOVED="$OUT_DIR/step2_removed_locales.$PAIR.txt"
 # Written by step 2 until step 12.4: what the character set check listed,
@@ -449,8 +459,8 @@ UNTOUCHED_OUT=""
 # checks, what its SQL files test, the encoding of its output, its
 # `!!`, the locales measured in part or not compared by their sort tables and
 # each machine's glibc version, build and the sha256 of its measurement, which
-# step 11 writes and prints its report, its summary, its characters file and
-# its SQL files from, and step 2's
+# step 11 writes, and from which its report, its summary, its characters file
+# and its SQL files are printed, and step 2's
 # aliases, rules, names not traced, character set check and
 # `!!`, which step 2 writes and prints from; the sides, the steps and this
 # script's summary read it, and report_data.py at the end, which draws the
@@ -480,8 +490,8 @@ trap - TERM HUP
 # machine's glibc version, build and the sha256 of its measurement, each
 # locale's verdict, its groups of what changed, its checks, what its SQL files
 # test, the encoding of its output, its `!!` and the locales measured in part
-# or not compared by their sort tables, from which it prints its report, its
-# summary, its characters file and its SQL files; the folder each
+# or not compared by their sort tables, from which its report, its summary, its
+# characters file and its SQL files are printed; the folder each
 # machine's file is laid out in, below, is drawn from the run's row.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
 if [ -n "$OLD_NODE" ]; then
@@ -527,13 +537,8 @@ fi
 # filter_lc_collate_changes.py's docstring records having removed. Targeted
 # removal only: $OUT_DIR is user-supplied and is not ours to wipe.
 #
-# The step logs count as files this run reads: the warnings block at the bottom
-# globs every step*.$PAIR.log to repeat the `!!` notices. Without this, a log
-# an earlier run left behind -- of the same pair, or of a step that no longer
-# runs (steps 3 to 10, deleted in branch 9) -- would be reprinted as this
-# run's finding. The direction can be conservative, which is how it once went
-# unnoticed, but the statement is false and this file's rule is that every
-# file it reads was written by this run.
+# The step logs an earlier version left (steps 0 to 10; none is written since
+# 29.8) go too, so that none is taken for this run's.
 rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
       "$OLD_STEP2_KEYED" \
       "$OLD_STEP3_LIST" \
@@ -543,7 +548,8 @@ rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
       "$OLD_STEP2_RULES" "$OLD_STEP2_CHARACTER_SETS" \
       "$OLD_STEP2_TRANSLITERATION" \
       "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE" \
-      "$OLD_VERDICTS" "$OLD_STEP11_DATA" "$OLD_STEP11_DATA.partial"
+      "$OLD_VERDICTS" "$OLD_STEP11_DATA" "$OLD_STEP11_DATA.partial" \
+      "$OLD_ORDER_LOG" "$OLD_ORDER_SUMMARY" "$OLD_CROSS" "$OLD_CROSS_LOG"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
 # The run's data file (scripts/report_data.py), written at the end from the
@@ -554,22 +560,17 @@ rm -f "$REPORT_DATA" "$REPORT_DATA.partial"
 # And its summary page (scripts/report_html.py), made from it alone.
 REPORT_HTML="$OUT_DIR/report.$PAIR.html"
 rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
-# What the machines' files decided, for the warnings block below, which
-# repeats the `!!` blocks of every step*.$PAIR.log.
-[ -z "$NODE_NOTE" ] || printf '%s\n' "$NODE_NOTE" > "$OUT_DIR/step0.$PAIR.log"
 
 # Step 11 is worked out before the sides are read, so that a measurement the
 # comparison refuses -- measured by another copy of locale_order.py over other
 # strings, say; --unpack has already refused one cut short or damaged --
-# stops the run here instead of after them and step 2. Its report is printed
-# where step 11 stands, below, and its summary at the end.
-#
-# Its log is not named step11.*.log on purpose: the warnings block at the end
-# globs those to repeat their `!!` notices, and would repeat step 11's with
-# the lists under them cut off. Its summary block carries each of them, names
-# included.
-ORDER_LOG="$OUT_DIR/measured_order.$PAIR.log"
-ORDER_SUMMARY="$OUT_DIR/measured_order_summary.$PAIR.txt"
+# stops the run here instead of after them and step 2. What it found goes
+# into the run's database, from which its report and its summary are drawn
+# once step 2 has run, below (locale_order.print_stored). What
+# it prints itself goes into this script's temporary file (RESOLVED, read
+# whole by now), for why it refused, if it does; not into a $(...), which
+# would leave whoever reads this run through a pipe waiting for step 11 to end
+# when this script alone is killed.
 # Every character, other string and pair step 11 found, and every sequence
 # a changed sort table names; its report and summary name it.
 ORDER_CHARACTERS="$OUT_DIR/measured_order_characters.$PAIR.tsv"
@@ -577,13 +578,7 @@ ORDER_CHARACTERS="$OUT_DIR/measured_order_characters.$PAIR.tsv"
 # tests step 11 wrote; its report names each one and how to read the
 # two servers' outputs.
 ORDER_SQL="$OUT_DIR/measured_order_confirm.$PAIR"
-# Step 11's verdict for each locale, which it writes into the run's
-# database (RUN_DB) and the lines of CROSS set beside step 2's rules once
-# step 2 has run; CROSS_LOG holds why, if they could not be.
-CROSS="$OUT_DIR/measured_order_rules.$PAIR.txt"
-CROSS_LOG="$OUT_DIR/measured_order_rules.$PAIR.log"
-rm -f "$ORDER_LOG" "$ORDER_SUMMARY" "$ORDER_CHARACTERS" \
-      "$CROSS" "$CROSS_LOG"
+rm -f "$ORDER_CHARACTERS"
 # This pair's SQL files, by the rule step 11 writes them with: not
 # "$ORDER_SQL".*.sql, which also took those of another pair of the same old
 # side whose new side is this one's with ".N" after it, as builds are named
@@ -591,11 +586,11 @@ rm -f "$ORDER_LOG" "$ORDER_SUMMARY" "$ORDER_CHARACTERS" \
 python3 "$SCRIPTS/locale_order.py" --remove-sql "$ORDER_SQL"
 if [ -n "$OLD_ORDER" ]; then
   if ! python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
-       --tags "$OLD_TAG" "$NEW_TAG" --summary-to "$ORDER_SUMMARY" \
+       --tags "$OLD_TAG" "$NEW_TAG" \
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \
        ${ORDER_CM[@]+"${ORDER_CM[@]}"} \
-       > "$ORDER_LOG" 2>&1; then
-    cat "$ORDER_LOG" >&2
+       > "$RESOLVED" 2>&1; then
+    cat "$RESOLVED" >&2
     # The message above names the measurement as laid out; the reader
     # passed the two node files.
     echo "error: step 11 could not compare the measurements in $OLD_NODE" >&2
@@ -603,7 +598,7 @@ if [ -n "$OLD_ORDER" ]; then
     exit 2
   fi
   # Said by on_exit if the run stops before the report is printed below.
-  ORDER_UNPRINTED=$ORDER_LOG
+  ORDER_UNPRINTED=1
 fi
 
 banner() {
@@ -613,16 +608,15 @@ banner() {
   echo "================================================================"
 }
 
-# Each step's output is teed so the summary can quote it back. `set -o pipefail`
-# is what makes the tee'd status the step's own status rather than tee's.
+# A step's two outputs as one, through a pipe: git shows its progress (the
+# clone of glibc) only to a terminal. `set -o pipefail` is what makes the
+# status the step's own rather than cat's.
 # Steps 1 and 2 write their `!!` into the run's database
 # (glibc_locale_data.step1_warn, filter_lc_collate_changes.step2_warn);
 # step 11, which does not run through run_step, writes there what its
 # own are drawn from (locale_order.verdicts_stored).
 run_step() {
-  local num=$1; shift
-  local log="$OUT_DIR/step$num.$PAIR.log"
-  "$@" 2>&1 | tee "$log"
+  "$@" 2>&1 | cat
 }
 
 # What was compared: each side, where it was read from, where PostgreSQL
@@ -631,12 +625,10 @@ run_step() {
 # as it was given. What it says of the tags, the machines, the rebuilt
 # builds and the glibc versions, and each of its `!!`, is printed from the
 # run's database, which report_data.py reads too
-# (glibc_locale_data.compared_record, step1_items). Its log
-# keeps the name step
-# 1's had: the warnings block below repeats the `!!` blocks of every
-# step*.$PAIR.log, and has to repeat these (CODE_NOT_COMPARED is the one
-# line that covers ko_KR without the machines' files), after step0's,
-# whose note is "the first warning below".
+# (glibc_locale_data.compared_record, step1_items). The warnings block
+# below repeats each `!!` (CODE_NOT_COMPARED is the one line that covers
+# ko_KR without the machines' files), after step 0's, whose note is "the
+# first warning below".
 # Never captured in a variable: a refusal (a reversed pair, a tag git does
 # not hold) is printed, and pipefail ends the run with it.
 compared() {
@@ -648,7 +640,7 @@ compared() {
   python3 "$SCRIPTS/glibc_locale_data.py" sides "$OLD" "$NEW"
 }
 banner "WHAT WAS COMPARED"
-run_step 1 compared
+run_step compared
 
 # Which pair this actually is, as the sides asked git -- they are what
 # clone the repository, verify both refs and record each build's commit,
@@ -697,11 +689,11 @@ case $NOTHING in
 esac
 case $ORDER in
   # The `!!` block for this case comes from the order check that every step
-  # taking the pair runs -- the sides and step 2 each print it -- so it
-  # lands in their logs, which is where the warnings block at the bottom finds
-  # it and repeats it once. It used to be echoed here, and then only the
-  # wrapper said it: a hand-run step printed its clean sentence over a
-  # comparison that had not happened.
+  # taking the pair runs: the sides and step 2 each print it and write it into
+  # the run's database, which the warnings block at the bottom repeats it from,
+  # once. It used to be echoed here, and then only the wrapper said it: a
+  # hand-run step printed its clean sentence over a comparison that had not
+  # happened.
   same|forward) ;;
   # The steps printed their own `!!` block; the summary repeats it, because a
   # warning 400 lines up has not been delivered.
@@ -733,7 +725,7 @@ case "$OLD_CLASS $NEW_CLASS $WORD/$EXTRA" in
 esac
 
 banner "STEP 2  Which locales' sort rules changed"
-run_step 2 python3 "$SCRIPTS/filter_lc_collate_changes.py" \
+run_step python3 "$SCRIPTS/filter_lc_collate_changes.py" \
   --repo "$SCRIPTS/glibc" "$OLD" "$NEW"
 # Absent is not empty. Step 2 writes its list file on every route, so a
 # missing file means step 2 did not get that far: an error to report.
@@ -747,26 +739,19 @@ if [ ! -f "$STEP2_LIST" ]; then
   exit 1
 fi
 
-# Step 2's rules beside step 11's verdict, both read from the run's
-# database, never worked out again (locale_order.rules_beside).
-# Lines that cannot be made are said where they would stand, with why: never
-# step 11's answer alone as if they had been. Untested defence: both are of
-# the same measurements, so no run the suite makes reaches NOT REPORTED.
+# Step 11's report, its summary, which the run's own summary prints, and step
+# 2's rules beside its verdict, printed under both: drawn from the run's
+# database, never worked out again (locale_order.print_stored, rules_beside),
+# the first two from one reading, the summary handed over in this script's
+# temporary file. All taken whole before any is printed: under set -e a
+# refusal ends the run here, never step 11's answer alone as if the rules had
+# been set beside it.
 if [ -n "$OLD_ORDER" ]; then
-  if ! python3 "$SCRIPTS/locale_order.py" --rules-beside \
-       "$RUN_DB" "$CROSS" > "$CROSS_LOG" 2>&1; then
-    rm -f "$CROSS"
-  fi
+  ORDER_REPORT=$(python3 "$SCRIPTS/locale_order.py" --report "$RUN_DB" \
+    --summary-to "$RESOLVED")
+  ORDER_BRIEF=$(cat "$RESOLVED")
+  CROSS_LINES=$(python3 "$SCRIPTS/locale_order.py" --rules-beside "$RUN_DB")
 fi
-rules_beside() {
-  if [ -s "$CROSS" ]; then
-    cat "$CROSS"
-  else
-    echo "     NOT REPORTED -- step 2's rules could not be set beside each"
-    echo "     locale of the old machine step 11 names:"
-    sed 's/^/       /' "$CROSS_LOG"
-  fi
-}
 
 # Step 2's list is the summary's first block, drawn from the run's
 # database by the function step 2 drew it with (glibc_locale_data.py
@@ -779,10 +764,13 @@ rules_beside() {
 # steps 3 to 10 were deleted.
 if [ -n "$OLD_ORDER" ]; then
   banner "STEP 11  MEASURED ORDER  how each machine's own glibc sorts every locale"
-  cat "$ORDER_LOG"
+  # By cat, not by bash's printf: a reader that leaves (`| head`, q in less)
+  # ends the program that prints, and bash, ended itself, would not run
+  # on_exit.
+  cat <<< "$ORDER_REPORT"
   ORDER_UNPRINTED=""
   echo
-  rules_beside
+  cat <<< "$CROSS_LINES"
 fi
 
 # ---------------------------------------------------------------- summary ----
@@ -864,7 +852,7 @@ else
   if [ -n "$OLD_NODE" ]; then
     # Both sides read their tags because of a machine's file
     # (machine_sides), whose reason the run printed first and the warnings
-    # block repeats from the step0 log.
+    # block repeats.
     echo "     A machine's file made both sides read their tags; why is the"
     echo "     first warning below."
   else
@@ -900,16 +888,9 @@ fi
 echo
 if [ -n "$OLD_ORDER" ]; then
   echo "-- Measured order: each machine's own glibc"
-  if [ -s "$ORDER_SUMMARY" ]; then
-    cat "$ORDER_SUMMARY"
-    echo "     Full report: step 11 above."
-    rules_beside
-  else
-    # Unreachable as the step stands: step 11 writes its summary before its
-    # report, and a step 11 that failed has already ended this script.
-    echo "     NOT REPORTED -- step 11 wrote no summary. Read its output above;"
-    echo "     do not read this as nothing changed"
-  fi
+  cat <<< "$ORDER_BRIEF"
+  echo "     Full report: step 11 above."
+  cat <<< "$CROSS_LINES"
 else
   echo "-- Measured order: NOT RUN"
   echo "     Pass --old-node and --new-node, each machine's file written by"
@@ -925,31 +906,18 @@ fi
 # Repeated verbatim. A warning that scrolled past 400 lines ago has not been
 # delivered, and these are the cases where a clean result means nothing.
 #
-# Deduplicated by whole block. The sides and step 2 each print the order
-# check's `!!` for a pair they cannot order; printing it twice trains the
-# reader to skip the section, which costs more than the repetition buys.
-# Identical text only -- two warnings that differ by one word are two
-# warnings.
-WARNINGS=$(awk '
-  function flush() {
-    if (cur != "") { if (!(cur in seen)) { seen[cur] = 1; printf "%s", cur } }
-    cur = ""
-  }
-  /^!!/             { flush(); cur = $0 "\n"; inblock = 1; next }
-  inblock && /^   / { cur = cur $0 "\n"; next }
-  inblock           { flush(); inblock = 0 }
-  END               { flush() }
-' "$OUT_DIR"/step[0-9]*."$PAIR".log 2>/dev/null || true)
+# Drawn from the run's database, each block once, by the whole block
+# (glibc_locale_data.warning_blocks): one at least, which step 1 gives on every
+# run. Assigned on its own: a refusal ends the run here.
+WARNINGS=$(python3 "$SCRIPTS/glibc_locale_data.py" warnings "$RUN_DB")
 
-if [ -n "$WARNINGS" ]; then
-  echo
-  echo "-- Warnings the clean results above do NOT cover"
-  # Whole block, not just the `!!` line. These warnings wrap onto indented
-  # continuation lines, and the first line alone stops before the part that
-  # says why the clean result does not cover the locale.
-  printf '%s\n' "$WARNINGS"
-  echo "(see docs/limitations.md)"
-fi
+echo
+echo "-- Warnings the clean results above do NOT cover"
+# Whole block, not just the `!!` line. These warnings wrap onto indented
+# continuation lines, and the first line alone stops before the part that
+# says why the clean result does not cover the locale.
+printf '%s\n' "$WARNINGS"
+echo "(see docs/limitations.md)"
 
 # The run's data file, beside the text, from the files the steps wrote and
 # the run's facts this script, step 0, latest-elN, the sides and steps 2

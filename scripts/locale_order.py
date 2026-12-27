@@ -5517,8 +5517,8 @@ MEASURED = {'both': 'on both machines',
 # the SQL files from it and SqlFacts (sql_drawn): the changes through
 # LOCALE_KINDS, each `!!` and the lines of the checks a place at a time
 # (Places). A kind with no entry, or a finding an output never printed, raises
-# before any file is written: the file and the summary are not second accounts
-# of the comparison that could say less than the report.
+# before any of it is written or printed: the file and the summary are not
+# second accounts of the comparison that could say less than the report.
 
 
 def locale_findings(old, new, o, n, naming, tables=None, route=None):
@@ -15188,14 +15188,75 @@ def verdicts_back(db, answer, files, characters_to):
         if json.dumps(x) != json.dumps(y):
             return (f"step 11 prints its `!!` {i} as {y!r}, the run's "
                     f'database gives {x!r}'), None, None
-    return None, Answer(
+    return None, answer_of(sides, stored, encoding, found, drawn,
+                           bangs), drawn['files']
+
+
+def answer_of(sides, stored, encoding, found, drawn, bangs):
+    """The Answer the run's database gives: SIDES and STORED, its machines
+    and verdicts (run_store.step11), the ENCODING of its output, FOUND
+    (report_data.step11_answer), DRAWN (report_data.step11_stored) and BANGS,
+    its `!!`, each its kind, its data and its text."""
+    import report_data as rd
+    return Answer(
         rd.step11_counts(sides, stored),
         sorted(n for n, (v, _) in stored.items() if v == 'only new'),
         found['tables_only'], found['groups'], drawn['checks'],
         drawn['sql'], [(kind, data) for kind, data, _ in bangs], encoding,
         found['in_part'], found['not_compared'], found['disagree'],
         found['postgres'], found['machines'], found['unknown'],
-        found['sql_facts']), drawn['files']
+        found['sql_facts'])
+
+
+def stored_texts(db):
+    """(step 11's report, its summary, each its lines, the encoding of its
+    output), from the run's database DB alone, which compare wrote and held
+    to what it worked out (verdicts_back). The characters file and the SQL
+    files are named as audit.sh gave them to compare, by the run's folder and
+    its pair. A run in which step 11 wrote nothing, or whose rows cannot be
+    read back, is refused; a write a step after step 11 was killed in is
+    undone first."""
+    import glibc_locale_data as g
+    import report_data as rd
+    import run_store as rs
+    try:
+        rs.rolled_back(db)
+        run = rs.read_run(db)
+        s11 = rs.step11(db)
+        if s11 is None:
+            die(f'step 11 wrote nothing in {db}')
+        start = f'{os.fsdecode(run.out_dir)}/measured_order'
+        slug = g.pair_slug(run.old, run.new)
+        characters_to = f'{start}_characters.{slug}.tsv'
+        answer = answer_of(
+            *s11, rs.step11_warnings(db)[0], rd.step11_answer(db),
+            rd.step11_stored(db),
+            [(w['kind'], w['data'], w['text'])
+             for w in rd.step11_warnings(db, characters_to)])
+    except (rs.StoreError, rd.ReportError) as e:
+        die(f'cannot read back what step 11 wrote: {e}')
+    printing = Printing(answer.encoding, characters_to)
+    return (report_text(answer, printing, f'{start}_confirm.{slug}'),
+            summary_text(answer, printing), answer.encoding)
+
+
+def print_stored(db, summary_to=None):
+    """Print step 11's report (stored_texts), for audit.sh, and for the user
+    when their run stopped before audit.sh printed it; and write its summary,
+    which audit.sh prints at the end, to SUMMARY_TO: one reading of the
+    database for the two."""
+    *texts, encoding = stored_texts(db)
+    report, brief = (''.join(line + '\n' for line in x).encode(
+        encoding, 'surrogateescape') for x in texts)
+    if summary_to:
+        try:
+            with open(summary_to, 'wb') as f:
+                f.write(brief)
+        except OSError as e:
+            die(f'cannot write {summary_to}: {e}')
+    sys.stdout.buffer.write(report)
+    sys.stdout.flush()
+    return 0
 
 
 def verdicts_removed(db):
@@ -15436,10 +15497,18 @@ RULES_NONE = ('No locale of the old machine gets a line beside its rules '
               'and step 2 found none whose rules differ.')
 
 
-def rules_beside(db_path, out_path):
-    """Write the lines that set step 2's rules beside step 11's verdict,
-    one per group of locales with the same line, to OUT_PATH, for
-    audit.sh to print under step 11 and in its summary. Reads step 11's
+def rules_beside(db_path):
+    """Print rules_lines, for audit.sh."""
+    sys.stdout.buffer.write(('\n'.join(rules_lines(db_path)) + '\n').encode(
+        'utf-8'))
+    sys.stdout.flush()
+    return 0
+
+
+def rules_lines(db_path):
+    """The lines that set step 2's rules beside step 11's verdict,
+    one per group of locales with the same line, which
+    audit.sh prints under step 11 and in its summary. Reads step 11's
     verdicts (verdicts_stored) and step 2's rules by name, drawn from the
     run's database DB_PATH (run_store.step11, filter_lc_collate_changes.
     by_name_from_db), refuses the two where the machines' rows are not of
@@ -15516,12 +15585,7 @@ def rules_beside(db_path, out_path):
     text = []
     for indent, line in lines:
         text += wrapped(line, indent, indent + 2)
-    try:
-        with open(out_path, 'w', encoding='utf-8') as f:
-            f.write('\n'.join(text) + '\n')
-    except OSError as e:
-        die(f'cannot write {out_path}: {e}')
-    return 0
+    return text
 
 
 def rule_line(state, words, rule, why, charmap):
@@ -15682,9 +15746,9 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # alike gets the file's rows under one label; the report and the summary
     # print those whose change reads the same under one heading
     # (changes_printed). The changes are worked out before anything is
-    # written, and the report, the summary and the characters file before any
-    # file is, so a record that turns out damaged stops the run before any part
-    # of a report is on the screen.
+    # written, and the report, the characters file and, with --summary-to, the
+    # summary before any file is, so a record that turns out damaged stops the
+    # run before any part of a report is on the screen.
     measured_alike = {}
     for name in changed:
         # The encoding too: the same bytes in the same order are other
@@ -15932,17 +15996,20 @@ def main():
                          'as audit.sh passes them; a file measured on another '
                          'glibc than its tag is refused')
     ap.add_argument('--summary-to', metavar='FILE',
-                    help='with --compare: also write the report in brief to '
-                         'FILE, for the summary audit.sh prints')
+                    help='with --compare or --report: also write the report '
+                         'in brief to FILE, as audit.sh\'s summary prints it')
     ap.add_argument('--characters-to', metavar='FILE',
                     help='with --compare: also write every character, other '
                          'string and pair found, by locale, to FILE '
                          '(tab-separated)')
-    ap.add_argument('--rules-beside', nargs=2,
-                    metavar=('RUN_DB', 'OUT'),
-                    help='write to OUT the lines that set step 2\'s rules '
+    ap.add_argument('--report', metavar='RUN_DB',
+                    help='print step 11\'s report from the run\'s database '
+                         'audit.sh made (run.<pair>.sqlite), as audit.sh '
+                         'prints it')
+    ap.add_argument('--rules-beside', metavar='RUN_DB',
+                    help='print the lines that set step 2\'s rules '
                          'beside step 11\'s verdicts, both from the run\'s '
-                         'database audit.sh made, as audit.sh prints them')
+                         'database, as audit.sh prints them')
     ap.add_argument('--sql-to', metavar='PREFIX',
                     help='with --compare: also write PREFIX.<ENCODING>.sql, '
                          'one SQL file per database encoding with the tests '
@@ -15982,22 +16049,31 @@ def main():
             die(f'--{side}-no-charmaps needs a reason that prints')
         charmaps.append(('dir', folder) if folder is not None
                         else ('why', why if why is not None else ALONE))
-    if (args.tags or args.summary_to or args.characters_to or args.sql_to
+    if (args.tags or args.characters_to or args.sql_to
             or given) and not args.compare:
-        die('--tags, --summary-to, --characters-to, --sql-to '
+        die('--tags, --characters-to, --sql-to '
             'and the charmaps options go with --compare')
-    if sum(map(bool, (args.extract, args.compare, args.unpack,
+    if args.summary_to and not (args.compare or args.report):
+        die('--summary-to goes with --compare or --report')
+    if sum(map(bool, (args.extract, args.compare, args.unpack, args.report,
                       args.rules_beside, args.remove_sql))) > 1:
-        die('--extract, --compare, --unpack, --rules-beside and --remove-sql '
-            'are five different runs; give one')
+        die('--extract, --compare, --unpack, --report, --rules-beside and '
+            '--remove-sql are six different runs; give one')
     if args.remove_sql:
         try:
             remove_sql(args.remove_sql)
         except OSError as e:
             die(f'cannot remove {args.remove_sql}.*.sql: {e}')
         return 0
+    if args.report or args.rules_beside:
+        # Ctrl-C ends these, which audit.sh calls to print, with no traceback,
+        # as it ends audit.sh.
+        import signal
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if args.report:
+        return print_stored(args.report, args.summary_to)
     if args.rules_beside:
-        return rules_beside(*args.rules_beside)
+        return rules_beside(args.rules_beside)
     if args.unpack:
         return unpack(*args.unpack)
     if args.compare:
