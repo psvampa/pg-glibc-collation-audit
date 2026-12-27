@@ -197,7 +197,7 @@ Step 2 is a run of its own: `./audit.sh` with each machine's build (1.a).
 
 A run that finished exits with 0. Any other exit code means it did not, and
 what it printed may not be the whole answer. The reason is on its error
-output.
+output, unless it was cut from outside (a kill, Ctrl-C).
 
 The run's database says it too, for whoever opens the folder later. The
 folder is `/tmp/pg-glibc-collation-audit`, or the one `PG_GLIBC_AUDIT_OUT`
@@ -210,8 +210,8 @@ sqlite3 /tmp/pg-glibc-collation-audit/run.glibc-2.28..glibc-2.34.sqlite 'SELECT 
 | `state` | What it means |
 |---|---|
 | `ended` | the run finished, and every file it writes is there |
-| `stopped` | it stopped before its end: `why` is the reason, and `code` its exit code, empty when it was cut from outside |
-| `not ended` | it is still running, or it was cut (a kill, a closed terminal, a power cut) before it could write why |
+| `stopped` | it stopped before its end: `why` is the reason, and `code` its exit code, empty when a kill, Ctrl-C or a closed terminal cut it |
+| `not ended` | it is still running, or it ended (a kill, a closed terminal, a power cut, a full disk) before it could write why |
 
 A run that stops before it knows which two versions it compares, for
 instance because a machine's file is cut short, leaves

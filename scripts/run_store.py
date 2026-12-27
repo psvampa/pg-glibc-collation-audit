@@ -1189,8 +1189,8 @@ def why_stopped(said, code):
     text = said.replace(b'\0', b'').decode('utf-8', 'backslashreplace')
     text = text.strip('\n')
     if code is None:
-        by = ('the run was ended from outside (a kill, Ctrl-C, its terminal '
-              'closed, or no memory)')
+        by = ('the run was ended from outside (for example a kill, Ctrl-C, '
+              'or its terminal closed)')
     elif code <= 128:
         return text or f'the run printed no reason; its exit code is {code}'
     else:

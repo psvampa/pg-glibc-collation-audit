@@ -15257,10 +15257,10 @@ def not_ended_lines(db):
     if state == 'stopped':
         said = ['!! The run this is from stopped before its end'
                 + (f' (exit code {code}).' if code else '.')
-                + ' It said:'] + ['   ' + x for x in why.split('\n')]
+                + ' Why:'] + ['   ' + x for x in why.split('\n')]
     else:
         said = ['!! The run this is from did not get to its end, or has not '
-                'yet: it was cut', '   with no reason written, or is still '
+                'yet: it ended', '   with no reason written, or is still '
                 'running.']
     return said + ['']
 
@@ -16026,7 +16026,8 @@ def main():
                          'glibc than its tag is refused')
     ap.add_argument('--summary-to', metavar='FILE',
                     help='with --compare or --report: also write the report '
-                         'in brief to FILE, as audit.sh\'s summary prints it')
+                         'in brief to FILE, as audit.sh\'s summary prints '
+                         'it, after a `!!` if that run did not end')
     ap.add_argument('--characters-to', metavar='FILE',
                     help='with --compare: also write every character, other '
                          'string and pair found, by locale, to FILE '

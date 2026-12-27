@@ -11792,8 +11792,8 @@ class HowTheRunEnded(unittest.TestCase):
             rs.outcome(os.path.join(self.d, 'other'))
 
     def test_why_a_run_stopped(self):
-        outside = ('the run was ended from outside (a kill, Ctrl-C, its '
-                   'terminal closed, or no memory)')
+        outside = ('the run was ended from outside (for example a kill, '
+                   'Ctrl-C, or its terminal closed)')
         gives = 'the run stopped with exit code {}, the one {} gives'
         for said, code, want in (
                 (b'error: x\n  y\n\0\0', 2, 'error: x\n  y'),

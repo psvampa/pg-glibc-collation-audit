@@ -3717,7 +3717,7 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
                 c.close()
                 self.assertEqual(ended, (
                     '!! The run this is from stopped before its end (exit '
-                    'code 1). It said:\n' + ''.join(
+                    'code 1). Why:\n' + ''.join(
                         f'   {x}\n' for x in why.split('\n')) + '\n'))
                 self.assertIn('injected: this step stops the run', why)
                 self.assertTrue(report.startswith('Old machine: '),

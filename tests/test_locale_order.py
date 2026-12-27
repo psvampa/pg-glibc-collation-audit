@@ -5333,16 +5333,16 @@ class WhatStep11Writes(SmallFiles, Variants):
         env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
         db = os.path.join(self.tmp, 'how-it-ended.sqlite')
         cut = ['!! The run this is from did not get to its end, or has not '
-               'yet: it was cut',
+               'yet: it ended',
                '   with no reason written, or is still running.', '']
         opens = '!! The run this is from stopped before its end'
         for end, want in (
                 (None, cut),
                 (('stopped', 2, 'error: x\n  y'),
-                 [opens + ' (exit code 2). It said:', '   error: x',
+                 [opens + ' (exit code 2). Why:', '   error: x',
                   '     y', '']),
                 (('stopped', None, 'cut'),
-                 [opens + '. It said:', '   cut', '']),
+                 [opens + '. Why:', '   cut', '']),
                 (('ended', 0, None), [])):
             with self.subTest(end=end), \
                     unittest.mock.patch.dict(os.environ, env, clear=True):
