@@ -3035,19 +3035,10 @@ class WrapperCutShortBeforeItWrites(unittest.TestCase):
                          got)
 
 
-@needs_clone
-class WrapperKilledAlone(unittest.TestCase):
-    """A signal to audit.sh alone (kill <pid>, pkill -f audit.sh) reaches no
-    step it runs. Until the run's database is in its folder it waits for
-    the local step under way, so that step cannot lay a file out again
-    after on_exit removed it (16.339), and stops latest-elN, which may
-    wait on the mirror
-    for minutes; either way it then ends by that signal (bash 5 ends a
-    SIGQUIT there with 131) and no process of the run is left. Once the
-    database is there, a kill ends it at once, as before.
-
-    A python3 earlier in PATH holds the step named until the test lets it
-    go, so the signal lands while that step runs, every time."""
+class HeldRun:
+    """An audit.sh run stopped at one of its steps for a test to signal: a
+    python3 earlier in PATH holds the step named until the test lets it go,
+    so the signal lands while that step runs, every time."""
 
     HOLD = ('#!/bin/sh\n'
             'if printf \'%s\\n\' "$*" | grep -qE -- "$HOLD_WHAT"; then\n'
@@ -3198,6 +3189,25 @@ class WrapperKilledAlone(unittest.TestCase):
                 'the run was ended from outside'), why)
         return got
 
+    def ended(self, path):
+        """(state, exit code, why) of the run the database at PATH holds."""
+        return rs.outcome(path)[1:]
+
+    def go(self, work):
+        open(os.path.join(work, 'go'), 'w').close()
+
+
+@needs_clone
+class WrapperKilledAlone(HeldRun, unittest.TestCase):
+    """A signal to audit.sh alone (kill <pid>, pkill -f audit.sh) reaches no
+    step it runs. Until the run's database is in its folder it waits for
+    the local step under way, so that step cannot lay a file out again
+    after on_exit removed it (16.339), and stops latest-elN, which may
+    wait on the mirror
+    for minutes; either way it then ends by that signal (bash 5 ends a
+    SIGQUIT there with 131) and no process of the run is left. Once the
+    database is there, a kill ends it at once, as before."""
+
     def test_while_each_machines_file_is_laid_out(self):
         for side, name, sig in (('old', 'old', signal.SIGTERM),
                                 ('new', 'new', signal.SIGHUP)):
@@ -3265,12 +3275,29 @@ class WrapperKilledAlone(unittest.TestCase):
                     self.assertEqual(said, 1, got)
                     self.assertEqual(os.listdir(tmp), [], got)
 
-    def ended(self, path):
-        """(state, exit code, why) of the run the database at PATH holds."""
-        return rs.outcome(path)[1:]
+    def test_once_the_run_writes_a_kill_ends_it_at_once(self):
+        """Past the stretch where it waits, audit.sh does not wait for the
+        step under way (here step 11): it ends when the signal comes, and
+        leaves nothing of its own in TMPDIR."""
+        p, work, out, tmp = self.start(
+            (OLD, MID, '--old-node', self.old, '--new-node', self.new),
+            hold=r'locale_order\.py --compare ')
+        self.wait_held(p, work)
+        os.kill(p.pid, signal.SIGTERM)
+        try:
+            got = p.communicate(timeout=10)[0].decode('utf-8', 'replace')
+        except subprocess.TimeoutExpired:
+            self.fail('audit.sh waited for the step under way')
+        self.assertEqual(p.returncode, -signal.SIGTERM, got)
+        self.assertNotIn('This run left', flat(got))
+        self.assertEqual(os.listdir(tmp), [], got)
 
-    def go(self, work):
-        open(os.path.join(work, 'go'), 'w').close()
+
+@needs_clone
+class WrapperStoresHowItEnds(HeldRun, unittest.TestCase):
+    """What on_exit and the script's last line leave of how a run ended, in
+    its database and on its error output, where the run is cut, meets
+    another of its pair, or cannot write (29.36)."""
 
     def test_a_signal_while_the_end_is_stored_does_not_cut_it(self):
         """Ctrl-C twice, `timeout`, a terminal that closes: the second
@@ -3461,23 +3488,6 @@ class WrapperKilledAlone(unittest.TestCase):
         self.assertNotIn('printed no reason', got)
         self.assertEqual(got.count(LEFT_NOTHING.format(out)), 1, got)
         self.assertEqual(os.listdir(out), [])
-
-    def test_once_the_run_writes_a_kill_ends_it_at_once(self):
-        """Past the stretch where it waits, audit.sh does not wait for the
-        step under way (here step 11): it ends when the signal comes, and
-        leaves nothing of its own in TMPDIR."""
-        p, work, out, tmp = self.start(
-            (OLD, MID, '--old-node', self.old, '--new-node', self.new),
-            hold=r'locale_order\.py --compare ')
-        self.wait_held(p, work)
-        os.kill(p.pid, signal.SIGTERM)
-        try:
-            got = p.communicate(timeout=10)[0].decode('utf-8', 'replace')
-        except subprocess.TimeoutExpired:
-            self.fail('audit.sh waited for the step under way')
-        self.assertEqual(p.returncode, -signal.SIGTERM, got)
-        self.assertNotIn('This run left', flat(got))
-        self.assertEqual(os.listdir(tmp), [], got)
 
 
 @needs_clone
