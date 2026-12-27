@@ -5517,8 +5517,8 @@ MEASURED = {'both': 'on both machines',
 # the SQL files from it and SqlFacts (sql_drawn): the changes through
 # LOCALE_KINDS, each `!!` and the lines of the checks a place at a time
 # (Places). A kind with no entry, or a finding an output never printed, raises
-# before any of it is written or printed: the file and the summary are not
-# second accounts of the comparison that could say less than the report.
+# before the report is printed: the file and the summary are not second
+# accounts of the comparison that could say less than the report.
 
 
 def locale_findings(old, new, o, n, naming, tables=None, route=None):
@@ -13759,7 +13759,7 @@ def sql_lines(prefix, sql):
 # and build, old then new; the locales not known to be unchanged, by the
 # verdict each has (run_store.UNKNOWN_VERDICTS); and what the files test that
 # nothing else here tells (SqlFacts), None where --sql-to was not given. Under
-# audit.sh it is read back from the run's database (verdicts_back); by hand,
+# audit.sh it is read back from the run's database (answer_of); by hand,
 # with no database, it is compare's own.
 Answer = collections.namedtuple('Answer', [
     'counts', 'only_new', 'tables_only', 'groups', 'checks', 'sql', 'bangs',

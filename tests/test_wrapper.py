@@ -3454,7 +3454,7 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
         self.assertEqual((again.returncode, again.stderr, again.stdout),
                          (0, b'', p.stdout))
         self.assertFalse(os.path.exists(db + '-journal'))
-        # Each text is given in the encoding step 11 stored, its terminal's.
+        # stored_texts gives the encoding step 11 stored.
         import sqlite3
         import locale_order
         c = sqlite3.connect(db)

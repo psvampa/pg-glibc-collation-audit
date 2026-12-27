@@ -7452,7 +7452,7 @@ class TheSummaryPage(_Folder):
         return r
 
     def on_machines_unreported(self):
-        """Two machines' files, step 11's summary not reported, and its
+        """Two machines' files, step 11 not reported, and its
         `!!` of a locale not on the new machine, which the page places
         among the locales added and removed."""
         r = self.on_machines()

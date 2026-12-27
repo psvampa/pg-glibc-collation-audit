@@ -764,9 +764,6 @@ fi
 # steps 3 to 10 were deleted.
 if [ -n "$OLD_ORDER" ]; then
   banner "STEP 11  MEASURED ORDER  how each machine's own glibc sorts every locale"
-  # By cat, not by bash's printf: a reader that leaves (`| head`, q in less)
-  # ends the program that prints, and bash, ended itself, would not run
-  # on_exit.
   cat <<< "$ORDER_REPORT"
   ORDER_UNPRINTED=""
   echo

@@ -897,8 +897,8 @@ def console_held(out, out_dir):
 
 # Every output of step 11 the suite makes -- its report, its summary, its
 # characters file, its SQL files and the rules beside its verdicts; of an
-# audit.sh run its characters and SQL files, the rest being printed on its
-# console -- is, byte for byte, the one kept in tests/step11 for its test
+# audit.sh run, its characters and SQL files -- is,
+# byte for byte, the one kept in tests/step11 for its test
 # (answers_held): <test id>.<n>.<name>, n counting, from 0, the test's runs
 # that made any (a refused comparison makes none); the characters and SQL
 # files, large, are kept with gzip. PG_GLIBC_WRITE_CONSOLES=1 writes those
@@ -1113,10 +1113,8 @@ def check_report(returncode, out, out_dir):
     report_data.load reads whole, and the summary page beside it; what the
     run printed above 'What was compared' and the machines' files at its
     top, in step 2's section, in step 11's outputs, among the `!!` and in
-    the summary is held to that
-    data, or to what the run's database gives (step 11's texts; step 1's `!!`
-    excepted: drawn from the run's database by the function that printed them,
-    glibc_locale_data.step1_items). A run that printed the summary and has no
+    the summary is held to that data or, for step 11's texts, to what the
+    run's database gives. A run that printed the summary and has no
     data file or no page fails here, whatever its exit code; no run leaves a
     report.*.partial. Called on every run of the suite that reaches the
     summary, with no run of its own, until the text is turned off (branch 24 of
@@ -8485,12 +8483,12 @@ def early_held(r, path):
 
 def printed_held(out, r, out_dir, path):
     """What the run printed of its summary, of step 11 and of the `!!` of
-    steps 0 and 2, against the report R read from PATH or, for step 11's
-    texts, what the run's database gives (step11_texts), in this file's own
-    words elsewhere (a `!!` of
-    step 2 through the report's copy of it, which check_warnings and
-    check_summary_warnings hold to the printed text; those of steps 0, 1 and 2
-    are drawn from the run's database by the function that printed them,
+    steps 0 and 2: step 11's texts against what the run's database gives
+    (step11_texts), the rest against the report R read from PATH, in this
+    file's own words (a `!!` of step 2 through the report's copy of it, which
+    check_warnings and check_summary_warnings hold to the printed text; those
+    of steps 0, 1 and 2 are drawn from the run's database by the function that
+    printed them,
     glibc_locale_data.step0_draw and step1_items,
     filter_lc_collate_changes.step2_items: step 0's are held above 'What was
     compared' as the report draws them, copies_held, and of step 1's only their

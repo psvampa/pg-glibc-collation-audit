@@ -52,9 +52,8 @@ Every output of step 11 the suite makes, by `audit.sh` or by
 `locale_order.py` alone, is held the same way (`_harness.answers_held`) to
 `step11/<test id>.<n>.<output>`, where `n` counts the test's runs of step 11
 that made any: its report, its summary, its characters file, its SQL files
-and the rules beside its verdicts; of a run of `audit.sh` its characters and
-SQL files, the rest being printed on its console. The characters and SQL files
-are kept with gzip.
+and the rules beside its verdicts; of a run of `audit.sh`, its characters and
+SQL files. The characters and SQL files are kept with gzip.
 
 When a change to what `audit.sh` or step 11 prints is meant, write the files
 again and read their diff before committing it (git shows none for the files

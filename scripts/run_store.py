@@ -15,7 +15,7 @@ what changed, checks, what its SQL files test, the encoding of its
 output, `!!` and what two of them give in part, whole, written before the sides
 by step 11 (locale_order.compare), from which its report, its summary, its
 characters file and its SQL files are printed; read by step 0, latest-elN, the
-sides, audit.sh (the order check's words), the steps after them and
+sides, audit.sh, the steps after them and
 report_data.py, which draws everything else from them. This file holds the
 schema and the only code that writes or reads it.
 
