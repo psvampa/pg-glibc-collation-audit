@@ -217,8 +217,8 @@ A run that stops before it knows which two versions it compares, for
 instance because a machine's file is cut short, leaves
 `run.stopped.<old>..<new>.sqlite` instead, named after the two sides as you
 typed them. A run that could not start, such as one with a mistyped option,
-leaves no database. In both cases the database of an earlier run of the same
-pair stays as it was, and may say `ended`: `began` is when the run it belongs
+leaves no database. In both cases the `run.<old>..<new>.sqlite` of an earlier
+run stays as it was, and may say `ended`: `began` is when the run it belongs
 to began.
 
 ## Command 2 — whether `C.UTF-8`'s order changed
