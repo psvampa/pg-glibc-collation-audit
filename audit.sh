@@ -733,8 +733,7 @@ run_step compared
 #
 #   reversed -- never: the sides refuse the pair, exit 2, and this script
 #               stops with them, so that no finding is printed for a pair
-#               that is about to be rejected. Reversed, step 2 would run to
-#               the end; the direction was never compared at all.
+#               that is about to be rejected.
 #   same     -- one commit, however each side is spelt (the second word is
 #               then `commit`). This used to be
 #               `[ "$OLD" = "$NEW" ]`, a comparison of TEXT, so

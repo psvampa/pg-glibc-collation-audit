@@ -32,11 +32,11 @@ from _harness import (COMPARED_BANNER, DEFAULT_OUT_DIR, STEP2_LISTED,
                       assert_collation_version, assert_no_route_looks,
                       pg_version_of,
                       REPO_ROOT, SCRIPTS_DIR,
-                      backported_c, before_compared, compared_text,
-                      deleted_steps_named, flat, locale_file,
+                      before_compared, compared_text,
+                      deleted_steps_named, flat,
                       needs_clone, assert_no_deleted_block,
                       nothing_compared_lines, summary_warnings,
-                      run_wrapper, upstream_c, summary_block,
+                      run_wrapper, summary_block,
                       check_report, run_report, printed_plants,
                       refuses, early_one, early_warns)
 
@@ -1319,15 +1319,13 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertIn('This pair is REVERSED', flat(out))
         self.assertIn('Every step takes <old_tag> <new_tag>', flat(out))
         self.assertIn('Swap the arguments', flat(out))
-        # The refusal told the reader to pass --allow-reverse, which audit.sh
-        # refuses as an unknown argument (the next test).
+        # The refusal once told the reader to pass --allow-reverse, which
+        # audit.sh refuses as an unknown argument (the next test).
         self.assertNotIn('--allow-reverse', out)
 
     def test_the_wrapper_offers_no_way_to_run_a_reversed_pair(self):
-        """--allow-reverse exists on the individual steps, for the deliberate
-        backwards read the suite itself does on 2.39 -> 2.34. A reversed WHOLE
-        audit answers no question of the method, so the wrapper does not take
-        the flag -- and must refuse it as unknown rather than ignoring it."""
+        """A reversed audit answers no question of the method, so no option
+        runs one: a flag for it is refused as unknown, never ignored."""
         rc, out = run_wrapper(MID, OLD, '--allow-reverse',
                               out_dir=self.out_dir)
         self.assertEqual(rc, 2, out)

@@ -58,7 +58,6 @@ found, by the same function.
 
 Usage:
   python3 filter_lc_collate_changes.py <old_tag> <new_tag> [--repo <path>]
-                                       [--allow-reverse]
   each a glibc tag, or a build named as `rpm -q glibc` names it
   without the architecture (glibc-2.34-283.el9_8),
   fetched and read by its commit, or, under audit.sh given each machine's
@@ -84,8 +83,7 @@ import glibc_tree
 # tests use these names.
 from node_charmaps import (
     print_characters, _named_under, reads_utf8, STEP2_WORDS,
-    by_hand, warn_text, not_run_bang, print_charmap_report,
-    print_translit_report)
+    by_hand, warn_text, not_run_bang, print_charmap_report)
 
 WIDTH = 78
 
@@ -681,10 +679,6 @@ def sort_out(got, unread):
     return differs, added, removed, listed
 
 
-# What a group whose rules differ says of its characters (differ_groups).
-CHARACTER_STATES = ('listed', 'counted', 'none named', 'not known')
-
-
 def differ_groups(got, differs):
     """Each group of names with the same answer, as print_differs prints
     it: the names, whether every rule can change, and its characters:
@@ -852,9 +846,6 @@ MISSING_STATES = {'(not in SUPPORTED)': 'not in SUPPORTED',
                   'not measured on that machine'}
 # C under an old tag: its line is the C.UTF-8 `!!`'s (print_c_utf8).
 C_NOTICE = 'in the C.UTF-8 notice'
-# How the files only the new side has are said: none, a plain block (the
-# old side is a build), or a `!!` (the old side is a tag or a commit).
-ADDED_STATES = ('none', 'plain', 'notice')
 
 
 def print_c_utf8(sides, differs):
@@ -1523,8 +1514,7 @@ def untraced_bang(who, names):
 # names_untraced); step2_items draws the rest of its data and its block
 # from the tables, by the function step 2 printed it with. The order
 # check's four (ORDER_KINDS) are step 1's kinds too
-# (glibc_locale_data.STEP1_KINDS), drawn with step 1's row of the kind;
-# reversed_allowed, which only a hand run gives, is not one of them.
+# (glibc_locale_data.STEP1_KINDS), drawn with step 1's row of the kind.
 STEP2_KINDS = {
     'same_commit': (),
     'same_tree_machines': (),
@@ -1760,10 +1750,6 @@ def main(argv):
     ap.add_argument('old_tag', help=side_help)
     ap.add_argument('new_tag', help=side_help)
     ap.add_argument('--repo', help="path to the glibc clone (autodetected)")
-    ap.add_argument('--allow-reverse', action='store_true',
-                    help="run a pair whose new side is the OLDER one. "
-                         "Refused by default. Prints a `!!` block saying the "
-                         "direction is reversed.")
     opts = ap.parse_args(argv)
     with g.reading_chars_once():
         return _main(opts)
@@ -1782,9 +1768,8 @@ def _main(opts):
 
     # Which of the two is newer, asked of git rather than assumed, and
     # whether the two compare anything at all.
-    _, nothing = g.pair_check(repo, old_side, new_side,
-                              allow_reverse=opts.allow_reverse,
-                              commits=commits, bang=step2_warn)
+    _, nothing = g.pair_check(repo, old_side, new_side, commits=commits,
+                              bang=step2_warn)
 
     # The corpus floor (list_tree_ids dies below it), and the blob ids the
     # character set check compares.

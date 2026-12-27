@@ -78,7 +78,6 @@ library only.
 """
 import bisect
 import re
-import subprocess
 
 # ---------------------------------------------------------------------------
 # Layers 1 and 2: bytes and tokens (linereader.c and linereader.h).
@@ -92,8 +91,8 @@ _SYMNAME_STOP = {}
 
 
 class ReaderError(Exception):
-    """The reader could not build what it was asked for (a ref or a keyword
-    table the clone does not hold). Never an answer about a locale."""
+    """The reader could not build what it was asked for (a keyword table it
+    cannot read). Never an answer about a locale."""
 
 
 class GlibcUndefined(Exception):
@@ -202,50 +201,20 @@ class Build(object):
             raise ReaderError('empty gperf keyword section')
         return out
 
-    @classmethod
-    def at(cls, repo, ref, pre236, signed_char=True, extra_locfile=None,
-           label=None):
-        """The build of glibc at `ref` in the clone at `repo`, its keyword
-        tables read from the ref itself. extra_locfile adds what a distro
-        patch adds: {keyword: (token name, symname_or_ident)}."""
-        def show(path):
-            p = subprocess.Popen(['git', '-C', repo, 'show',
-                                  '%s:%s' % (ref, path)],
-                                 stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE)
-            out, err = p.communicate()
-            if p.returncode != 0:
-                raise ReaderError('git show %s:%s failed in %s: %s' % (
-                    ref, path, repo, err.decode('utf-8', 'replace').strip()))
-            return out.decode('ascii')
-        lk = cls.parse_gperf(show('locale/programs/locfile-kw.gperf'))
-        ck = cls.parse_gperf(show('locale/programs/charmap-kw.gperf'))
-        for k, v in (extra_locfile or {}).items():
-            lk[k.encode('ascii') if isinstance(k, str) else k] = v
-        return cls(pre236, signed_char, lk, ck, label or ref)
 
-
-# The three RHEL builds the fixtures run, as this reader needs them: the
-# upstream tag each is built from, whether its lr_getc predates 2.36, and
-# what Red Hat's patches add to the keyword table. Two of those facts are
-# measured: on 2026-10-12 a 0x1A or 0xFF byte above LC_COLLATE stopped
+# What Red Hat's patches add to the keyword table of the upstream tag each
+# RHEL major is built from; the rest of the table, and whether its lr_getc
+# predates 2.36, come from the tag (glibc_tree). The additions and the lr_getc
+# are measured: on 2026-10-12 a 0x1A or 0xFF byte above LC_COLLATE stopped
 # localedef on el8 and el9 and not on el10, and codepoint_collation was a
 # keyword on el9 and el10 and not on el8 (backlog 15.0), and
 # tests/reader_oracle/ checks both on every run. The rest of el8's table is
 # taken as upstream 2.28's, not compared.
 RHEL_BUILDS = {
-    'rhel8': ('glibc-2.28', True, {}),
-    'rhel9': ('glibc-2.34', True,
-              {'codepoint_collation': ('tok_codepoint_collation', 0)}),
-    'rhel10': ('glibc-2.39', False, {}),
+    'rhel8': {},
+    'rhel9': {'codepoint_collation': ('tok_codepoint_collation', 0)},
+    'rhel10': {},
 }
-
-
-def rhel_build(repo, name):
-    """The Build for one of RHEL_BUILDS, read from the clone at `repo`."""
-    tag, pre236, extra = RHEL_BUILDS[name]
-    return Build.at(repo, tag, pre236, signed_char=True,
-                    extra_locfile=extra, label=name)
 
 
 class Tok(object):
@@ -265,24 +234,6 @@ class Tok(object):
 
     def __repr__(self):
         return 'Tok(%s,%r,L%d)' % (self.tok, self.val, self.line)
-
-
-# Every field of LR, and how _Runner.statement's kept lookahead covers it.
-# A field missing here is one the key may lack: tests/test_glibc_reader.py
-# fails when LR's fields and these differ.
-LR_KEY_FIELDS = {
-    'data': 'in the key', 'table': 'in the key',
-    'pi': 'in the key (snapshot)', 'buf': 'in the key (snapshot)',
-    'bufact': 'in the key (snapshot)', 'idx': 'in the key (snapshot)',
-    'lineno': 'in the key (snapshot)', '_cc': 'in the key',
-    '_ec': 'in the key', 'translate_strings': 'in the key',
-    'return_widestr': 'in the key',
-    'build': 'the kept answers live on it',
-    'fname': 'only in the text of a GlibcHang, which the lookahead catches, '
-             'or of a GlibcUndefined, which leaves before anything is kept',
-    'utf8': 'from build', 'kw': 'from build and table',
-    'getc': 'from build', 'phys': 'from data', 'empty': 'from data',
-}
 
 
 class LR(object):
@@ -997,16 +948,15 @@ class Section(object):
 
 
 class FileRead(object):
-    """One call of locfile_read: the file, the directives it obeyed, its
-    sections, and `cut`: the line where lr_getc gave the top
-    level an EOF with the file not read to its end, or None. glibc reads
-    nothing of the file after it (locfile.c:115@2.34). Three bytes do it: a
-    line holding only the escape character (cases b14, b15, every build),
-    and before 2.36 a 0x1A (b02) or an 0xFF through a signed char (b03)."""
+    """One call of locfile_read: the file, its sections, and `cut`: the
+    line where lr_getc gave the top level an EOF with the file not read to
+    its end, or None. glibc reads nothing of the file after it
+    (locfile.c:115@2.34). Three bytes do it: a line holding only the escape
+    character (cases b14, b15, every build), and before 2.36 a 0x1A (b02)
+    or an 0xFF through a signed char (b03)."""
 
     def __init__(self, name):
         self.name = name
-        self.directives = []      # (line, 'comment_char'|'escape_char', byte)
         self.sections = []
         self.cut = None
 
@@ -1582,7 +1532,6 @@ class _Runner(object):
                 which = 'escape_char' if kw == 'tok_escape_char' \
                     else 'comment_char'
                 setattr(lr, which, arg.val[0])
-                fr.directives.append((t.line, which, arg.val[0]))
             elif kw == 'tok_repertoiremap':
                 arg = lr.token()
                 if arg.tok != 'ident':
@@ -1706,9 +1655,9 @@ class _Runner(object):
         # state, every field LR has but the derived ones (fname is only in
         # the text of a GlibcHang, which is caught here, or of a
         # GlibcUndefined, which leaves before anything is kept; utf8, kw,
-        # getc and phys follow from build, table and data). LR_KEY_FIELDS
-        # names them, and a test fails when LR grows a field this key does
-        # not cover.
+        # getc and phys follow from build, table and data). A test names
+        # them (tests/test_glibc_reader.py, LR_KEY_FIELDS) and fails when LR
+        # grows a field this key does not cover.
         element = sec.category == 'LC_COLLATE' \
             and _kw(t, 'tok_collating_element')
         key = (lr.data, lr.table, snap, lr._cc, lr._ec, lr.translate_strings,

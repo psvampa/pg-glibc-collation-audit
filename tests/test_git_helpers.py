@@ -1206,14 +1206,6 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         self.assertIn('the new tag uA against the old tag tA:', flat(out))
         self.assertIn('Confirm which tag is the older one.', flat(out))
 
-    def test_allow_reverse_runs_but_says_the_pair_is_reversed(self):
-        """A deliberate reversed run is what the suite itself does on
-        2.39 -> 2.34. It must not look like an audit of an upgrade."""
-        rc, out = self.step2('t2', 't1', '--allow-reverse')
-        self.assertEqual(rc, 0, out)
-        self.assertIn('!! REVERSED PAIR', out)
-        self.assertIn('Not an audit of an upgrade', flat(out))
-
 
 class AMissingRefIsNamed(unittest.TestCase):
     """check_refs: the refs are asked of git in one `cat-file --batch-check`,
@@ -1331,8 +1323,7 @@ class TheSidesRefuseAReversedPairBeforeReportingAnything(unittest.TestCase):
         self.assertNotIn('REVERSED', out)
 
     def test_a_third_argument_is_refused(self):
-        """Two sides and nothing else; --allow-reverse, which step 1
-        took, is refused like any other word."""
+        """Two sides and nothing else; no word runs a reversed pair."""
         for extra in ('--nonsense', '--allow-reverse'):
             with self.subTest(extra=extra):
                 rc, out = run_script('glibc_locale_data.py', 'sides', MID,
@@ -1366,8 +1357,7 @@ class TagModeCorpusFloor(unittest.TestCase):
 
     def test_the_sides_refuse_too(self):
         """The sides hold their tags to the floor in compared_sides, after
-        the provenance; the corpus subcommand does the same for any tags it
-        is given."""
+        the provenance."""
         repo = make_glibc_shaped_repo(self.tmp, n_files=3, rename=True,
                                       base=None)
         here = os.path.join(self.tmp, 'here')
@@ -1381,12 +1371,6 @@ class TagModeCorpusFloor(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2, err.getvalue())
         self.assertIn('below the floor', err.getvalue())
         self.assertIn('Tag provenance', out.getvalue())
-        p = subprocess.run([sys.executable,
-                            os.path.join(SCRIPTS_DIR, 'glibc_locale_data.py'),
-                            'corpus', 't1'],
-                           cwd=repo, capture_output=True)
-        self.assertEqual(p.returncode, 2, p.stderr)
-        self.assertIn(b'below the floor', p.stderr)
 
     def test_a_run_the_floor_cuts_holds_no_order_words(self):
         """Under audit.sh the sides write each side's class before their
@@ -3079,11 +3063,11 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         git(self.repo, 'commit', '-q', '--allow-empty', '-m', 't1b')
         git(self.repo, 'tag', 't1b')
 
-    def check(self, old, new, **kw):
+    def check(self, old, new):
         """pair_check with its `!!` printed as found (node_charmaps.by_hand,
         what step2_warn does by hand)."""
         import node_charmaps as nc
-        return g.pair_check(self.repo, old, new, bang=nc.by_hand, **kw)
+        return g.pair_check(self.repo, old, new, bang=nc.by_hand)
 
     def word(self, old, new):
         """What audit.sh reads back (order-words) once the sides have
@@ -3176,29 +3160,6 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         self.assertEqual([w['kind'] for w in recs],
                          ['same_tree', 'direction_undetermined'])
         self.assertEqual(recs[1]['data']['new'], o)
-
-    def test_one_tree_reversed_on_request_compares_nothing(self):
-        """pair_check's allow_reverse (step 2's --allow-reverse) runs a
-        reversed pair; of one tree, it still compares nothing, and says
-        so beside the REVERSED notice
-        (false-negative-reviewer, round 1 of 7.1: step 5 printed its clean
-        verdict over 9b3aac58 -> 7423da21 of the clone)."""
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(self.check('t1b', 't1',
-                                          allow_reverse=True),
-                             ('reversed', 'tree'))
-        text = flat(out.getvalue())
-        self.assertIn('!! t1b and t1 are two commits of one source tree.', text)
-        self.assertIn('REVERSED PAIR, allowed on request', text)
-        # Each one written as data, with WARNINGS_ENV set as a caller of a
-        # hand run may set it (audit.sh names no such file, and never runs
-        # a reversed pair, so no run of it writes this one).
-        _, recs = written_warnings(lambda: self.check(
-            't1b', 't1', allow_reverse=True))
-        self.assertEqual([w['kind'] for w in recs],
-                         ['same_tree', 'reversed_allowed'])
-        self.assertEqual(recs[1]['data']['old'], 't1b')
 
     def test_one_tree_reversed_is_refused(self):
         """The order is still asked: one tree given the wrong way round is
@@ -3313,7 +3274,6 @@ class OneFloorForEverySide(unittest.TestCase):
         steps = (
             ('the sides', lambda argv: g.compared_sides(*argv),
              [here, old, new]),
-            ('corpus subcommand', g._main, ['corpus', old, new]),
             ('2', f.main, [old, new]),
         )
         for name, main, argv in steps:
@@ -3332,17 +3292,11 @@ class OneFloorForEverySide(unittest.TestCase):
         id, names a commit."""
         import filter_lc_collate_changes as f
         old, new = EXPECTED_SHA[FLOOR_OLD], FLOOR_NEW
-        for name, main, argv in (('corpus subcommand', g._main,
-                                  ['corpus', old, new]),
-                                 ('2', f.main, [old, new])):
-            with self.subTest(step=name):
-                said = self.refusal(main, argv)
-                self.assertIn(f'at {old}, below the floor of {self.FLOOR}.',
-                              said)
-                self.assertIn('or a commit of an old glibc whose locale '
-                              'sources were fewer, or not there yet.',
-                              flat(said))
-                self.assertNotIn('before the directory existed', flat(said))
+        said = self.refusal(f.main, [old, new])
+        self.assertIn(f'at {old}, below the floor of {self.FLOOR}.', said)
+        self.assertIn('or a commit of an old glibc whose locale sources were '
+                      'fewer, or not there yet.', flat(said))
+        self.assertNotIn('before the directory existed', flat(said))
 
     def test_the_machine_side_of_every_step(self):
         """A machine's file is read through its commit (machine_side), and

@@ -3643,8 +3643,8 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         wrap once fell between "04:24" and "UTC")."""
         for n in range(40):
             mirror = 'https://m%s.test/' % ('x' * n)
-            text = g.latest_line('latest-el9', bs.Latest(
-                B275, mirror, 'pub/rocky/9', '1762000000'))
+            text = '\n'.join(g.latest_lines(g.latest_entry(
+                'latest-el9', B275, mirror + 'pub/rocky/9', '1762000000')))
             with self.subTest(n=n):
                 lines = text.split('\n')
                 self.assertEqual(sum(mirror + 'pub/rocky/9,' in ln
@@ -5060,7 +5060,7 @@ class TheFillSkipsStep2OnlyWhenItsRecordHolds(unittest.TestCase):
 
     def setUp(self):
         import _harness
-        import glibc_reader as gr
+        import glibc_tree
         import reader_cache as rc
         self.h, self.rc = _harness, rc
         self.dir = tempfile.mkdtemp(prefix='pg-glibc-fill-record-')
@@ -5069,7 +5069,7 @@ class TheFillSkipsStep2OnlyWhenItsRecordHolds(unittest.TestCase):
                                            'PG_GLIBC_READER_JOBS': '1'})
         env.start()
         self.addCleanup(env.stop)
-        self.build = gr.Build.at(GLIBC_CLONE, 'glibc-2.39', False)
+        self.build = glibc_tree.build_at(GLIBC_CLONE, 'glibc-2.39')
         self.files = {
             b'a': b'LC_COLLATE\ncopy "b"\nEND LC_COLLATE\n',
             b'b': (b'LC_COLLATE\norder_start forward\n<U0041>\norder_end\n'

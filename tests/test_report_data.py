@@ -486,8 +486,6 @@ SAMPLES = {
                            'locale sources'),
     'same_tree': ({'old': 'a', 'new': 'b'},
                   'Nothing compared: a and b are one source tree'),
-    'reversed_allowed': ({'old': 'a', 'new': 'b', 'detail': 'd'},
-                         'Old and new run the other way round, on request'),
     'direction_undetermined': ({'old': 'a', 'new': 'b', 'detail': 'd'},
                                'Which of a and b is the older one'),
     'signatures_unchecked': (
@@ -3643,17 +3641,31 @@ class TheReaderIsStrict(_Folder):
                             levels={})
 
     def test_the_sort_table_constants_are_locale_orders(self):
-        """What step 11 said, the reasons, the states of what a table
-        names, the words of each kind of name and the escapes of a label
-        the reader allows are those locale_order writes by; and
-        locale_order refuses to write a sort table outside them: one it
-        added and the reader did not would refuse a real run."""
+        """What step 11 said, the states of what a table names, the words
+        of each kind of name and the escapes of a label the reader allows
+        are those locale_order writes by, and so are the reasons, each
+        written here; and locale_order refuses to write a sort table
+        outside them: one it added and the reader did not would refuse a
+        real run."""
         import locale_order as lo
-        for name in ('TABLE_STEP11', 'TABLE_REASONS', 'TABLE_NAMED',
-                     'NAMED_HOW', 'TSV_ESCAPES', 'TABLE_LEVELS',
-                     'UNMEASURED_REASONS'):
+        for name in ('TABLE_STEP11', 'TABLE_NAMED', 'NAMED_HOW',
+                     'TSV_ESCAPES', 'TABLE_LEVELS'):
             with self.subTest(name=name):
                 self.assertEqual(getattr(rd, name), getattr(lo, name))
+        # Why a locale was not measured, and why a sort table changed: each
+        # as locale_order writes it.
+        side = {'corpus': 'x', 'chars': 1, 'codeset': 'UTF-8'}
+        self.assertEqual(
+            [x['reason'] for old, levels in (
+                (dict(side, corpus='y'), []), ({'error': 'w'}, []),
+                (side, [('old', 9)]))
+             for x in lo.unmeasured_data({'name': 'a', 'old': old,
+                                          'new': side, 'levels': levels})],
+            list(rd.UNMEASURED_REASONS))
+        self.assertEqual(
+            (lo.table_data(lo.NO_LEVELS_ONE, 'same', None)['reason'],
+             lo.table_data(None, 'same', lo.table_named(
+                 {'state': 'record'}))['reason']), rd.TABLE_REASONS)
         for args in (({'state': 'same'}, ()),
                      ({'state': 'named', 'counts': {}}, ()),
                      ({'state': 'record'}, (('marked', 'U+0061'),))):
@@ -5533,12 +5545,30 @@ class StepTwosRulesHangTogether(_Folder):
         ])
 
     def test_the_constants_are_step_2s(self):
-        """The states the reader takes are the ones step 2 writes."""
+        """The states the reader takes are the ones step 2 writes: each of
+        a group whose rules differ, and each of the files only the new side
+        has, drawn here (rules_drawn)."""
         import filter_lc_collate_changes as f
-        self.assertEqual(rd.CHARACTER_STATES, f.CHARACTER_STATES)
         self.assertEqual(rd.MISSING_STATES,
                          tuple(f.MISSING_STATES.values()) + (f.C_NOTICE,))
-        self.assertEqual(rd.ADDED_STATES, f.ADDED_STATES)
+
+        def drawn(side, **rows):
+            return f.rules_drawn(
+                {n: rs.Rule(trees, state, why, chars, every, None, None)
+                 for n, (trees, state, why, chars, every) in rows.items()},
+                None, f.RulesFacts('a', 'b', side, 'tag', False, None, None),
+                {}, None).record
+        got = drawn('tag', aa=('both', 'differs', None, [0x61], False),
+                    bb=('both', 'differs', None, [0x61], True),
+                    cc=('both', 'differs', None, [], True),
+                    dd=('both', 'differs', 'w', None, True))
+        self.assertEqual([x['characters']['state'] for x in got['differ']],
+                         list(rd.CHARACTER_STATES))
+        new = {'ee': ('new', 'not compared', 'w', None, False)}
+        self.assertEqual((got['added']['state'],
+                          drawn('build', **new)['added']['state'],
+                          drawn('tag', **new)['added']['state']),
+                         rd.ADDED_STATES)
 
 
 class StepTwosTransliterationHangsTogether(_Folder):
@@ -5903,8 +5933,7 @@ class StepTwosTransliterationHangsTogether(_Folder):
                     self.assertEqual(
                         [x['state'] for x in rec['skipped']],
                         list(rd.TR_SKIPPED_STATES))
-        self.assertEqual(seen, set(nc.TRANSLIT_LINES))
-        self.assertEqual(tuple(rd.TR_LINES), nc.TRANSLIT_LINES)
+        self.assertEqual(seen, set(rd.TR_LINES))
         rec = drawn(report._replace(translit=None))
         self.assertEqual(sorted(rec), ['state', 'text'])
         for r in (report._replace(not_run='w'), report._replace(builds=0)):
@@ -9345,7 +9374,7 @@ class TheSummaryPage(_Folder):
                 'other_encoding')
         OUTSIDE = (
             'same_commit', 'same_tree_machines', 'same_tree',
-            'reversed_allowed', 'direction_undetermined',
+            'direction_undetermined',
             'signatures_unchecked', 'machine_falls_back_to_tags',
             'sides_read_as_tags', 'code_not_compared',
             'collation_version_unknown', 'machine_entries_skipped',

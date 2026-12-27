@@ -295,7 +295,7 @@ EXPECTED_2_28 = _harness.EXPECTED_SHA['glibc-2.28']
 # EUC-TW); their strings are measured as bytes.
 NO_PYTHON_CODEC = {'hy_AM.armscii8', 'ka_GE', 'ka_GE.georgianps', 'zh_TW.euctw'}
 
-# What relation_words() can say about a pair of characters: a level, or two
+# What RELATION_WORDS can say about a pair of characters: a level, or two
 # or three next to each other where a level's pair differs on the two
 # machines, or less than the weakest level compared.
 LEVEL_WORDS = ('as different letters', 'like an accent', 'by case')
@@ -321,6 +321,13 @@ SAME_PAIR = (r'the same on both machines \((.+)\), but text beside them '
 SAME_BYTES = ({'by their bytes', 'at level 1'},
               {'by their bytes, one the beginning of the other',
                'at level 1, one the beginning of the other'})
+
+
+def moved_characters(old_seq, new_seq):
+    """The characters that moved, all but the most that kept their order
+    (locale_order.kept_in_order, which the comparison uses too), sorted."""
+    kept = m.kept_in_order(m.new_positions(old_seq, new_seq))
+    return sorted(c for c, k in zip(old_seq, kept) if not k)
 
 
 def parse_same(words, tie=False):
@@ -4599,7 +4606,7 @@ class SummaryForTheAudit(unittest.TestCase):
                                     ('9-10', RHEL9, RHEL10, 'th_TH')):
             with self.subTest(locale=name):
                 named = order_names(old, name)
-                moved = [named[e] for e in m.moved_characters(
+                moved = [named[e] for e in moved_characters(
                     order_numbers(old, name), order_numbers(new, name))]
                 self.assertEqual(characters_of(self.rows(key, name), 'moved'),
                                  set(moved))
@@ -7388,19 +7395,19 @@ class Pieces(unittest.TestCase):
         after_z = [c for c in base if c not in (0x57, 0x77)]
         i = after_z.index(0x7A) + 1
         after_z[i:i] = [0x57, 0x77]
-        self.assertEqual(m.moved_characters(base, after_z), [0x57, 0x77])
+        self.assertEqual(moved_characters(base, after_z), [0x57, 0x77])
         # after v, w is still between v and x: only W moved
         after_v = [c for c in base if c not in (0x57, 0x77)]
         i = after_v.index(0x76) + 1
         after_v[i:i] = [0x57, 0x77]
-        self.assertEqual(m.moved_characters(base, after_v), [0x57])
+        self.assertEqual(moved_characters(base, after_v), [0x57])
         to_end = [c for c in base if c != 0x2000] + [0x2000]
-        self.assertEqual(m.moved_characters(base, to_end), [0x2000])
-        self.assertEqual(m.moved_characters(base, base), [])
+        self.assertEqual(moved_characters(base, to_end), [0x2000])
+        self.assertEqual(moved_characters(base, base), [])
         swapped = base[:]
         a = swapped.index(0x61)
         swapped[a], swapped[a + 1] = swapped[a + 1], swapped[a]
-        self.assertEqual(len(m.moved_characters(base, swapped)), 1)
+        self.assertEqual(len(moved_characters(base, swapped)), 1)
 
     # Told-apart records as measured() writes them, every level compared:
     # bit 0 a tie, then per level 0 when x+hi sorts first (they differ at
@@ -7681,26 +7688,28 @@ class Pieces(unittest.TestCase):
               self.rel('accent', (0, 2)), self.rel('less', (0, 2))]])
 
     def test_the_relation_in_words(self):
-        self.assertEqual(m.relation_words(self.rel('accent'), self.ALL),
+        def words(rel, levels):
+            return m.RELATION_WORDS[m.relation_state(rel, levels)]
+        self.assertEqual(words(self.rel('accent'), self.ALL),
                          'like an accent')
-        self.assertEqual(m.relation_words(self.rel('accent', (0, 2)), (0, 2)),
+        self.assertEqual(words(self.rel('accent', (0, 2)), (0, 2)),
                          'like an accent or by case')
-        self.assertEqual(m.relation_words(self.rel('less', (0, 2)), (0, 2)),
+        self.assertEqual(words(self.rel('less', (0, 2)), (0, 2)),
                          'by less than case')
-        self.assertEqual(m.relation_words(self.rel('case', (0,)), (0,)),
+        self.assertEqual(words(self.rel('case', (0,)), (0,)),
                          'by less than a letter')
-        self.assertEqual(m.relation_words(self.rel('tie'), self.ALL),
+        self.assertEqual(words(self.rel('tie'), self.ALL),
                          'not at all (the bytes decide)')
         for kind in self.REC:
             for levels in ((0,), (0, 2), self.ALL):
                 with self.subTest(kind=kind, levels=levels):
-                    self.assertIn(m.relation_words(self.rel(kind, levels), levels),
+                    self.assertIn(words(self.rel(kind, levels), levels),
                                   TOLD_APART)
 
     def test_every_relation_is_one_state_of_eleven_each_way(self):
         """Every relation a record can give, over every set of levels
         compared, is one state of RELATION_WORDS, whose words are what
-        relation_words prints; every one of the eleven is reached; and the
+        is printed; every one of the eleven is reached; and the
         states of a set of levels are exactly those report_data's reader
         allows for it (relations), so that the writer and the reader of the
         data cannot drift apart."""
@@ -7712,8 +7721,6 @@ class Pieces(unittest.TestCase):
                 state = m.relation_state(rel, levels)
                 with self.subTest(rel=rel, levels=levels):
                     self.assertIn(state, m.RELATION_WORDS)
-                    self.assertEqual(m.relation_words(rel, levels),
-                                     m.RELATION_WORDS[state])
                 states.add(state)
             with self.subTest(levels=levels):
                 self.assertEqual(states, rd.relations(
@@ -7925,7 +7932,7 @@ class Pieces(unittest.TestCase):
             moves = m.reordering(seq, new)
             kept = m.kept_in_order(moves[0])
             found = m.witnesses(seq, new, moves, kept)
-            self.assertEqual(set(found), set(m.moved_characters(seq, new)))
+            self.assertEqual(set(found), set(moved_characters(seq, new)))
             at, keep = {c: i for i, c in enumerate(new)}, set(
                 c for c, k in zip(seq, kept) if k)
             for c, (w, sign) in found.items():
@@ -23084,11 +23091,12 @@ class ReasonsAndTestTexts(unittest.TestCase):
     def test_the_readers_words_are_the_tools(self):
         """The test readers' copy of each reason's words is the tool's,
         and every code is said in the characters file as they read it."""
+        import report_data as rd
         self.assertEqual(REASON_SAID, m.REASON_WORDS)
         self.assertEqual(set(REASON_MACHINE_SAID.values()),
-                         set(m.REASON_MACHINES))
+                         set(rd.REASON_MACHINES))
         for code in m.REASON_WORDS:
-            for machine in m.REASON_MACHINES:
+            for machine in rd.REASON_MACHINES:
                 for beside in (False, True):
                     rs = [{'machine': machine, 'reason': code,
                            'beside': beside}]

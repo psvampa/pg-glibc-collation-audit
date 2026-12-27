@@ -2429,16 +2429,11 @@ def strings_digest(strings):
 
 def string_number(s):
     """A string of one to four bytes, none of them NUL, as a number: its bytes
-    left-aligned in four. Numbers keep the strings' byte order, and
-    number_string() gives the string back."""
+    left-aligned in four. Numbers keep the strings' byte order."""
     if not 1 <= len(s) <= 4 or 0 in s:
         raise ValueError(f'{s.hex()} is not a string of one to four bytes '
                          'without NUL')
     return int.from_bytes(s.ljust(4, b'\0'), 'big')
-
-
-def number_string(v):
-    return v.to_bytes(4, 'big').rstrip(b'\0')
 
 
 def pack_strings(strings):
@@ -4524,19 +4519,6 @@ def kept_in_order(positions, apart=None):
     return kept
 
 
-def moved_characters(old_seq, new_seq):
-    """The characters that moved: all but the most that kept their order.
-
-    The characters that kept their relative order are the longest increasing
-    subsequence of the new positions read in the old order; every other
-    character is one that moved. A swap of two characters counts one of them,
-    so where more than one subsequence is longest, which characters are
-    called moved is a choice; in_a_reversed_pair() is not.
-    """
-    kept = kept_in_order(new_positions(old_seq, new_seq))
-    return sorted(c for c, k in zip(old_seq, kept) if not k)
-
-
 def in_a_reversed_pair(positions):
     """1 for each character of the old order that the two orders put on
     different sides of at least one other character, ties broken by the
@@ -5423,7 +5405,6 @@ REASON_WORDS = {
     'witness': "the decision's test text sorts the same on both machines",
     'derived': 'they are told apart differently',
 }
-REASON_MACHINES = ('both', 'old', 'new', 'none')
 
 
 def reason_data(reasons):
@@ -5481,11 +5462,6 @@ def relation_state(rel, levels):
                 return ' or '.join(LEVEL_NAMES[stronger + 1:k + 1])
             stronger = k
     return 'less than ' + LEVEL_NAMES[stronger] if levels else 'told apart'
-
-
-def relation_words(rel, levels):
-    """How two strings are told apart, over the levels compared."""
-    return RELATION_WORDS[relation_state(rel, levels)]
 
 
 def test_level(before, now, levels):
@@ -8457,14 +8433,6 @@ def ctype_byte_said(x):
     return b, words, exact
 
 
-def ctype_byte_changes(old_part, ok, new_part, nk):
-    """[(byte, report's words, file's words)] of every byte whose toupper,
-    tolower or class differs between two byte tables, printed from
-    ctype_byte_data."""
-    return [ctype_byte_said(x)
-            for x in ctype_byte_data(old_part, ok, new_part, nk)]
-
-
 UTF8_USE = ' that a UTF8 database can use'
 
 
@@ -8755,7 +8723,7 @@ def euc_texts(model, euc, wide_of, first):
     converter makes of its text (char2wchar, formatting.c REL_13_23,
     pg_locale_libc.c REL_18_6); its regular expressions read the byte
     functions only below 256, ASCII alone in such text (regc_pg_locale.c),
-    which the byte tables answer (ctype_byte_changes). So, per locale, from
+    which the byte tables answer (ctype_byte_data). So, per locale, from
     each machine's converter part: the sequences a database accepts that
     the two machines convert to two characters, and the rules that change
     of the characters both convert to alike. A sequence glibc refuses on a
@@ -9626,11 +9594,10 @@ def table_verdicts(old, new, both, refused, changed, same, unmeasured,
             by_table, findings, naming, (routes, code))
 
 
-# What step 11 said of a locale whose table changed (TABLE_SAID), why a
-# changed table names nothing or what it names (TableNaming), and why it
-# changed: its data in change_groups' sort_table, closed sets.
+# What step 11 said of a locale whose table changed (TABLE_SAID), and why a
+# changed table names nothing or what it names (TableNaming): its data in
+# change_groups' sort_table, closed sets.
 TABLE_STEP11 = ('changed', 'same', 'unmeasured')
-TABLE_REASONS = ('no levels on one machine', 'items differ')
 TABLE_NAMED = ('named', 'record', 'numbering', 'unread', 'levels')
 TABLE_SAID = {'changed': None,
               'same': 'step 11 saw no change in the strings it measured',
@@ -9655,10 +9622,11 @@ def table_named(data, items=()):
 def table_data(why, s11, named):
     """The sort_table of a group whose table changed (change_groups), from
     table_verdicts' (why, what step 11 said, named): {'state': 'changed',
-    'step11': TABLE_STEP11, 'reason': TABLE_REASONS, and, where the six
-    items differ, 'naming': table_named's data, and where it names
-    items, every one of them as [kind, how the characters file names it]
-    under 'items', in their order}."""
+    'step11': TABLE_STEP11, 'reason': 'no levels on one machine' or
+    'items differ', and, where the six items differ, 'naming':
+    table_named's data, and where it names items, every one of them as
+    [kind, how the characters file names it] under 'items', in their
+    order}."""
     if s11 not in TABLE_STEP11:
         raise ValueError(f'step 11 said {s11!r} of a changed table')
     if why == NO_LEVELS_ONE and named is None:
@@ -13497,14 +13465,10 @@ def in_part_rows(groups):
     return [([name], got) for name, got in rows.items()]
 
 
-# Why a locale was not measured (unmeasured_data).
-UNMEASURED_REASONS = ('different strings', 'error', 'levels')
-
-
 def unmeasured_data(d):
     """The lines the report prints of one locale not measured
     (not_measured_block), as data: its
-    name, the kind of reason (UNMEASURED_REASONS), the side the line
+    name, the kind of reason, the side the line
     names (both, old or new), or both for different strings, whose line
     names none, and why it was not measured, whole. An error on a side,
     or else different strings, comes first; then a table of more levels
