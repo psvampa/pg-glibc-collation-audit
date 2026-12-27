@@ -102,7 +102,6 @@ if SCRIPTS_DIR not in sys.path:
 
 # The three tags the published results are stated against.
 OLD, MID, NEW = 'glibc-2.28', 'glibc-2.34', 'glibc-2.39'
-PAIRS = ((OLD, MID), (MID, NEW))
 
 # The pair below the OLD version floor. Not audited and not published as a
 # result -- it is the pair that demonstrates what the pre-2.24 failure looked
@@ -280,17 +279,31 @@ def _tag_part(part):
     return tag, glibc_tree.build_at(GLIBC_CLONE, tag, rhel)
 
 
+def kept_tree(ids, build, cache_dir=None):
+    """Is an answer kept for the tree whose files have these git blob ids
+    ({name: id}), read for `build`? Asked without reading a file, from a
+    `git ls-tree` alone: fill_reader_cache skips a tree that has one. Says
+    only that the entry exists, where reader_cache.tree_runs writes it:
+    tree_runs still refuses one it cannot read, and computes it again."""
+    import hashlib
+    import reader_cache as rc
+    root = cache_dir if cache_dir is not None else os.environ.get(
+        'PG_GLIBC_READER_CACHE') or rc.DEFAULT_DIR
+    tree = hashlib.sha1(repr(sorted(ids.items())).encode('utf-8')).hexdigest()
+    return os.path.isfile(os.path.join(root, rc.VERSION, rc.build_id(build),
+                                       'tree-%s.json' % tree))
+
+
 def _tag_part_done(part):
     """No such tag in the clone, or its tree is kept for the part's build:
     from the listing alone, so a full cache costs a git ls-tree per tree and
     no file read (0.75 s where reading them took 2.4 s)."""
     import glibc_locale_data as g
-    import reader_cache as rc
     if not has_tags(FILL_PARTS[part][0][0]):
         return True
     tag, build = _tag_part(part)
     paths, ids = g.list_tree_ids(GLIBC_CLONE, tag, [])
-    return rc.kept_tree({os.path.basename(p).encode(
+    return kept_tree({os.path.basename(p).encode(
         'utf-8', 'surrogateescape'): ids[p] for p in paths}, build)
 
 
@@ -502,7 +515,7 @@ def _fill_kept(rec):
     import reader_cache as rc
     for _, ids, fields, bid in rec['trees']:
         build = _fill_build(fields)
-        if rc.build_id(build) != bid or not rc.kept_tree(
+        if rc.build_id(build) != bid or not kept_tree(
                 {k.encode('latin-1'): v for k, v in ids}, build):
             return False
     return True
@@ -579,9 +592,10 @@ def collate_bounds(text):
 def glibc_commit(base, files, tmp):
     """(repo, commit): a clone of scripts/glibc sharing its objects, made in
     `tmp`, with one commit on top of `base` whose localedata/locales holds
-    `files` ({name: bytes}) added or replaced. Called again with the same
-    `tmp`, it adds the commit to the clone made the first time, so `base`
-    can be a commit an earlier call returned: a pair of refs for step 2.
+    `files` ({name: bytes}) added or replaced, or, given None, taken away.
+    Called again with the same `tmp`, it adds the commit to the clone made
+    the first time, so `base` can be a commit an earlier call returned: a
+    pair of refs for step 2.
 
     For a step that needs a glibc git can place: glibc_tree refuses a ref it
     cannot put before or after glibc's lr_getc fix, which a fabricated
@@ -601,6 +615,10 @@ def glibc_commit(base, files, tmp):
         return p.stdout.decode('ascii').strip()
     git('read-tree', base)
     for name, data in sorted(files.items()):
+        if data is None:
+            git('update-index', '--force-remove',
+                'localedata/locales/' + name)
+            continue
         oid = git('hash-object', '-w', '--stdin', data=data)
         git('update-index', '--add', '--cacheinfo',
             '100644,%s,localedata/locales/%s' % (oid, name))
@@ -2692,10 +2710,6 @@ _BLOCK_WORDS = {'step0': "the machines' files", 'step1': 'the two sides',
                 'step2': 'step 2', 'step11': 'step 11'}
 
 
-def _w(*pieces):
-    return re.sub(r'\s+', ' ', ' '.join(x for x in pieces if x)).strip()
-
-
 def _p(place):
     return '{' + place + '}'
 
@@ -2777,28 +2791,6 @@ def _norm_tokens(toks):
             out.append(t)
     return [('t', re.sub(r'\s+', ' ', t[1]).strip()) if t[0] == 't' else t
             for t in out if t[0] != 't' or t[1].strip()]
-
-
-def page_reason(r, place):
-    """The placeholders of a record's reason, where the data gives one:
-    its why (one, or each of a list), or the sides a collation version is
-    unknown for."""
-    v = r
-    for part in place.split('/'):
-        k, _, i = part.partition('#')
-        v = v[k] if k else v
-        v = v[int(i)] if i else v
-    w = v.get('why')
-    if w is None:
-        return ''
-    if isinstance(w, list):
-        return _w(*[_p(f'{place}/why#{i}') for i in range(len(w))])
-    return _w('\u2014', _p(place + '/why'))
-
-
-def page_nd(r, place):
-    """A part not done: its state, then its reason."""
-    return _w(_p(place + '/state'), page_reason(r, place))
 
 
 def page_nv_called_for(r):
@@ -2959,13 +2951,6 @@ def page_covered(r, table, state, place, cards):
         else:
             return True
     return False
-
-
-def page_unchecked(p, g):
-    return _w(' , '.join(_p(f'{p}/names#{j}') for j in range(len(g['names']))),
-              '\u2014', _p(p + '/why'),
-              *(['also, in PostgreSQL:', _p(p + '/also')] if 'also' in g
-                else []))
 
 
 # Each list said empty ("(none)"), by its part, and the records it is
@@ -4980,11 +4965,11 @@ def check_summary_warnings(r, out, path):
 CLOSED_WORDS = {'status', 'classes', 'ask', 'side', 'state', 'reason',
                 'alike', 'unknown_on', 'code'}
 # The side each kind's block names first: "{old} and {new} ...", or "the
-# new side ... against the old side ..." (the direction's and the reversed
-# pair's). Only same_commit names one side twice.
+# new side ... against the old side ..." (the direction's). Only same_commit
+# names one side twice.
 FIRST_SIDE = {'same_commit': 'old', 'same_tree': 'old',
               'same_tree_machines': 'old', 'direction_undetermined': 'new',
-              'reversed_allowed': 'new', 'added_rules_unknown': 'new'}
+              'added_rules_unknown': 'new'}
 
 
 def closed_phrases(kind, data):
@@ -9725,7 +9710,7 @@ def _tr_block(text):
 def translit_read(text):
     """What step 2 printed of its transliterations without `!!`, read
     strictly: None where it printed none of its lines, else {'line': one
-    of node_charmaps.TRANSLIT_LINES or 'no change', its numbers and words,
+    of report_data.TR_LINES or 'no change', its numbers and words,
     'listed': [(entry, charmap, count, via, codepoints)], 'more': N or
     None, 'said': each sentence as printed}. 'said' holds the lines joined
     as printed (a line ending in a hyphen joined with none), cut where

@@ -49,6 +49,7 @@ from _harness import (FLOOR_NEW, FLOOR_OLD, GLIBC_CLONE, MID, NEW, OLD,
 
 import glibc_locale_data as g
 import glibc_reader as gr
+import glibc_tree
 import reader_cache as rc
 
 ORACLE_DIR = os.path.join(_harness.TESTS_DIR, 'reader_oracle')
@@ -65,6 +66,14 @@ _OPEN_RE = re.compile(r"cannot open locale definition file `(.*)'")
 # The upstream version and RHEL release each answer file must come from.
 ORACLE_BUILDS = {'rhel8': ('2.28', '.el8'), 'rhel9': ('2.34', '.el9'),
                  'rhel10': ('2.39', '.el10')}
+
+
+def rhel_build(name):
+    """The Build step 2 reads a machine of this RHEL with, from the upstream
+    tag it is built from and its build id (glibc_tree.build_at)."""
+    version, major = ORACLE_BUILDS[name]
+    return glibc_tree.build_at(GLIBC_CLONE, 'glibc-' + version, 'x' + major)
+
 
 # Cases the reader leaves unsettled because they depend on a grammar it does
 # not model or on a charmap. b18 and
@@ -384,7 +393,7 @@ class _OracleCompare(object):
 
     @classmethod
     def setUpClass(cls):
-        cls.build = gr.rhel_build(GLIBC_CLONE, cls.build_name)
+        cls.build = rhel_build(cls.build_name)
         cls.data = load_oracle(os.path.join(ORACLE_DIR,
                                             cls.build_name + '.json'))
         cls.cases = oracle_cases.generate()
@@ -442,8 +451,8 @@ class ReaderFailureModes(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.b39 = gr.Build.at(GLIBC_CLONE, NEW, False)
-        cls.b34 = gr.Build.at(GLIBC_CLONE, MID, True)
+        cls.b39 = glibc_tree.build_at(GLIBC_CLONE, NEW)
+        cls.b34 = glibc_tree.build_at(GLIBC_CLONE, MID)
 
     def run_one(self, text, build=None, **files):
         allf = {b'm': text}
@@ -480,7 +489,7 @@ class ReaderFailureModes(unittest.TestCase):
                  b'charclass "abc', b'charclass a;"<foo>"',
                  b'charconv a;"<foo>"']
         for name in ('rhel8', 'rhel9', 'rhel10'):
-            build = gr.rhel_build(GLIBC_CLONE, name)
+            build = rhel_build(name)
             for line in crash:
                 with self.subTest(name, line=line):
                     r = self.run_one(ctype % line + tail, build)
@@ -516,14 +525,21 @@ class ReaderFailureModes(unittest.TestCase):
                     self.assertIsNotNone(r.collate)
 
     def test_a_ref_the_clone_does_not_hold_is_refused(self):
-        with self.assertRaisesRegex(gr.ReaderError, 'git show'):
-            gr.Build.at(GLIBC_CLONE, 'glibc-0.0-no-such-tag', False)
+        """Its tables too, where the caller already knows how it reads."""
+        ref = 'glibc-0.0-no-such-tag'
+        for pre in ({}, {ref: False}):
+            err = io.StringIO()
+            with self.subTest(pre=pre), contextlib.redirect_stderr(err), \
+                    self.assertRaises(SystemExit) as cm:
+                glibc_tree.builds_at(GLIBC_CLONE, [ref], pre)
+            self.assertEqual(2, cm.exception.code)
+            self.assertIn(ref, err.getvalue())
 
     def test_the_keyword_tables_are_the_tags_own(self):
         # codepoint_collation arrived in 2.35; RHEL 9 adds it by a patch.
         self.assertNotIn(b'codepoint_collation', self.b34.locfile_kw)
         self.assertIn(b'codepoint_collation', self.b39.locfile_kw)
-        r9 = gr.rhel_build(GLIBC_CLONE, 'rhel9')
+        r9 = rhel_build('rhel9')
         self.assertEqual(('tok_codepoint_collation', 0),
                          r9.locfile_kw[b'codepoint_collation'])
         self.assertGreater(len(self.b34.locfile_kw), 170)
@@ -763,6 +779,23 @@ def _twin(build):
                     build.charmap_kw, build.label)
 
 
+# Every field of LR, and how _Runner.statement's kept lookahead covers it.
+# A field missing here is one the key may lack.
+LR_KEY_FIELDS = {
+    'data': 'in the key', 'table': 'in the key',
+    'pi': 'in the key (snapshot)', 'buf': 'in the key (snapshot)',
+    'bufact': 'in the key (snapshot)', 'idx': 'in the key (snapshot)',
+    'lineno': 'in the key (snapshot)', '_cc': 'in the key',
+    '_ec': 'in the key', 'translate_strings': 'in the key',
+    'return_widestr': 'in the key',
+    'build': 'the kept answers live on it',
+    'fname': 'only in the text of a GlibcHang, which the lookahead catches, '
+             'or of a GlibcUndefined, which leaves before anything is kept',
+    'utf8': 'from build', 'kw': 'from build and table',
+    'getc': 'from build', 'phys': 'from data', 'empty': 'from data',
+}
+
+
 @needs_clone
 class ReaderKeepsOnlyWhatItWouldCompute(unittest.TestCase):
     """What a Build keeps (the statement lookahead, a file's lines) and the
@@ -773,13 +806,13 @@ class ReaderKeepsOnlyWhatItWouldCompute(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.b39 = gr.Build.at(GLIBC_CLONE, NEW, False)
-        cls.b34 = gr.Build.at(GLIBC_CLONE, MID, True)
+        cls.b39 = glibc_tree.build_at(GLIBC_CLONE, NEW)
+        cls.b34 = glibc_tree.build_at(GLIBC_CLONE, MID)
 
     def test_every_field_of_the_line_reader_is_accounted_for(self):
         for data in (b'x\n', b''):
             lr = gr.LR(data, 'f', self.b39)
-            self.assertEqual(set(gr.LR_KEY_FIELDS), set(vars(lr)),
+            self.assertEqual(set(LR_KEY_FIELDS), set(vars(lr)),
                              'LR has a field the kept lookahead does not '
                              'account for; add it to the key in '
                              '_Runner.statement and to LR_KEY_FIELDS')
@@ -925,8 +958,8 @@ class ReaderCacheKeepsOnlyRunAnswers(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.b39 = gr.Build.at(GLIBC_CLONE, NEW, False)
-        cls.b34 = gr.Build.at(GLIBC_CLONE, MID, True)
+        cls.b39 = glibc_tree.build_at(GLIBC_CLONE, NEW)
+        cls.b34 = glibc_tree.build_at(GLIBC_CLONE, MID)
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix='pg-glibc-reader-cache-')
@@ -945,7 +978,8 @@ class ReaderCacheKeepsOnlyRunAnswers(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def fresh(self, files, build=None):
-        return {n: rc.summary(gr.run(n, files.get, _twin(build or self.b39)))
+        return {n: rc._summary(gr.run(n, files.get,
+                                      _twin(build or self.b39)))[0]
                 for n in files}
 
     def kept(self, files, build=None, cache=None):
@@ -1010,12 +1044,12 @@ class ReaderCacheKeepsOnlyRunAnswers(unittest.TestCase):
         same tree, the same build."""
         files = _small_tree()
         ids = {n: rc.blob_id(d) for n, d in files.items()}
-        self.assertFalse(rc.kept_tree(ids, self.b39, cache_dir=self.dir))
+        self.assertFalse(_harness.kept_tree(ids, self.b39, cache_dir=self.dir))
         self.kept(files)
-        self.assertTrue(rc.kept_tree(ids, self.b39, cache_dir=self.dir))
-        self.assertFalse(rc.kept_tree(ids, self.b34, cache_dir=self.dir))
+        self.assertTrue(_harness.kept_tree(ids, self.b39, cache_dir=self.dir))
+        self.assertFalse(_harness.kept_tree(ids, self.b34, cache_dir=self.dir))
         ids[b'c'] = rc.blob_id(b'other')
-        self.assertFalse(rc.kept_tree(ids, self.b39, cache_dir=self.dir))
+        self.assertFalse(_harness.kept_tree(ids, self.b39, cache_dir=self.dir))
 
     def test_a_collate_kept_in_another_shape_is_computed_again(self):
         """The shape before backlog 15.2 part B2 kept (files, count); read as
@@ -1025,7 +1059,7 @@ class ReaderCacheKeepsOnlyRunAnswers(unittest.TestCase):
         self.kept(files)
         for dirpath, _, names in os.walk(self.dir):
             for n in names:
-                # The character maps (reader_cache.char_maps) and the
+                # The character maps (reader_cache._maps) and the
                 # statement maps (statement_map) are other kinds of entry,
                 # read by their sha1.
                 if not n.endswith('.json') \
@@ -1044,11 +1078,11 @@ class ReaderCacheKeepsOnlyRunAnswers(unittest.TestCase):
         self.assertEqual(want, self.kept(files))
         self.assertEqual(sorted(files), sorted(self.calls))
 
-    def test_the_kept_collate_says_where_ranges_and_codepoint_are(self):
-        """What steps 4, 9 and 10 read from a run: per file, how many
-        statements, which lines hold a range ld-collate.c reads as one
-        (`..`, `...`, `....`; not the charmap's `(2)` forms, not a `#`
-        comment), and where codepoint_collation was read."""
+    def test_the_kept_collate_says_which_lines_steer(self):
+        """What step 2 reads of a run, line by line: the lines that hold a
+        range ld-collate.c reads as one (`..`, `...`, `....`; not the
+        charmap's `(2)` forms, not a `#` comment) and codepoint_collation
+        steer others, and what each line names."""
         files = {
             b'a': (b'LC_COLLATE\ncopy "b"\n<U0041>\n# <U0042>..<U0043>\n'
                    b'<U0044>..<U0045>\n<U0046> ...\n<U0047>..(2)..<U0048>\n'
@@ -1056,47 +1090,42 @@ class ReaderCacheKeepsOnlyRunAnswers(unittest.TestCase):
             b'b': b'LC_COLLATE\ncodepoint_collation\nEND LC_COLLATE\n'}
         fatal, _, unsettled, collate, named = self.kept(files)[b'a']
         self.assertIsNone(fatal)
-        counts, ranges, codepoint, steer = collate[:4]
+        steer = collate[0]
         maps, rest = named
         self.assertFalse(rest, 'the reader was sure of every line')
-        self.assertEqual((('a', 4), ('b', 1)), counts)
         # Every entry of a is read in state 0, after the opening copy,
         # and refused there (ld-collate.c:3484-3488@2.34): no line names
         # a character, and both files are known to name none.
         empty = hashlib.sha1(b'[]').hexdigest()
         self.assertEqual((('a', empty), ('b', empty)), maps)
-        self.assertEqual((('a', 5), ('a', 6)), ranges)
-        self.assertEqual((('b', 2),), codepoint)
         # The opening copy and the two lines that hold a range, joined
         # where they touch; codepoint_collation in b. Neither range opens
         # its line, so neither has end points to mark (glibc reads a range
         # only in a statement that opens with the ellipsis).
         self.assertEqual((('a', (2, 2, 5, 6)), ('b', (2, 2))), steer)
         self.assertEqual(self.fresh(files)[b'a'], self.kept(files)[b'a'])
-        # A statement joined over three lines by the escape: the range is on
-        # the line that holds it, which is the one a reader is shown, and
-        # the instruction is every line of it.
+        # A statement joined over three lines by the escape: the
+        # instruction is every line of it.
         files = {b'c': (b'LC_COLLATE\norder_start forward\n<U0041> \\\n'
                         b'..\\\n <U0045>\norder_end\nEND LC_COLLATE\n')}
-        self.assertEqual((('c', 4),), self.kept(files)[b'c'][3][1])
-        self.assertEqual((('c', (2, 6)),), self.kept(files)[b'c'][3][3])
+        self.assertEqual((('c', (2, 6)),), self.kept(files)[b'c'][3][0])
 
     def test_a_kept_collate_of_another_shape_is_refused(self):
         """_check is what stands between a damaged entry and an answer:
-        the shape before backlog 13.36 (three parts), instruction lines
-        that are not (file, (first, last, ...)) of whole numbers, the
-        shapes the 15.3 C2 drafts kept, and what each line names
-        (Run.named_lines) kept as anything but (file, sha1) pairs and a
-        bool."""
+        the shape before 29.11 (six parts), instruction lines that are not
+        (file, (first, last, ...)) of whole numbers, the shapes the 15.3 C2
+        drafts kept, and what each line names (Run.named_lines) kept as
+        anything but (file, sha1) pairs and a bool."""
         s = self.kept(_small_tree())[b'a']
         fatal, reads, unsettled, collate, named = s
         self.assertEqual(s, rc._check(s))
         self.assertTrue(named[0])
-        for bad in (collate[:3], collate[:3] + ((('b', 2),),),
-                    collate[:3] + ((('b', (2,)),),),
-                    collate[:3] + ((('b', (2, 'x')),),),
-                    collate[:3] + (((7, (2, 2)),),),
-                    collate[:3] + ((('b', [2, 2]),),),
+        for bad in ((((), (), ()) + collate), collate[:1],
+                    ((('b', 2),),) + collate[1:],
+                    ((('b', (2,)),),) + collate[1:],
+                    ((('b', (2, 'x')),),) + collate[1:],
+                    (((7, (2, 2)),),) + collate[1:],
+                    ((('b', [2, 2]),),) + collate[1:],
                     collate + ((('b', 'a' * 40),),),
                     collate + ((('b', 'a' * 40),), None)):
             with self.subTest(bad):
@@ -1328,9 +1357,7 @@ class ReaderAgreesOnEveryRealFile(unittest.TestCase):
 
     def check(self, tag):
         names, data = _tag_files(tag)
-        pre236 = g.descends_from(GLIBC_CLONE, g.LR_GETC_FIX, tag)
-        self.assertIsNotNone(pre236, 'git cannot place %s' % tag)
-        runs = rc.tree_runs(data, gr.Build.at(GLIBC_CLONE, tag, not pre236))
+        runs = rc.tree_runs(data, glibc_tree.build_at(GLIBC_CLONE, tag))
         self.assertEqual(sorted(data), sorted(runs))
         self.assertGreater(len(runs), 250)
         bad, unsettled = [], {}
@@ -1340,7 +1367,7 @@ class ReaderAgreesOnEveryRealFile(unittest.TestCase):
                 bad.append((name, 'fatal', fatal))
             for _, _, why in uns:
                 unsettled[why] = unsettled.get(why, 0) + 1
-            secs = [s for fr in reads for s in fr[2]
+            secs = [s for fr in reads for s in fr[1]
                     if s[0] == 'LC_COLLATE' and s[1] == name]
             mine = (secs[0][2], secs[0][3]) if secs else None
             text = g.decoded(data[name])
@@ -1392,14 +1419,20 @@ _COPIERS = ('zz_IN', 'zz_SP', 'zz_SS', 'zz_SW')
 
 def _tree_with(tag, extra, build=None):
     """glibc_tree.Tree of every locale file at `tag` plus `extra`."""
-    import glibc_tree
     names, data = _tag_files(tag)
     data = dict(data)
     for n, b in extra.items():
         data[n.encode('ascii')] = b
-    pre = g.descends_from(GLIBC_CLONE, g.LR_GETC_FIX, tag)
-    build = build or gr.Build.at(GLIBC_CLONE, tag, not pre)
-    return glibc_tree.Tree(tag, data, build, g.decoded)
+    build = build or glibc_tree.build_at(GLIBC_CLONE, tag)
+    return glibc_tree.Tree(tag, data, build)
+
+
+def _accepted(tree, name):
+    """{file: the lines on which a statement glibc accepted into the
+    LC_COLLATE of `name` starts}, as step 2 reads them (reader_cache's
+    statement maps)."""
+    return {f: sorted(rc.statement_map(sha, tree._cache_dir))
+            for f, sha in tree._collate(name)[2]}
 
 
 @needs_clone
@@ -1417,18 +1450,18 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         for name in _COPIERS:
             with self.subTest(name):
                 self.assertTrue(self.tree.defines(name))
-                self.assertEqual(['iso14651_t1'], self.tree.copies(name))
-                self.assertIn('iso14651_t1',
-                              {f for f, _ in
-                               self.tree._collate_sections(name)})
-                self.assertEqual(['iso14651_t1'],
-                                 self.tree.roots(name, {'iso14651_t1'}))
-
+                # The rules it builds are iso14651_t1's own.
+                self.assertEqual(self.tree._collate('iso14651_t1')[1],
+                                 self.tree._collate(name)[1])
 
     def test_a_range_is_what_localedef_reads_as_one(self):
-        self.assertEqual([], self.tree.ranges('zz_HC'))
-        self.assertEqual([(4, '<U0042>..<U0045> % not a comment here')],
-                         self.tree.ranges('zz_PC'))
+        """The lines that steer others: order_start and order_end, and in
+        zz_PC the range's line, 4."""
+        for name, want in (('zz_HC', [(3, 3), (5, 5)]),
+                           ('zz_PC', [(2, 2), (4, 4), (6, 6)])):
+            with self.subTest(name):
+                self.assertEqual({name: want}, glibc_tree._read_collate(
+                    self.tree, name)[1])
 
     def test_a_run_that_does_not_finish_or_settle_is_named(self):
         tree = _tree_with(NEW, {
@@ -1471,8 +1504,6 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         self.assertEqual('localedef stops (circular)', why['zz_CA'])
         self.assertEqual('localedef stops (circular)', why['zz_CB'])
         self.assertEqual('localedef cannot open zz_NONE', why['zz_MI'])
-        self.assertEqual({'zz_MI': ['zz_NONE'], 'zz_EM': [''],
-                          'zz_BL': [' '], 'zz_NL': ['a\nb']}, tree.missing())
         self.assertEqual('localedef stores no LC_COLLATE for it',
                          why['zz_NR'])
         self.assertIn('reorder-sections-after in LC_COLLATE', why['zz_RS'])
@@ -1480,17 +1511,17 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
                           'zz_EM', 'zz_BL', 'zz_NL', 'zz U', 'zz C'}, set(why),
                          'every tag file reads clean')
 
-    def test_byte_order_follows_the_build(self):
+    def test_codepoint_collation_follows_the_build(self):
         """codepoint_collation is a keyword from glibc 2.35 and on RHEL 9
         (glibc_reader.RHEL_BUILDS). Without it the word is a syntax error,
         and byte order is not what glibc builds."""
-        import glibc_tree
         c = {'C': _harness.upstream_c().encode('utf-8')}
         plain = _tree_with(MID, c, glibc_tree.build_at(GLIBC_CLONE, MID))
         rhel9 = _tree_with(MID, c, glibc_tree.build_at(
             GLIBC_CLONE, MID, 'glibc-2.34-275.el9_8'))
-        self.assertEqual((set(), {}), plain.byte_order())
-        self.assertEqual(({'C'}, {}), rhel9.byte_order())
+        self.assertNotEqual(plain._collate('C')[1], rhel9._collate('C')[1])
+        self.assertEqual(rhel9._collate('C')[1],
+                         self.tree._collate('C')[1])
 
     def test_a_file_glibc_stops_reading_is_not_read_as_having_no_order(self):
         """Before 2.36 lr_getc gives the top level an EOF at a 0x1A, and at
@@ -1499,7 +1530,6 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         having no LC_COLLATE although it has one below: named, never put on
         no list (false-negative-reviewer, round 1 of B2). From 2.36 the byte
         is a byte, and the same file reads to its end."""
-        import glibc_tree
         c = _harness.upstream_c().encode('utf-8')
         rhel9 = glibc_tree.build_at(GLIBC_CLONE, MID, 'glibc-2.34-1.el9')
         for byte in (b'\x1a', b'\xff'):
@@ -1515,10 +1545,9 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
                     self.assertEqual(
                         'localedef stops reading %s at line %d, before the '
                         'end of the file' % (name, line), why.get(name))
-                self.assertEqual((set(), {}), tree.byte_order())
         tree = _tree_with(NEW, {'C': b'\x1a\n' + c})
         self.assertNotIn('C', tree.unresolved())
-        self.assertEqual(({'C'}, {}), tree.byte_order())
+        self.assertEqual(self.tree._collate('C')[1], tree._collate('C')[1])
         # A line holding only the escape character stops every build,
         # 2.39 included (b14, b15): the buffer is empty, nothing on the
         # line is left, and only the lines below it are.
@@ -1534,7 +1563,6 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         """zz_X is cut above a range; zz_Y copies zz_X. glibc reads zz_X up
         to the cut in both runs, so both are named, not read as a settled
         copy (false-negative-reviewer, round 2 of B2)."""
-        import glibc_tree
         tree = _tree_with(MID, {
             'zz_X': _HEAD + (b'LC_COLLATE\ncopy "iso14651_t1"\n\x1a\n'
                              b'order_start forward\n<U0041>..<U0045>\n'
@@ -1546,18 +1574,18 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
             self.assertEqual('localedef stops reading zz_X at line 5, before '
                              'the end of the file', why.get(name), name)
 
-    def test_codepoint_then_END_and_an_0xFF_is_not_byte_order(self):
+    def test_codepoint_then_END_and_an_0xFF_reads_on(self):
         """Before 2.36 an 0xFF after END is an EOF lr_getc consumes, and the
         section reads on (case s54): the order after it joins the keyword,
         and glibc does not build byte order (false-negative-reviewer, round
         2 of B2)."""
-        import glibc_tree
         c = (b'LC_COLLATE\ncodepoint_collation\nEND \xff\n'
              b'order_start forward\n<U0041>\n<U0042>\norder_end\n'
              b'END LC_COLLATE\n')
         tree = _tree_with(MID, {'C': c},
                           glibc_tree.build_at(GLIBC_CLONE, MID, 'x.el9'))
-        self.assertEqual((set(), {}), tree.byte_order())
+        self.assertNotIn('C', tree.unresolved())
+        self.assertEqual({'C': [2, 4, 5, 6, 7]}, _accepted(tree, 'C'))
 
     def test_an_0xFF_inside_a_statement_is_not_read_as_settled(self):
         """An 0xFF that lr_getc consumes ends a statement whose handler may
@@ -1566,7 +1594,6 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         reader does not settle which handler does what, so zz_A is
         named, not read as defining no LC_COLLATE and dropped
         (false-negative-reviewer, round 3 of B2)."""
-        import glibc_tree
         tree = _tree_with(MID, {
             'zz_A': _HEAD + (b'LC_CTYPE\nfoo \xff\nLC_COLLATE\n'
                              b'copy "iso14651_t1"\nEND LC_COLLATE\n'
@@ -1581,32 +1608,26 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         are LC_CTYPE's syntax errors, and the real LC_COLLATE copies
         iso14651_t1. Read as byte order before the fix (false-negative-
         reviewer, round 3 of B2)."""
-        import glibc_tree
         tree = _tree_with(MID, {
             'C': (b'LC_CTYPE\ntranslit_start\n\xff\nLC_COLLATE\n'
                   b'codepoint_collation\nEND LC_CTYPE\nLC_COLLATE\n'
                   b'copy "iso14651_t1"\nEND LC_COLLATE\n')},
             glibc_tree.build_at(GLIBC_CLONE, MID, 'x.el9'))
-        self.assertEqual((set(), {}), tree.byte_order())
-        self.assertEqual(['iso14651_t1'], tree.copies('C'))
+        self.assertNotIn('C', tree.unresolved())
+        self.assertEqual(tree._collate('iso14651_t1')[1],
+                         tree._collate('C')[1])
 
-    def test_an_unsettled_run_is_not_byte_order(self):
-        """A run with an unsettled place is not read as byte order, even
-        when its one stored statement is codepoint_collation."""
-        import glibc_tree
+    def test_a_repertoiremap_line_is_not_settled(self):
+        """The rules below it are read, and the locale is named all the
+        same."""
         c = _harness.upstream_c().encode('utf-8')
         tree = _tree_with(MID, {'C': b'repertoiremap mnemonic.ds\n' + c},
                           glibc_tree.build_at(GLIBC_CLONE, MID, 'x.el9'))
         self.assertIn('a repertoiremap directive', tree.unresolved()['C'])
-        self.assertEqual((set(), {}), tree.byte_order())
 
-    def test_a_copy_is_byte_order_only_through_byte_order_locales(self):
-        """zz_A copies an empty LC_COLLATE, then C: the one statement it
-        stores is C's codepoint_collation, but its copy is not a byte-order
-        locale, and localedef refuses the empty one (ld-collate.c:3763-3770
-        @2.39). zz_K copies zz_J, which copies C: byte order, named by the
-        locale it copies."""
-        import glibc_tree
+    def test_the_rules_a_copy_builds_are_what_it_reaches(self):
+        """zz_A copies an empty LC_COLLATE, then C, and zz_K copies zz_J,
+        which copies C: each builds C's one statement."""
         c = _harness.upstream_c().encode('utf-8')
         tree = _tree_with(MID, {
             'C': c,
@@ -1614,19 +1635,15 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
             'zz_A': _HEAD + (b'LC_COLLATE\ncopy "zz_E"\ncopy "C"\n'
                              b'END LC_COLLATE\n'),
             'zz_J': _HEAD + b'LC_COLLATE\ncopy "C"\nEND LC_COLLATE\n',
-            'zz_K': _HEAD + b'LC_COLLATE\ncopy "zz_J"\nEND LC_COLLATE\n',
-            # One copy, of zz_A's shape: one stored statement, still not
-            # byte order, because what it copies is not.
-            'zz_M': _HEAD + b'LC_COLLATE\ncopy "zz_A"\nEND LC_COLLATE\n'},
+            'zz_K': _HEAD + b'LC_COLLATE\ncopy "zz_J"\nEND LC_COLLATE\n'},
             glibc_tree.build_at(GLIBC_CLONE, MID, 'x.el9'))
-        declared, by_copy = tree.byte_order()
-        self.assertEqual({'C'}, declared)
-        self.assertEqual({'zz_J': 'C', 'zz_K': 'zz_J'}, by_copy)
-        self.assertEqual(['zz_A'], tree.copies('zz_M'))
-        self.assertEqual(1, sum(n for _, n in tree._collate('zz_M')[0]))
+        for name in ('zz_A', 'zz_J', 'zz_K'):
+            with self.subTest(name):
+                self.assertEqual(['C'], list(_accepted(tree, name)))
+                self.assertEqual(tree._collate('C')[1],
+                                 tree._collate(name)[1])
 
     def test_a_build_id_names_a_rhel_major_or_nothing(self):
-        import glibc_tree
         kw = 'codepoint_collation'.encode('ascii')
         for build_id, has in (('glibc-2.34-275.el9_8', True),
                               ('fake.el9', True),
@@ -1642,7 +1659,6 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         """A ref without locfile-kw.gperf or charmap-kw.gperf (a fabricated
         repository, a tree of another layout) is named and refused, never
         read with tables from somewhere else (glibc_tree.builds_at)."""
-        import glibc_tree
         real = g.read_blobs_at
 
         def fake(repo, groups, raw=False):
@@ -1675,7 +1691,6 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         line 7. A file read through a copy is read on the same lines (zz_RF
         in zz_RB's run), and a branch only a copier takes steers there
         (zz_BR in zz_DF's run, backlog 13.36)."""
-        import glibc_tree
         files = {n: v[0] for n, v in _STEP2.items()}
         files['zz_HD'] = (b'comment_char %\nescape_char /\nLC_CTYPE\n'
                           b'copy "i18n"\nEND LC_CTYPE\ncomment_c/har #\n'
@@ -1714,7 +1729,6 @@ class TreeReadsWhatLocaledefReads(unittest.TestCase):
         """Before or after the lr_getc fix decides how 0x1A and 0xFF read;
         a repository without glibc's history cannot say, and a guess is not
         an answer (glibc_tree.build_at)."""
-        import glibc_tree
         tmp = tempfile.mkdtemp(prefix='pg-glibc-tree-')
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_COMMITTER_NAME='t',
@@ -1849,8 +1863,8 @@ class ReaderNamesTheCharactersOfEachLine(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.b39 = gr.Build.at(GLIBC_CLONE, NEW, False)
-        cls.b34 = gr.Build.at(GLIBC_CLONE, MID, True)
+        cls.b39 = glibc_tree.build_at(GLIBC_CLONE, NEW)
+        cls.b34 = glibc_tree.build_at(GLIBC_CLONE, MID)
 
     def names(self, body, build=None, head=_HEAD):
         src = head + b'LC_COLLATE\n' + body + b'END LC_COLLATE\n'
@@ -1990,14 +2004,14 @@ class ReaderNamesTheCharactersOfEachLine(unittest.TestCase):
         self.assertEqual({2: 'ABC', 3: 'ABC'}, got)
 
     def test_a_line_glibc_cannot_name_is_kept_as_one(self):
-        """The map kept for a run (reader_cache.char_maps, then _parse_map)
+        """The map kept for a run (reader_cache._maps, then _parse_map)
         holds a line the reader cannot name as None, not as a line that
         names nothing (round 1 of the 15.3 C2 review: dropping it left
         the suite green)."""
         src = (_HEAD + u'LC_COLLATE\ncollating-element <e> from "\u00e9"\n'
                u'END LC_COLLATE\n'.encode('utf-8'))
         r = gr.run(b'zz', {b'zz': src}.get, _twin(self.b34))
-        (sha, text), = rc.char_maps(r).values()
+        (sha, text), = rc._maps(r.named_lines()[0]).values()
         self.assertEqual({4: None}, rc._parse_map(text, sha))
 
     def test_what_follows_a_place_the_reader_cannot_settle(self):
@@ -2013,7 +2027,7 @@ class ReaderNamesTheCharactersOfEachLine(unittest.TestCase):
                           'line'], [w for _, _, w in r.unsettled])
         self.assertEqual({'zz_e': {3: [0x42]}}, r.collate.characters())
         self.assertEqual({'zz': 1}, _cuts(r))
-        maps = rc.char_maps(r)
+        maps = rc._maps(r.named_lines()[0])
         self.assertEqual({'from': 1}, rc._parse_map(*maps['zz'][::-1]))
         self.assertEqual({3: (0x42,)}, rc._parse_map(*maps['zz_e'][::-1]))
 
@@ -2106,7 +2120,7 @@ class ReaderNamesTheCharactersOfEachLine(unittest.TestCase):
                     _twin(self.b39))
                 self.assertEqual(({'zz': ({5: [0x41]}, 7)}, True),
                                  r.named_lines())
-                (sha, text), = rc.char_maps(r).values()
+                (sha, text), = rc._maps(r.named_lines()[0]).values()
                 self.assertEqual({5: (0x41,), 'from': 7},
                                  rc._parse_map(text, sha))
 
@@ -2245,12 +2259,12 @@ class CollateInstructionsAreTheLinesThatSteer(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.build = gr.Build.at(GLIBC_CLONE, NEW, False)
+        cls.build = glibc_tree.build_at(GLIBC_CLONE, NEW)
 
     def steer(self, name):
-        collate = rc.summary(gr.run(name, self.FILES.get,
-                                    _twin(self.build)))[3]
-        return dict(collate[3])
+        collate = rc._summary(gr.run(name, self.FILES.get,
+                                     _twin(self.build)))[0][3]
+        return dict(collate[0])
 
     def test_each_kind_of_line(self):
         self.assertEqual((3, 7, 9, 14, 16, 16, 18, 19, 21, 24),
@@ -2265,8 +2279,8 @@ class CollateInstructionsAreTheLinesThatSteer(unittest.TestCase):
         self.assertEqual((2, 2, 4, 4, 6, 6), self.one(files, b'u'))
 
     def one(self, files, name):
-        collate = rc.summary(gr.run(name, files.get, _twin(self.build)))[3]
-        return dict(collate[3])[name.decode()]
+        collate = rc._summary(gr.run(name, files.get, _twin(self.build)))[0][3]
+        return dict(collate[0])[name.decode()]
 
     def test_the_end_points_of_a_range_are_one(self):
         """handle_ellipsis fills the range from the entry before it to
@@ -2411,7 +2425,7 @@ class CollateInstructionsAreTheLinesThatSteer(unittest.TestCase):
                  b'b': b'LC_COLLATE\norder_start forward\n<U0045>\n'
                        b'<U0043>\n<U0030>\norder_end\nEND LC_COLLATE\n'}
         r = gr.run(b'a', files.get, _twin(self.build))
-        self.assertEqual((2, 6), dict(rc.summary(r)[3][3])['b'])
+        self.assertEqual((2, 6), dict(rc._summary(r)[0][3][0])['b'])
         self.assertIn('a range whose end points are not each placed once',
                       [w for _, _, w in r.unsettled])
 
@@ -2542,8 +2556,8 @@ class CollateInstructionsAreTheLinesThatSteer(unittest.TestCase):
                        b'order_end\nEND LC_COLLATE\n',
                  b'y': b'LC_COLLATE\norder_start forward\n<U0041>\n<U0042>\n'
                        b'order_end\nEND LC_COLLATE\n'}
-        collate = rc.summary(gr.run(b'x', files.get, _twin(self.build)))[3]
-        got = dict(collate[3])
+        collate = rc._summary(gr.run(b'x', files.get, _twin(self.build)))[0][3]
+        got = dict(collate[0])
         self.assertEqual((2, 7), got['x'])
         self.assertEqual((2, 5), got['y'])
 
@@ -2560,7 +2574,7 @@ class CollateInstructionsAreTheLinesThatSteer(unittest.TestCase):
                  b'z': b'LC_COLLATE\norder_start forward\n<U0050>\n'
                        b'order_end\nEND LC_COLLATE\n'}
         r = gr.run(b'x', files.get, _twin(self.build))
-        got = dict(rc.summary(r)[3][3])
+        got = dict(rc._summary(r)[0][3][0])
         self.assertEqual((2, 7), got['x'])
         self.assertEqual((2, 4), got['z'])
         self.assertIn('a statement of another file read inside an open range',
@@ -2579,7 +2593,7 @@ class CollateInstructionsAreTheLinesThatSteer(unittest.TestCase):
                  b'y': b'LC_COLLATE\norder_start forward\n..\n<U0050>\n'
                        b'order_end\nEND LC_COLLATE\n'}
         r = gr.run(b'x', files.get, _twin(self.build))
-        self.assertEqual((2, 6, 8, 8), dict(rc.summary(r)[3][3])['x'])
+        self.assertEqual((2, 6, 8, 8), dict(rc._summary(r)[0][3][0])['x'])
         self.assertIn('a statement of another file read inside an open range',
                       [w for _, _, w in r.unsettled])
 
@@ -2666,8 +2680,8 @@ class CollateInstructionsAreTheLinesThatSteer(unittest.TestCase):
         instead, so other lines are read."""
         files = {b'v': (b'LC_COLLATE\nifdef YY\nifdef ZZ\n<U0041>\nendif\n'
                         b'else\n<U0042>\nendif\nEND LC_COLLATE\n')}
-        collate = rc.summary(gr.run(b'v', files.get, _twin(self.build)))[3]
-        self.assertEqual((('v', (2, 3, 5, 6, 8, 8)),), collate[3])
+        collate = rc._summary(gr.run(b'v', files.get, _twin(self.build)))[0][3]
+        self.assertEqual((('v', (2, 3, 5, 6, 8, 8)),), collate[0])
 
     def test_the_lines_of_a_copied_file_are_its_own(self):
         """y and z are read into x's struct; their lines are theirs. y's
@@ -3111,9 +3125,8 @@ class CompareRules(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import glibc_tree
         cls.gt = glibc_tree
-        cls.build = gr.Build.at(GLIBC_CLONE, MID, True)
+        cls.build = glibc_tree.build_at(GLIBC_CLONE, MID)
         cls.cache = tempfile.mkdtemp(prefix='pg-glibc-compare-')
 
     @classmethod
@@ -3123,7 +3136,7 @@ class CompareRules(unittest.TestCase):
     def tree(self, files, build=None):
         return self.gt.Tree('t', {k.encode('ascii'): v
                                   for k, v in files.items()},
-                            build or self.build, g.decoded, self.cache)
+                            build or self.build, self.cache)
 
     def compare(self, old, new, aliases=({}, {}), build=(None, None)):
         return self.gt.compare_rules(self.tree(old, build[0]),
@@ -3283,7 +3296,7 @@ class CompareRules(unittest.TestCase):
         glibc-2.34: the same file read by the two differs with no changed
         line. The keyword line is read otherwise and steers the rest
         (every_rule), naming no character."""
-        rhel9 = gr.rhel_build(GLIBC_CLONE, 'rhel9')
+        rhel9 = rhel_build('rhel9')
         files = {'xx_CP': _IDENT + b'LC_COLLATE\ncodepoint_collation\n'
                  b'END LC_COLLATE\n',
                  'xx_AA': _IDENT + _order(0x61)}
@@ -3319,7 +3332,7 @@ class CompareRules(unittest.TestCase):
         old, new = self.tree(files), self.tree(changed)
         for name in files:
             run = list(new._runs[name])
-            run[3] = run[3][:4] + ('0' * 40,) + run[3][5:]
+            run[3] = run[3][:1] + ('0' * 40,) + run[3][2:]
             new._runs[name] = tuple(run)
         got = self.gt.compare_rules(old, new, ({}, {}))
         self.assertEqual({n: 'differs' for n in files}, self.states(got))
@@ -3339,7 +3352,7 @@ class CompareRules(unittest.TestCase):
         step 9.1, round 1). The unchanged line starts other statements on
         the two sides and steers others: every_rule. The same change read
         by one build is the changed line alone."""
-        rhel9 = gr.rhel_build(GLIBC_CLONE, 'rhel9')
+        rhel9 = rhel_build('rhel9')
         old = {'xx_CP': _IDENT + b'LC_COLLATE\ncodepoint_collation\n'
                b'order_start forward\n<U0061>\n<U0062>\nUNDEFINED\n'
                b'order_end\nEND LC_COLLATE\n',
@@ -3464,14 +3477,13 @@ class CompareRules(unittest.TestCase):
                  if c.id in wanted}
         self.assertEqual(wanted, set(cases))
         for name in ('rhel8', 'rhel9', 'rhel10'):
-            build = gr.rhel_build(GLIBC_CLONE, name)
+            build = rhel_build(name)
             for cid in sorted(wanted):
                 case = cases[cid]
                 with self.subTest(build=name, case=cid):
                     files = {k.encode('latin-1'): v
                              for k, v in case.files.items()}
-                    tree = self.gt.Tree(cid, files, build, g.decoded,
-                                        self.cache)
+                    tree = self.gt.Tree(cid, files, build, self.cache)
                     got = self.gt.compare_rules(tree, tree, ({}, {}))
                     p = predict(case, build)
                     if p['outcome'] == 'unsettled':
@@ -3526,7 +3538,7 @@ class CompareRulesOnTheTags(unittest.TestCase):
         self.assertTrue(got['th_TH'].every_rule)
 
 class RulesDigest(unittest.TestCase):
-    """reader_cache.rules: what compare_rules compares. Every field of a
+    """reader_cache._rules: what compare_rules compares. Every field of a
     token but its line is in it, and a summary kept without it is not
     read as one."""
 
@@ -3538,17 +3550,17 @@ class RulesDigest(unittest.TestCase):
         c = gr.Collate()
         t = gr.Tok('ucs4', 0x61, 3)
         c.statements = [('a', 3, [t])]
-        base = rc.rules(c)
+        base = rc._rules(c)[0]
         moved = gr.Collate()
         moved.statements = [('b', 9, [gr.Tok('ucs4', 0x61, 9)])]
-        self.assertEqual(base, rc.rules(moved))
+        self.assertEqual(base, rc._rules(moved)[0])
         refused = gr.Collate()
         refused.statements = [('a', 3, [t]), ('a', 4, [gr.Tok('ucs4', 0x62,
                                                               4)])]
         refused.refused = {1}
-        self.assertEqual(base, rc.rules(refused))
+        self.assertEqual(base, rc._rules(refused)[0])
         refused.refused = set()
-        self.assertNotEqual(base, rc.rules(refused))
+        self.assertNotEqual(base, rc._rules(refused)[0])
         for field, value in (('val', 0x62), ('tok', 'bsymbol'),
                              ('kwtok', 'tok_x'), ('raw', b'x'),
                              ('closed', False), ('items', [('cp', 1)])):
@@ -3557,7 +3569,7 @@ class RulesDigest(unittest.TestCase):
                 u = gr.Tok('ucs4', 0x61, 3)
                 setattr(u, field, value)
                 other.statements = [('a', 3, [u])]
-                self.assertNotEqual(base, rc.rules(other))
+                self.assertNotEqual(base, rc._rules(other)[0])
 
     def test_a_statement_map_that_does_not_read_whole_is_none(self):
         """reader_cache.statement_map, as char_map: a map kept under a
@@ -3587,10 +3599,9 @@ class RulesDigest(unittest.TestCase):
         self.assertIsNone(rc.statement_map(sha, tmp))
 
     def test_a_summary_kept_without_the_rules_is_refused(self):
-        ok = (None, (), (), ((('a', 1),), (), (), (), 'f' * 40,
-                             (('a', 'e' * 40),)), ((), False))
+        ok = (None, (), (), ((), 'f' * 40, (('a', 'e' * 40),)), ((), False))
         self.assertEqual(ok, rc._check(ok))
-        head = ok[3][:4]
+        head = ok[3][:1]
         for bad in (head, head + ('f' * 40,), head + ('x', ()),
                     head + (None, ()), head + ('f' * 40, (('a', 'x'),)),
                     head + ('f' * 40, None)):

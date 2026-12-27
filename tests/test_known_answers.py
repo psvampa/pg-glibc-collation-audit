@@ -22,7 +22,7 @@ import unittest
 
 from _harness import (FLOOR_NEW, FLOOR_OLD, GLIBC_CLONE, MID, NEW, OLD,
                        REPO_ROOT, SCRIPTS_DIR, STEP2_C, Step2Report,
-                       flat, needs_clone,
+                       flat, glibc_commit, needs_clone,
                        needs_floor_pair, ctype_table, run_step,
                        step2_characters_file)
 
@@ -283,12 +283,15 @@ class Step2Compare(StepRun):
                      "'What was compared'"):
             self.assertIn(part, f.NOT_COMPARED_HERE)
 
-    def test_a_reversed_pair_lists_c_as_removed_not_added(self):
+    def test_c_on_the_old_side_alone_is_removed_not_added(self):
         """Control: the note of the files not compared for want of an old
-        one is about the old side being missing, not about the name C.
-        2.39 -> 2.34, reversed, has C on the old side alone; and 2.39
-        against itself compares nothing."""
-        r = self.report(NEW, MID, '--allow-reverse')
+        one is about the old side being missing, not about the name C. A
+        commit on top of 2.39 without the file C; and 2.39 against itself
+        compares nothing."""
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-no-c-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        repo, without = glibc_commit(NEW, {'C': None}, tmp)
+        r = self.report(NEW, without, '--repo', repo)
         self.assertIn(STEP2_C, r.removed)
         self.assertNotIn(STEP2_C, r.added)
         self.assertEqual(self.report(NEW, NEW).nothing,

@@ -78,7 +78,6 @@ REMOVED_SOURCES = {
     'tags': 'not checked',
     "tags, because of a machine's file": 'not checked',
 }
-DISTRO_FILES = ('checked', 'checked against no package', 'not checked')
 # What became of step 2's character set check, as step 2's rules by name
 # give it (filter_lc_collate_changes.charmaps_drawn, by_name_drawn): the
 # check ran, it did not run (why), or there was nothing to compare, one
@@ -263,7 +262,10 @@ def tsv_rows(path, columns, header_prefix=''):
     return head, rows, tail
 
 
-# What step2.rules says (filter_lc_collate_changes.rules_drawn).
+# What step2.rules says (filter_lc_collate_changes.rules_drawn): of the
+# characters of a group whose rules differ (differ_groups); of the files only
+# the new side has: none, a plain block (the old side is a build), or a `!!`
+# (the old side is a tag or a commit); and why one is in no list of the builds.
 CHARACTER_STATES = ('listed', 'counted', 'none named', 'not known')
 ADDED_STATES = ('none', 'plain', 'notice')
 MISSING_STATES = ('not in SUPPORTED', 'not measured on that machine',
@@ -316,8 +318,13 @@ LISTED_STATES = ('changed', 'transliteration', 'not compared',
 
 # What step 2's transliterations are in step2.transliteration
 # (filter_lc_collate_changes.charmaps_drawn), its 'compared' given as
-# 'reported'; the line it opens with (node_charmaps.TRANSLIT_LINES) and
-# the counts each line says.
+# 'reported'; the line it opens with (node_charmaps.print_translit_report),
+# by what point 6 found: some elements compared ('elements'), builds not
+# compared because nothing they read changed ('unmoved'), no build that
+# builds one ('none'), every such build listed already ('listed already'),
+# and none ('no line'), where it compared no build and could not compare
+# some: their `!!` says it, under the line on those listed already where
+# there are any; and the counts each line says.
 TR_STATES = ('reported', 'no change', 'not run', 'one commit', 'one tree',
              'not read')
 TR_SKIPPED_STATES = ('built differently', 'not compared')
@@ -1702,10 +1709,9 @@ def _use(where, u, counts, warned):
 
 # ---------------------------------------------------------------- warnings
 
-# The two lists a `!!` goes to: what changed between the two sides or
-# what PostgreSQL will not report between them, and what this run could
-# not check.
-WARNING_CLASSES = ('change', 'not checked')
+# A `!!` as the page's data holds it. Its class is the list it goes to:
+# 'change', what changed between the two sides or what PostgreSQL will not
+# report between them; 'not checked', what this run could not check.
 WARNING_KEYS = ['kind', 'class', 'title', 'data', 'text']
 
 
@@ -2480,7 +2486,7 @@ CLOSING_TITLES = {
     'mixed': "Whether the two machines compare strings with the same glibc "
              "code, and rules of several letters",
 }
-# Why a locale was not measured (locale_order.UNMEASURED_REASONS).
+# Why a locale was not measured (locale_order.unmeasured_data).
 UNMEASURED_REASONS = ('different strings', 'error', 'levels')
 # Every kind of `!!` the report holds of the steps, each drawn from the run's
 # database: its list, the exact keys of its data with a check for each
@@ -2499,9 +2505,6 @@ KINDS = {
         'not checked', _PAIR,
         lambda d: f"Nothing compared: {d['old']} and {d['new']} are one "
                   f"source tree"),
-    'reversed_allowed': (
-        'not checked', {**_PAIR, 'detail': _is_str},
-        lambda d: "Old and new run the other way round, on request"),
     'direction_undetermined': (
         'not checked', {**_PAIR, 'detail': _is_str},
         lambda d: f"Which of {d['old']} and {d['new']} is the older one"),
@@ -4441,7 +4444,7 @@ TABLE_STATES = ({'not at all', 'bytes', 'bytes start'}
 UNFIT_WHYS = ('not compared', 'tables', 'order', 'tie', 'unsegmented')
 UNDECIDED_WHYS = ('measured', 'tables')
 # The machine a reason of a pair not decided is given by
-# (locale_order.REASON_MACHINES); its codes are locale_order.REASON_WORDS'.
+# (locale_order.reason_data); its codes are locale_order.REASON_WORDS'.
 REASON_MACHINES = ('both', 'old', 'new', 'none')
 # How many pairs told apart differently the report lists one by one
 # (locale_order.LIST_LIMIT).

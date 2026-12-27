@@ -684,7 +684,7 @@ def charmap_drawn(cm, words, old, new):
     The transliterations' record: 'not run' with the check's reason where
     the check compared no build (its NOT RUN says the transliterations
     are not covered); 'no change' where nothing they read changed; else
-    'compared', with the line it prints, which of five (TRANSLIT_LINES)
+    'compared', with the line it prints, which of five (report_data.TR_LINES)
     and the counts that line says, the builds it lists, those it could
     not compare, and those it leaves to what step 2 lists already, each
     with what it found of it (built differently, how many elements; or
@@ -939,16 +939,6 @@ def _translit_said(rec, w):
                         f"compared, {'are' if n != 1 else 'is'} listed "
                         f"already.")
     rec['text'] = text
-
-
-# The line print_translit_report opens with, by what point 6 found: some
-# elements compared ('elements'), builds not compared because nothing they
-# read changed ('unmoved'), no build that builds one ('none'), every such
-# build listed already ('listed already'), and none ('no line'), where it
-# compared no build and could not compare some: their `!!` says it, under
-# the line on those listed already where there are any.
-TRANSLIT_LINES = ('elements', 'unmoved', 'none', 'listed already',
-                  'no line')
 
 
 def print_translit_report(report, new, words=STEP2_WORDS, old=None,

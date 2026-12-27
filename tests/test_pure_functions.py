@@ -2727,7 +2727,7 @@ class TranslitCompare(unittest.TestCase):
                           r.translit.elements), ([], ['M'], 0))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            f.print_translit_report(r, 't2', bang=f.by_hand)
+            nc.print_translit_report(r, 't2', bang=f.by_hand)
         self.assertEqual(flat(buf.getvalue()), flat(
             'Transliteration (LC_CTYPE): the 1 locale build that may build a '
             'collating element out of a transliteration is listed already, '
@@ -2751,7 +2751,7 @@ class TranslitCompare(unittest.TestCase):
                          {'M': 'transliteration'})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            f.print_translit_report(r, 't2', bang=f.by_hand)
+            nc.print_translit_report(r, 't2', bang=f.by_hand)
         self.assertIn('1 is built differently at t2.', flat(buf.getvalue()))
 
     def test_a_second_lc_collate_in_the_defining_file_is_refused(self):
@@ -2886,7 +2886,7 @@ class TranslitReportLines(unittest.TestCase):
                       translit, list(skipped))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rec = f.print_translit_report(r, new, old='t1', bang=f.by_hand)
+            rec = nc.print_translit_report(r, new, old='t1', bang=f.by_hand)
         out = buf.getvalue()
         _harness.translit_held(out, rec, 'lines', ('t1', new), 'tags')
         self.rec = rec

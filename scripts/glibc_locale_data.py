@@ -11,10 +11,9 @@ here fails loudly instead, and blobs are read in a single
 `git cat-file --batch` stream.
 
 Also runnable directly; audit.sh uses sides, order-words, resolve,
-machines, latest, step2-list, warnings and pair-slug, and provenance and
-corpus are kept for a hand run:
+machines, latest, step2-list, warnings and pair-slug, and the project's CI
+uses provenance:
   python3 glibc_locale_data.py provenance <tag> [<tag> ...]
-  python3 glibc_locale_data.py corpus <tag> [<tag> ...]
   python3 glibc_locale_data.py order-words <run database>
       for audit.sh, after the sides: the order check's words the sides
       wrote into the run's database (write_order_words), the direction
@@ -998,8 +997,7 @@ _NOTHING_COMPARED_REST_STEP11 = (
     "upstream tag unchanged. See docs/results.md.")
 
 
-def pair_check(repo, old, new, allow_reverse=False, commits=None, *,
-               bang):
+def pair_check(repo, old, new, commits=None, *, bang):
     """The pair's order, and what it found: (status,
     nothing_compared's answer). The steps that skip a read, or refuse a
     clean verdict, when nothing was compared take the second; the
@@ -1010,8 +1008,7 @@ def pair_check(repo, old, new, allow_reverse=False, commits=None, *,
     the kind, which keeps the direction's detail; by hand, printed as
     found, node_charmaps.by_hand); step 1 gives its own through
     step1_warn (compared_sides)."""
-    status, nothing, given = pair_given(repo, old, new, allow_reverse,
-                                        commits)
+    status, nothing, given = pair_given(repo, old, new, commits)
     facts = pair_facts(repo, old, new)
     for kind, data in given:
         bang(kind, {},
@@ -1024,8 +1021,7 @@ def pair_check(repo, old, new, allow_reverse=False, commits=None, *,
 # Whether the sentence of each `!!` of pair_check breaks a word
 # (bang_block).
 ORDER_SPLIT = {'same_commit': False, 'same_tree_machines': False,
-               'same_tree': False, 'reversed_allowed': True,
-               'direction_undetermined': True}
+               'same_tree': False, 'direction_undetermined': True}
 
 
 def pair_facts(repo, old, new):
@@ -1041,10 +1037,10 @@ def pair_facts(repo, old, new):
 
 def order_text(kind, d, route, word, step11, charmaps):
     """The sentence of pair_check's `!!` of KIND with the data D (its
-    sides, old and new, as printed; the direction's and the reversed
-    pair's detail), the run's ROUTE, WORD and STEP11 and the machines'
-    CHARMAPS (by hand pair_facts; under audit.sh step1_items and
-    filter_lc_collate_changes._Held.order, from the run's database)."""
+    sides, old and new, as printed; the direction's detail), the run's
+    ROUTE, WORD and STEP11 and the machines' CHARMAPS (by hand pair_facts;
+    under audit.sh step1_items and filter_lc_collate_changes._Held.order,
+    from the run's database)."""
     old, new = d['old'], d['new']
     one = ONE[word]
     on = 'the tags' if word == 'tags' else 'upstream commits'
@@ -1064,11 +1060,6 @@ def order_text(kind, d, route, word, step11, charmaps):
         return (f"{old} and {new} are two commits of one source tree. Step "
                 f"2 compares nothing: it would compare that tree against "
                 f"itself. {rest}")
-    if kind == 'reversed_allowed':
-        return (f"REVERSED PAIR, allowed on request: {d['detail']}. Every "
-                f"finding below has old and new the other way round -- what "
-                f"reads as added was deleted in the real upgrade. Not an "
-                f"audit of an upgrade.")
     if kind == 'direction_undetermined':
         # The summary repeats this block at its end, and it is all the
         # summary says of the direction: "below" would be false there.
@@ -1080,14 +1071,14 @@ def order_text(kind, d, route, word, step11, charmaps):
     die(f"pair_check gives no `!!` of kind {kind!r}")
 
 
-def pair_given(repo, old, new, allow_reverse=False, commits=None):
+def pair_given(repo, old, new, commits=None):
     """pair_check's answer, (status, nothing_compared's answer, [(kind,
     data)] of the `!!` it gives, in order), with nothing printed; a
-    reversed pair not allowed dies."""
+    reversed pair dies."""
     status, detail = pair_order(repo, old, new, commits)
     word = pair_word(repo, old, new)
     one = ONE[word]
-    if status == 'reversed' and not allow_reverse:
+    if status == 'reversed':
         die(f"{detail}.\n"
             f"       This pair is REVERSED. Every step takes <old_{one}> "
             f"<new_{one}>, and reversed\n"
@@ -1095,9 +1086,9 @@ def pair_given(repo, old, new, allow_reverse=False, commits=None):
             f"locale as a harmless\n"
             f"       addition and compares every locale the wrong way "
             f"round. Swap the arguments.")
-    # Whatever the order: a reversed pair run on request, or one git cannot
-    # order, of one source tree compares nothing either; the clone holds
-    # such pairs on glibc's own branches.
+    # Whatever the order: a pair git cannot order, of one source tree,
+    # compares nothing either; the clone holds such pairs on glibc's own
+    # branches.
     nothing = nothing_compared(repo, old, new, commits)
     machines = is_machine(old) and is_machine(new)
     pair = {'old': label(old), 'new': label(new)}
@@ -1109,9 +1100,7 @@ def pair_given(repo, old, new, allow_reverse=False, commits=None):
                       {**pair, 'charmaps': machines_charmaps(old, new)}))
     elif nothing == 'tree':
         given.append(('same_tree', pair))
-    if status == 'reversed':
-        given.append(('reversed_allowed', {**pair, 'detail': detail}))
-    elif status == 'undetermined':
+    if status == 'undetermined':
         given.append(('direction_undetermined', {**pair, 'detail': detail}))
     return status, nothing, given
 
@@ -1866,13 +1855,6 @@ def latest_lines(e):
         f"{e['folder']}, {when}.", width=78,
         break_long_words=False,
         break_on_hyphens=False).replace('\x00', ' ').split('\n')
-
-
-def latest_line(name, got):
-    """latest_lines of latest_entry of `got` (build_sources.Latest), as
-    one text."""
-    return '\n'.join(latest_lines(latest_entry(
-        name, got.build, got.mirror + got.tree, got.timestamp)))
 
 
 def _asked(build):
@@ -3750,14 +3732,6 @@ def _main(argv):
         for e in entries:
             for line in latest_lines(e):
                 print(line, flush=True)
-        return 0
-    if len(argv) >= 2 and argv[0] == 'corpus':
-        # The corpus floor of the tags given, silent on success;
-        # list_locale_files dies otherwise. compared_sides applies it too.
-        repo = find_repo()
-        check_refs(repo, *argv[1:])
-        for tag in argv[1:]:
-            list_locale_files(repo, tag)
         return 0
     if argv and argv[0] == 'order-words':
         # audit.sh, after the sides: the order check's words as the sides
