@@ -361,7 +361,7 @@ if [ -n "$OLD_NODE" ]; then
   done
   # What it read of each side goes into the run's database (RUN_TMP,
   # above; glibc_locale_data.RUN_DB_ENV), and what it prints is drawn from
-  # there, as the run's data file draws it.
+  # there, as the summary page draws it.
   NODE_NOTE=$(PG_GLIBC_AUDIT_RUN_DB="$RUN_TMP/run.sqlite" \
     python3 "$SCRIPTS/glibc_locale_data.py" machines --to "$RESOLVED" \
     "$OLD" "$NEW" "$(cat "$NODE_TMP/old/build-id")" "$(cat "$NODE_TMP/new/build-id")" \
@@ -405,8 +405,8 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   trap 'stop_latest QUIT' QUIT
   # What it resolved of each N goes into the run's database (RUN_TMP,
   # above; glibc_locale_data.RUN_DB_ENV), and the line it prints takes
-  # the folder and the date from there, through the function the run's
-  # data file draws it with (latest_draw).
+  # the folder and the date from there, through the function the summary
+  # page draws it with (latest_draw).
   LATEST_ASKED=1
   PG_GLIBC_AUDIT_RUN_DB="$RUN_TMP/run.sqlite" \
     python3 "$SCRIPTS/glibc_locale_data.py" latest \
@@ -542,9 +542,9 @@ UNTOUCHED_OUT=""
 # and its SQL files are printed, and step 2's
 # aliases, rules, names not traced, character set check and
 # `!!`, which step 2 writes and prints from; the sides, the steps and this
-# script's summary read it, and report_data.py at the end, which draws the
-# rest from it. Made above
-# (RUN_TMP), where step 0 and latest-elN have written what they read and
+# script's summary read it, and at the end so does the summary page
+# (report_html.py, through report_data.py). Made above (RUN_TMP), where step
+# 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
 # under the pair's name. Never one an earlier run left, nor its journal;
 # the one a run of these sides left when it stopped before this
@@ -634,12 +634,11 @@ rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
       "$OLD_ORDER_LOG" "$OLD_ORDER_SUMMARY" "$OLD_CROSS" "$OLD_CROSS_LOG"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
-# The run's data file (scripts/report_data.py), written at the end from the
-# files this run's steps write and the run's database: one left by an
-# earlier run is never this run's.
+# The data file an earlier version wrote beside the page: never this run's.
 REPORT_DATA="$OUT_DIR/report.$PAIR.json"
 rm -f "$REPORT_DATA" "$REPORT_DATA.partial"
-# And its summary page (scripts/report_html.py), made from it alone.
+# The summary page (scripts/report_html.py), written at the end from the run's
+# database: one left by an earlier run is never this run's.
 REPORT_HTML="$OUT_DIR/report.$PAIR.html"
 rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
 
@@ -999,15 +998,11 @@ echo "-- Warnings the clean results above do NOT cover"
 printf '%s\n' "$WARNINGS"
 echo "(see docs/limitations.md)"
 
-# The run's data file, beside the text, from the files the steps wrote and
-# the run's facts this script, step 0, latest-elN, the sides and steps 2
-# and 11 stored (RUN_DB, above).
-# Prints nothing when it is written; when it cannot be, says why on stderr
-# and the run fails, so that a run never ends with no data file and exit 0.
-python3 "$SCRIPTS/report_data.py" --db "$RUN_DB"
-# The summary page, from the data file alone; prints nothing when it is
-# written, and the run fails when it cannot be.
-python3 "$SCRIPTS/report_html.py" "$REPORT_DATA"
+# The summary page, from the run's database (RUN_DB, above) and the files the
+# steps wrote. Prints nothing when it is written; when it cannot be, says why
+# on stderr and the run fails, so that a run never ends with no page and
+# exit 0.
+python3 "$SCRIPTS/report_html.py" "$RUN_DB"
 
 echo
 # The last line: the only one that says the run ended.

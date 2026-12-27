@@ -465,8 +465,8 @@ def rules_by_name(measured, aliases, got, unread, keyed, untraced):
     the name to its charmap (UNTRACED, the names step 2's names_untraced
     names); else '-'. source is the file the name
     is built from, which charmap was looked up under after key (None for
-    C and POSIX): the run's data file finds the check's rows of a name
-    through it (report_data._charmap_by_name)."""
+    C and POSIX): report_data finds the check's rows of a name through
+    it (_charmap_by_name)."""
     import node_charmaps as nc
     out = {}
     for names, al in zip(measured, aliases):
@@ -933,7 +933,7 @@ def print_removed(drawn, new_name):
 # 'tree' and the reason it says (nothing_what); else None twice.
 RulesFacts = collections.namedtuple('RulesFacts', [
     'old', 'new', 'old_class', 'new_class', 'machine', 'nothing', 'what'])
-# What rules_drawn draws: the record (report.json's step2.rules; without
+# What rules_drawn draws: the record (step2.rules of the page's data; without
 # unbuilt and not_ascii before step 2 writes its notes), the characters
 # file's lines, the Removed list's rows ((name, renamed to or None),
 # removed_line), the names whose rules differ, those only the new side
@@ -977,8 +977,8 @@ def rule_rows(got, old_tree, new_tree, renamed_to):
 
 
 def rules_drawn(rules, notes, facts, unread, not_ascii):
-    """Drawn: what step 2 prints of its rules and report.json's
-    step2.rules, its characters file and its Removed list, from RULES
+    """Drawn: what step 2 prints of its rules and step2.rules of the
+    page's data, its characters file and its Removed list, from RULES
     ({name: run_store.Rule}), NOTES (run_store.RulesNotes; None before
     step 2 writes them, and the record then holds no unbuilt and
     not_ascii), FACTS (RulesFacts), UNREAD ({entry: [why, ...]}, the
@@ -1260,7 +1260,7 @@ def charmaps_from_db(path, commits=False):
 # What listed_drawn draws: the names of step 2's list (written to
 # step2_changed_collate, sorted), those of them it could not compare
 # (in the list's order), its names that are not ASCII, which the list
-# leaves out, and report.json's step2.listed.
+# leaves out, and step2.listed of the page's data.
 Listed = collections.namedtuple('Listed', ['names', 'not_compared',
                                            'not_ascii', 'record'])
 
@@ -1323,7 +1323,7 @@ def listed_from_db(path, during=False):
 
 def by_name_drawn(facts, charmaps, measurements, locales):
     """What step 2 compared, for step 11's cross (locale_order.
-    rules_beside) and report.json's step2.rules_by_name: the route
+    rules_beside) and step2.rules_by_name of the page's data: the route
     (glibc_locale_data.class_route of the classes), the two sides' names,
     whether both are machines' files, why it compared nothing and what it
     says of it (FACTS, RulesFacts), each machine's measurement's sha256
@@ -1736,7 +1736,7 @@ def step2_items(path, during=False):
 def step2_said(path):
     """step2_items with each build's commit named, in the text and in each
     value of the data, as step 2's stream prints it (glibc_locale_data.
-    named): what the summary repeats and what report.json holds. None where
+    named): what the summary repeats and what the page's data holds. None where
     step 2 did not get to the end of its `!!`."""
     import run_store as rs
     items = step2_items(path)

@@ -15088,7 +15088,7 @@ def verdicts_stored(old_raw, new_raw, verdicts, codesets, groups, answer,
     data no other table holds (report_data.stored11), but those its machines
     alone decide (report_data.ORDER_KINDS), the encoding of the output, and
     what two `!!` give in part, whole: what rules_beside reads of step 11, and
-    what step 2's names measured and report.json's counts, findings, checks,
+    what step 2's names measured and the page's counts, findings, checks,
     SQL and `!!` are drawn from. Then read it back, as the Answer the report,
     the summary, the characters file and the SQL files are printed from, and
     hold ANSWER and FILES, the SQL files, what compare worked out, to it
@@ -15174,7 +15174,7 @@ def verdicts_back(db, answer, files, characters_to):
             return (f'step 11 finds the locales {what} otherwise than the '
                     "run's database gives them"), None, None
     # Each `!!`, its data as JSON text with its keys in their order
-    # (report.json keeps it), and its text.
+    # (the page is drawn from it), and its text.
     try:
         bangs = [(w['kind'], w['data'], w['text'])
                  for w in rd.step11_warnings(db, characters_to)]
@@ -15241,9 +15241,10 @@ def stored_texts(db):
 
 
 def not_ended_lines(db):
-    """The `!!` over a report printed by hand from the database of a run
-    that did not get to its end, with why where it stopped; none
-    under audit.sh, whose run is still going, nor where it ended."""
+    """The `!!` over a report printed by hand from the database of a run that
+    did not get to its end, which report_html.py puts in a box, with why where
+    it stopped; none under audit.sh, whose run is still going, nor where it
+    ended."""
     import glibc_locale_data as g
     import run_store as rs
     if os.environ.get(g.RUN_DB_ENV):
@@ -15317,7 +15318,7 @@ def verdicts_by_name(same, firm, unmeasured, refused, only_old,
     report says of the locale), taken from compare's lists, which it writes
     into the run's database (verdicts_stored) for the report, the summary, the
     characters file, the SQL files, the cross with step 2's rules
-    (rules_beside) and the run's data file, which read it and never work it out
+    (rules_beside) and the summary page, which read it and never work it out
     again. BY_BYTES: the firm locales other than C and POSIX that have no
     levels on either machine (table_route's 'bytes'), which read no table, so
     none of them is decided by one (16.189)."""
@@ -15353,7 +15354,7 @@ def step11_counts(old, new, changed, same, far, unmeasured, refused,
     Unchanged and Only on the new machine lines and of its line of totals;
     of the summary's machines, sort differently, NOT known, Only on the new
     machine and totals lines (summary_text). Under audit.sh both outputs
-    and the run's data file draw the same counts from the verdicts
+    and the summary page draw the same counts from the verdicts
     (report_data.step11_counts). FAR is how many of SAME are unchanged only
     as far as step 11 measured them (their sort table did not decide)."""
     return {'machines': {side: {'label': machine_label(d['glibc_version'],
@@ -15383,7 +15384,7 @@ def counts_held(counts, verdicts, labels):
     """COUNTS (step11_counts, what compare worked out) held to what step
     11 wrote into the run's database, read back (run_store.step11), from
     which report_data draws the counts the report, the summary and
-    report.json give: VERDICTS, {name: (verdict, what decided it)}, and LABELS,
+    the page give: VERDICTS, {name: (verdict, what decided it)}, and LABELS,
     each machine's label, old then new. Each count as many locales as
     have its verdict (unchanged is firm and far alike), each machine's
     locales all but those only on the other machine, and each machine
@@ -15846,7 +15847,7 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
     # header, its CHANGED, Unchanged and Only on the new machine lines and
     # its line of totals, and the summary's machines, sort differently, NOT
     # known, Only on the new machine and totals lines, are printed from it
-    # by hand; under audit.sh they, and the run's data file, draw the same
+    # by hand; under audit.sh they, and the summary page, draw the same
     # counts from the verdicts and machines written into the run's database
     # (report_data.step11_counts), held to these (verdicts_stored).
     counts = step11_counts(old, new, changed, same, far, unmeasured, refused,

@@ -803,7 +803,7 @@ def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
     outcome_held(p.returncode, p.stderr.decode('utf-8', 'backslashreplace'),
                  env['PG_GLIBC_AUDIT_OUT'], before)
     if check:
-        check_report(p.returncode, out, env['PG_GLIBC_AUDIT_OUT'])
+        check_report(p.returncode, out, env['PG_GLIBC_AUDIT_OUT'], env=env)
     console_held(out, env['PG_GLIBC_AUDIT_OUT'])
     return p.returncode, out
 
@@ -840,9 +840,11 @@ def no_key_gpg():
 # Each audit.sh run of the suite that reaches its summary prints, byte for
 # byte, the console kept in tests/consoles/<test id>.<n>.txt, n counting,
 # from 0, the test's runs that reach their summary (console_held).
-# PG_GLIBC_WRITE_CONSOLES=1 writes those
-# files instead.
+# Its summary page is, byte for byte but for the time it was written, the
+# one kept in tests/pages/<test id>.<n>.html (page_bare).
+# PG_GLIBC_WRITE_CONSOLES=1 writes those files instead.
 CONSOLES_DIR = os.path.join(TESTS_DIR, 'consoles')
+PAGES_DIR = os.path.join(TESTS_DIR, 'pages')
 WRITE_CONSOLES = 'PG_GLIBC_WRITE_CONSOLES'
 _CONSOLE_RUNS = {}
 
@@ -893,18 +895,30 @@ def console_bare(out, out_dir):
     return bare([out])[0]
 
 
+def page_bare(out_dir):
+    """The summary page of the run in OUT_DIR, its folders made fixed
+    (bare) and the time it was written, read as one, by T."""
+    page, n = re.subn(
+        r'(data-d="generated">)\d{4}-\d\d-\d\d \d\d:\d\d '
+        r'\(UTC[+-]\d\d:\d\d\)', r'\1T', _whole(report_path(out_dir)))
+    if n != 1:
+        raise AssertionError(f'{out_dir}: its page says {n} times when it '
+                             'was written')
+    return bare([page])[0]
+
+
 def console_held(out, out_dir):
-    """A run that reached its summary printed the console kept for its
-    test and its place among the test's runs that reached it
-    (CONSOLES_DIR), once its folders are replaced (console_bare); a
-    missing file fails. Whether the run reached its summary is not taken
-    on the run's word alone: at the test's first audit.sh run, whatever it
-    printed, a cleanup is added that fails when the test ends unless it
-    compared as many consoles as are kept for it, so a run that no longer
-    prints its summary banner leaves a kept file unread, and fails.
-    Under PG_GLIBC_WRITE_CONSOLES=1 the file is written instead. What
-    the run left of step 11 in OUT_DIR is held to its own kept answers
-    first (answers_held), whether or not it reached its summary."""
+    """A run that reached its summary printed the console kept for its test
+    and its place among the test's runs that reached it (CONSOLES_DIR), once
+    its folders are replaced (console_bare), and wrote the page kept for them
+    (PAGES_DIR, page_bare); a missing file fails. Whether the run reached its
+    summary is not taken on the run's word alone: at the test's first audit.sh
+    run, whatever it printed, a cleanup is added that fails when the test ends
+    unless it compared as many consoles as are kept for it, and as many pages,
+    so a run that no longer prints its summary banner leaves a kept file
+    unread, and fails. Under PG_GLIBC_WRITE_CONSOLES=1 the files are written
+    instead. What the run left of step 11 in OUT_DIR is held to its own kept
+    answers first (answers_held), whether or not it reached its summary."""
     answers_held(answers_in(out_dir))
     tid, owner = _console_test()
     writing = os.environ.get(WRITE_CONSOLES) == '1'
@@ -912,11 +926,14 @@ def console_held(out, out_dir):
         _CONSOLE_RUNS[tid] = 0
 
         def all_read():
-            kept = glob.glob(os.path.join(CONSOLES_DIR,
-                                          glob.escape(tid) + '.*.txt'))
-            if len(kept) != _CONSOLE_RUNS[tid] and not writing:
-                raise AssertionError(f'{tid}: {len(kept)} kept console(s), '
-                                     f'{_CONSOLE_RUNS[tid]} compared')
+            for what, d, ext in (('console', CONSOLES_DIR, 'txt'),
+                                 ('page', PAGES_DIR, 'html')):
+                kept = glob.glob(os.path.join(
+                    d, f'{glob.escape(tid)}.*.{ext}'))
+                if len(kept) != _CONSOLE_RUNS[tid] and not writing:
+                    raise AssertionError(
+                        f'{tid}: {len(kept)} kept {what}(s), '
+                        f'{_CONSOLE_RUNS[tid]} compared')
         if isinstance(owner, type):
             owner.addClassCleanup(all_read)
         else:
@@ -925,22 +942,28 @@ def console_held(out, out_dir):
         return
     n = _CONSOLE_RUNS[tid]
     _CONSOLE_RUNS[tid] = n + 1
-    path = os.path.join(CONSOLES_DIR, f'{tid}.{n}.txt')
-    got = console_bare(out, out_dir)
+    _kept_same(os.path.join(CONSOLES_DIR, f'{tid}.{n}.txt'),
+               console_bare(out, out_dir), 'console', writing)
+    _kept_same(os.path.join(PAGES_DIR, f'{tid}.{n}.html'),
+               page_bare(out_dir), 'page', writing)
+
+
+def _kept_same(path, got, what, writing):
+    """GOT, the WHAT (a console, a page) of an audit.sh run, is the one kept
+    in PATH; WRITING, it is written there instead."""
     if writing:
-        os.makedirs(CONSOLES_DIR, exist_ok=True)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as f:
             f.write(got)
         return
     if not os.path.exists(path):
-        raise AssertionError(f'no expected console {path}; write it with '
+        raise AssertionError(f'no expected {what} {path}; write it with '
                              f'{WRITE_CONSOLES}=1 once the run is right')
-    with open(path, encoding='utf-8') as f:
-        want = f.read()
+    want = _whole(path)
     if got != want:
         import difflib
         raise AssertionError(
-            f'audit.sh printed another console than {path}:\n' + ''.join(
+            f'audit.sh gave another {what} than {path}:\n' + ''.join(
                 list(difflib.unified_diff(want.splitlines(True),
                                           got.splitlines(True), path,
                                           'audit.sh', n=1))[:80]))
@@ -1159,41 +1182,58 @@ MEASURED_RUN = "-- Measured order: each machine's own glibc"
 MEASURED_NOT_RUN = '-- Measured order: NOT RUN'
 
 
-def check_report(returncode, out, out_dir):
-    """A run that printed its summary wrote report.<pair>.json, which
-    report_data.load reads whole, and the summary page beside it; what the
-    run printed above 'What was compared' and the machines' files at its
-    top, in step 2's section, in step 11's outputs, among the `!!` and in
-    the summary is held to that data or, for step 11's texts, to what the
-    run's database gives; the summary's step 1 `!!`, to those the run printed
-    under 'What was compared'. A run that printed the summary and has no
-    data file or no page fails here, whatever its exit code; no run leaves a
-    report.*.partial. Called on every run of the suite that reaches the
+def page_data(db, env=None):
+    """The data the summary page of the run in DB is drawn from
+    (report_data.read), as the run's own Pythons read it: a test that puts a
+    sitecustomize on PYTHONPATH (ENV, the run's) changes what they answer."""
+    import report_data
+    if not (env or {}).get('PYTHONPATH'):
+        return report_data.read(db)
+    p = subprocess.run([sys.executable, '-c', (
+        'import json, sys; sys.path.insert(0, sys.argv[1]); '
+        'import report_data; '
+        'json.dump(report_data.read(sys.argv[2]), sys.stdout)'),
+        SCRIPTS_DIR, db], env=env, capture_output=True)
+    if p.returncode:
+        raise AssertionError(p.stderr.decode('utf-8', 'replace'))
+    return json.loads(p.stdout)
+
+
+def check_report(returncode, out, out_dir, r=None, env=None):
+    """A run that printed its summary wrote its page, report.<pair>.html,
+    drawn from the page's data (page_data; R where a test gives it, ENV
+    the run's environment); what the run printed above 'What was compared' and
+    the machines' files at its top, in step 2's section, in step 11's outputs,
+    among the `!!` and in the summary is held to that data or, for step 11's
+    texts, to what the run's database gives; the summary's step 1 `!!`, to
+    those the run printed under 'What was compared'. A run that printed the
+    summary and has no page fails here, whatever its exit code; no run leaves a
+    report.*.partial, nor a report.*.json, the data file of the versions
+    before 29.9. Called on every run of the suite that reaches the
     summary, with no run of its own, until the text is turned off (branch 24 of
     the plan); a run that stopped before the summary is not checked here beyond
-    the .partial. The report of a run that passes is kept for its tests
+    those two. The data of the page of a run that passes is kept for its tests
     (run_report)."""
     import glibc_locale_data
-    import report_data
     names = os.listdir(out_dir) if os.path.isdir(out_dir) else []
     partial = [n for n in names
-               if n.startswith('report.') and n.endswith('.partial')]
+               if n.startswith('report.')
+               and n.endswith(('.partial', '.json'))]
     if partial:
         raise AssertionError(f'a run left {partial} in {out_dir}')
-    reports = [n for n in names
-               if n.startswith('report.') and n.endswith('.json')]
     m = re.search(r'^== AUDIT SUMMARY  (.+) -> (.+)$', out, re.M)
     if not m:
         return
-    path = os.path.join(out_dir, 'report.%s.json'
-                        % glibc_locale_data.pair_slug(m[1], m[2]))
+    slug = glibc_locale_data.pair_slug(m[1], m[2])
+    path = os.path.join(out_dir, f'report.{slug}.html')
     if not os.path.isfile(path):
         raise AssertionError(f'summary printed, exit {returncode}, and no '
-                             f'{path}; written: {reports}')
-    r = report_data.load(path)
+                             f'{path}; written: {names}')
+    if r is None:
+        r = page_data(os.path.join(out_dir, f'run.{slug}.sqlite'), env)
     s2 = r['step2']
     # What step 2 printed of what it compared, and of its character set
-    # check, against step2.rules_by_name as the data file holds it.
+    # check, against step2.rules_by_name as the page's data holds it.
     rb = s2['rules_by_name']
     if rb['state'] != 'reported':
         raise AssertionError(f'{path}: step 2 rules by name {rb!r}')
@@ -2124,7 +2164,7 @@ def page_rules_trees(r):
     ru = r['step2']['rules']
     if ru['state'] != 'reported':
         return []
-    # The characters file is reported with the rules (report_data.load).
+    # The characters file is reported with the rules (report_data.held).
     where = 'step2_rules_characters.' + r['pair']['slug'] + '.tsv'
     cap = 60
     t = ru['totals']
@@ -2138,7 +2178,7 @@ def page_rules_trees(r):
         n_new, n_old = len(ru['added']['rows']), len(ru['removed'])
         n_un = len([u for u in ru['unread'] if u['counted']])
         n_rest = t['not_compared'] - n_new - n_old - n_un
-        # Step 2's `!!` are reported wherever its rules are (load).
+        # Step 2's `!!` are reported wherever its rules are (held).
         said = [w for k, w in (
             (n_new, f'{n_new:,} only at {pair["new"]}'),
             (n_old, f'{n_old:,} only at {pair["old"]}'),
@@ -2216,7 +2256,7 @@ def want_w_of(r):
 # 24.4-3a-2: ONE registry of the summary page's parts.
 
 # Each record the summary page reads (report_html.render) and each state
-# report_data.load, or the run's database, allows it: 'done'; 'group', not
+# report_data.held, or the run's database, allows it: 'done'; 'group', not
 # done and said by its group of step 11 (NOT SETTLED in part,
 # page_unsettled); or the keys beside the state that hold its reason ([]
 # where the data gives none).
@@ -2306,19 +2346,19 @@ PAGE_STATES = {
         'named': 'done', 'record': 'done', 'numbering': 'done',
         'unread': 'group', 'levels': 'group'},
 }
-# Where report_data.load decides each record of PAGE_STATES: (the
+# Where report_data.held decides each record of PAGE_STATES: (the
 # function holding the call, the source of its first argument), a
 # `run.{k}` of a loop named by its key.
 PAGE_STATE_SITES = {
-    'run/machines': ('load', "'run.machines'"),
-    'run/nothing_compared': ('load', 'run.nothing_compared'),
-    'run/old_class': ('load', 'run.old_class'),
-    'run/new_class': ('load', 'run.new_class'),
-    'run/word': ('load', 'run.word'),
-    'warnings/step0': ('load', "'warnings.step0'"),
-    'warnings/step1': ('load', "'warnings.step1'"),
-    'warnings/step2': ('load', "'warnings.step2'"),
-    'warnings/step11': ('load', "'warnings.step11'"),
+    'run/machines': ('held', "'run.machines'"),
+    'run/nothing_compared': ('held', 'run.nothing_compared'),
+    'run/old_class': ('held', 'run.old_class'),
+    'run/new_class': ('held', 'run.new_class'),
+    'run/word': ('held', 'run.word'),
+    'warnings/step0': ('held', "'warnings.step0'"),
+    'warnings/step1': ('held', "'warnings.step1'"),
+    'warnings/step2': ('held', "'warnings.step2'"),
+    'warnings/step11': ('held', "'warnings.step11'"),
     'compared': ('_compared', "'compared'"),
     'compared/note': ('_compared', "'compared.note'"),
     'compared/latest': ('_latest', "'compared.latest'"),
@@ -2328,15 +2368,15 @@ PAGE_STATE_SITES = {
     'compared/collation_version': ('_compared',
                                    "'compared.collation_version'"),
     'compared/tags#/status': ('_compared', "f'{at}.status'"),
-    'step2/removed': ('load', "'step2.removed'"),
+    'step2/removed': ('held', "'step2.removed'"),
     'step2/removed/source': ('removed', "f'{where}.source'"),
     'step2/removed/rows#/how': ('removed', "f'{where}.rows[{i}].how'"),
     'step2/rules': ('_rules', 'where'),
     'step2/rules/added': ('_rules', "f'{where}.added.state'"),
     'step2/rules/added/rows#/spellings': ('_rules', "f'{at}.spellings'"),
     'step2/rules/differ#/characters': ('_rules', "f'{at}.characters'"),
-    'step2/rules_characters': ('load', "'step2.rules_characters'"),
-    'step11': ('load', "'step11'"),
+    'step2/rules_characters': ('held', "'step2.rules_characters'"),
+    'step11': ('held', "'step11'"),
     'step11/characters': ('s11', "f'{where}.characters'"),
     'step11/verdicts#/verdict': ('s11',
                                  "f'{where}.verdicts[{name!r}].verdict'"),
@@ -2360,7 +2400,7 @@ PAGE_STATE_SITES = {
     'step11/findings/groups#/sort_table/naming': ('_sort_table',
                                                   "f'{w}.state'"),
 }
-# The records of PAGE_STATES whose state load() does not decide, because
+# The records of PAGE_STATES whose state held() does not decide, because
 # the run's database holds it to a closed list: run_store's, which its
 # writer refuses to leave (run_store.write_step11).
 PAGE_STATES_STORED = {'step11/checks/ctype': 'CTYPE_STATES'}
@@ -2380,10 +2420,10 @@ _GROUPS = ("one state, 'reported', wherever step 11 is: its findings are "
            "drawn from what it wrote into the run's database; the page "
            'shows the groups, never the state')
 PAGE_NOT_READ = {
-    ('load', 'run.route'): _TEXT,
-    ('load', 'run.order'): _TEXT,
-    ('load', "'step2.listed'"): _TEXT,
-    ('load', "'step2.rules_by_name'"): _TEXT,
+    ('held', 'run.route'): _TEXT,
+    ('held', 'run.order'): _TEXT,
+    ('held', "'step2.listed'"): _TEXT,
+    ('held', "'step2.rules_by_name'"): _TEXT,
     ('by_name', "f'{where}.compared'"): _TEXT,
     ('by_name', "f'{where}.nothing'"): _TEXT,
     ('by_name', "f'{where}.measurements'"): _TEXT,
@@ -3326,7 +3366,7 @@ def parts_called_for(r):
             'the character sets, only its warnings are on this page.',
             c='hint'))
         if ru['differ']:
-            # Reported with the rules (report_data.load).
+            # Reported with the rules (report_data.held).
             add('s2:rules file', sec, _e(
                 'p', _e('span', 'Every character of the changed rules:'),
                 _e('code', _e('span', d='rules file')), c='hint'))
@@ -3550,8 +3590,8 @@ def page_frame(parts):
 
 
 def report_page_held(path, r):
-    """The summary page report.<pair>.html beside the data file `path`,
-    held to the report `r` read from it (scripts/report_html.py).
+    """The summary page `path`, report.<pair>.html, held to the page's data
+    `r` (report_data.read; scripts/report_html.py).
 
     - The page is the parts the data calls for (parts_called_for, each
       marked data-part), each once, in order, in its section (the frame,
@@ -3658,14 +3698,13 @@ def report_page_held(path, r):
       whose words are its first value says that value and this check's
       word after it."""
     import html.parser
-    page_path = path[:-len('.json')] + '.html'
-    if not os.path.exists(page_path):
-        raise AssertionError(f'{page_path}: no page beside the data file')
-    with open(page_path, encoding='utf-8') as f:
+    if not os.path.exists(path):
+        raise AssertionError(f'{path}: no page')
+    with open(path, encoding='utf-8') as f:
         page = f.read()
 
     def fail(what):
-        raise AssertionError(f'{page_path}: {what}')
+        raise AssertionError(f'{path}: {what}')
 
     def shown_apart(node):
         """Whether PAGE_STYLE shows NODE's words apart from the words
@@ -4843,10 +4882,10 @@ def report_page_held(path, r):
 
 
 def check_warnings(r, out, path):
-    """The `!!` of steps 0, 1 and 2 in the report `r` read from `path`:
+    """The `!!` of steps 0, 1 and 2 in `r`, the data of the page `path`:
     each step that ran is reported; for step 2, every block its section of
     the run's output `out` prints (text_bang_blocks) is a warning
-    of the data file, one by one and in order, with the same text, and
+    of the page's data, one by one and in order, with the same text, and
     each one's data is held to its text (data_in_text). The data and text
     of steps 0 and 1 are drawn from the run's database by the function
     that printed them (glibc_locale_data.step0_draw, step1_items), so only
@@ -4915,7 +4954,7 @@ def summary_warning_blocks(out):
 def check_summary_warnings(r, out, path):
     """The summary's warnings block of the run `out` is, in order, the
     `!!` blocks the run printed above 'What was compared' (step 0) and under
-    it (step 1), and the warnings of step 2 of the report `r` read from
+    it (step 1), and the warnings of step 2 of `r`, the data of the page
     `path`, each text once (audit.sh repeats a block two steps printed
     once): one a step printed and did not keep in the run's database, which
     the summary is drawn from, is not lost unseen."""
@@ -5758,15 +5797,15 @@ def no_warnings_file(path, where):
 
 
 def check_step11_warnings(r, out, out_dir, path):
-    """Step 11's `!!` in the run of the report `r` read from `path`, held
-    to those the run's database gives: where it ran,
-    some (every report closes with one), and the blocks of the report the
-    run printed (`out`) and the
-    report's warnings of step 11 are those, one by one; where it did not
-    run, no warnings; and no warnings file of step 11 in the folder
-    (audit.sh names none: an older run's is removed)."""
+    """Step 11's `!!` in the run whose page is `path` and its data `r`:
+    where it ran, its database gives some (every report closes with one),
+    and the blocks of the report the run printed (`out`) are those, one by
+    one; where it did not run, no warnings; and no warnings file of step 11
+    in the folder (audit.sh names none: an older run's is removed). Those
+    the page shows are held by the page kept for the run (page_bare) and by
+    report_data.held."""
     import report_data as rd
-    slug = os.path.basename(path)[len('report.'):-len('.json')]
+    slug = os.path.basename(path)[len('report.'):-len('.html')]
     f = os.path.join(out_dir, f'step11.{slug}.warnings.jsonl')
     if os.path.exists(f):
         raise AssertionError(f'{f} is there: audit.sh names no such file')
@@ -5788,27 +5827,20 @@ def check_step11_warnings(r, out, out_dir, path):
                              f'{db}')
     step11_written('\n'.join(step11_printed(out, path)[0]), recs,
                    f'{path}: step 11', db)
-    if w['state'] != 'reported' or [(i['kind'], i['data'], i['text'])
-                                     for i in w['items']] != [
-            (x['kind'], x['data'], x['text']) for x in recs]:
-        raise AssertionError(f'{path}: step 11 warnings {w!r}, {db} holds '
-                             f'{recs!r}')
 
 
 def check_step11_counts(r, out, out_dir, path):
     """Step 11's counts, verdicts, findings, checks and SQL files in the run
-    of the report `r` read from `path`: what step 11 wrote into the run's
-    database (step11_drawn, and its checks and SQL as report_data draws
-    them, step11_stored) holds what its report and its summary print in the
-    run's output `out` and what
-    its SQL files hold (step11_counts_held, given the --sql-to audit.sh
-    always gives); the report's step11.verdicts, step11.counts,
-    step11.measurements, step11.findings, step11.checks and step11.sql are
-    what the database gives (its rows, and what is drawn from them), each
-    SQL file named as in the run's folder; no verdicts where step 11 did not
-    run."""
+    whose page is `path` and its data `r`: what step 11 wrote into the run's
+    database (step11_drawn, and its checks and SQL as report_data draws them,
+    step11_stored) holds what its report and its summary print in the run's
+    output `out` and what its SQL files hold (step11_counts_held, given the
+    --sql-to audit.sh always gives); step11.verdicts, step11.findings and
+    step11.checks of the page's data are what the database gives (its rows,
+    and what is drawn from them), since the page does not show all of them; no
+    verdicts where step 11 did not run."""
     import report_data as rd
-    slug = os.path.basename(path)[len('report.'):-len('.json')]
+    slug = os.path.basename(path)[len('report.'):-len('.html')]
     db = os.path.join(out_dir, f'run.{slug}.sqlite')
     drawn = step11_drawn(db)
     s11 = r['step11']
@@ -5832,23 +5864,17 @@ def check_step11_counts(r, out, out_dir, path):
     if drawn is None:
         raise AssertionError(f'{out_dir}: step 11 printed its report and '
                              'wrote no verdicts')
-    for k in ('verdicts', 'counts', 'measurements', 'findings'):
+    for k in ('verdicts', 'findings'):
         if s11[k] != drawn[k]:
             raise AssertionError(f'{path}: step 11 {k} {s11[k]!r}, the '
                                  f'run\'s database gives {drawn[k]!r}')
     data = rd.step11_stored(db)
-    # Each SQL file of report.json under the name of its encoding in this
-    # run's folder, before the holder reads the whole of what step 11
-    # printed: a tie that fails, fails without it.
-    named = [os.path.basename(prefix) + f'.{x["encoding"]}.sql'
-             for x in s11['sql']['files']]
-    if [x['file'] for x in s11['sql']['files']] != named:
-        raise AssertionError(f'{path}: step 11 sql {s11["sql"]!r}, the '
-                             f'files of this run are {named!r}')
-    # report.json's checks and SQL, whole, against what the run's database
-    # gives: the code between the drawing and report.json is held too. Each
-    # as its JSON text, so a value of another type (2.0, True) is not taken
-    # for it (as locale_order.drawn_apart compares).
+    # The checks of the page's data, whole, against what the run's database
+    # gives: the page does not show some of them (the locales whose money was
+    # compared, each locale's line of upper()), and no other control sees one
+    # changed between the two. Each as its JSON text, so a value of another
+    # type (2.0, True) is not taken for it (as locale_order.drawn_apart
+    # compares).
     def as_json(x):
         return json.dumps(x, sort_keys=True)
     if as_json(s11['checks']) != as_json({'state': 'reported',
@@ -5859,15 +5885,6 @@ def check_step11_counts(r, out, out_dir, path):
     if sql['state'] != 'written':
         raise AssertionError(f"{db}: step 11's SQL files {sql['state']!r}, "
                              'but audit.sh always asks for them')
-    want = {'state': 'reported',
-            'files': [{'encoding': x['encoding'],
-                       'file': os.path.basename(prefix)
-                       + f'.{x["encoding"]}.sql', 'tests': x['tests']}
-                      for x in sql['files']],
-            'not_checked': sql['not_checked']}
-    if as_json(s11['sql']) != as_json(want):
-        raise AssertionError(f'{path}: step 11 sql {s11["sql"]!r}, the '
-                             f"run's database gives {want!r}")
     step11_counts_held(report, brief, data, where, characters=text,
                        warnings=r['warnings']['step11'],
                        verdicts=drawn['verdicts'], counts=drawn['counts'],
@@ -5912,7 +5929,7 @@ def step11_also_rows_held(characters, db, where):
 
 def step11_drawn(db):
     """What step 11 wrote into the run's database DB, as report_data
-    draws it into report.json (step11_counts, step11_findings):
+    draws it into the page's data (step11_counts, step11_findings):
     {'verdicts': {locale: {'verdict', 'words'}}, 'counts':
     report_data.step11_counts, 'measurements': each machine's sha256,
     'findings': report_data.step11_findings}; None where it wrote none."""
@@ -6021,11 +6038,11 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
     (report_data.step11_stored, None where it wrote none), held on every
     comparison in two halves. report_data's readers, which audit.sh
     runs on the data at the end of a run, read it here too, against the
-    run's `!!` (WARNINGS, step 11's warnings as report.json holds them or, for
-    a comparison on its own, step11_written's records under 'items', with no
-    class nor title), its verdicts and its characters file (`characters`, its
-    text, None where none was written), the report read or not. And where the
-    report is read, the holders of this module hold the data to what
+    run's `!!` (WARNINGS, step 11's warnings as the page's data holds them or,
+    for a comparison on its own, step11_written's records under 'items', with
+    no class nor title), its verdicts and its characters file (`characters`,
+    its text, None where none was written), the report read or not. And where
+    the report is read, the holders of this module hold the data to what
     test_locale_order's readers take from the text it printed:
     parse_report of its report (`report`) and parse_summary of its
     summary (`summary`, None where it wrote none). Which part each
@@ -6033,7 +6050,7 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
     a check added below leaves nothing here to correct.
     VERDICTS, COUNTS and FINDINGS: the verdicts and the groups of what
     changed the run wrote into its database, and the counts and the
-    findings drawn from its rows, as report.json holds them
+    findings drawn from its rows, as the page's data holds them
     (step11_drawn's verdicts, counts and findings), which report_data's
     readers hold the data to; None where it wrote none (the three come
     together, and DATA with them): VERDICTS None refused once a report was
@@ -7819,12 +7836,12 @@ def _keep(kept, data, recs, drawn):
 def step11_kept(out_dir, slug):
     """What an audit.sh run in OUT_DIR wrote of step 11 for the pair SLUG:
     its checks and SQL as drawn from its database (step11_data_of), and
-    its `!!`, verdicts, counts and findings as its report.json holds them
-    (report_data.load), in the form _keep gives a comparison's, its `!!` with
+    its `!!`, verdicts, counts and findings as the page's data holds them
+    (report_data.read), in the form _keep gives a comparison's, its `!!` with
     their class and title. Step
     11 not run, or step 11 or its warnings not reported, fails here."""
     import report_data as rd
-    r = rd.load(os.path.join(out_dir, f'report.{slug}.json'))
+    r = rd.read(os.path.join(out_dir, f'run.{slug}.sqlite'))
     if r['step11']['state'] != 'reported' or \
             r['warnings']['step11']['state'] != 'reported':
         raise AssertionError(f'{out_dir}: step 11 of {slug} is '
@@ -7838,7 +7855,7 @@ def step11_kept(out_dir, slug):
             'findings': r['step11']['findings']}
 
 
-# The report check_report read for the last run in each output folder that
+# The page's data check_report read for the last run in each output folder that
 # printed its summary, by the folder's real path. run_wrapper forgets a
 # folder's before each run there, so a run that stopped before its summary,
 # or was refused, in a folder used before leaves none: never the report of
@@ -7847,8 +7864,8 @@ RUN_REPORTS = {}
 
 
 def run_report(out_dir):
-    """The report.<pair>.json of the last run in OUT_DIR, as check_report
-    read and held it; a run it did not hold fails here."""
+    """The data of the page of the last run in OUT_DIR, as check_report
+    read it and held the page to it; a run it did not hold fails here."""
     r = RUN_REPORTS.get(os.path.realpath(out_dir))
     if r is None:
         raise AssertionError(f'{out_dir}: no run that check_report held '
@@ -8199,7 +8216,7 @@ def listed_held(out, r, out_dir, path):
 
 
 def _slug(path):
-    return os.path.basename(path)[len('report.'):-len('.json')]
+    return os.path.basename(path)[len('report.'):-len('.html')]
 
 
 def removed_held(out, r, out_dir, path):
@@ -8536,7 +8553,7 @@ def early_held(r, path):
 def printed_held(out, r, out_dir, path):
     """What the run printed of its summary, of step 11 and of the `!!` of
     steps 0 and 2: step 11's texts against what the run's database gives
-    (step11_texts), the rest against the report R read from PATH, in this
+    (step11_texts), the rest against R, the data of the page PATH, in this
     file's own words (a `!!` of step 2 through the report's copy of it, which
     check_warnings and check_summary_warnings hold to the printed text; those
     of steps 0, 1 and 2 are drawn from the run's database by the function that
@@ -8554,9 +8571,9 @@ def printed_held(out, r, out_dir, path):
 
 
 def report_path(out_dir):
-    """The one report.<pair>.json in OUT_DIR."""
+    """The one report.<pair>.html in OUT_DIR."""
     found = [n for n in os.listdir(out_dir)
-             if n.startswith('report.') and n.endswith('.json')]
+             if n.startswith('report.') and n.endswith('.html')]
     if len(found) != 1:
         raise AssertionError(f'{out_dir}: report files {found!r}')
     return os.path.join(out_dir, found[0])
@@ -9337,7 +9354,7 @@ def step2_ran(text, out_dir, args):
     what it prints from what it computed by the function audit.sh's runs
     draw it with from the run's database
     (filter_lc_collate_changes.charmaps_drawn), and check_report holds
-    those runs' lines to report.json."""
+    those runs' lines to the page's data."""
     sides = [a for a in args if not a.startswith('-')]
     if len(sides) < 2 or not out_dir:
         return

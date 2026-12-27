@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The summary HTML report of one run, report.<pair>.html, read from the
-run's data file alone (report.<pair>.json, through report_data.load, the
-strict reader) and written beside it. The text the run prints is not
-changed.
+"""The summary HTML report of one run, report.<pair>.html, drawn from the
+run's database (run.<pair>.sqlite, through report_data.read) and written
+beside it. The text the run prints is not changed. Drawn by hand from the
+database of a run that did not get to its end, it opens with a box that
+says so (not_ended).
 
 A summary, not a copy of the text: the counts at the top, the locales
 added and removed, the locales whose sort order changed (each group step
@@ -19,19 +20,19 @@ text is on the page once: as its card, of class "not checked" under Not
 verified, of class "change" in the section WARN_HOME gives its kind, or
 under "Other changes the run found"; or, a warning of the character
 rules the LC_CTYPE section draws (CTYPE_DRAWN), as its group there. So
-that a check can hold the page to the data file
+that a check can hold the page to its data, report_data.read()'s
 (tests/_harness.report_page_held):
   - every word of the page but a section's <h2>, the <title> and the
     <style> is in exactly one part (data-part, part() below), and the
     check holds the page's parts, their elements and their words to the
     ones the data calls for;
-  - a value of the data file shown in the body is marked with its place
+  - a value of the data shown in the body is marked with its place
     there (data-p="step11/counts/changed": '/' a key, '#' an index), but
     where a part says it in words the check rebuilds whole from the data
     (a group, step 2's parts, some entries of Not verified); a closed
-    word of the file shown in the page's own words also carries the word
+    word of the data shown in the page's own words also carries the word
     (data-v); a name a map is keyed by carries the map (data-k);
-  - a value the page works out of the file is marked data-d with its
+  - a value the page works out of the data is marked data-d with its
     rule, and so is when the page was written, and the title of the
     warning that the character rules were not compared (data-d="ctype
     earlier format"), which the check takes from the data;
@@ -51,7 +52,7 @@ that a check can hold the page to the data file
     rules changed say "(none among the locales compared)" where something
     of them was not compared (ctype_left);
   - a block the run did not do or could not know shows its state in
-    capitals, with its reason where the data file gives one, never a 0 or
+    capitals, with its reason where the data gives one, never a 0 or
     an empty list. (A locale step 2 found new and could not spell is a
     state of that locale, shown in lower case beside its name.)
   - a group of locales whose sort order changed is a part of kind
@@ -63,10 +64,12 @@ that a check can hold the page to the data file
     (a part of kind ctype#<its place among step 11's warnings>).
 The page's <title> and its <h1> are the tool's name; under them, when
 the page was written (local time, with its offset from UTC), the one
-value of the page that is not in the data file, marked
-data-d="generated".
+value of the page that is not in the data, marked
+data-d="generated". The box of a run that did not get to its end
+(not_ended) is not in the data either, and the check refuses a page that
+has it.
 
-usage: report_html.py REPORT_JSON
+usage: report_html.py OUT_DIR/run.<pair>.sqlite
 """
 
 import datetime
@@ -79,6 +82,7 @@ import unicodedata
 import filter_lc_collate_changes as flc
 import locale_order
 import report_data
+import run_store
 
 esc = html.escape
 
@@ -95,14 +99,14 @@ CTYPE_TITLE = ('Locales whose character rules changed (LC_CTYPE, measured '
 
 
 def mark(path, value, tag='span', cls=''):
-    """A value of the data file, marked with its place."""
+    """A value of the data, marked with its place."""
     c = f' class="{cls}"' if cls else ''
     shown = f'{value:,}' if isinstance(value, int) else str(value)
     return f'<{tag}{c} data-p="{esc(path)}">{esc(shown)}</{tag}>'
 
 
 def made(rule, value):
-    """A value the page works out of the file, or when the page was
+    """A value the page works out of the data, or when the page was
     written, marked with its rule."""
     shown = f'{value:,}' if isinstance(value, int) else str(value)
     return f'<span data-d="{esc(rule)}">{esc(shown)}</span>'
@@ -128,7 +132,7 @@ def fixed(key, words, tag='span', cls=''):
 
 
 def empty(place, words='(none)'):
-    """A list of the data file that holds nothing, said where it would be."""
+    """A list of the data that holds nothing, said where it would be."""
     return f'<p class="none" data-e="{esc(place)}">{esc(words)}</p>'
 
 
@@ -1717,7 +1721,7 @@ def ctype_drawn(r):
     """Each warning of step 11 the LC_CTYPE section draws as a group
     (CTYPE_DRAWN), in step 11's order, as (its index among step 11's
     warnings, the warning, its data): the j-th warning of a kind goes with
-    the j-th group of that kind in step 11's data (report_data.load holds
+    the j-th group of that kind in step 11's data (report_data.held holds
     them to each other in that order); the sequences of UTF-8 with the
     locales of UTF-8 they are under."""
     c = r['step11']['checks']['ctype']
@@ -1889,7 +1893,7 @@ def sources(r):
                      'only its warnings are on this page.', 'p',
                      'hint')))
     if ru['differ']:
-        # Reported with the rules (report_data.load: the two are one
+        # Reported with the rules (report_data.held: the two are one
         # drawing of step 2's rows).
         out.append(part('s2:rules file', label(
             'rules file', 'Every character of the changed rules:',
@@ -1922,7 +1926,7 @@ def not_compared_parts(r):
     files only the new side has, those only the old side has, the entries
     of a machine's sources it did not read and counted, and the rest, the
     names its warnings say it did not compare, each with its reason: a sum
-    report_data.load holds (step 2's warnings are reported wherever its
+    report_data.held holds (step 2's warnings are reported wherever its
     rules are). '' where it counts none."""
     ru = r['step2']['rules']
     n = ru['totals']['not_compared']
@@ -1932,8 +1936,8 @@ def not_compared_parts(r):
     new, old = len(ru['added']['rows']), len(ru['removed'])
     unread = sum(1 for u in ru['unread'] if u['counted'])
     rest = n - new - old - unread
-    # report_data.load refuses such a run first (its tie of the totals to
-    # step 2's warnings): this stop is never reached by a run load()
+    # report_data.held refuses such a run first (its tie of the totals to
+    # step 2's warnings): this stop is never reached by a run held()
     # accepts.
     if rest < 0:
         raise report_data.ReportError(
@@ -2029,9 +2033,21 @@ def generated_at(now):
             + f' (UTC{sign}{abs(off) // 60:02d}:{abs(off) % 60:02d})')
 
 
-def render(r, now=None):
+def not_ended(lines):
+    """The box at the top of a page drawn by hand from the database of a
+    run that did not get to its end: LINES, what step 11's report printed
+    by hand from it opens with (locale_order.not_ended_lines); '' where
+    there are none."""
+    said = [x[3:] for x in lines if x]
+    if not said:
+        return ''
+    return ('<div class="banner" data-part="not ended"><pre>'
+            + esc('\n'.join(said)) + '</pre></div>')
+
+
+def render(r, now=None, unended=()):
     """The page of report R, written at NOW (an aware datetime; the
-    local time of the call where None)."""
+    local time of the call where None); UNENDED, not_ended's lines."""
     if now is None:
         now = datetime.datetime.now().astimezone()
     run = r['run']
@@ -2044,6 +2060,7 @@ def render(r, now=None):
             tag='p',
             cls='gen',
         )),
+        not_ended(unended),
         '<div class="sumh" data-part="summary">Summary</div>',
     ]
     if r['step11']['state'] == 'reported':
@@ -2146,21 +2163,29 @@ def render(r, now=None):
 
 
 def main(argv):
-    if len(argv) != 1 or not argv[0].endswith('.json'):
-        print('usage: report_html.py REPORT_JSON', file=sys.stderr)
+    if len(argv) != 1 or not argv[0].endswith('.sqlite'):
+        print('usage: report_html.py OUT_DIR/run.<pair>.sqlite',
+              file=sys.stderr)
         return 2
-    path = argv[0]
-    out = path[: -len('.json')] + '.html'
-    part = out + '.partial'
+    db = argv[0]
+    part = None
     try:
-        page = render(report_data.load(path))
+        # A run killed inside a write leaves its journal.
+        run_store.rolled_back(db)
+        r = report_data.read(db)
+        page = render(r, unended=locale_order.not_ended_lines(db))
+        out = os.path.join(os.path.dirname(db),
+                           f'report.{r["pair"]["slug"]}.html')
+        part = out + '.partial'
         with open(part, 'w', encoding='utf-8') as f:
             f.write(page)
         os.replace(part, out)
-    except (OSError, ValueError, report_data.ReportError) as e:
-        if os.path.exists(part):
+    except (OSError, ValueError, report_data.ReportError,
+            run_store.StoreError) as e:
+        if part and os.path.exists(part):
             os.remove(part)
-        print(f'error: cannot write {out}: {e}', file=sys.stderr)
+        print(f'error: cannot write the summary page of the run in {db}: '
+              f'{e}', file=sys.stderr)
         return 1
     return 0
 

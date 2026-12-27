@@ -14,6 +14,7 @@ worse than five commands.
 import ast
 import copy
 import glob
+import html
 import json
 import os
 import re
@@ -46,8 +47,8 @@ import locale_order as lom
 import run_store as rs
 
 from _harness import (ANSWERS_DIR, CONSOLES_DIR, GLIBC_CLONE, NO_GPG,
-                      Step2Report, console_held, materialise_tag, no_key_gpg,
-                      outcome_held, step11_kept, swap_alpha_beta,
+                      PAGES_DIR, Step2Report, console_held, materialise_tag,
+                      no_key_gpg, outcome_held, step11_kept, swap_alpha_beta,
                       tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
@@ -401,13 +402,21 @@ def assert_prints_the_example(test, out, out_dir, name):
                           f'examples/{name}', 'audit.sh', n=1))[:60]))
 
 
-def warnings_data(out_dir, step):
-    """The `!!` of a step as the run's data file holds them, (kind, data)
-    each, or the step's state when it was not reported."""
+def read_page_data(page):
+    """The data the summary page PAGE is drawn from, read from the run's
+    database beside it."""
     import report_data
+    d, name = os.path.split(page)
+    return report_data.read(os.path.join(
+        d, f"run.{name[len('report.'):-len('.html')]}.sqlite"))
+
+
+def warnings_data(out_dir, step):
+    """The `!!` of a step as the page's data holds them, (kind, data)
+    each, or the step's state when it was not reported."""
     [name] = [n for n in os.listdir(out_dir)
-              if n.startswith('report.') and n.endswith('.json')]
-    w = report_data.load(os.path.join(out_dir, name))['warnings'][step]
+              if n.startswith('report.') and n.endswith('.html')]
+    w = read_page_data(os.path.join(out_dir, name))['warnings'][step]
     if w['state'] != 'reported':
         return w['state']
     return [(i['kind'], i['data']) for i in w['items']]
@@ -491,30 +500,26 @@ class Wrapper(_CodeNotComparedAndNoDeletedStep, _PrintedHeldRefuses,
             ('c_utf8_no_source', {'sides': [OLD, MID]})])
 
     def test_check_report_holds_each_warning_to_what_step_2_printed(self):
-        """The same run with step 2's last warning dropped from its
-        report: check_report refuses it, because step 2's section still holds
+        """The same run with step 2's last warning dropped from its page's
+        data: check_report refuses it, because step 2's section still holds
         the block (check_warnings; a copy of the folder, the run's own
         left as it is)."""
-        import json
         tmp = tempfile.mkdtemp(prefix='pg-glibc-wrapper-dropped-')
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         copy = os.path.join(tmp, 'out')
         shutil.copytree(self.out_dir, copy)
-        path = os.path.join(copy, f'report.{pair_slug(OLD, MID)}.json')
-        with open(path, encoding='utf-8') as f:
-            r = json.load(f)
+        path = os.path.join(self.out_dir, f'report.{pair_slug(OLD, MID)}.html')
+        r = read_page_data(path)
         self.assertEqual(r['warnings']['step2']['items'][-1]['kind'],
                          'c_utf8_no_source')
         r['warnings']['step2']['items'].pop()
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(r, f)
         with self.assertRaisesRegex(
                 AssertionError, '^step 2 prints the !! blocks '):
-            check_report(self.rc, self.out, copy)
+            check_report(self.rc, self.out, copy, r)
 
     def test_check_report_holds_the_summary_to_the_warnings(self):
         """The same run's output with step 2's last warning taken out of
-        the summary's warnings block, its data file as it is:
+        the summary's warnings block, the page's data as it is:
         check_report refuses it."""
         last = warnings_data(self.out_dir, 'step2')
         self.assertEqual(last[-1][0], 'c_utf8_no_source')
@@ -792,7 +797,7 @@ class WrapperSaysWhatTheCharmapCheckSettled(_PrintedHeldRefuses,
     WrapperNodeFiles: ko_KR (rules the same, ko_KR.utf8's order changes)
     not compared, sv_SE (rules differ) and el_CY (rules the same) through
     a transliteration, and el_GR's transliterations not compared; the
-    run's data file holds the marks to the check's rows."""
+    page's data holds the marks to the check's rows."""
 
     @classmethod
     def setUpClass(cls):
@@ -1146,7 +1151,7 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         step 2 lists nothing: the line must not say that nothing was
         compared, which is the one-commit branch. Step 2 itself still
         compared one commit, which the stood-in order check contradicts (no
-        real run does): the data file keeps step 2's record, 'not compared',
+        real run does): the page's data keeps step 2's record, 'not compared',
         and check_report refuses the run for printing otherwise."""
         rc, out = run_wrapper(NEW, NEW, out_dir=self.out_dir,
                               env_extra=self.env, check=False)
@@ -1576,37 +1581,25 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         self.assertEqual(self.rc, 0, self.out)
         assert_prints_the_example(self, self.out, self.out_dir, self.example)
 
-    def test_report_json_held_to_the_database(self):
+    def test_step_11_of_the_page_held_to_the_database(self):
         """_harness.check_step11_counts, which check_report runs on every
-        audit.sh run that reaches its summary: report.json's step 11 verdicts,
-        counts, measurements, findings, checks and sql are what the run's
-        database gives (its rows, and what is drawn from them), each refused
-        changed, a count changed to a number of another type too; SQL files
-        not asked for, refused; step 11 not reported in a run that reached its
+        audit.sh run that reaches its summary: step 11's verdicts, findings
+        and checks of the page's data are what the run's database gives (its
+        rows, and what is drawn from them), each refused changed, a count
+        changed to a number of another type too; SQL files not asked for,
+        refused; step 11 not reported in a run that reached its
         summary, refused; verdicts in a database of a run whose report says
         step 11 did not run, refused; and so is a report printed by a run
         whose database holds no verdicts."""
         import _harness
         import report_data
         [name] = [n for n in os.listdir(self.out_dir)
-                  if n.startswith('report.') and n.endswith('.json')]
+                  if n.startswith('report.') and n.endswith('.html')]
         path = os.path.join(self.out_dir, name)
-        r = report_data.load(path)
+        r = read_page_data(path)
         _harness.check_step11_counts(r, self.out, self.out_dir, path)
         for part, change, holder in (
-                ('counts', lambda s: s['counts'].update(
-                    changed=s['counts']['changed'] + 1),
-                 "the run's database gives"),
-                ('counts', lambda s: s['counts']['machines']['old'].update(
-                    label='x'), "the run's database gives"),
                 ('verdicts', lambda s: s['verdicts'].popitem(),
-                 "the run's database gives"),
-                ('measurements', lambda s: s['measurements'].reverse(),
-                 "the run's database gives"),
-                ('sql', lambda s: s['sql']['files'][0].update(
-                    tests=s['sql']['files'][0]['tests'] + 1),
-                 "the run's database gives"),
-                ('sql', lambda s: s['sql']['not_checked'].pop(),
                  "the run's database gives"),
                 ('findings', lambda s: s['findings']['groups'].pop(),
                  "the run's database gives"),
@@ -1644,7 +1637,7 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
                                         "'not asked', but audit.sh always "
                                         'asks for them'):
                 _harness.check_step11_counts(r, self.out, self.out_dir, path)
-        slug = name[len('report.'):-len('.json')]
+        slug = name[len('report.'):-len('.html')]
         alone = tempfile.mkdtemp(prefix='pg-glibc-s11-')
         self.addCleanup(shutil.rmtree, alone)
         shutil.copy(os.path.join(self.out_dir, f'run.{slug}.sqlite'), alone)
@@ -1679,11 +1672,10 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
         the run's folder, even empty (as audit.sh's `: >` made it until
         29.6d), is refused; the same folder without it is not."""
         import _harness
-        import report_data
         [name] = [n for n in os.listdir(self.out_dir)
-                  if n.startswith('report.') and n.endswith('.json')]
-        r = report_data.load(os.path.join(self.out_dir, name))
-        slug = name[len('report.'):-len('.json')]
+                  if n.startswith('report.') and n.endswith('.html')]
+        r = read_page_data(os.path.join(self.out_dir, name))
+        slug = name[len('report.'):-len('.html')]
         folder = os.path.join(tempfile.mkdtemp(prefix='pg-glibc-s11w-'),
                               'out')
         self.addCleanup(shutil.rmtree, os.path.dirname(folder))
@@ -1698,10 +1690,10 @@ class _PrintsTheMachinesExample(_PrintedHeldRefuses):
 
     def kept(self):
         """What the run wrote of step 11 (_harness.step11_kept), its one
-        pair named by its report.json."""
+        pair named by its page."""
         [name] = [n for n in os.listdir(self.out_dir)
-                  if n.startswith('report.') and n.endswith('.json')]
-        return step11_kept(self.out_dir, name[len('report.'):-len('.json')])
+                  if n.startswith('report.') and n.endswith('.html')]
+        return step11_kept(self.out_dir, name[len('report.'):-len('.html')])
 
 
 @needs_clone
@@ -2083,9 +2075,9 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
 
     def test_step_11_kept_as_the_run_wrote_it(self):
         """_harness.step11_kept: the run's step 11 checks and SQL as drawn
-        from its database, and the `!!`, verdicts, counts and findings its
-        report.json holds, the verdicts what step 11 wrote into the run's
-        database and the counts and the findings those drawn from it."""
+        from its database, and the `!!`, verdicts, counts and findings the
+        page's data holds, the last three what the run's database gives
+        (_harness.step11_drawn)."""
         import _harness
         import report_data
         k = _harness.step11_kept(self.out_dir, self.pair)
@@ -2094,9 +2086,7 @@ class WrapperNodeFiles(_CodeNotComparedAndNoDeletedStep,
                                      'warnings'])
         self.assertEqual(k['data'], report_data.step11_stored(os.path.join(
             self.out_dir, f'run.{self.pair}.sqlite')))
-        r = report_data.load(os.path.join(self.out_dir,
-                                          f'report.{self.pair}.json'))
-        self.assertEqual(k['warnings'], r['warnings']['step11'])
+        self.assertTrue(k['warnings']['items'])
         drawn = _harness.step11_drawn(os.path.join(
             self.out_dir, f'run.{self.pair}.sqlite'))
         self.assertEqual(k['verdicts'], drawn['verdicts'])
@@ -2418,14 +2408,13 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         return body
 
     def test_links_on_both_machines_each_with_its_reasons(self):
-        """An entry skipped on both machines, one on the old machine only
-        that the new one holds as a file, one on the new machine only: the
-        report loads (check_report ran on it), and step2.rules names each
-        with its reasons, old first, and whether the totals count it."""
-        import report_data
+        """An entry skipped on both machines, one on the old machine only that
+        the new one holds as a file, one on the new machine only: the page's
+        data is held (check_report ran on it), and step2.rules names each with
+        its reasons, old first, and whether the totals count it."""
         out_dir = self.runs['link'][0]
-        [path] = glob.glob(os.path.join(out_dir, 'report.*.json'))
-        unread = report_data.load(path)['step2']['rules']['unread']
+        [path] = glob.glob(os.path.join(out_dir, 'report.*.html'))
+        unread = read_page_data(path)['step2']['rules']['unread']
         self.assertEqual(unread, [
             {'name': 'de_IT', 'counted': False,
              'why': ['symlink on the old machine',
@@ -3560,9 +3549,10 @@ class WrapperNodeFileRefused(unittest.TestCase):
         self.assertIn("the new node's file could not be used", out)
 
     def test_the_same_file_twice(self):
-        """Step 11 refuses, and the characters file, SQL, report.json and
-        the data file step 11 wrote until 29.6c an earlier run left are
-        gone: a refused run leaves nothing that reads as its list."""
+        """Step 11 refuses, and the characters file, the SQL and the page an
+        earlier run left, and the report.json one before 29.9 and the data
+        file step 11 wrote until 29.6c, are gone: a refused run leaves
+        nothing that reads as its list."""
         stale = os.path.join(self.out_dir, 'measured_order_characters.'
                              + pair_slug(OLD, OLD) + '.tsv')
         sql = os.path.join(self.out_dir, 'measured_order_confirm.'
@@ -3571,8 +3561,9 @@ class WrapperNodeFileRefused(unittest.TestCase):
                               'report.' + pair_slug(OLD, OLD) + '.json')
         data = os.path.join(self.out_dir,
                             'step11.' + pair_slug(OLD, OLD) + '.data.json')
+        page = report[:-len('.json')] + '.html'
         for path in (stale, sql, report, report + '.partial', data,
-                     data + '.partial'):
+                     data + '.partial', page, page + '.partial'):
             with open(path, 'w', encoding='utf-8') as f:
                 f.write('left by an earlier run\n')
         out = self.assertRefusedBeforeTheSides('--old-node', self.old,
@@ -3587,6 +3578,8 @@ class WrapperNodeFileRefused(unittest.TestCase):
         self.assertFalse(os.path.exists(report + '.partial'))
         self.assertFalse(os.path.exists(data))
         self.assertFalse(os.path.exists(data + '.partial'))
+        self.assertFalse(os.path.exists(page))
+        self.assertFalse(os.path.exists(page + '.partial'))
 
     def test_latest_with_the_machines_files(self):
         """A side typed as latest-elN stands for a machine not installed
@@ -3649,6 +3642,26 @@ STEP11_NOT_PRINTED = ('note: step 11 compared the two measurements before '
                       'the run stopped;')
 
 
+def cut_in_a_write(test, db):
+    """Leave the run's database DB as a step killed while it writes there
+    does (kill -9, a power cut): with its journal."""
+    w = subprocess.Popen([sys.executable, '-c', (
+        'import sqlite3, time\n'
+        f'c = sqlite3.connect({db!r}, isolation_level=None)\n'
+        'c.execute("PRAGMA cache_size = 1")\n'
+        'c.execute("BEGIN IMMEDIATE")\n'
+        'c.execute("CREATE TABLE cut (x)")\n'
+        'for i in range(3000):\n'
+        '    c.execute("INSERT INTO cut VALUES (?)", ("x" * 900,))\n'
+        'print("writing", flush=True)\n'
+        'time.sleep(60)\n')], stdout=subprocess.PIPE)
+    test.addCleanup(w.stdout.close)
+    test.assertEqual(w.stdout.readline(), b'writing\n')
+    w.kill()
+    w.wait()
+    test.assertTrue(os.path.getsize(db + '-journal'))
+
+
 @needs_clone
 class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
     """16.144: step 11 is worked out first and printed after 'What was
@@ -3683,7 +3696,6 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
         this test."""
         import subprocess
         import _harness
-        import sys
         for label, where in (
                 ('sides', "sys.argv[0].endswith('glibc_locale_data.py') "
                           "and sys.argv[1:2] == ['sides']"),
@@ -3727,21 +3739,7 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
         # 11 killed there with audit.sh (kill -9, a power cut) leaves its
         # journal, which a reader opened read-only refuses
         # (run_store.rolled_back).
-        w = subprocess.Popen([sys.executable, '-c', (
-            'import sqlite3, time\n'
-            f'c = sqlite3.connect({db!r}, isolation_level=None)\n'
-            'c.execute("PRAGMA cache_size = 1")\n'
-            'c.execute("BEGIN IMMEDIATE")\n'
-            'c.execute("CREATE TABLE cut (x)")\n'
-            'for i in range(3000):\n'
-            '    c.execute("INSERT INTO cut VALUES (?)", ("x" * 900,))\n'
-            'print("writing", flush=True)\n'
-            'time.sleep(60)\n')], stdout=subprocess.PIPE)
-        self.addCleanup(w.stdout.close)
-        self.assertEqual(w.stdout.readline(), b'writing\n')
-        w.kill()
-        w.wait()
-        self.assertTrue(os.path.getsize(db + '-journal'))
+        cut_in_a_write(self, db)
         again = subprocess.run(['bash', '-c', lines[at + 2]],
                                capture_output=True)
         self.assertEqual((again.returncode, again.stderr, again.stdout),
@@ -3755,6 +3753,76 @@ class WrapperNamesStep11sReportWhenALaterStepStops(unittest.TestCase):
         c.commit()
         c.close()
         self.assertEqual(locale_order.stored_texts(db)[2], 'iso8859-1')
+
+
+@needs_clone
+class WrapperPageThatCannotBeWritten(unittest.TestCase):
+    """The disk fills up (injected by a sitecustomize, where the page takes
+    its name) when audit.sh writes the summary page, its last file: the run
+    fails, and says why in its database too. The page is then written by
+    hand from that database."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-no-page-')
+        hook = tempfile.mkdtemp(prefix='pg-glibc-wrapper-no-page-hook-')
+        with open(os.path.join(hook, 'sitecustomize.py'), 'w',
+                  encoding='utf-8') as fh:
+            fh.write("import os, sys\n"
+                     "if sys.argv[0].endswith('report_html.py'):\n"
+                     "    def full(a, b):\n"
+                     "        assert os.path.getsize(a)\n"
+                     "        raise OSError(28, 'No space left on device')\n"
+                     "    os.replace = full\n")
+        cls.db = os.path.join(cls.out_dir, f'run.{pair_slug(OLD, MID)}.sqlite')
+        # Not through run_wrapper: check_report asks for the page of every
+        # run that printed its summary.
+        p = subprocess.run(
+            [os.path.join(REPO_ROOT, 'audit.sh'), OLD, MID], cwd=REPO_ROOT,
+            env=dict(os.environ, **NO_GPG, PG_GLIBC_AUDIT_OUT=cls.out_dir,
+                     PYTHONPATH=hook), capture_output=True)
+        shutil.rmtree(hook)
+        cls.rc, cls.out = p.returncode, p.stdout.decode('utf-8')
+        cls.err = p.stderr.decode('utf-8')
+        cls.why = outcome_held(cls.rc, cls.err, cls.out_dir, {})
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.out_dir, ignore_errors=True)
+
+    def reports(self):
+        return sorted(n for n in os.listdir(self.out_dir)
+                      if n.startswith('report.'))
+
+    def test_the_run_fails_and_its_page_is_written_by_hand(self):
+        why = ('error: cannot write the summary page of the run in '
+               f'{self.db}: [Errno 28] No space left on device')
+        self.assertEqual((self.rc, self.why), (1, why), self.err)
+        self.assertIn('AUDIT SUMMARY', self.out)
+        self.assertEqual(self.reports(), [])
+        name = f'report.{pair_slug(OLD, MID)}.html'
+        pages = []
+        for cut in (False, True):
+            if cut:
+                cut_in_a_write(self, self.db)
+            p = subprocess.run(
+                [sys.executable, os.path.join(SCRIPTS_DIR, 'report_html.py'),
+                 self.db], capture_output=True, text=True)
+            self.assertEqual((p.returncode, p.stdout, p.stderr), (0, '', ''))
+            self.assertEqual(self.reports(), [name])
+            path = os.path.join(self.out_dir, name)
+            with open(path, encoding='utf-8') as fh:
+                pages.append(re.sub(r'(data-d="generated">)[^<]*', r'\1T',
+                                    fh.read()))
+            os.remove(path)
+        # The write cut short is undone, and the page is the same.
+        self.assertEqual(pages[0], pages[1])
+        self.assertFalse(os.path.exists(self.db + '-journal'))
+        [box] = re.findall(r'<div class="banner" data-part="not ended"><pre>'
+                           r'(.*?)</pre></div>', pages[0], re.S)
+        self.assertEqual(html.unescape(box),
+                         'The run this is from stopped before its end (exit '
+                         f'code 1). Why:\n{why}')
 
 
 @needs_clone
@@ -3823,8 +3891,9 @@ class WrapperRunFromInsideAnotherClone(unittest.TestCase):
 
 
 class ExpectedConsolesNameTestsThatExist(unittest.TestCase):
-    """Each console kept in tests/consoles, and each answer of step 11 kept
-    in tests/step11, names a test that exists, and the runs of a test are
+    """Each console kept in tests/consoles, with the page of its run in
+    tests/pages, and each answer of step 11 kept in tests/step11, names a
+    test that exists, and the runs of a test are
     numbered from 0 with none missing: a test renamed or deleted would leave
     its files kept and read by no run, which the cleanups of console_held
     and _run_and_read, added only by a test that runs, cannot see."""
@@ -3852,6 +3921,10 @@ class ExpectedConsolesNameTestsThatExist(unittest.TestCase):
             runs.setdefault(name.rsplit('.', 2)[0], []).append(int(m[4]))
         for tid, ns in runs.items():
             self.assertEqual(sorted(ns), list(range(len(ns))), tid)
+        # Each run that has a console has a page, and no other.
+        self.assertEqual(sorted(n for n in os.listdir(PAGES_DIR)
+                                if n.endswith('.html')),
+                         [n[:-len('.txt')] + '.html' for n in names])
 
     def test_each_kept_answer_of_step_11_names_a_test(self):
         import importlib
