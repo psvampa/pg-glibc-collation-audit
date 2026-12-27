@@ -13,9 +13,9 @@ not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
 what changed, checks, what its SQL files test, the encoding of its
 output, `!!` and what two of them give in part, whole, written before the sides
-by step 11 (locale_order.compare), which prints its report, its summary, its
-characters file and its SQL files from them; read by step 0, latest-elN, the
-sides, audit.sh (the order check's words), the steps after them and
+by step 11 (locale_order.compare), from which its report, its summary, its
+characters file and its SQL files are printed; read by step 0, latest-elN, the
+sides, audit.sh, the steps after them and
 report_data.py, which draws everything else from them. This file holds the
 schema and the only code that writes or reads it.
 
@@ -130,10 +130,10 @@ checks (check_part, check_line), whether it was asked for SQL files and what
 they test that nothing else tells (sql_state, table_test, charmap_byte,
 ctype_initcap), the encoding of its output (step11_output) and its `!!`
 (rows of `warning`), written by step 11 (locale_order.compare) in one
-transaction, before it writes any file; it prints its report, its summary,
-its characters file and its SQL files from these rows: the machine's glibc
-version and build and the measurement's sha256; each other locale's
-name (its bytes) with step 11's verdict and what decided it
+transaction, before it writes any file; its report, its summary, its
+characters file and its SQL files are printed from these rows: the machine's
+glibc version and build and the measurement's sha256; each other locale's name
+(its bytes) with step 11's verdict and what decided it
 (locale_order.VERDICT_WORDS) and the old machine's encoding of it; each group
 of what changed (locale_order.stored_groups), a row for each of its locales,
 with its encoding on each machine, one for each run of strings that moved and
@@ -159,10 +159,10 @@ names a string by its bytes, the place of the heading each is printed under,
 several, and tables_only, C and POSIX from their verdict and control), what its
 checks hold beside these rows and what it says of its SQL files
 (report_data.step11_stored: the line on the character sets from its `!!` too)
-and what its `!!` hold beside them
-(report_data.step11_warnings) from these tables: none of these is a row of its
-own. A run has none where step 11 did not run (no machines' files), stopped
-before it wrote them, or gave up after it did (remove_step11).
+and what its `!!` hold beside them (report_data.step11_warnings) from these
+tables: none of these is a row of its own. A run has none where step 11 did not
+run (no machines' files), stopped before it wrote them, or gave up after it did
+(remove_step11).
 
 The writer refuses a value outside its set, one machine's file or one
 typed side without the other, an empty value, a second write of the
@@ -955,6 +955,21 @@ def _connect(path, mode):
         return sqlite3.connect(uri, uri=True, isolation_level=None)
     except sqlite3.Error as e:
         raise StoreError(f'{path}: cannot open: {e}')
+
+
+def rolled_back(path):
+    """Undo the write the process that was writing the database at PATH was
+    killed in, if one was: it leaves its journal, and a reader, opened
+    read-only, can only refuse the two. SQLite undoes it when a connection
+    that may write reads."""
+    if not os.path.exists(path + '-journal'):
+        return
+    with contextlib.closing(_connect(path, 'rw')) as c:
+        try:
+            c.execute('SELECT count(*) FROM sqlite_master').fetchone()
+        except sqlite3.Error as e:
+            raise StoreError(f'{path}: cannot undo the write it was cut in: '
+                             f'{e}')
 
 
 def _text(what, value):

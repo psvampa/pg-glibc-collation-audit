@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -298,7 +299,6 @@ def nothing_files(d, nothing='commit'):
 
 
 def step11_files(d):
-    write(d, f'measured_order_summary.{PAIR}.txt', 'summary\n')
     # Its verdicts, its checks and what its SQL files test, which the run's
     # database holds (step11_stored).
     _STEP11[d] = {'C': ('firm', 'built in'), 'sv_SE': ('changed', '-')}
@@ -316,7 +316,6 @@ def step11_files(d):
     write(d, f'measured_order_confirm.{PAIR}.LATIN1.sql', 'select 1;\n')
     # Another pair's, whose new side's name extends this one's (16.109).
     write(d, f'measured_order_confirm.{PAIR}.1.UTF8.sql', 'select 1;\n')
-    write(d, f'measured_order_rules.{PAIR}.txt', '     Each locale...\n')
 
 
 def SQL_FACTS():
@@ -1259,11 +1258,10 @@ class EveryFileWritten(_Folder):
                                      {'state': 'not compared', 'why': what})
                 self.assertEqual(r['step11']['rules_beside'], {
                     'state': 'not set beside',
-                    'why': 'step 2 compared nothing, ' + what,
-                    'file': f'measured_order_rules.{PAIR}.txt'})
+                    'why': 'step 2 compared nothing, ' + what})
 
     def test_step_11_wrote_nothing_in_the_database(self):
-        """Step 11 run (the machines' files given) and its summary written,
+        """Step 11 run (the machines' files given)
         and no verdict in the run's database: not reported, naming the
         database, never a step 11 of no locale."""
         step2_files(self.d)
@@ -1296,15 +1294,14 @@ class EveryFileWritten(_Folder):
 
     def test_rules_not_set_beside_on_the_tags(self):
         """Step 2 compared the tags (a machine's file without sources):
-        step 11's rules file is there and says no rule is beside."""
+        no rule is beside step 11's verdicts, and why."""
         step2_files(self.d)
         step11_files(self.d)
         r = self.written(old_node='/a', new_node='/b', step11=True)
         self.assertEqual(r['step11']['rules_beside'], {
             'state': 'not set beside',
             'why': "step 2 compared the tags glibc-2.28 and glibc-2.34, not "
-                   "the machines' own locale sources",
-            'file': f'measured_order_rules.{PAIR}.txt'})
+                   "the machines' own locale sources"})
 
     def test_a_machine_path_that_is_not_utf8(self):
         """A Latin-1 file name on a Linux machine: written escaped, and
@@ -1804,15 +1801,17 @@ class Warnings(_Folder):
                    f'run.{PAIR}.sqlite'})
 
 
-class TheLogAgainstTheFile(_Folder):
+_RULE = '=' * 64
+
+
+class ThePrintedAgainstTheFile(_Folder):
     """_harness.check_warnings and check_summary_warnings, which every
     audit.sh run of the suite that reaches its summary passes through: the
-    `!!` blocks of the log of step 2, read as audit.sh's warnings block
-    reads them, are the step's warnings in the data file, one by one
-    (drawn from the run's database, like those of steps 0 and 1, and held
-    to its log all the same); and the
-    summary's warnings block is the blocks of the logs of steps 0 and 1
-    and those of step 2, each text once, in order."""
+    `!!` blocks step 2 prints are the step's warnings in the data file, one
+    by one (drawn from the run's database, like those of steps 0 and 1, and
+    held to what it printed all the same); and the
+    summary's warnings block is the blocks printed above 'What was compared'
+    and under it and those of step 2, each text once, in order."""
 
     LOG = ('Tag provenance:\n'
            '!! first block,\n'
@@ -1833,17 +1832,19 @@ class TheLogAgainstTheFile(_Folder):
             'step2': {'state': 'reported',
                       'items': [item(t) for t in texts]}}}
 
-    def check(self, texts):
-        write(self.d, f'step2.{PAIR}.log', self.LOG)
-        _harness.check_warnings(self.report(texts), self.d,
+    # A run's output: what steps 0, 1 and 2 print, then the summary.
+    OUT = ('{}\n' + _RULE + '\n== WHAT WAS COMPARED\n' + _RULE + '\n{}\n'
+           + _RULE + '\n== STEP 2  x\n' + _RULE + '\n{}\n' + _RULE
+           + '\n== AUDIT SUMMARY  a -> b\n' + _RULE + '\n')
+
+    def check(self, texts, step1=''):
+        _harness.check_warnings(self.report(texts),
+                                self.OUT.format('', step1, self.LOG),
                                 os.path.join(self.d, f'report.{PAIR}.json'))
 
-    def test_the_blocks_as_audit_sh_reads_them(self):
-        write(self.d, 'x.log', self.LOG)
-        self.assertEqual(_harness.bang_blocks(os.path.join(self.d, 'x.log')),
-                         self.BLOCKS)
-        self.assertEqual(_harness.bang_blocks(os.path.join(self.d, 'no.log')),
-                         [])
+    def test_the_blocks_of_a_step(self):
+        self.assertEqual(_harness.text_bang_blocks(self.LOG), self.BLOCKS)
+        self.assertEqual(_harness.text_bang_blocks('no block\n'), [])
 
     def test_the_same_blocks_pass(self):
         self.check(self.BLOCKS)
@@ -1898,33 +1899,32 @@ class TheLogAgainstTheFile(_Folder):
                                               {'code': code}, said)
 
     def test_a_step_not_reported_is_refused(self):
-        write(self.d, f'step2.{PAIR}.log', self.LOG)
         r = self.report(self.BLOCKS)
         r['warnings']['step1'] = {'state': 'not reported', 'why': 'x'}
-        with self.assertRaises(AssertionError):
-            _harness.check_warnings(r, self.d, os.path.join(
-                self.d, f'report.{PAIR}.json'))
+        with self.assertRaisesRegex(AssertionError, 'warnings of step1'):
+            _harness.check_warnings(r, self.OUT.format('', '', self.LOG),
+                                    os.path.join(
+                                        self.d, f'report.{PAIR}.json'))
 
-    def test_step1_is_not_held_to_its_log(self):
+    def test_step1_is_not_held_to_what_it_printed(self):
         """Step 1's are drawn, data and text, from the rows it wrote
         into the run's database (glibc_locale_data.step1_items), as it
-        printed them: its log is not read here."""
-        write(self.d, f'step1.{PAIR}.log', '!! not in the data file\n')
-        self.check(self.BLOCKS)
+        printed them: check_summary_warnings holds what it printed."""
+        self.check(self.BLOCKS, '!! not in the data file\n')
 
-    SUMMARY = ('== AUDIT SUMMARY  a -> b\n'
-               'Listed:\n'
+    SUMMARY = ('Listed:\n'
                '!! not this one, above the block\n'
                '\n'
                '-- Warnings the clean results above do NOT cover\n'
                '{}'
                '(see docs/limitations.md)\n')
 
-    def summary(self, step1, step2, printed):
-        write(self.d, f'step1.{PAIR}.log', ''.join(b + '\n' for b in step1))
+    def summary(self, step1, step2, printed, step0=()):
         _harness.check_summary_warnings(
             self.report(step2, step1=step1),
-            self.SUMMARY.format(''.join(b + '\n' for b in printed)),
+            self.OUT.format(*(''.join(b + '\n' for b in x)
+                              for x in (step0, step1, step2)))
+            + self.SUMMARY.format(''.join(b + '\n' for b in printed)),
             os.path.join(self.d, f'report.{PAIR}.json'))
 
     def test_the_summary_repeats_steps_0_to_2_once_each(self):
@@ -1933,9 +1933,12 @@ class TheLogAgainstTheFile(_Folder):
         so is a block with no end or a line that is not of a block."""
         one, two = '!! one\n   wrapped', '!! two'
         self.summary([one], [two, one], [one, two])
-        write(self.d, f'step1.{PAIR}.log', '')
+        self.summary([one], [two, one], ['!! zero', one, two], ['!! zero'])
+        with self.assertRaises(AssertionError):
+            self.summary([one], [two, one], [one, two], ['!! zero'])
         r = os.path.join(self.d, f'report.{PAIR}.json')
-        _harness.check_summary_warnings(self.report([]), 'x\n', r)
+        none = self.OUT.format('', '', '')
+        _harness.check_summary_warnings(self.report([]), none, r)
         for printed in ([one], [two, one], [one, two, one],
                         [one, two, '!! three'], []):
             with self.subTest(printed=printed):
@@ -1943,14 +1946,115 @@ class TheLogAgainstTheFile(_Folder):
                     self.summary([one], [two, one], printed)
         with self.assertRaises(AssertionError):
             _harness.check_summary_warnings(
-                self.report([]), self.SUMMARY.format(''), r)
+                self.report([]), none + self.SUMMARY.format(''), r)
         for out in (self.SUMMARY.format(one + '\n').replace(
                         '(see docs/limitations.md)\n', ''),
                     self.SUMMARY.format(one + '\nnot a block line\n')):
             with self.subTest(out=out):
-                write(self.d, f'step1.{PAIR}.log', one + '\n')
                 with self.assertRaises(AssertionError):
-                    _harness.check_summary_warnings(self.report([]), out, r)
+                    _harness.check_summary_warnings(
+                        self.report([]), self.OUT.format('', one + '\n', '')
+                        + out, r)
+
+
+class TheSummarysWarnings(_Folder):
+    """The `!!` of steps 0, 1 and 2 audit.sh's summary repeats
+    (glibc_locale_data.warning_blocks, which its `warnings` prints), drawn
+    from the run's database: each step's, in order, as report_data gives
+    them; a block once, by the whole block; and never fewer than the run
+    gave: a step that left none of what it always leaves is refused."""
+
+    def run_fallen(self):
+        """A run on two machines' files that read the tags, so that step 0
+        gives a `!!`, with one of step 1 and two of step 2."""
+        step2_files(self.d)
+        _STEP2_ROWS[self.d][0]['zz_NEW'] = rule('new', 'not compared')
+        step2_warnings(self.d, [('added_not_at_old', {}), (
+            'added_rules_unknown', {'unread': {'zz_NEW': 'x'}})])
+        step0_rows(self.d, STEP0_FELL)
+        step1_rows(self.d, STEP1_EVERY_RUN)
+        step11_files(self.d)
+        return dict(old_node='/a', new_node='/b', step11=True)
+
+    def test_each_steps_in_order_as_the_report_gives_them(self):
+        import glibc_locale_data as g
+        over = self.run_fallen()
+        w = self.written(**over)['warnings']
+        want = [i['text'] for s in ('step0', 'step1', 'step2')
+                for i in w[s]['items']]
+        self.assertEqual([len(w[s]['items']) for s in
+                          ('step0', 'step1', 'step2')], [1, 1, 2])
+        db = os.path.join(self.d, f'run.{PAIR}.sqlite')
+        self.assertEqual(g.warning_blocks(db), want)
+        p = subprocess.run([sys.executable, g.__file__, 'warnings', db],
+                           capture_output=True, text=True)
+        self.assertEqual((p.returncode, p.stdout, p.stderr),
+                         (0, ''.join(t + '\n' for t in want), ''))
+
+    def test_a_build_is_named_as_on_the_screen(self):
+        """Step 2 reads a build by its commit and its stream prints its name:
+        so does the summary."""
+        import glibc_locale_data as g
+        sha = 'a' * 40
+        with pair_of(B8, B9):
+            step2_files(self.d, charmaps={
+                'state': 'not run', 'why': f'no SUPPORTED at {sha}'})
+            build_rows(self.d, [(B8, sha), (B9, 'b' * 40)])
+            self.addCleanup(_BUILD_ROWS.pop, self.d, None)
+            step2_warnings(self.d, [('charmaps_not_run', {})])
+            step1_rows(self.d, STEP1_EVERY_RUN)
+            db = run_db(args(self.d, route='builds', old=B8, new=B9,
+                             order_words='forward none build build builds'))
+            *_, last = g.warning_blocks(db)
+        self.assertIn(f'no SUPPORTED at {B8}.', _harness.flat(last))
+        self.assertNotIn(sha, last)
+
+    def test_identical_blocks_once_and_different_blocks_each(self):
+        """16.168: two blocks that open with the same line and go on
+        otherwise are two (a key on the `!!` line alone would drop the
+        second)."""
+        import filter_lc_collate_changes as flc
+        import glibc_locale_data as g
+        a, b, c = ('!! One opening line.\n   tail A.',
+                   '!! One opening line.\n   tail B.', '!! C.')
+        step2_files(self.d)
+        db = run_db(args(self.d))
+        with mock.patch.object(g, 'step1_items', return_value=[
+                ('k', {}, a), ('k', {}, a), ('k', {}, b)]), \
+                mock.patch.object(flc, 'step2_said', return_value=[
+                    ('k', {}, a), ('k', {}, c)]):
+            self.assertEqual(g.warning_blocks(db), [a, b, c])
+
+    def test_a_step_that_left_nothing_is_refused(self):
+        import glibc_locale_data as g
+
+        def step0():
+            over = self.run_fallen()
+            del _STEP0_ROWS[self.d]
+            return over
+
+        def step1():
+            step2_files(self.d)
+            step2_warnings(self.d, [])
+            step1_rows(self.d, [])
+            return {}
+
+        def step2():
+            step2_files(self.d)
+            step1_rows(self.d, STEP1_EVERY_RUN)
+            step2_rows(self.d, _STEP2_ROWS[self.d][0], None)
+            return {}
+        for make, words in (
+                (step0, 'step 0 wrote nothing'),
+                (step1, 'step 1 wrote none of its `!!`'),
+                (step2, 'step 2 did not get to the end of its `!!`')):
+            with self.subTest(step=make.__name__):
+                db = run_db(args(self.d, **make()))
+                p = subprocess.run([sys.executable, g.__file__, 'warnings',
+                                    db], capture_output=True, text=True)
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (2, '', (
+                    "error: cannot draw the run's `!!` from its database: "
+                    f'{db}: {words}\n')))
 
 
 class AWarningRefused(_Folder):
@@ -2070,18 +2174,27 @@ class AFileNotWritten(_Folder):
     empty list, which would read as nothing found."""
 
     def test_rules_beside_where_step2_did_not_get_there(self):
-        """Step 2 did not get to the end of its rules and step 11 set its
-        rules beside: refused for that (load), never a crash on the
-        rules by name that are not there."""
+        """Step 2 did not get to the end of its rules: the rules beside step
+        11's verdicts are 'not reported', naming the database; and a report
+        that says they are set beside is refused for that (load), never a
+        crash on the rules by name that are not there."""
         step2_files(self.d, **MACHINES)
         step11_files(self.d)
         _STEP2_ROWS[self.d] = (_STEP2_ROWS[self.d][0], None)
-        a = args(self.d, **ON_MACHINES)
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            self.assertEqual(rd.main(['--db', run_db(a)]), 1)
-        self.assertIn('is set beside with no rules by name from step 2',
-                      ' '.join(err.getvalue().split()))
+        r = self.written(**ON_MACHINES)
+        self.assertEqual(r['step11']['rules_beside'], {
+            'state': 'not reported',
+            'why': f'step 2 did not get to the end of its rules in '
+                   f'run.{PAIR}.sqlite'})
+        path = os.path.join(self.d, f'report.{PAIR}.json')
+        with open(path, encoding='utf-8') as f:
+            r = json.load(f)
+        r['step11']['rules_beside'] = {'state': 'set beside'}
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(r, f)
+        with self.assertRaisesRegex(rd.ReportError, 'is set beside with no '
+                                    'rules by name from step 2'):
+            rd.load(path)
 
     def test_step2_list_not_written(self):
         """Step 2 did not get to the end of its rules (no notes): its list
@@ -2127,39 +2240,17 @@ class AFileNotWritten(_Folder):
                         'why': f'step 2 did not get to the end of its rules in '
                                f'run.{PAIR}.sqlite'})
 
-    def test_each_step11_file(self):
-        for name, ext, part in (
-                ('measured_order_summary', '.txt', None),
-                ('measured_order_characters', '.tsv', 'characters')):
-            with self.subTest(name=name):
-                step2_files(self.d, **MACHINES)
-                step11_files(self.d)
-                os.remove(os.path.join(self.d, f'{name}.{PAIR}{ext}'))
-                s11 = self.written(
-                    route='builds', old_node='/a', new_node='/b',
-                    order_words='forward none build build builds',
-                    step11=True)['step11']
-                got = s11[part] if part else s11
-                self.assertEqual(got['state'], 'not reported')
-                self.assertIn(name, got['why'])
-
-    def test_rules_beside_not_set(self):
-        """No rules file: why is the log's lines, as audit.sh prints them;
-        no log either: its name."""
+    def test_step11_characters_file_not_written(self):
+        name = f'measured_order_characters.{PAIR}.tsv'
         step2_files(self.d, **MACHINES)
         step11_files(self.d)
-        os.remove(os.path.join(self.d, f'measured_order_rules.{PAIR}.txt'))
-        write(self.d, f'measured_order_rules.{PAIR}.log', 'error: x\nmore\n')
-        over = dict(route='builds', old_node='/a', new_node='/b',
-                    order_words='forward none build build builds',
-                    step11=True)
-        self.assertEqual(self.written(**over)['step11']['rules_beside'],
-                         {'state': 'not reported', 'why': ['error: x', 'more']})
-        os.remove(os.path.join(self.d, f'measured_order_rules.{PAIR}.log'))
-        self.assertEqual(
-            self.written(**over)['step11']['rules_beside'],
-            {'state': 'not reported',
-             'why': [f'no measured_order_rules.{PAIR}.log']})
+        os.remove(os.path.join(self.d, name))
+        got = self.written(
+            route='builds', old_node='/a', new_node='/b',
+            order_words='forward none build build builds',
+            step11=True)['step11']['characters']
+        self.assertEqual(got['state'], 'not reported')
+        self.assertIn(name, got['why'])
 
 
 class AFileCutShort(_Folder):
@@ -5763,9 +5854,12 @@ class StepTwosTransliterationHangsTogether(_Folder):
                                                 key='swedish')),
             # The key first: sv_SE's own rows, whatever its source holds.
             lambda r: bn(r)['sv_SE'].update(source='C'),
-            # A name the `!!` says was not traced is not compared.
-            lambda r: (bn(r).update(zz=self.zz('not compared')),
-                       self.untraced(r, 'zz')),
+            # Each name the `!!` says was not traced is not compared, the
+            # second as the first.
+            lambda r: (bn(r).update(zz=self.zz('not compared'),
+                                    yy=dict(self.zz('not compared'),
+                                            key='yy', source='yy')),
+                       self.untraced(r, 'yy', 'zz')),
             lambda r: self.two_rows(r, 'transliteration'),
             # Of C's file, a charmap not settled (Cx) and transliterations
             # not compared (C.utf8): the stronger marks both.
@@ -5794,10 +5888,10 @@ class StepTwosTransliterationHangsTogether(_Folder):
                 'source': 'zz'}
 
     @staticmethod
-    def untraced(r, name):
+    def untraced(r, *names):
         r['warnings']['step2']['items'].append(rd.warning_item(
-            'x', 'names_untraced',
-            {'machine': 'glibc-2.28', 'names': [{'name': name, 'why': 'w'}]},
+            'x', 'names_untraced', {'machine': 'glibc-2.28', 'names': [
+                {'name': name, 'why': 'w'} for name in names]},
             '!! names_untraced'))
 
     @staticmethod
@@ -7358,11 +7452,11 @@ class TheSummaryPage(_Folder):
         return r
 
     def on_machines_unreported(self):
-        """Two machines' files, step 11's summary not reported, and its
+        """Two machines' files, step 11 not reported, and its
         `!!` of a locale not on the new machine, which the page places
         among the locales added and removed."""
         r = self.on_machines()
-        r['step11'] = {'state': 'not reported', 'why': 'no summary file'}
+        r['step11'] = {'state': 'not reported', 'why': 'no verdicts'}
         r['warnings']['step11'] = {'state': 'reported', 'items': [
             rd.warning_item('x', 'not_on_new_machine',
                             {'locales': ['xx_YY'],
@@ -7504,9 +7598,9 @@ class TheSummaryPage(_Folder):
         nothing, said where they would be."""
         cases = [
             ('on_machines', lambda r: r.__setitem__('step11', {
-                'state': 'not reported', 'why': 'no summary file'}),
+                'state': 'not reported', 'why': 'no verdicts'}),
              ['NOT REPORTED how many locales sort differently, are gone '
-              'or new: no summary file', 'NOT REPORTED - no summary file']),
+              'or new: no verdicts', 'NOT REPORTED - no verdicts']),
             ('on_machines', lambda r: r['compared']['machines'][0]
              .__setitem__('charmaps', {'state': 'none',
                                        'why': 'none in the file'}),
@@ -7519,8 +7613,8 @@ class TheSummaryPage(_Folder):
               'compared']),
             ('on_machines_unreported', lambda r: None,
              ['NOT REPORTED how many locales sort differently, are gone '
-              'or new: no summary file',
-              'NOT REPORTED - no summary file 1 locale not on the new '
+              'or new: no verdicts',
+              'NOT REPORTED - no verdicts 1 locale not on the new '
               'machine: a database that uses one cannot use it there Not on '
               'the new machine: xx_YY Locale source files between']),
             ('on_tags', lambda r: r.__setitem__('compared', {
@@ -10386,8 +10480,9 @@ class EarlyWarningsHeld(unittest.TestCase):
         filter_lc_collate_changes.py or node_charmaps.py, and the reverse
         for each function of either that holds a warn() or gives a `!!` to
         the bang it is given (pair_check); only
-        glibc_locale_data.py's own _main, step 0, draws step 0's `!!`
-        (step0_draw, step0_drawn), and no step 2 module does."""
+        glibc_locale_data.py's own _main, step 0, and the summary's block
+        (warning_blocks) draw step 0's `!!` (step0_draw, step0_drawn), and
+        no step 2 module does."""
         import ast
 
         def tree(name):
@@ -10413,7 +10508,8 @@ class EarlyWarningsHeld(unittest.TestCase):
                                 if 'step0_draw' in called(d)),
                          ['_main', 'step0_drawn'])
         self.assertEqual(sorted(n for n, d in gld.items()
-                                if 'step0_drawn' in called(d)), ['_main'])
+                                if 'step0_drawn' in called(d)),
+                         ['_main', 'warning_blocks'])
         for name in ('filter_lc_collate_changes.py', 'node_charmaps.py'):
             with self.subTest(name):
                 self.assertFalse({'step0_draw', 'step0_drawn'}
@@ -11095,12 +11191,15 @@ class StepTwosWarningsStored(_Folder):
         for name in ('zz_ZZ', 'aa_AA'):
             locales[name] = [name, 'same', '', 'not compared', name]
         # Step 11's verdicts, of the four names step 2 measured
-        # (step11_stored), and no file of step 11 more: its checks would
-        # count two.
+        # (step11_stored), and no more of step 11, so step 2's `!!` are read
+        # apart from the rest of the report.
         step2_files(self.d, **dict(MACHINES, locales=locales))
         step2_warnings(self.d, [('names_untraced',
                                  {'machine': 'glibc-2.28'})])
-        (kind, data, _), = self.items(self.written(**ON_MACHINES))
+        a = args(self.d, **ON_MACHINES)
+        run_db(a)
+        (kind, data, _), = self.items(
+            {'warnings': {'step2': rd.step2_warnings(a)}})
         self.assertEqual((kind, [n['name'] for n in data['names']]),
                          ('names_untraced', ['aa_AA', 'zz_ZZ']))
 

@@ -432,9 +432,8 @@ class BelowTheOldVersionFloor(StepRun):
                                              'reorder-sections-after in '
                                              'LC_COLLATE')
         self.assertLessEqual(set(r.listed), set(r.reindex))
-        # Indented past audit.sh's relay of `!!` blocks, which keeps the
-        # lines under one that start with three spaces: the names reach the
-        # summary, not only the count.
+        # Indented as the lines of a `!!` block are: the names are in it, and
+        # so reach the summary, not only the count.
         self.assertRegex(r.out, r'(?m)^     ber_MA: both sides: ber_MA:75: '
                                 r'reorder-sections-after in LC_COLLATE$')
 

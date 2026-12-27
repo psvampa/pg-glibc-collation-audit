@@ -1707,7 +1707,7 @@ def step2_items(path, during=False):
     in order: each drawn from its row and what the database holds by the
     function step 2 printed it with (_bang_drawn), a build named by its
     commit as step 2 gives it to its stream, which prints its name
-    (report_data names it: glibc_locale_data.named); None where step 2
+    (step2_said names it); None where step 2
     did not get to the end of its `!!` (step2_ended), unless DURING
     (step 2 drawing what it prints). A run_store.StoreError or a
     ValueError when a row is not one step 2 writes, or what the database
@@ -1731,6 +1731,20 @@ def step2_items(path, during=False):
                                 f'what the run holds calls for none of')
         out.append((kind, got[0], got[1]))
     return out
+
+
+def step2_said(path):
+    """step2_items with each build's commit named, in the text and in each
+    value of the data, as step 2's stream prints it (glibc_locale_data.
+    named): what the summary repeats and what report.json holds. None where
+    step 2 did not get to the end of its `!!`."""
+    import run_store as rs
+    items = step2_items(path)
+    if items is None:
+        return None
+    names = {c: n for n, c in rs.builds(path).items()}
+    return [(k, g.named_data(d, names), g.named(t, names))
+            for k, d, t in items]
 
 
 def main(argv):

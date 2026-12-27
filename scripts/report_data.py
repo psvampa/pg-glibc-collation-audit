@@ -423,9 +423,6 @@ def step11_section(a, drawn_by_name):
     if not a.step11:
         return {'state': 'not run', 'why': "no machines' files",
                 'not_done': list(STEP11_NOT_DONE)}
-    summary = _file(d, f'measured_order_summary.{a.pair}.txt')
-    if not os.path.isfile(summary) or not os.path.getsize(summary):
-        return not_reported(summary)
     # Step 11's machines and verdicts, from the run's database (run_store.
     # step11): none there, step 11 never got to its report.
     import run_store as rs
@@ -466,25 +463,18 @@ def step11_section(a, drawn_by_name):
         sql_files.append({'encoding': enc, 'file': os.path.basename(p)})
     sql = step11_sql(f"{os.path.basename(db)}: step 11's sql",
                      stored['sql'], sql_files)
-    cross = _file(d, f'measured_order_rules.{a.pair}.txt')
-    cross_log = _file(d, f'measured_order_rules.{a.pair}.log')
-    written = os.path.isfile(cross) and os.path.getsize(cross)
-    # Where step 2 compared nothing, or not the machines' own sources,
-    # locale_order.rules_beside says so in its file (exit 0): the file is
-    # there, and no rule is beside any verdict; why is the one sentence it
-    # prints (not_beside).
+    # Whether step 2's rules are set beside step 11's verdicts
+    # (locale_order.rules_beside), and why not, the one sentence it prints
+    # then (not_beside).
     import filter_lc_collate_changes as flc
-    not_beside = (None if drawn_by_name is None
-                  else flc.not_beside(drawn_by_name))
-    if written and not_beside:
-        beside = {'state': 'not set beside', 'why': not_beside,
-                  'file': os.path.basename(cross)}
-    elif written:
-        beside = {'state': 'set beside', 'file': os.path.basename(cross)}
-    else:
-        why = (_lines(cross_log) if os.path.isfile(cross_log) else [])
+    if drawn_by_name is None:
         beside = {'state': 'not reported',
-                  'why': why or [f'no {os.path.basename(cross_log)}']}
+                  'why': f'step 2 did not get to the end of its rules in '
+                         f'{os.path.basename(db)}'}
+    else:
+        why = flc.not_beside(drawn_by_name)
+        beside = ({'state': 'not set beside', 'why': why} if why
+                  else {'state': 'set beside'})
     return {
         'state': 'reported',
         'measurements': [m.measurement_sha256 for m in sides],
@@ -3164,17 +3154,13 @@ def step1_warnings(a):
 
 def step2_warnings(a):
     """Step 2's `!!` as it wrote them into the run's database, drawn as
-    it printed them (filter_lc_collate_changes.step2_items), each build
-    commit in a text or a value of the data named as step 2's stream
-    prints it (glibc_locale_data.named_data); 'not reported' where step 2
-    did not get to the end of them."""
+    it printed them (filter_lc_collate_changes.step2_said); 'not
+    reported' where step 2 did not get to the end of them."""
     import filter_lc_collate_changes as flc
-    import glibc_locale_data as g
     import run_store as rs
     path = _file(a.out_dir, f'run.{a.pair}.sqlite')
     try:
-        items = flc.step2_items(path)
-        names = {c: n for n, c in rs.builds(path).items()}
+        items = flc.step2_said(path)
     except (rs.StoreError, ValueError) as e:
         raise ReportError(f"step 2's `!!`: {e}")
     if items is None:
@@ -3182,8 +3168,7 @@ def step2_warnings(a):
                 'why': f'step 2 did not get to the end of its `!!` in '
                        f'{os.path.basename(path)}'}
     return {'state': 'reported',
-            'items': [warning_item(f'{path}: `!!` {i} of step 2', k,
-                                   g.named_data(d, names), g.named(t, names))
+            'items': [warning_item(f'{path}: `!!` {i} of step 2', k, d, t)
                       for i, (k, d, t) in enumerate(items)]}
 
 
@@ -5664,8 +5649,7 @@ def load(path):
                 ('reported', 'not reported'), {'reported': chars, **nr})
         _stated(f'{where}.rules_beside', o['rules_beside'],
                 ('set beside', 'not set beside', 'not reported'),
-                {'set beside': ['file'], 'not set beside': ['why', 'file'],
-                 **nr})
+                {'set beside': [], 'not set beside': ['why'], **nr})
         # The rules of every locale step 11 names, of the same two
         # measurements, held here too (locale_order.rules_beside refuses
         # other measurements; run_store.write_traced, step 2's names other

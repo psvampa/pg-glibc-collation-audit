@@ -11,8 +11,8 @@ here fails loudly instead, and blobs are read in a single
 `git cat-file --batch` stream.
 
 Also runnable directly; audit.sh uses sides, order-words, resolve,
-machines, latest, step2-list and pair-slug, and provenance and corpus are
-kept for a hand run:
+machines, latest, step2-list, warnings and pair-slug, and provenance and
+corpus are kept for a hand run:
   python3 glibc_locale_data.py provenance <tag> [<tag> ...]
   python3 glibc_locale_data.py corpus <tag> [<tag> ...]
   python3 glibc_locale_data.py order-words <run database>
@@ -63,6 +63,10 @@ kept for a hand run:
       (filter_lc_collate_changes.summary_from_db) by the function step 2
       drew it with (listed_drawn), naming <list file> as the full list;
       refused where step 2 did not get to the end of its list
+  python3 glibc_locale_data.py warnings <run database>
+      for audit.sh's summary: the `!!` of steps 0, 1 and 2, drawn from the
+      run's database, each block once (warning_blocks); refused where a
+      step left none of what it always leaves
 """
 import collections
 import contextlib
@@ -492,7 +496,8 @@ def record_warning(kind, data, text):
 def named_data(v, names=None):
     """The data V of a `!!` with each build commit of NAMES (name_commits'
     by default) in each of its strings replaced by its name (named): what
-    record_warning writes, and report_data draws of step 2's `!!`."""
+    record_warning writes, and what is drawn of step 2's `!!`
+    (filter_lc_collate_changes.step2_said)."""
     if isinstance(v, str):
         return named(v, names)
     if isinstance(v, dict):
@@ -503,15 +508,15 @@ def named_data(v, names=None):
 
 
 def warn(text, kind, data, split_words=True):
-    """The `!!` block shape audit.sh collects and repeats at the bottom,
+    """A `!!` block, the shape audit.sh's summary repeats at the bottom,
     printed, and written as data under `kind` (record_warning); kind and
     data have no default, so that no block goes unwritten.
 
     One copy, in the shared module, because two copies of a formatter drift and
     this repository has already paid for that: the suite's `flat()` exists
     because output wrapped at 78 columns made a negative assertion vacuous, and
-    the wrapper's warnings block matches `^!!` followed by three-space
-    continuation lines.
+    its holders read a block as `^!!` followed by three-space continuation
+    lines (_harness.text_bang_blocks).
 
     `split_words=False` keeps a path or an option name whole: textwrap breaks
     at hyphens by default, and a temp directory's name printed as `pg-glibc-` /
@@ -1937,9 +1942,9 @@ def _need_tags(repo, tags):
 # its build and the sha256 of its measurement, each locale's verdict, its
 # groups of what changed, its checks, what its SQL files test, the encoding of
 # its output, its `!!` and the locales measured in part or not compared by
-# their sort tables (run_store.write_step11), and prints its report, its
-# summary, its characters file and its SQL files from them
-# (locale_order.verdicts_stored).
+# their sort tables (run_store.write_step11), from which its report, its
+# summary, its characters file and its SQL files are printed
+# (locale_order.verdicts_stored, print_stored).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -3068,6 +3073,32 @@ def step1_items(path):
     return out
 
 
+def warning_blocks(path):
+    """The `!!` blocks of steps 0, 1 and 2 in the run's database PATH, in
+    the order the run printed them, each by the function its step printed it
+    with (step0_drawn, step1_items, filter_lc_collate_changes.step2_said):
+    what audit.sh's summary repeats. Each block once, by the whole block: the
+    sides and step 2 each give the order check's, and printing it twice
+    trains the reader to skip the section; two that differ by one word are
+    two. A StoreError or a ValueError where a step that ran left none of what
+    it always leaves (step 0 its rows, with the machines' files; step 1 a
+    `!!`; step 2 the end of its own), or a row cannot be drawn: never a
+    summary with fewer warnings than the run gave."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    step0 = step0_drawn(path)
+    if step0 is None and rs.read_run(path).machine_old is not None:
+        raise rs.StoreError(f'{path}: step 0 wrote nothing')
+    step1, step2 = step1_items(path), flc.step2_said(path)
+    if not step1:
+        raise rs.StoreError(f'{path}: step 1 wrote none of its `!!`')
+    if step2 is None:
+        raise rs.StoreError(f'{path}: step 2 did not get to the end of its '
+                            f'`!!`')
+    return list(dict.fromkeys(
+        block for _, _, block in (step0[2] if step0 else []) + step1 + step2))
+
+
 def store_machines(machines):
     """Under audit.sh (RUN_DB_ENV), the rows of the machine Sides
     MACHINES (machine_row), one a build (_by_build), written before step
@@ -3170,7 +3201,7 @@ def compared_record(path):
 
 # What no comparison of sources reads, said once: compared_sides prints it as
 # a `!!` under "What was compared" on every run, whatever the sides are, and
-# the summary repeats it from that block's log (step1.<pair>.log). Step 2
+# the summary repeats it (warning_blocks). Step 2
 # compares the rules localedef reads; what localedef compiles them into and
 # how strcoll walks the result is code, which two
 # tags or two builds can change with every locale file the same (Bug 22668
@@ -3349,8 +3380,8 @@ def class_word(old_class, new_class):
 
 def tag_sides_text(tags, kinds, ask):
     """The `!!` for the sides read as upstream tags: what a tag does not
-    hold, said once here (the summary relays it from the log of "What was
-    compared"), and what to pass instead by ASK: 'build' (name a side as
+    hold, said once here (the summary repeats it: warning_blocks), and what
+    to pass instead by ASK: 'build' (name a side as
     its build), or 'none' when the machines' files were given (a tag is
     then read only where a file holds no locale sources or names a build
     that is not of RHEL 8, 9 or 10, and step 0's `!!` says so)."""
@@ -3607,7 +3638,7 @@ def _main(argv):
         return 0
     if argv and argv[0] == 'sides':
         # What the run compares (compared_sides), which audit.sh prints
-        # under "What was compared", stdout and stderr into one log.
+        # under "What was compared", stdout and stderr as one.
         if len(argv) != 3:
             die("usage: glibc_locale_data.py sides <old> <new>")
         here = os.path.dirname(os.path.abspath(__file__))
@@ -3761,6 +3792,22 @@ def _main(argv):
         sys.stdout.buffer.write(''.join(line + '\n' for line in lines)
                                 .encode('utf-8', 'surrogateescape'))
         sys.stdout.flush()
+        return 0
+    if argv and argv[0] == 'warnings':
+        # audit.sh's summary, under "-- Warnings the clean results above do
+        # NOT cover" (warning_blocks). Refused rather than cut short;
+        # Ctrl-C as in step2-list.
+        import signal
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        if len(argv) != 2:
+            die("usage: glibc_locale_data.py warnings <run database>")
+        import run_store as rs
+        try:
+            blocks = warning_blocks(argv[1])
+        except (rs.StoreError, ValueError) as e:
+            die(f"cannot draw the run's `!!` from its database: {e}")
+        for block in blocks:
+            print(block)
         return 0
     print(__doc__.strip(), file=sys.stderr)
     return 2
