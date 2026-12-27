@@ -204,7 +204,7 @@ folder is `/tmp/pg-glibc-collation-audit`, or the one `PG_GLIBC_AUDIT_OUT`
 names:
 
 ```sh
-sqlite3 /tmp/pg-glibc-collation-audit/run.glibc-2.28..glibc-2.34.sqlite 'SELECT state, code, why FROM outcome'
+sqlite3 /tmp/pg-glibc-collation-audit/run.glibc-2.28..glibc-2.34.sqlite 'SELECT began, state, code, why FROM outcome'
 ```
 
 | `state` | What it means |
@@ -217,7 +217,9 @@ A run that stops before it knows which two versions it compares, for
 instance because a machine's file is cut short, leaves
 `run.stopped.<old>..<new>.sqlite` instead, named after the two sides as you
 typed them. A run that could not start, such as one with a mistyped option,
-leaves no database.
+leaves no database. In both cases the database of an earlier run of the same
+pair stays as it was, and may say `ended`: `began` is when the run it belongs
+to began.
 
 ## Command 2 — whether `C.UTF-8`'s order changed
 
