@@ -210,7 +210,7 @@ sqlite3 /tmp/pg-glibc-collation-audit/run.glibc-2.28..glibc-2.34.sqlite 'SELECT 
 | `state` | What it means |
 |---|---|
 | `ended` | the run finished, and every file it writes is there |
-| `stopped` | it stopped before its end: `why` is the reason, and `code` its exit code, empty when it was cut from outside (for example a kill, Ctrl-C or a closed terminal) |
+| `stopped` | it stopped before its end: `why` is the reason, and `code` its exit code, if it had one |
 | `not ended` | it is still running, or it was cut short (a kill, a closed terminal, a power cut, a full disk) before it could write why |
 
 A run that stops before it knows which two versions it compares, for
