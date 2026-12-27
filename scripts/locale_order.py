@@ -15269,7 +15269,8 @@ def print_stored(db, summary_to=None):
     """Print step 11's report (stored_texts), for audit.sh, and for the user
     when their run stopped before audit.sh printed it; and write its summary,
     which audit.sh prints at the end, to SUMMARY_TO: one reading of the
-    database for the two."""
+    database for the two. Each opens with a `!!` where that run did not end
+    (not_ended_lines)."""
     *texts, encoding = stored_texts(db)
     ended = [x.encode(encoding, 'backslashreplace').decode(encoding)
              for x in not_ended_lines(db)]
@@ -16033,7 +16034,7 @@ def main():
     ap.add_argument('--report', metavar='RUN_DB',
                     help='print step 11\'s report from the run\'s database '
                          'audit.sh made (run.<pair>.sqlite), as audit.sh '
-                         'prints it')
+                         'prints it, after a `!!` if that run did not end')
     ap.add_argument('--rules-beside', metavar='RUN_DB',
                     help='print the lines that set step 2\'s rules '
                          'beside step 11\'s verdicts, both from the run\'s '

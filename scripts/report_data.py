@@ -5,7 +5,8 @@ beside the text, which it does not change.
 
 Every section is always there. What a run did not do is a state with its
 reason, never an absent key or a null, so that a reader cannot take "this
-was not looked at" for "nothing was found". What 'What was compared'
+was not looked at" for "nothing was found". Whether the run ended is not
+here: run.<pair>.sqlite says it (run_store.outcome). What 'What was compared'
 says of the tags, the machines, the builds rebuilt from their packages
 and the glibc versions, and what is printed above it (step 0's note, or
 the line of each latest-elN), is data: what the sides wrote of it into

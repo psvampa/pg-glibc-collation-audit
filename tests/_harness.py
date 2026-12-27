@@ -781,7 +781,8 @@ def run_wrapper(*args, out_dir=None, env_extra=None, check=True):
     """Run ./audit.sh as a subprocess. Returns (exit_code, stdout+stderr).
     check=False leaves check_report to the caller: only for a run whose
     steps a test made contradict each other, which no real run does, and
-    whose test asserts that check_report refuses it.
+    whose test asserts that check_report refuses it. How the run ended is
+    held either way (outcome_held).
 
     Deliberately NOT memoised: every wrapper test asserts on the files the run
     leaves in out_dir, and a cached call would skip writing them.

@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 """The run's facts, run.<pair>.sqlite in the output folder: made by
-audit.sh before step 0, its tables and no run (create), in a folder
-audit.sh makes for it under TMPDIR, where step 0 writes what it read of
-each side (glibc_locale_data's `machines`) and latest-elN what it
+audit.sh before step 0, its tables, no run and 'not ended' (create), in a
+folder audit.sh makes for it under TMPDIR, where step 0 writes what it read
+of each side (glibc_locale_data's `machines`) and latest-elN what it
 resolved of each N (glibc_locale_data's `latest`), and moved into the
 output folder under the pair's name once the pair is named, with what
-audit.sh alone knows of the run written first (place); then the commit
-made for each build, what 'What was compared' says, each side's class,
-step 1's `!!` and the order check's words, written by the sides
-(glibc_locale_data.compared_sides), then step 2's aliases, rules, names
-not traced, character set check and `!!`, written by step 2
+audit.sh alone knows of the run written first (place), or as
+run.stopped.<the sides as typed>.sqlite when the run stops before that
+(stopped); then the commit made for each build, what 'What was compared'
+says, each side's class, step 1's `!!` and the order check's words, written
+by the sides (glibc_locale_data.compared_sides), then step 2's aliases,
+rules, names not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
-what changed, checks, what its SQL files test, the encoding of its
-output, `!!` and what two of them give in part, whole, written before the sides
-by step 11 (locale_order.compare), from which its report, its summary, its
-characters file and its SQL files are printed; read by step 0, latest-elN, the
-sides, audit.sh, the steps after them and
-report_data.py, which draws everything else from them. This file holds the
-schema and the only code that writes or reads it.
+what changed, checks, what its SQL files test, the encoding of its output,
+`!!` and what two of them give in part, whole, written before the sides by
+step 11 (locale_order.compare), from which its report, its summary, its
+characters file and its SQL files are printed; and last how the run ended,
+written by audit.sh (ended, stopped); read by step 0, latest-elN, the
+sides, audit.sh, the steps after them and report_data.py, which draws
+everything else from them. This file holds the schema and the only code
+that writes or reads it.
 
-Its tables. `run`, one row:
+Its tables. `outcome`, one row from the moment the database is made: when
+the run began, and how it ended (the comment above OUTCOMES).
+
+`run`, one row:
   old, new           each side as the run reads it (a tag, a commit, or a
                      build: without its architecture, and resolved when
                      typed as latest-elN)
@@ -164,12 +169,17 @@ tables: none of these is a row of its own. A run has none where step 11 did not
 run (no machines' files), stopped before it wrote them, or gave up after it did
 (remove_step11).
 
-The writer refuses a value outside its set, one machine's file or one
-typed side without the other, an empty value, a second write of the
-classes or of the order words, order words whose classes are not those
-written, a commit that is not 40 or 64 lowercase hex, and a build
-already written (one given twice in one write, with one commit, is one
-row). The reader refuses a file that is missing or not a database,
+The writer of `outcome` refuses a database that is another run's (began)
+and a second end, but for a run that ended and is then stopped, which stays
+ended; its reader (outcome) refuses a file that is missing or not a
+database, other columns, and anything but one row.
+
+The writer of `run` and `build` refuses a value outside its set, one
+machine's file or one typed side without the other, an empty value, a
+second write of the classes or of the order words, order words whose
+classes are not those written, a commit that is not 40 or 64 lowercase hex,
+and a build already written (one given twice in one write, with one commit,
+is one row). The reader refuses a file that is missing or not a database,
 without its table or with other columns, a `run` with no row or more
 than one, a NULL where a value is required, a value outside its set, a
 build named twice or whose commit is not one, and the order words not
@@ -247,6 +257,9 @@ usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
                           --out-dir=DIR [--old-node=FILE --new-node=FILE]
                           [--old-asked=SIDE --new-asked=SIDE]
+       run_store.py ended --db=PATH --began=WHEN
+       run_store.py stopped --db=PATH --began=WHEN --said=FILE [--code=N]
+                            [--to=DEST] [--half=PATH]
 """
 import argparse
 import collections
@@ -1121,23 +1134,30 @@ def write_outcome(path, began, state, code, why=None):
 
 
 def synced(path):
-    """Every file of the pair of the run PATH holds, beside it, on the disk:
-    before it is said to have ended, which a power cut must not outlive its
-    files."""
+    """Every file of the pair of the run PATH holds, beside it, on the disk,
+    those in the machines' folders included: before it is said to have
+    ended, which a power cut must not outlive its files."""
     folder, name = os.path.split(os.path.abspath(path))
     pair = name[len('run.'):-len('.sqlite')]
-    for f in [folder] + [os.path.join(folder, n) for n in os.listdir(folder)
-                         if f'.{pair}.' in n and n != name]:
-        if os.path.isfile(f) or f == folder:
-            fd = os.open(f, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            except OSError:
-                # Some file systems refuse it for a folder, never a file.
-                if f != folder:
-                    raise
-            finally:
-                os.close(fd)
+    found = [folder]
+    for n in os.listdir(folder):
+        if f'.{pair}.' in n and n != name:
+            top = os.path.join(folder, n)
+            found.append(top)
+            for where, folders, files in os.walk(top):
+                found += [os.path.join(where, x) for x in folders + files]
+    for f in found:
+        if not os.path.isfile(f) and not os.path.isdir(f):
+            continue
+        fd = os.open(f, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        except OSError:
+            # Some file systems refuse it for a folder, never a file.
+            if not os.path.isdir(f):
+                raise
+        finally:
+            os.close(fd)
 
 
 def outcome(path):
@@ -1203,9 +1223,9 @@ def half_placed(path, began):
 
 def move(path, dest):
     """The database PATH holds copied whole into DEST through SQLite,
-    then PATH removed. DEST must not exist, nor its journal: audit.sh
-    removes those an earlier run left; a folder DEST cannot be made in is
-    refused as SQLite words it."""
+    then PATH removed. DEST must not exist, nor its journal: audit.sh, or
+    `stopped`, removes those an earlier run left; a folder DEST cannot be
+    made in is refused as SQLite words it."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
     for p in (dest, dest + '-journal'):

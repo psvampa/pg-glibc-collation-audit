@@ -5312,6 +5312,43 @@ class WhatStep11Writes(SmallFiles, Variants):
             self.assertIn(words, ''.join(
                 c.args[0] for c in err.write.call_args_list))
 
+    def test_a_report_by_hand_opens_with_how_its_run_ended(self):
+        """Where the run did not end; nothing under audit.sh, whose run is
+        still going, and a database that does not say it refused."""
+        import run_store as rs
+        import glibc_locale_data as g
+        env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
+        db = os.path.join(self.tmp, 'how-it-ended.sqlite')
+        cut = ['!! The run this is from did not get to its end, or has not '
+               'yet: it was cut',
+               '   with no reason written, or is still running.', '']
+        opens = '!! The run this is from stopped before its end'
+        for end, want in (
+                (None, cut),
+                (('stopped', 2, 'error: x\n  y'),
+                 [opens + ' (exit code 2). It said:', '   error: x',
+                  '     y', '']),
+                (('stopped', None, 'cut'),
+                 [opens + '. It said:', '   cut', '']),
+                (('ended', 0, None), [])):
+            with self.subTest(end=end), \
+                    unittest.mock.patch.dict(os.environ, env, clear=True):
+                began = rs.create(db)
+                if end:
+                    rs.write_outcome(db, began, *end)
+                self.assertEqual(m.not_ended_lines(db), want)
+                with unittest.mock.patch.dict(os.environ,
+                                              {g.RUN_DB_ENV: db}):
+                    self.assertEqual(m.not_ended_lines(db), [])
+                os.remove(db)
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                self.assertRaises(SystemExit) as cm, \
+                unittest.mock.patch('sys.stderr') as err:
+            m.not_ended_lines(db)
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('cannot read how the run ended: ', ''.join(
+            c.args[0] for c in err.write.call_args_list))
+
     def test_one_test_alone_names_why_its_report_is_not_read(self):
         """Every other comparison held_main or held_compare runs has its
         counts held to its report: a second report the readers cannot read

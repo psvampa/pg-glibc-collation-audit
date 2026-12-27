@@ -1955,7 +1955,8 @@ def _need_tags(repo, tags):
 # its output, its `!!` and the locales measured in part or not compared by
 # their sort tables (run_store.write_step11), from which its report, its
 # summary, its characters file and its SQL files are printed
-# (locale_order.verdicts_stored, print_stored).
+# (locale_order.verdicts_stored, print_stored). Set, it also says that the
+# run is still going (locale_order.not_ended_lines).
 RUN_DB_ENV = 'PG_GLIBC_AUDIT_RUN_DB'
 
 
@@ -3645,7 +3646,7 @@ def _main(argv):
         return 0
     if argv and argv[0] == 'sides':
         # What the run compares (compared_sides), which audit.sh prints
-        # under "What was compared", stdout and stderr as one.
+        # under "What was compared"; its errors, when the run ends.
         if len(argv) != 3:
             die("usage: glibc_locale_data.py sides <old> <new>")
         here = os.path.dirname(os.path.abspath(__file__))

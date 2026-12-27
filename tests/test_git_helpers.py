@@ -45,6 +45,30 @@ def in_subprocess(code):
     return p.returncode, (p.stdout + p.stderr).decode('utf-8', 'replace')
 
 
+class WhatGitSaysOnAClone(unittest.TestCase):
+    """_git_said: what git says while it clones or fetches is an error of
+    the run only when git fails."""
+
+    def said(self, code):
+        out, err = io.StringIO(), io.StringIO()
+        rc = 0
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                g._git_said([sys.executable, '-c',
+                             'import os, sys; sys.stderr.write("caf\\n"); '
+                             'sys.stderr.flush(); ' + code])
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_an_error_only_when_it_fails(self):
+        for code, want in (('pass', (0, 'caf\n', '')),
+                           ('sys.exit(3)', (3, '', 'caf\n')),
+                           ('os.kill(os.getpid(), 9)', (137, '', 'caf\n'))):
+            with self.subTest(code):
+                self.assertEqual(self.said(code), want)
+
+
 def commit_without(*paths):
     """A repository whose commit HEAD~1 holds README and none of `paths`, a
     real commit where those files are absent, for a refusal that must say

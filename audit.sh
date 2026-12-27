@@ -92,6 +92,9 @@ usage() {
   echo "       locale sources, each locale of the old machine step 11 names is" >&2
   echo "       set beside step 2's rules for it; otherwise the run says what" >&2
   echo "       step 2 compared." >&2
+  echo >&2
+  echo "       Exit code 0 means the run finished. Any other means it did" >&2
+  echo "       not, and what it printed may not be the whole answer." >&2
   exit 2
 }
 
@@ -151,20 +154,23 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # and nothing here asks the network what it is: that is done once, below,
 # after the machines' files are checked.
 # What a run leaves when it ends, however it ends (but by SIGKILL, or by
-# SIGQUIT, Ctrl-\, which can end bash without running this function): its
-# temporary files gone, and, where step 11 had compared the two
-# measurements and a later step stopped the run before step 11's report was
-# printed, the command that prints it (16.144): it is worked out first
-# (below), and printed only after 'What was compared' and step 2. One function,
-# set once, so that no trap replaces another; it changes no exit code.
+# SIGQUIT, Ctrl-\, which can end bash without running this function): how
+# it ended, in its database (below), its temporary files gone, and, where
+# step 11 had compared the two measurements and a later step stopped the
+# run before step 11's report was printed, the command that prints it
+# (16.144): it is worked out first (below), and printed only after 'What
+# was compared' and step 2. One function, set once, so that no trap
+# replaces another; it changes no exit code.
 #
-# A run that stops before it writes in $OUT_DIR anything that outlives it
-# (the machines' files are laid out there under a temporary name, which
-# this function removes) -- refused for a machine's file cut short, the two
-# files the other way round, a side that is not the build its file names,
-# or cut short itself -- leaves whatever is there as it was: an earlier
-# run's files, of whichever pair, or the user's own. It removes none of
-# them, and, when this function runs, says that none is its own (16.211).
+# A run that stops before its pair is named -- refused for a machine's file
+# cut short, the two files the other way round, a side that is not the
+# build its file names, or cut short itself -- leaves in $OUT_DIR its
+# database alone, under the sides as typed (STOPPED_DB, below, in place of
+# the one an earlier such run left; the machines' files are laid out there
+# under a temporary name, which this function removes). Whatever else is
+# there stays as it was: an earlier run's files, of whichever pair, or the
+# user's own; and, when this function runs, it says that none of it is
+# this run's (16.211).
 # UNTOUCHED_OUT is cleared at the first file it removes or writes there,
 # under the pair's name, and no run ends well before that. The exit code is
 # not asked: bash 3.2 hands this function 0 after a SIGTERM or a SIGHUP.
@@ -186,10 +192,11 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # function that it stopped, whatever stopped it, with its exit code and
 # what it had printed on its error output. All of that output, this
 # script's own and every step's, goes to one file (SAID), which this
-# function also prints, last, on the real one (fd 3): nothing but an
-# error is written there, so nothing waits for it. A run this function
-# never sees end (SIGKILL, a power cut) leaves its database as it was
-# made: not ended.
+# function also prints, before any line of its own, on the real one
+# (fd 3): nothing but an error is written there, so nothing waits for it.
+# A run this function never sees end (SIGKILL, a power cut, a signal that
+# ends bash before its first line) leaves its database as it was made:
+# not ended.
 UNTOUCHED_OUT=1
 RESOLVED=""; NODE_TMP=""; ORDER_UNPRINTED=""; RUN_TMP=""
 SAID=""; SAYING=""; RUN_DB=""; STOPPED_DB=""; ENDED=""; BEGAN=""
@@ -244,7 +251,8 @@ exit_lines() {
   [ -z "$unstored" ] || printf '%s\n' "$unstored"
   if [ -n "$left" ]; then
     echo "       This run left only $STOPPED_DB,"
-    echo "       which says why it stopped; no other file there is from this run."
+    echo "       which says why it stopped;" \
+      "no other file there is from this run."
   elif [ -n "$UNTOUCHED_OUT" ]; then
     echo "       This run left nothing in $OUT_DIR;"
     echo "       none of the files there is from this run."
@@ -276,6 +284,12 @@ exec 2<>"$SAID"
 SAYING=1
 slug() { python3 "$SCRIPTS/glibc_locale_data.py" pair-slug "$1" "$2"; }
 STOPPED_DB="$OUT_DIR/run.stopped.$(slug "$OLD" "$NEW").sqlite"
+# The run's database (scripts/run_store.py), made here with its tables, no
+# run yet and 'not ended', in a folder of its own under TMPDIR, which
+# on_exit removes; step 0 writes there what it read of each side, and
+# latest-elN what it resolved of each N (below); its run is written once
+# the pair is named, and it is moved into $OUT_DIR then (RUN_DB, below). A
+# run that stops before that leaves it as STOPPED_DB.
 RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-run.XXXXXX")
 BEGAN=$(python3 "$SCRIPTS/run_store.py" create --db="$RUN_TMP/run.sqlite")
 RESOLVED=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-resolve.XXXXXX")
@@ -321,13 +335,6 @@ if { [ -n "$OLD_NODE" ] && [ -z "$NEW_NODE" ]; } ||
   echo "       alone compares nothing" >&2
   stop 2
 fi
-
-# The run's database (scripts/run_store.py), made here with its tables and
-# no run yet, in a folder of its own under TMPDIR, which on_exit removes;
-# step 0 writes there what it read of each side, and latest-elN what it
-# resolved of each N (below); its run is written once the pair is named,
-# and it is moved into $OUT_DIR then (RUN_DB, below), so that a run
-# refused before that leaves the folder as it was (16.211).
 
 # Each machine's file is checked and laid out here, before anything reads the
 # sides, because it names the build that machine runs, and the run reads
@@ -426,8 +433,8 @@ if [ "$NOUN" = sides ]; then
   fi
 fi
 
-# Python block-buffers stdout when it is not a tty. Without this, the `note:`
-# lines on stderr overtake the steps' `!!` warnings.
+# Python block-buffers stdout when it is not a tty. Without this, what a
+# step prints comes out only when a block fills or the step ends.
 export PYTHONUNBUFFERED=1
 
 # Every name below that a Python step also writes is spelled by the function
@@ -538,7 +545,10 @@ UNTOUCHED_OUT=""
 # rest from it. Made above
 # (RUN_TMP), where step 0 and latest-elN have written what they read and
 # resolved; its run is written and it is moved here, at the first write
-# under the pair's name. Never one an earlier run left, nor its journal.
+# under the pair's name. Never one an earlier run left, nor its journal;
+# the one a run of these sides left when it stopped before this
+# (STOPPED_DB) goes too. How the run ended is written into it by the last
+# line of this script or by on_exit.
 # The sides write the order check's words into it last, read back below;
 # before them, each side's class and every `!!` of step 1.
 RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
@@ -637,11 +647,12 @@ rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
 # strings, say; --unpack has already refused one cut short or damaged --
 # stops the run here instead of after them and step 2. What it found goes
 # into the run's database, from which its report and its summary are drawn
-# once step 2 has run, below (locale_order.print_stored). What
-# it prints itself goes into this script's temporary file (RESOLVED, read
-# whole by now), for why it refused, if it does; not into a $(...), which
-# would leave whoever reads this run through a pipe waiting for step 11 to end
-# when this script alone is killed.
+# once step 2 has run, below (locale_order.print_stored). It
+# prints nothing itself but why it refused, if it does, which goes where
+# every error goes (SAID, above). It is not run in a $(...), nor with the
+# real error output (fd 3) open: either would leave whoever reads this run
+# through a pipe waiting for step 11 to end when this script alone is
+# killed.
 # Every character, other string and pair step 11 found, and every sequence
 # a changed sort table names; its report and summary name it.
 ORDER_CHARACTERS="$OUT_DIR/measured_order_characters.$PAIR.tsv"
@@ -678,9 +689,9 @@ banner() {
   echo "================================================================"
 }
 
-# A step's two outputs as one, through a pipe: git shows its progress (the
-# clone of glibc) only to a terminal. `set -o pipefail` is what makes the
-# status the step's own rather than cat's.
+# A step's ordinary output, through a pipe, so that no step writes to a
+# terminal; its errors go to SAID (on_exit, above). `set -o pipefail` is
+# what makes the status the step's own rather than cat's.
 # Steps 1 and 2 write their `!!` into the run's database
 # (glibc_locale_data.step1_warn, filter_lc_collate_changes.step2_warn);
 # step 11, which does not run through run_step, writes there what its
@@ -699,8 +710,9 @@ run_step() {
 # below repeats each `!!` (CODE_NOT_COMPARED is the one line that covers
 # ko_KR without the machines' files), after step 0's, whose note is "the
 # first warning below".
-# Never captured in a variable: a refusal (a reversed pair, a tag git does
-# not hold) is printed, and pipefail ends the run with it.
+# Never captured in a variable: what it prints comes out as it goes, and
+# a refusal (a reversed pair, a tag git does not hold) ends the run through
+# pipefail, its message printed by on_exit.
 compared() {
   if [ -n "$OLD_NODE" ]; then
     echo "Machines' files, as given:"

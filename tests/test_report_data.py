@@ -11674,24 +11674,295 @@ class StepOnesWarningsStored(unittest.TestCase):
                     for k, _, d in rows])
 
 
+class HowTheRunEnded(unittest.TestCase):
+    """run_store's table outcome: 'not ended' from the moment the database
+    is made, then one end, written by the run it is of; what its writer, its
+    reader and the table's own checks refuse; why a run stopped, from what
+    it printed; and the commands audit.sh writes it with."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='run_store_')
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.db = os.path.join(self.d, f'run.{PAIR}.sqlite')
+
+    def sql(self, path, *statements):
+        import sqlite3
+        c = sqlite3.connect(path)
+        try:
+            for s, *values in statements:
+                c.execute(s, values)
+            c.commit()
+        finally:
+            c.close()
+
+    def ran(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = rs.main(list(argv))
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_born_not_ended_and_ended_once(self):
+        rc, began, err = self.ran('create', f'--db={self.db}')
+        began = began.rstrip('\n')
+        self.assertEqual((rc, err), (0, ''))
+        self.assertEqual(rs.outcome(self.db),
+                         (began, 'not ended', None, None))
+        self.assertEqual(self.ran('ended', f'--db={self.db}',
+                                  f'--began={began}'), (0, '', ''))
+        self.assertEqual(rs.outcome(self.db), (began, 'ended', 0, None))
+        # Cut between its last line and its exit: it ended.
+        rs.write_outcome(self.db, began, 'stopped', None, 'cut')
+        self.assertEqual(rs.outcome(self.db), (began, 'ended', 0, None))
+        with self.assertRaisesRegex(rs.StoreError, "'ended' written over"):
+            rs.write_outcome(self.db, began, 'ended', 0)
+
+    def test_a_run_that_stopped_never_ends(self):
+        began = rs.create(self.db)
+        rs.write_outcome(self.db, began, 'stopped', 2, 'why')
+        for state, code, why in (('ended', 0, None), ('stopped', 1, 'x')):
+            with self.subTest(state), self.assertRaisesRegex(
+                    rs.StoreError, f"'{state}' written over"):
+                rs.write_outcome(self.db, began, state, code, why)
+        self.assertEqual(rs.outcome(self.db), (began, 'stopped', 2, 'why'))
+
+    def test_the_writer_refuses(self):
+        with self.assertRaisesRegex(rs.StoreError, 'never created'):
+            rs.write_outcome(self.db, 'x', 'ended', 0)
+        self.assertEqual(os.listdir(self.d), [])
+        began = rs.create(self.db)
+        for state in ('ended', 'stopped'):
+            with self.subTest(state), self.assertRaisesRegex(
+                    rs.StoreError, 'is not of this run any more'):
+                rs.write_outcome(self.db, 'another', state, 0)
+        with self.assertRaisesRegex(rs.StoreError,
+                                    'cannot write how the run ended'):
+            rs.write_outcome(self.db, began, 'stopped', 2, '')
+        self.assertEqual(rs.outcome(self.db),
+                         (began, 'not ended', None, None))
+
+    def test_the_table_refuses(self):
+        """Each row only one of its checks refuses."""
+        import sqlite3
+        rs.create(self.db)
+        self.sql(self.db, ('DELETE FROM outcome',))
+        put = 'INSERT INTO outcome VALUES (?, ?, ?, ?, ?)'
+        for what, row in (
+                ('a second row', (2, 'b', 'not ended', None, None)),
+                ('no beginning', (1, None, 'not ended', None, None)),
+                ('an empty beginning', (1, '', 'not ended', None, None)),
+                ('a beginning in bytes', (1, b'b', 'not ended', None, None)),
+                ('no state', (1, 'b', None, 2, 'w')),
+                ('a state outside its set', (1, 'b', 'cut', 2, 'w')),
+                ('a code that is no number', (1, 'b', 'stopped', 'x', 'w')),
+                ('a code below 0', (1, 'b', 'stopped', -1, 'w')),
+                ('a code above 255', (1, 'b', 'stopped', 256, 'w')),
+                ('an empty why', (1, 'b', 'stopped', 2, '')),
+                ('a why in bytes', (1, 'b', 'stopped', 2, b'w')),
+                ('not ended with a code', (1, 'b', 'not ended', 2, None)),
+                ('not ended with a why', (1, 'b', 'not ended', None, 'w')),
+                ('ended with no code', (1, 'b', 'ended', None, None)),
+                ('ended with another code', (1, 'b', 'ended', 1, None)),
+                ('ended with a why', (1, 'b', 'ended', 0, 'w')),
+                ('stopped with code 0', (1, 'b', 'stopped', 0, 'w')),
+                ('stopped with no why', (1, 'b', 'stopped', 2, None))):
+            with self.subTest(what), \
+                    self.assertRaises(sqlite3.IntegrityError):
+                self.sql(self.db, (put, *row))
+        for row in ((1, 'b', 'not ended', None, None),
+                    (1, 'b', 'ended', 0, None),
+                    (1, 'b', 'stopped', None, 'w'),
+                    (1, 'b', 'stopped', 255, 'w')):
+            with self.subTest(row):
+                self.sql(self.db, (put, *row), ('DELETE FROM outcome',))
+
+    def test_the_reader_refuses(self):
+        with self.assertRaisesRegex(rs.StoreError, 'is not there'):
+            rs.outcome(self.db)
+        rs.create(self.db)
+        self.sql(self.db, ('DELETE FROM outcome',))
+        with self.assertRaisesRegex(rs.StoreError, 'holds 0 outcomes'):
+            rs.outcome(self.db)
+        self.sql(self.db, ('DROP TABLE outcome',),
+                 ('CREATE TABLE outcome (id, began, state, code)',))
+        with self.assertRaisesRegex(rs.StoreError, 'has the columns'):
+            rs.outcome(self.db)
+        write(self.d, 'other', 'not a database\n' * 99)
+        with self.assertRaisesRegex(rs.StoreError, 'cannot read: '):
+            rs.outcome(os.path.join(self.d, 'other'))
+
+    def test_why_a_run_stopped(self):
+        outside = ('the run was ended from outside (a kill, Ctrl-C, its '
+                   'terminal closed, or no memory)')
+        gives = 'the run stopped with exit code {}, the one {} gives'
+        for said, code, want in (
+                (b'error: x\n  y\n\0\0', 2, 'error: x\n  y'),
+                (b'\0\0', 2, 'the run printed no reason; its exit code is 2'),
+                (b'caf\xe9\n', 128, 'caf\\xe9'),
+                (b'', None, outside + ', and printed no reason'),
+                (b'x\n', None, outside + '. It printed:\nx'),
+                (b'', 129, gives.format(129, 'SIGHUP')
+                 + ', and printed no reason'),
+                (b'x', 141, gives.format(141, 'SIGPIPE')
+                 + '. It printed:\nx'),
+                (b'x', 255, gives.format(255, 'signal 127')
+                 + '. It printed:\nx')):
+            with self.subTest(said=said, code=code):
+                self.assertEqual(rs.why_stopped(said, code), want)
+
+    def test_stopped_puts_it_in_the_folder(self):
+        """In place of the one an earlier run left, its journal too, the
+        folder made when it is not there, and what the run said removed."""
+        for earlier in (False, True):
+            with self.subTest(earlier=earlier):
+                made = os.path.join(self.d, 'made.sqlite')
+                began = rs.create(made)
+                out = os.path.join(self.d, 'out')
+                to = os.path.join(out, 'run.stopped.a..b.sqlite')
+                if earlier:
+                    write(out, os.path.basename(to), 'x')
+                    write(out, os.path.basename(to) + '-journal', 'x')
+                write(self.d, 'said', 'error: x\n')
+                self.assertEqual(self.ran(
+                    'stopped', f'--db={made}', f'--began={began}',
+                    '--code=2', f'--said={self.d}/said', f'--to={to}'),
+                    (0, '', ''))
+                self.assertEqual(os.listdir(self.d), ['out'])
+                self.assertEqual(os.listdir(out), [os.path.basename(to)])
+                self.assertEqual(rs.outcome(to),
+                                 (began, 'stopped', 2, 'error: x'))
+
+    def test_stopped_says_what_it_could_not_do(self):
+        began = rs.create(self.db)
+        rc, out, err = self.ran('stopped', f'--db={self.db}',
+                                f'--began={began}', '--code=2',
+                                f'--said={self.d}/none')
+        self.assertEqual((rc, out), (2, ''))
+        self.assertTrue(err.startswith('error: run_store: '), err)
+
+    def test_a_copy_cut_half_way_is_removed(self):
+        """This run's own copy, or one with no table yet; never another
+        run's, a file that is no database, or one not there."""
+        began = rs.create(self.db)
+        rs.half_placed(self.db, 'another')
+        self.assertEqual(os.listdir(self.d), [os.path.basename(self.db)])
+        rs.half_placed(self.db, began)
+        self.assertEqual(os.listdir(self.d), [])
+        rs.half_placed(self.db, began)
+        write(self.d, os.path.basename(self.db), '')
+        rs.half_placed(self.db, began)
+        self.assertEqual(os.listdir(self.d), [])
+        write(self.d, os.path.basename(self.db), 'not a database\n' * 99)
+        rs.half_placed(self.db, began)
+        self.assertEqual(os.listdir(self.d), [os.path.basename(self.db)])
+
+    def test_a_copy_that_fails_leaves_nothing(self):
+        """The disk full while the database is copied into the folder."""
+        import sqlite3
+        made = os.path.join(self.d, 'made.sqlite')
+        rs.create(made)
+        real = rs._connect
+
+        class Full:
+            def __init__(self, c):
+                self.c = c
+
+            def backup(self, to):
+                to.execute('CREATE TABLE half (x)')
+                raise sqlite3.OperationalError('disk is full')
+
+            def close(self):
+                self.c.close()
+
+        with mock.patch.object(rs, '_connect', lambda p, mode: (
+                Full(real(p, mode)) if mode == 'ro' else real(p, mode))), \
+                self.assertRaisesRegex(rs.StoreError, 'disk is full'):
+            rs.move(made, self.db)
+        self.assertEqual(os.listdir(self.d), ['made.sqlite'])
+
+    def test_every_file_of_the_pair_is_on_the_disk_before_the_end(self):
+        """The pair's files, those inside each machine's folder included,
+        and no other pair's; a file that cannot be put there stops the run,
+        a folder some file systems refuse does not."""
+        rs.create(self.db)
+        write(self.d, f'report.{PAIR}.html', 'x')
+        write(self.d, 'report.other..pair.html', 'x')
+        locales = os.path.join(self.d, f'node_file.{PAIR}.old', 'locales')
+        os.makedirs(locales)
+        write(locales, 'de_DE', 'x')
+        real, seen = os.fsync, []
+
+        def fsync(fd):
+            seen.append(os.fstat(fd).st_ino)
+            real(fd)
+        with mock.patch.object(rs.os, 'fsync', fsync):
+            rs.synced(self.db)
+        self.assertEqual(sorted(seen), sorted(
+            os.stat(os.path.join(self.d, n)).st_ino for n in (
+                '.', f'report.{PAIR}.html', f'node_file.{PAIR}.old',
+                f'node_file.{PAIR}.old/locales',
+                f'node_file.{PAIR}.old/locales/de_DE')))
+
+        def refused(folders):
+            def fsync(fd):
+                if (os.fstat(fd).st_mode & 0o170000 == 0o040000) == folders:
+                    raise OSError(22, 'refused')
+            return mock.patch.object(rs.os, 'fsync', fsync)
+        with refused(True):
+            rs.synced(self.db)
+        with refused(False), self.assertRaisesRegex(OSError, 'refused'):
+            rs.synced(self.db)
+
+    def test_the_suites_check_of_every_run_refuses(self):
+        """_harness.outcome_held, which holds each audit.sh run of the
+        suite: each way the exit code, the errors and the database can
+        disagree."""
+        held = _harness.outcome_held
+        with self.assertRaisesRegex(AssertionError, 'the databases written'):
+            held(2, 'error: x', self.d, {})
+        self.assertIsNone(held(2, 'usage: audit.sh', self.d, {}))
+        with self.assertRaisesRegex(AssertionError, 'the databases written'):
+            held(0, '', self.d, {})
+        began = rs.create(self.db)
+        for rc in (0, 2):
+            with self.assertRaisesRegex(AssertionError, 'its database says'):
+                held(rc, '', self.d, {})
+        before = _harness.run_databases(self.d)
+        with self.assertRaisesRegex(AssertionError, 'the databases written'):
+            held(2, 'error: x', self.d, before)
+        rs.write_outcome(self.db, began, 'stopped', 2, 'error: x')
+        self.assertEqual(held(2, 'error: x\n', self.d, {}), 'error: x')
+        for rc, err in ((1, 'error: x'), (2, 'error: y'), (0, ''),
+                        (-15, 'error: x')):
+            with self.subTest(rc=rc, err=err), self.assertRaisesRegex(
+                    AssertionError, 'its database says'):
+                held(rc, err, self.d, {})
+        os.remove(self.db)
+        rs.write_outcome(self.db, rs.create(self.db), 'ended', 0)
+        self.assertIsNone(held(0, '', self.d, {}))
+        for rc, err in ((0, 'x'), (2, 'x')):
+            with self.subTest(rc=rc, err=err), self.assertRaisesRegex(
+                    AssertionError, 'its database says'):
+                held(rc, err, self.d, {})
+
+
 class TheRunsFacts(unittest.TestCase):
-    """scripts/run_store.py: the database made with no run and moved
-    whole once its run is written (create, place); what step 0 read of
-    each side, and step 0 stopped when the run's database is not there;
-    what only audit.sh knows of the run and the order check's words,
-    which the sides write and report_data reads
+    """scripts/run_store.py: the database made with no run and not ended,
+    and moved whole once its run is written (create, place); what step 0
+    read of     each side, and step 0 stopped when the run's database is
+    not there;     what only audit.sh knows of the run and the order
+    check's words,     which the sides write and report_data reads
     (run_args); each build's commit, which the sides record and the
     steps read back, and the folder of each machine's file drawn from
-    the run (glibc_locale_data). Each value outside its
-    set, one machine's file or one typed side without the other, an
-    empty value, a second write of the order words: refused by the
-    writer, and by the table's own checks for a row written past it. A
-    file missing, not a database, without its table or with other
-    columns, with no row or two, a NULL where a value is required, a
-    value outside its set, the order words not written yet: refused by
-    the reader, never read as a run. And report_data writes no report
-    from a database it refuses, nor from one that is not the file of the
-    folder and pair it names."""
+    the run (glibc_locale_data). Each value outside its     set, one
+    machine's file or one typed side without the other, an     empty value,
+    a second write of the order words: refused by the     writer, and by
+    the table's own checks for a row written past it. A     file missing,
+    not a database, without its table or with other     columns, with no
+    row or two, a NULL where a value is required, a     value outside its
+    set, the order words not written yet: refused by     the reader, never
+    read as a run. And report_data writes no report     from a database it
+    refuses, nor from one that is not the file of the     folder and pair
+    it names."""
 
     SIDES = ('glibc-2.28', 'glibc-2.34')
 
@@ -11834,7 +12105,7 @@ class TheRunsFacts(unittest.TestCase):
     def test_moved_only_where_nothing_is(self):
         """move refuses an earlier run's file or journal at DEST, and a
         folder DEST cannot be made in, in SQLite's words: the database made
-        for the run stays where it was, for audit.sh to remove."""
+        for the run stays where it was, for on_exit to store as stopped."""
         made = os.path.join(self.d, 'made.sqlite')
         rs.create(made)
         rs.write_run(made, *self.SIDES, os.fsencode(self.d))
