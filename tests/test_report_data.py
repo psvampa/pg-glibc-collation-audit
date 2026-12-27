@@ -11955,9 +11955,8 @@ class HowTheRunEnded(unittest.TestCase):
             rs.synced(self.db)
 
     def test_the_suites_check_of_every_run_refuses(self):
-        """_harness.outcome_held, which holds each audit.sh run of the
-        suite but those a test cuts or silences: each way the exit code,
-        the errors and the database can disagree."""
+        """_harness.outcome_held: each way the exit code, the errors and
+        the database of a run can disagree."""
         held = _harness.outcome_held
         with self.assertRaisesRegex(AssertionError, 'the databases written'):
             held(2, 'error: x', self.d, {})

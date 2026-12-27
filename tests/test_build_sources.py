@@ -4415,6 +4415,8 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
         self.assertNotIn(COMPARED_BANNER, p.stdout.decode())
         self.assertNotIn('provenance', p.stdout.decode())
         self.assertEqual(os.listdir(out), list(left))
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
         return flat(p.stderr.decode())
 
     def test_each_machines_file_is_not_refused(self):
@@ -4430,6 +4432,8 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
         err = flat(p.stderr.decode())
         self.assertEqual(p.returncode, 2, err[-2000:])
         self.assertIn("the old node's file could not be used", err)
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
 
     def test_a_latest_that_cannot_be_resolved_stops_the_run(self):
         """A mirror that cannot be read: the run stops before the sides with

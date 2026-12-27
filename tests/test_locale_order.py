@@ -5333,8 +5333,8 @@ class WhatStep11Writes(SmallFiles, Variants):
         env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
         db = os.path.join(self.tmp, 'how-it-ended.sqlite')
         cut = ['!! The run this is from did not get to its end, or has not '
-               'yet: it ended',
-               '   with no reason written, or is still running.', '']
+               'yet: it was cut',
+               '   short with no reason written, or is still running.', '']
         opens = '!! The run this is from stopped before its end'
         for end, want in (
                 (None, cut),
