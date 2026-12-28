@@ -15464,12 +15464,11 @@ def stored_table(t):
     return t
 
 
-# The counts and marks stored_groups leaves out of a group, given back from
-# what it keeps (run_store.step11_groups). Under audit.sh compare holds every
-# group it worked out to the one drawn (verdicts_back), so nothing here takes a
-# value from the function that made it there: each is counted again from the
-# runs, the chains and the items kept, and one that either side loses stops
-# the run.
+# The counts, marks and findings stored_groups leaves out of a group, given
+# back from what it keeps (run_store.step11_groups). Under audit.sh compare
+# holds every group it worked out to the one drawn (verdicts_back), so nothing
+# here takes a value from the function that made it there: each is worked out
+# again from what is kept, and one that either side loses stops the run.
 
 
 def with_drawn(d, **drawn):
@@ -15486,9 +15485,11 @@ def drawn_groups(groups, not_compared, not_used):
     (what moved stays its runs, and why its pairs were not read from the sort
     tables as it is kept, report_data.step11_answer): how each was found, from
     what step 11 said of a locale whose table changed; how its pairs were
-    compared, from NOT_USED, whether the run says that none was read from the
-    sort tables (its `!!` tables_not_used), and NOT_COMPARED, the locales their
-    sort tables did not compare; its sort_table; and its findings."""
+    compared: not at all where its table alone found it, else from NOT_USED,
+    whether the run says that none was read from the sort tables (its `!!`
+    tables_not_used), its own finding that says why, and NOT_COMPARED, the
+    locales their sort tables did not compare; its sort_table; and its
+    findings."""
     out = []
     for g in groups:
         table = drawn_table(g['sort_table'])

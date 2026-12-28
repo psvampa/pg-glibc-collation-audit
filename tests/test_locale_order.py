@@ -8154,8 +8154,9 @@ class GroupsDrawnBack(unittest.TestCase):
                     whole, findings=[moved] + whole['findings'])], []), [kept])
 
     def test_how_its_pairs_were_compared(self):
-        """By the run's `!!`, whatever else; by the group's own reason, or
-        that of one of its locales; else from the tables."""
+        """Not at all where its sort table alone found it; by the run's `!!`;
+        by the group's own reason, or that of one of its locales; else from
+        the tables."""
         kept, _ = self.tables()
         plain = dict(kept, findings=[])
         own = dict(kept, findings=[
@@ -8171,8 +8172,8 @@ class GroupsDrawnBack(unittest.TestCase):
                 self.assertEqual(got['pairs_by'], want)
 
     def test_a_run_of_what_moved_lost(self):
-        """change_data refuses runs of what moved that do not hold every
-        string that moved."""
+        """change_data refuses runs of what moved that do not hold as many
+        strings as moved."""
         naming = m.Naming(m.Names([b'a', b'b', b'x', b'z'], 'UTF-8'))
         d = {'moved': [0, 1, 2], 'runs': naming.runs([0, 1, 2]),
              'partner': {0: (3, '<'), 2: (3, '<')}}

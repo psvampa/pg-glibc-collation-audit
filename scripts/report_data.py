@@ -5118,8 +5118,8 @@ def _table_route_held(where, groups, warned):
         if used is None and 'measured' in routes and not unfit:
             raise ReportError(f'{w} compares its pairs by the measured test '
                               'pairs and says not why')
-        # How step 11 says it compared them (pairs_by): with the run's
-        # `!!` 'run', else with the group's line 'measured', else 'tables'.
+        # How its pairs were compared (pairs_by): with the run's `!!` 'run',
+        # else with the group's line 'measured', else 'tables'.
         want = ('run' if used is not None else 'measured' if unfit
                 else 'tables')
         if pb != 'none' and pb != want:

@@ -2901,7 +2901,7 @@ class TheReaderIsStrict(_Folder):
                 r, 'open'), "no pair is read from the sort tables ('open')"),
             ('no `!!`, and a group that says not why', lambda r: drop(
                 r, 'not from tables'), 'says not why'),
-            # how step 11 says it compared the pairs (pairs_by)
+            # how its pairs were compared (pairs_by)
             ('by the measured test pairs, no line and nothing else',
              lambda r: (bare(r), group(r).update(pairs_by='measured')),
              "pairs by 'measured', and its findings and the run say "
@@ -13455,8 +13455,8 @@ class StepElevensGroupsStored(unittest.TestCase):
             c.close()
 
     def test_the_reader_refuses(self):
-        """No database: refused, never read as a run with no groups; rows no
-        group can be drawn from, naming them."""
+        """No database: refused, never read as a run with no groups; and a
+        count stored though it is drawn, naming it."""
         self.refused(lambda: rs.step11_groups(
             os.path.join(self.d, 'none.sqlite')), 'is not there')
         import sqlite3

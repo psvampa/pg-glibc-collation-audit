@@ -180,8 +180,8 @@ does not carry the number of these tables (FORMAT): another version of this
 tool made it. Those that write, but write_outcome, refuse too once the folder
 of the machines' files is gone (MACHINES_ENV). Those that read it check no
 row again: a value outside the rules below was never stored, for its writer
-or the table's own CHECKs and keys refused it (but step11_groups refuses rows
-no group can be drawn from). They still refuse, never read
+or the table's own CHECKs and keys refused it (step11_groups also refuses a
+group locale_order.drawn_groups cannot draw). They still refuse, never read
 as a default, a database with no `run` row (read, read_run), the order words
 not written yet (unless asked for during the run, read_run) and names not
 traced where step 11 wrote no verdicts (measured); where a step wrote none of
@@ -633,16 +633,17 @@ BUILT_IN = (b'C', b'POSIX')
 # opposite of what it does on the new one), and a row per other finding of a
 # group (its kind, and its details as compact JSON; why its sort tables were
 # not read as the values that reason is made of, and no such row where it is
-# why its locales were not compared by them, table_reason). What the rest gives
-# is no part of them, and step11_groups gives it back: how many strings, pairs
-# and sequences they name, how a group was found and its pairs compared, what
-# did not move, the pairs with no test text, and the new machine's side of a
-# test. A group step 11 found with no row of a run is one where no string
-# moved. C or POSIX where its sort table alone found it unchanged, step 11 not
-# measuring it, is drawn from its verdict and its control, and so are the
-# heading the report prints each group under, from what it prints of it, and
-# whether it names a string by its bytes (report_data.step11_findings); none of
-# them is written.
+# why its locales were not compared by them, table_reason). No row holds what
+# locale_order.drawn_groups gives back of the rest (step11_groups): how many
+# strings, pairs and sequences they name, how a group was found and its pairs
+# compared, what did not move, the pairs with no test text, and the new
+# machine's side of a test; nor how many strings moved, which
+# locale_order.moved_data counts. A group step 11 found with no row of a run is
+# one where no string moved. C or POSIX where its sort table alone found it
+# unchanged, step 11 not measuring it, is drawn from its verdict and its
+# control, and so are the heading the report prints each group under, from what
+# it prints of it, and whether it names a string by its bytes
+# (report_data.step11_findings); none of them is written.
 FINDING_KINDS = ('reversed', 'not from tables', 'probes changed',
                  'left out', 'told apart', 'undecided', 'proven')
 GROUP_KEYS = ('findings', 'locales', 'moved', 'sort_table')
@@ -2523,9 +2524,9 @@ def old_codesets(path):
 
 def step11_groups(path):
     """Step 11's groups of what changed, from the rows it wrote into the run
-    PATH holds (write_step11), as stored_groups gives them, with the counts and
-    marks the rest of them gives (locale_order.drawn_groups), which every
-    reader takes from here. Each is a dict with its keys in the order of their
+    PATH holds (write_step11), as stored_groups gives them, with what
+    locale_order.drawn_groups gives back of the rest, which every reader takes
+    from here. Each is a dict with its keys in the order of their
     names, the groups in their order and each group's locales in the order of
     their names. None where step 11 wrote no machines (step11); a StoreError
     otherwise."""
