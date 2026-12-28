@@ -762,6 +762,22 @@ def run_databases(out_dir):
     return found
 
 
+def nothing_laid_out(out_dir, tmp=None, pair=None):
+    """An audit.sh run leaves none of its temporary files in the TMPDIR it
+    was given (TMP; the suite's by default), nor in OUT_DIR a folder a
+    machine's file was laid out in: one of its own, or, where the run named
+    its PAIR, one a version before 29.10b left for that pair."""
+    left = [p for n in ('nodes', 'run', 'said', 'resolve')
+            for p in glob.glob(os.path.join(glob.escape(tmp or SUITE_TMP),
+                                            f'pg-glibc-{n}.*'))]
+    left += glob.glob(os.path.join(glob.escape(out_dir), 'node_files.*'))
+    if pair:
+        left += glob.glob(os.path.join(glob.escape(out_dir),
+                                       f'node_file.{glob.escape(pair)}.*'))
+    if left:
+        raise AssertionError(f'the run left {left}')
+
+
 def outcome_held(rc, err, out_dir, before):
     """How an audit.sh run ended, as its database says, held to its exit
     code RC (negative, as subprocess gives a signal) and to ERR, what it
@@ -771,10 +787,15 @@ def outcome_held(rc, err, out_dir, before):
     refused before it starts (its command line, an old python3) leaves none.
     Not for a run ended by a signal nor one that printed no reason, whose
     reason is run_store.why_stopped's words: their tests read the database.
+    However it ended, it left none of its temporary files, nor a folder of
+    the machines' files (nothing_laid_out).
     BEFORE: run_databases before the run. Returns the reason."""
     import sqlite3
     wrote = [p for p, was in run_databases(out_dir).items()
              if before.get(p) != was]
+    named = [os.path.basename(p)[len('run.'):-len('.sqlite')] for p in wrote]
+    nothing_laid_out(out_dir, pair=named[0] if len(named) == 1 and
+                     not named[0].startswith('stopped.') else None)
     if rc and not wrote and re.search(
             r'^(usage: |error: (audit\.sh needs python3|python3 did not run|'
             r"could not read python3's version))", err, re.M):

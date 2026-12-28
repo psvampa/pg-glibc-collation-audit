@@ -1918,11 +1918,10 @@ def _need_tags(repo, tags):
 # it resolved of each N (run_store.write_latest), and exported to the steps
 # once it is in the output folder: compared_sides records there the commit it
 # made for each build of the run (its table build), and the steps after it
-# take the commit from there instead of making it again; the folder each
-# machine's file is laid out in is drawn from its run (machine_folders). A
-# step run on its own makes the commit. The sides also write there what 'What
-# was compared' says of the tags, the machines, the rebuilt builds and the
-# glibc versions, each side's class and each `!!` of step 1, and print them
+# take the commit from there instead of making it again. A step run on its
+# own makes the commit. The sides also write there what 'What was compared'
+# says of the tags, the machines, the rebuilt builds and the glibc versions,
+# each side's class and each `!!` of step 1, and print them
 # from there (compared_record, step1_items), and last the order check's words
 # (write_order_words). Step 2 writes its rules there and prints them, its
 # characters file and its Removed list from them
@@ -2044,12 +2043,13 @@ MACHINE_REFS = 'refs/pg-glibc-audit/machines/'
 def machine_folders(name):
     """The folders the machines' files of this run (RUN_DB_ENV) are laid
     out in for the build `name`, the old side's first: audit.sh lays each
-    file out in <out_dir>/node_file.<pair>.<side>, and a side that is the
-    build `name` is read from its own (a side whose file fell back is its
-    tag, and build_side asks only for a build). No folder when the
-    variable is unset, the run was given no machines' files, or no side
-    is `name`. A database that cannot be read dies: read as "no machine"
-    it would send the step to download the build in place of the
+    file out in old/ or new/ of the folder run_store.MACHINES_ENV names, for
+    as long as the run lasts, and a side that is the build `name` is read
+    from its own (a side whose file fell back is its tag, and build_side
+    asks only for a build). No folder when RUN_DB_ENV is unset, the run was
+    given no machines' files, or no side is `name`. A database that cannot
+    be read, or no word of where the files are laid out, dies: read as "no
+    machine" it would send the step to download the build in place of the
     machine's own files."""
     import run_store as rs
     path = os.environ.get(RUN_DB_ENV)
@@ -2063,9 +2063,12 @@ def machine_folders(name):
             f"cannot be read ({e}).", 2)
     if r.machine_old is None:
         return []
-    pair = pair_slug(r.old, r.new)
-    out = os.fsdecode(r.out_dir)
-    return [f'{out}/node_file.{pair}.{side}'
+    laid = os.environ.get(rs.MACHINES_ENV)
+    if not laid:
+        die(f"cannot read the build {name}: the run was given the machines' "
+            f"files, and {rs.MACHINES_ENV} does not say where they are laid "
+            f"out.", 2)
+    return [f'{laid}/{side}'
             for side, n in (('old', r.old), ('new', r.new))
             if n == name]
 
@@ -2124,6 +2127,8 @@ def machine_commit(repo, tag, folder, name, sha):
     names, _, charmaps, _ = _machine_files(folder)
 
     def hashed(paths, files):
+        # git runs in the clone: a relative TMPDIR is not its folder.
+        paths = [os.path.abspath(p) for p in paths]
         ids = bs._git(repo, ['hash-object', '-w', '--no-filters',
                              '--stdin-paths'],
                       ''.join(p + '\n' for p in paths).encode()) \
@@ -2144,8 +2149,13 @@ def machine_commit(repo, tag, folder, name, sha):
                 paths = []
                 for i, c in enumerate(cm_names):
                     p = os.path.join(tmp, str(i))
-                    with open(p, 'wb') as fh:
-                        fh.write(charmaps.raw(c))
+                    try:
+                        with open(p, 'wb') as fh:
+                            fh.write(charmaps.raw(c))
+                    except OSError as e:
+                        raise bs.Refused(f'its charmaps cannot be written '
+                                         f'in {tempfile.gettempdir()}: '
+                                         f'{e.strerror}')
                     paths.append(p)
                 cm_tree = hashed(paths, cm_names)
         for ent in bs._git(repo, ['ls-tree', '-z', tag + ':localedata']) \

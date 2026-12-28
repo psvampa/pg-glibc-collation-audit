@@ -1,6 +1,8 @@
 """The data the summary page (scripts/report_html.py) is drawn from: read().
 It is made from what the steps wrote (run.<pair>.sqlite, and the files of
 the run's folder), and nothing is written. The page does not show all of it.
+While the run lasts, each machine's measurement is also held to its file
+(compared_section).
 
 Every section is always there. What a run did not do is a state with its
 reason, never an absent key or a null, so that a reader cannot take "this
@@ -3185,10 +3187,11 @@ def compared_section(a):
     'not run' without the machines' files, 'not reported' without its
     rows) and what latest-elN resolved of each N (glibc_locale_data.
     latest_drawn; 'not asked' when no side was typed as latest-elN,
-    'not reported' without its rows); each machine's measurement sha256
-    held to the file
-    this run laid out for the side its build names: the old side's where
-    both sides are one build, whose file the sides read for both."""
+    'not reported' without its rows); while the run lasts (run_store.
+    MACHINES_ENV; its machines' files are removed when it ends), each
+    machine's measurement sha256 held to the file laid out for the side its
+    build names: the old side's where both sides are one build, whose file
+    the sides read for both."""
     import hashlib
     import glibc_locale_data as g
     import run_store as rs
@@ -3218,13 +3221,16 @@ def compared_section(a):
     else:
         out['latest'] = {'state': 'not asked'}
     machines = out['machines'] if isinstance(out['machines'], list) else []
+    laid = os.environ.get(rs.MACHINES_ENV)
     for e in machines:
         side = ('old' if e.get('build') == a.old else
                 'new' if e.get('build') == a.new else None)
         if side is None:
             raise ReportError(f'{path}: a machine {e.get("build")!r} that is '
                               f'neither side')
-        f = _file(a.out_dir, f'node_file.{a.pair}.{side}/locale_order.out')
+        if not laid:
+            continue
+        f = os.path.join(laid, side, 'locale_order.out')
         with open(f, 'rb') as fh:
             sha = hashlib.sha256(fh.read()).hexdigest()
         if e.get('measurement_sha256') != sha:

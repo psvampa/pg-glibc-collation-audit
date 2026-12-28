@@ -172,12 +172,14 @@ run (no machines' files), stopped before it wrote them, or gave up after it did
 The functions that open the file with _open refuse one that is missing, not
 a database, with no table (the run was cut while it was put there) or that
 does not carry the number of these tables (FORMAT): another version of this
-tool made it. Those that read it check no row again: a value outside the
-rules below was never stored, for its writer or the table's own CHECKs and
-keys refused it. They still refuse, never read as a default, a database with
-no `run` row (read, read_run), the order words not written yet (unless asked
-for during the run, read_run) and names not traced where step 11 wrote no
-verdicts (measured); where a step wrote none of its rows they give none.
+tool made it. Those that write, but write_outcome, refuse too once the folder
+of the machines' files is gone (MACHINES_ENV). Those that read it check no
+row again: a value outside the rules below was never stored, for its writer
+or the table's own CHECKs and keys refused it. They still refuse, never read
+as a default, a database with no `run` row (read, read_run), the order words
+not written yet (unless asked for during the run, read_run) and names not
+traced where step 11 wrote no verdicts (measured); where a step wrote none of
+its rows they give none.
 
 The writer of `outcome` refuses a database that is another run's (began) and
 a second end, but for a run that ended and is then stopped, which stays
@@ -940,6 +942,11 @@ class StoreError(Exception):
     pass
 
 
+# The folder audit.sh lays the machines' files of its run out in, each in
+# old/ and new/, for as long as the run lasts.
+MACHINES_ENV = 'PG_GLIBC_AUDIT_MACHINES'
+
+
 def _connect(path, mode):
     """The database at PATH, opened read-only ('ro'), read-write ('rw'),
     or created ('rwc'): never created by a reader or by a later write. The
@@ -953,10 +960,14 @@ def _connect(path, mode):
         raise StoreError(f'{path}: cannot open: {e}')
 
 
-def _open(path, mode):
+def _open(path, mode, ending=False):
     """The database at PATH (_connect), which must carry the number of this
     code's tables (FORMAT): one of another version, whose columns or words
-    this code could read past, is refused, and so is one with no table."""
+    this code could read past, is refused, and so is one with no table.
+    Nor is it opened to write once the folder MACHINES_ENV names is gone,
+    except for how the run ended (ENDING): a step that goes on after
+    audit.sh alone was killed would store as a fact of the machines what it
+    could no longer read."""
     c = _connect(path, mode)
     try:
         got = c.execute('PRAGMA user_version').fetchone()[0]
@@ -971,6 +982,11 @@ def _open(path, mode):
     if got != FORMAT:
         c.close()
         raise StoreError(f'{path} was made by another version of this tool')
+    laid = os.environ.get(MACHINES_ENV)
+    if mode == 'rw' and not ending and laid and not os.path.isdir(laid):
+        c.close()
+        raise StoreError(f'{path}: the run ended, and its machines\' files '
+                         f'are gone; nothing more is written there')
     return c
 
 
@@ -1079,7 +1095,7 @@ def write_outcome(path, began, state, code, why=None):
     same time in the same folder, has put its own database there."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_open(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw', ending=True)) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             cur = c.execute('UPDATE outcome SET state = ?, code = ?, why = ? '
@@ -1102,17 +1118,14 @@ def write_outcome(path, began, state, code, why=None):
 
 def synced(path):
     """Put on the disk every file of the pair of the run PATH holds, beside
-    it, those in the machines' folders included, before the run is said to
-    have ended: after a power cut, 'ended' is not there without them."""
+    it, before the run is said to have ended: after a power cut, 'ended' is
+    not there without them."""
     folder, name = os.path.split(os.path.abspath(path))
     pair = name[len('run.'):-len('.sqlite')]
     found = [folder]
     for n in os.listdir(folder):
         if f'.{pair}.' in n and n != name:
-            top = os.path.join(folder, n)
-            found.append(top)
-            for where, folders, files in os.walk(top):
-                found += [os.path.join(where, x) for x in folders + files]
+            found.append(os.path.join(folder, n))
     for f in found:
         if not os.path.isfile(f) and not os.path.isdir(f):
             continue

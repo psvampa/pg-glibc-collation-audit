@@ -9611,6 +9611,25 @@ class UnpackRefusesWhatItCannotTrust(unittest.TestCase):
         self.assertIn('is not what', err)
         self.assertIn('lists, so it cannot stand for', flat(err))
 
+    def test_a_disk_that_fills_up(self):
+        """At each file --unpack writes itself: refused in a sentence."""
+        none = os.path.join(self.tmp, 'none')
+        bare = m.archive(self.text, json.loads(self.text), none, none)[0]
+        real = open
+        for name in ('locale_order.out', 'build-id', 'sources-not-included',
+                     'charmaps-not-included'):
+            def full(path, *args, **kwargs):
+                if os.path.basename(path) == name:
+                    raise OSError(28, 'No space left on device')
+                return real(path, *args, **kwargs)
+            with self.subTest(name), unittest.mock.patch.object(
+                    m, 'open', full, create=True):
+                rc, err = self.unpack(bare)
+                self.assertEqual(rc, 2, err)
+                self.assertIn(f'cannot lay the file out in {self.dest}: '
+                              '[Errno 28] No space left on device', flat(err))
+            shutil.rmtree(self.dest)
+
     def test_a_destination_that_exists(self):
         os.mkdir(self.dest)
         rc, err = self.unpack(self.data)
@@ -11339,6 +11358,7 @@ class CharmapsCheckedInTheComparison(Checks):
     def test_the_options(self):
         for argv, said in (
                 (['--old-charmaps', 'x'], 'go with --compare'),
+                (['--files', 'x', 'y'], 'go with --compare'),
                 (['--compare', 'a', 'b', '--old-no-charmaps', ' '],
                  '--old-no-charmaps needs a reason that prints')):
             with self.subTest(argv=argv):
