@@ -169,89 +169,59 @@ tables: none of these is a row of its own. A run has none where step 11 did not
 run (no machines' files), stopped before it wrote them, or gave up after it did
 (remove_step11).
 
-The writer of `outcome` refuses a database that is another run's (began)
-and a second end, but for a run that ended and is then stopped, which stays
-ended; its reader (outcome) refuses a file that is missing or not a
-database, other columns, and anything but one row.
+The functions that open the file refuse one that is missing, not a database,
+with no table (the run was cut while it was put there) or made with other
+tables than these (FORMAT), another version of this tool's. Those that read
+it check no row again: a value outside the rules below was never stored, for
+its writer or the table's own CHECKs and keys refused it. They still refuse,
+never read as a default, a database with no `run` row, the order words not
+written yet (unless asked for during the run, read_run) and names not traced
+where step 11 wrote no verdicts (measured); where a step wrote none of its
+rows they give none.
+
+The writer of `outcome` refuses a database that is another run's (began) and
+a second end, but for a run that ended and is then stopped, which stays
+ended.
 
 The writer of `run` and `build` refuses a value outside its set, one
-machine's file or one typed side without the other, an empty value, a
-second write of the classes or of the order words, order words whose
-classes are not those written, a commit that is not 40 or 64 lowercase hex,
-and a build already written (one given twice in one write, with one commit,
-is one row). The reader refuses a file that is missing or not a database,
-without its table or with other columns, a `run` with no row or more
-than one, a NULL where a value is required, a value outside its set, a
-build named twice or whose commit is not one, and the order words not
-written yet (unless asked for during the run, read_run): never a
-default. The six tables' writers refuse a value outside its type or set,
-no tag, files other than none or the three packages in order, a file
-metadata does not list that is not the SRPM, more patches applied than
-the SRPM has, and a row already written; their reader (compared) refuses
-other columns, a position missing, a file or a line of no rebuilt build
-and a value outside its set. The writer of `warning` refuses a step it
-does not hold, an empty kind and data that is not a JSON object; its
-reader (warnings) refuses other columns, a position missing and data
-that is not an object; step 11's are written with its verdicts and read
-with the encoding of its output (step11_warnings), never by these two. The
-writer of
-`step0` refuses anything but two sides, an empty value and a second
-write; its reader (step0) refuses other columns and one side without the
-other. The writer of `latest` refuses no N, an N that is not a whole
-number, an empty folder or date, and an N written twice; its reader
-(latest) refuses other columns, an N that is not a whole number and an
-empty folder or date, and gives {} when no N was written. The writers of
-`rule` and `rules_notes` refuse an answer outside compare_rules'
-(_rule_row), no rule, notes that do not go with whether step 2 compared,
-a name written twice and the notes written twice; their reader (rules)
-refuses other columns, the same rows, and a list of names whose item is
-not a name, and gives no notes where step 2 did not get there. The
-writer of the character set check's four tables (write_charmaps) refuses
-a value outside its type or set, a fact that does not go with the
-check's state or with the list it is in, a pair given twice and a second
-write; their reader (charmaps) refuses other columns, rows out of order,
-the same rows, and rows of the other three tables with no check, and
-gives none where step 2 did not get to the check. The writers of `alias`
-and `traced` refuse anything but two sides, a side with no name, an
-empty name or reason, a name measured twice on one side, names measured
-that are not step 11's, a name untraced that was not measured, a name
-that is no bytes `locale -a` gives, and a second write; their readers
-(aliases, measured) refuse other columns and a side outside its set, run
-the writers' check of each row on what they read (_alias_rows,
-_traced_rows) and give none where step 2 wrote none; measured refuses
-too the same rows, names not traced that are not JSON or not of both
-machines, and names not traced where step 11 wrote no verdicts. The
-writer of step 11's tables (write_step11) refuses anything but two
-machines, an empty glibc version or build, a sha256 that is not 64 lowercase
-hex, no locale, a name that is no bytes `locale -a` gives, a verdict and what
-decided it that are not a pair of VERDICT_BASES, a firm C or POSIX not
-built in or a firm built-in locale that is neither, encodings of the old
-machine that are not one for each locale it holds, a group, a run that moved or
-a finding that is not of its shape, a locale in two groups or with a verdict
-too, a charmap measured in part with no locale or no sequence, a reason with no
-locale, a locale or a sequence twice there, checks not of the form
-stored_checks gives (_stored_rows: a part missing, added or holding what is
-drawn, a state outside its set, a line missing, of no locale on both machines
-or holding what is drawn), a test of an SQL file of no group or not of its
-shape (_sql_rows, the tables' CHECKs), a `!!` not of its shape (_bang_rows), an
-encoding of its output that is no name, and a second write; the
-readers of the machines, the verdicts and the groups (step11,
-step11_groups) refuse other columns, the rows of the machines without a
-locale's or the other way round, machines that are not the old and the
-new one, a name that is not bytes, a name with two verdicts, groups not
-numbered in order, a locale, a run that moved or a finding of no group or out
-of its place, a finding that names its kind twice, a group with no locale and
-details that are not JSON; they run the writer's check of each row on
-what they read (_step11_rows, _verdict_rows, _group_rows) and give none
-where step 11 wrote none. The reader of the checks (step11_checks) reads
-its two tables as the writer wrote them, that of what the SQL files test
-(step11_sql) its four, the
-reader of its `!!` (step11_warnings) its rows of `warning` and the
-encoding of its output, that of what two `!!` give in part (step11_beside) its
-four tables, and that of the old machine's encodings (old_codesets) the rows of
-`verdict` and change_locale, their rows checked by the writer before it wrote
-them, in the same call, and held by the tables' CHECKs and keys; the five give
-none where step 11 wrote none.
+machine's file or one typed side without the other, an empty value, a second
+write of the classes or of the order words, order words whose classes are
+not those written, a commit that is not 40 or 64 lowercase hex, and a build
+already written (one given twice in one write, with one commit, is one row).
+The six tables' writers refuse a value outside its type or set, no tag,
+files other than none or the three packages in order, a file metadata does
+not list that is not the SRPM, more patches applied than the SRPM has, and a
+row already written. The writer of `warning` refuses a step it does not
+hold, an empty kind and data that is not a JSON object; step 11's are
+written with its verdicts and read with the encoding of its output
+(step11_warnings), never by write_warning and warnings. The writer of
+`step0` refuses anything but two sides, an empty value and a second write.
+The writer of `latest` refuses no N, an N that is not a whole number, an
+empty folder or date, and an N written twice. The writers of `rule` and
+`rules_notes` refuse an answer outside compare_rules' (_rule_row), no rule,
+notes that do not go with whether step 2 compared, a name written twice and
+the notes written twice. The writer of the character set check's four tables
+(write_charmaps) refuses a value outside its type or set, a fact that does
+not go with the check's state or with the list it is in, a pair given twice
+and a second write. The writers of `alias` and `traced` refuse anything but
+two sides, a side with no name, an empty name or reason, a name measured
+twice on one side, names measured that are not step 11's, a name untraced
+that was not measured, a name that is no bytes `locale -a` gives, and a
+second write. The writer of step 11's tables (write_step11) refuses anything
+but two machines, an empty glibc version or build, a sha256 that is not 64
+lowercase hex, no locale, a name that is no bytes `locale -a` gives, a
+verdict and what decided it that are not a pair of VERDICT_BASES, a firm C
+or POSIX not built in or a firm built-in locale that is neither, encodings
+of the old machine that are not one for each locale it holds, a group, a run
+that moved or a finding that is not of its shape, a locale in two groups or
+with a verdict too, a charmap measured in part with no locale or no
+sequence, a reason with no locale, a locale or a sequence twice there,
+checks not of the form stored_checks gives (_stored_rows: a part missing,
+added or holding what is drawn, a state outside its set, a line missing, of
+no locale on both machines or holding what is drawn), a test of an SQL file
+of no group or not of its shape (_sql_rows, the tables' CHECKs), a `!!` not
+of its shape (_bang_rows), an encoding of its output that is no name, and a
+second write.
 
 usage: run_store.py create --db=PATH
        run_store.py place --db=PATH --to=DEST --old=OLD --new=NEW
@@ -271,14 +241,11 @@ import signal
 import sqlite3
 import sys
 import urllib.parse
+import zlib
 
 ORDERS = ('same', 'forward', 'undetermined')
 NOTHING = ('commit', 'tree', 'none')
 CLASSES = ('tag', 'commit', 'build')
-
-COLUMNS = ('id', 'old', 'new', 'machine_old', 'machine_new', 'out_dir',
-           'old_asked', 'new_asked', 'ord', 'nothing_compared', 'old_class',
-           'new_class')
 
 
 def _in(col, values):
@@ -314,8 +281,6 @@ CREATE TABLE run (
          (ord IS NULL OR old_class IS NOT NULL))
 )
 """
-
-BUILD_COLUMNS = ('name', 'commit_id')
 
 BUILD_SCHEMA = """
 CREATE TABLE build (
@@ -411,7 +376,6 @@ CREATE TABLE tag_version (
   version TEXT CHECK (version IS NULL OR ({_name('version')}))
 )""")
 
-WARNING_COLUMNS = ('step', 'pos', 'kind', 'data')
 # The steps whose `!!` are rows of `warning`: steps 1 and 2 write each as
 # they print it (write_warning), step 11 its own, but those of
 # report_data.ORDER_KINDS, with its verdicts (write_step11); step 0's are drawn
@@ -427,8 +391,6 @@ CREATE TABLE warning (
   data TEXT NOT NULL CHECK (typeof(data) = 'text' AND data GLOB '{{*}}'),
   PRIMARY KEY (step, pos)
 )"""
-
-STEP0_COLUMNS = ('side', 'given', 'build', 'unread')
 
 STEP0_SCHEMA = f"""
 CREATE TABLE step0 (
@@ -476,7 +438,6 @@ CREATE TABLE rule (
   CHECK (spellings IS NULL OR (trees = 'new' AND state = 'not compared'))
 )"""
 
-RULES_NOTES_COLUMNS = ('id', 'nothing_compared', 'unbuilt')
 # Why step 2 compared nothing (its own order check: glibc_locale_data.
 # nothing_compared), NULL where it compared.
 RULES_NOTHING = ('commit', 'tree')
@@ -626,8 +587,6 @@ CREATE TABLE charmap_unsearched (
 # (filter_lc_collate_changes.listed_from_db and by_name_from_db), never
 # written.
 SIDES = ('old', 'new')
-ALIAS_COLUMNS = ('side', 'name', 'target')
-TRACED_COLUMNS = ('side', 'untraced')
 
 NAMES_SCHEMA = (f"""
 CREATE TABLE alias (
@@ -662,8 +621,6 @@ VERDICT_BASES = (('firm', 'built in'),
                  ('only new', '-'))
 # glibc's built-in locales, as the table holds their names.
 BUILT_IN = (b'C', b'POSIX')
-STEP11_COLUMNS = ('side', 'version', 'build', 'measurement_sha256')
-VERDICT_COLUMNS = ('name', 'verdict', 'basis', 'codeset_old')
 # Step 11's groups of what changed (locale_order.change_groups), each once:
 # a row per group, a row per changed locale (its group and its encoding on
 # each machine, kept as its name is, in bytes), a row per run of strings
@@ -684,10 +641,6 @@ PAIRS_BY = ('tables', 'measured', 'run', 'none')
 FINDING_KINDS = ('reversed', 'not from tables', 'probes changed',
                  'left out', 'told apart', 'did not move', 'no test text',
                  'undecided', 'proven')
-GROUP_COLUMNS = ('grp', 'found_by', 'pairs_by', 'sort_table')
-LOCALE_COLUMNS = ('name', 'grp', 'codeset_old', 'codeset_new')
-MOVED_COLUMNS = ('grp', 'pos', 'first', 'last', 'against', 'before')
-FINDING_COLUMNS = ('grp', 'pos', 'kind', 'data')
 GROUP_KEYS = ('findings', 'found_by', 'locales', 'moved', 'pairs_by',
               'sort_table')
 # How the first string of a run that moved sorted on the old machine against
@@ -937,7 +890,6 @@ CREATE TABLE ctype_initcap (
 # (NULL where bash gives none: it was ended from outside) and why
 # (why_stopped).
 OUTCOMES = ('not ended', 'stopped', 'ended')
-OUTCOME_COLUMNS = ('id', 'began', 'state', 'code', 'why')
 
 OUTCOME_SCHEMA = f"""
 CREATE TABLE outcome (
@@ -953,8 +905,6 @@ CREATE TABLE outcome (
 )
 """
 
-LATEST_COLUMNS = ('major', 'folder', 'stamp')
-
 LATEST_SCHEMA = f"""
 CREATE TABLE latest (
   major INTEGER PRIMARY KEY CHECK ({_count('major')}),
@@ -963,6 +913,16 @@ CREATE TABLE latest (
 )"""
 
 Latest = collections.namedtuple('Latest', ['folder', 'stamp'])
+
+# Every table, in the order create() makes them, and the number a database
+# made with them carries (SQLite's user_version): drawn from their text, so
+# a table, a column or a word of a list a table's CHECK holds added, taken
+# out or renamed gives another, and the database is refused where it is
+# opened (_open). A list no table's text holds is not in it.
+TABLES = (SCHEMA, OUTCOME_SCHEMA, BUILD_SCHEMA, *COMPARED_SCHEMA,
+          WARNING_SCHEMA, STEP0_SCHEMA, LATEST_SCHEMA, RULE_SCHEMA,
+          RULES_NOTES_SCHEMA, *CHARMAP_SCHEMA, *NAMES_SCHEMA, *STEP11_SCHEMA)
+FORMAT = zlib.crc32('\n'.join(TABLES).encode()) & 0x7fffffff
 
 Machine = collections.namedtuple('Machine', [
     'word', 'measurement_sha256', 'locales', 'charmaps', 'charmaps_why'])
@@ -992,6 +952,28 @@ def _connect(path, mode):
         return sqlite3.connect(uri, uri=True, isolation_level=None)
     except sqlite3.Error as e:
         raise StoreError(f'{path}: cannot open: {e}')
+
+
+def _open(path, mode):
+    """The database at PATH (_connect), made with this code's tables
+    (FORMAT): one of another version is refused, whose columns or words this
+    code would read past."""
+    c = _connect(path, mode)
+    try:
+        got = c.execute('PRAGMA user_version').fetchone()[0]
+        tables = c.execute('SELECT count(*) FROM sqlite_master').fetchone()[0]
+    except sqlite3.Error as e:
+        c.close()
+        raise StoreError(f'{path}: cannot read: {e}')
+    if not tables:
+        c.close()
+        raise StoreError(f'{path} holds no table: the run was cut while it '
+                         f'was put there')
+    if got != FORMAT:
+        c.close()
+        raise StoreError(f'{path} was made by another version of this tool, '
+                         f'with other tables')
+    return c
 
 
 def rolled_back(path):
@@ -1044,24 +1026,11 @@ def create(path):
     with contextlib.closing(_connect(path, 'rwc')) as c:
         try:
             c.execute('BEGIN')
-            c.execute(SCHEMA)
-            c.execute(OUTCOME_SCHEMA)
+            for table in TABLES:
+                c.execute(table)
+            c.execute(f'PRAGMA user_version = {FORMAT}')
             c.execute('INSERT INTO outcome (id, began, state) '
                       "VALUES (1, ?, 'not ended')", (began,))
-            c.execute(BUILD_SCHEMA)
-            for table in COMPARED_SCHEMA:
-                c.execute(table)
-            c.execute(WARNING_SCHEMA)
-            c.execute(STEP0_SCHEMA)
-            c.execute(LATEST_SCHEMA)
-            c.execute(RULE_SCHEMA)
-            c.execute(RULES_NOTES_SCHEMA)
-            for table in CHARMAP_SCHEMA:
-                c.execute(table)
-            for table in NAMES_SCHEMA:
-                c.execute(table)
-            for table in STEP11_SCHEMA:
-                c.execute(table)
             c.execute('COMMIT')
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot make the tables: {e}')
@@ -1092,7 +1061,7 @@ def write_run(path, old, new, out_dir, machines=None, asked=None):
              _text('new side asked', asked[1]))
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             c.execute('INSERT INTO run (id, old, new, machine_old, '
@@ -1112,7 +1081,7 @@ def write_outcome(path, began, state, code, why=None):
     same time in the same folder, has put its own database there."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             cur = c.execute('UPDATE outcome SET state = ?, code = ?, why = ? '
@@ -1165,20 +1134,12 @@ def outcome(path):
     ended."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in
-                         c.execute('PRAGMA table_info(outcome)'))
-            if sorted(cols) != sorted(OUTCOME_COLUMNS):
-                raise StoreError(f'{path}: the table outcome has the columns '
-                                 f'{cols}')
-            rows = c.execute('SELECT began, state, code, why '
-                             'FROM outcome').fetchall()
+            return c.execute('SELECT began, state, code, why '
+                             'FROM outcome').fetchone()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    if len(rows) != 1:
-        raise StoreError(f'{path} holds {len(rows)} outcomes, not one')
-    return rows[0]
 
 
 def why_stopped(said, code):
@@ -1254,7 +1215,7 @@ def write_classes(path, old_class, new_class):
     _one_of('new class', new_class, CLASSES)
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             cur = c.execute('UPDATE run SET old_class = ?, new_class = ? '
@@ -1279,7 +1240,7 @@ def write_order(path, order, nothing, old_class, new_class):
     _one_of('new class', new_class, CLASSES)
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             row = c.execute('SELECT ord, old_class, new_class FROM run '
@@ -1313,7 +1274,7 @@ def write_builds(path, builds):
             raise StoreError(f'build {name}: {commit!r} is not a commit')
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             c.executemany('INSERT INTO build (name, commit_id) VALUES (?, ?)',
@@ -1337,7 +1298,7 @@ def _write(path, what, statements):
     transaction; a row a table holds already is refused by its key."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             for sql, rows in statements:
@@ -1472,27 +1433,17 @@ def write_step0(path, sides):
 
 def step0(path):
     """[Step0 of the old side, of the new] that step 0 wrote into the run
-    PATH holds, every row checked; [] when it wrote none; a StoreError
-    otherwise (one side without the other included)."""
+    PATH holds; [] when it wrote none; a StoreError otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(step0)'))
-            if sorted(cols) != sorted(STEP0_COLUMNS):
-                raise StoreError(f'{path}: the table step0 has the columns '
-                                 f'{cols}')
             rows = c.execute('SELECT side, given, build, unread FROM '
                              'step0').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    if not rows:
-        return []
-    by_side = {r[0]: r[1:] for r in rows}
-    if sorted(by_side) != ['new', 'old'] or len(rows) != 2:
-        raise StoreError(f'{path}: step 0 wrote the sides '
-                         f'{[r[0] for r in rows]}')
-    return [_step0_row(f'{path}: ', s, by_side[s]) for s in ('old', 'new')]
+    by_side = {side: Step0(*row) for side, *row in rows}
+    return [by_side[s] for s in SIDES] if rows else []
 
 
 def _latest_row(where, major, row):
@@ -1517,21 +1468,17 @@ def write_latest(path, rows):
 
 
 def latest(path):
-    """{N: Latest} of what latest-elN wrote into the run PATH holds, every
-    row checked; {} when it wrote none; a StoreError otherwise."""
+    """{N: Latest} of what latest-elN wrote into the run PATH holds; {}
+    when it wrote none; a StoreError otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(latest)'))
-            if sorted(cols) != sorted(LATEST_COLUMNS):
-                raise StoreError(f'{path}: the table latest has the columns '
-                                 f'{cols}')
             rows = c.execute('SELECT major, folder, stamp FROM latest '
                              'ORDER BY major').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    return {n: _latest_row(f'{path}: ', n, (f, t)) for n, f, t in rows}
+    return {n: Latest(folder, stamp) for n, folder, stamp in rows}
 
 
 def _named(what, value):
@@ -1551,18 +1498,6 @@ def _names_json(what, value):
     for v in value:
         _named(what, v)
     return json.dumps(value)
-
-
-def _names_back(what, text):
-    try:
-        value = json.loads(text)
-    except ValueError as e:
-        raise StoreError(f'{what} {text!r} is not JSON: {e}')
-    if not isinstance(value, list):
-        raise StoreError(f'{what} {text!r} is not a list')
-    for v in value:
-        _named(what, v)
-    return value
 
 
 def _rule_row(where, name, r):
@@ -1645,54 +1580,30 @@ def write_rules_notes(path, nothing, unbuilt):
 
 def rules(path):
     """({name: Rule}, RulesNotes or None) of what step 2 wrote of its
-    rules into the run PATH holds, every row checked: no notes where step
-    2 did not get there; a StoreError otherwise."""
+    rules into the run PATH holds: no notes where step 2 did not get
+    there; a StoreError otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            for table, want in (('rule', RULE_COLUMNS),
-                                ('rules_notes', RULES_NOTES_COLUMNS)):
-                cols = tuple(r[1] for r in
-                             c.execute(f'PRAGMA table_info({table})'))
-                if sorted(cols) != sorted(want):
-                    raise StoreError(f'{path}: the table {table} has the '
-                                     f'columns {cols}')
             rows = c.execute(f'SELECT {", ".join(RULE_COLUMNS)} FROM rule '
                              'ORDER BY name').fetchall()
-            notes = c.execute('SELECT id, nothing_compared, unbuilt '
+            notes = c.execute('SELECT nothing_compared, unbuilt '
                               'FROM rules_notes').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    out = {}
-    for name, trees, state, why, chars, every, renamed, spellings in rows:
-        if every not in (0, 1):
-            raise StoreError(f'{path}: {name}: every rule {every!r}')
-        out[name] = _rule_row(f'{path}: ', name, Rule(
-            trees, state, why,
-            None if chars is None else _counts_back(f'{path}: {name}', chars),
-            bool(every), renamed,
-            None if spellings is None else
-            _names_back(f'{path}: {name}: spellings', spellings)))
+    out = {name: Rule(trees, state, why, _back(chars), bool(every), renamed,
+                      _back(spellings))
+           for name, trees, state, why, chars, every, renamed, spellings
+           in rows}
     if not notes:
         return out, None
-    (_, n, u), = notes
-    if n is not None:
-        _one_of(f'{path}: nothing compared', n, RULES_NOTHING)
-    if n is not None and u is not None:
-        raise StoreError(f'{path}: step 2\'s notes {(n, u)!r}')
-    return out, RulesNotes(
-        n, None if u is None else _names_back(f'{path}: unbuilt', u))
+    (nothing, unbuilt), = notes
+    return out, RulesNotes(nothing, _back(unbuilt))
 
 
-def _counts_back(what, text):
-    try:
-        value = json.loads(text)
-    except ValueError as e:
-        raise StoreError(f'{what}: characters {text!r} are not JSON: {e}')
-    if not isinstance(value, list) or not all(_is_count(v) for v in value):
-        raise StoreError(f'{what}: characters {text!r}')
-    return value
+def _back(text):
+    return None if text is None else json.loads(text)
 
 
 Charmaps = collections.namedtuple('Charmaps', ['check', 'pairs', 'builds',
@@ -1713,16 +1624,6 @@ def _ints_json(what, value):
     if not isinstance(value, list) or not all(_is_count(v) for v in value):
         raise StoreError(f'{what} {value!r} is not a list of counts')
     return json.dumps(value)
-
-
-def _ints_back(what, text):
-    try:
-        value = json.loads(text)
-    except ValueError as e:
-        raise StoreError(f'{what} {text!r} is not JSON: {e}')
-    if not isinstance(value, list) or not all(_is_count(v) for v in value):
-        raise StoreError(f'{what} {text!r} is not a list of counts')
-    return value
 
 
 def _charmap_build(where, part, b):
@@ -1878,22 +1779,12 @@ def write_charmaps(path, cm):
 
 def charmaps(path):
     """The Charmaps of what step 2 wrote of its character set check into
-    the run PATH holds, every row checked; None where step 2 did not get
-    there; a StoreError otherwise."""
+    the run PATH holds; None where step 2 did not get there; a StoreError
+    otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            for table, want in (
-                    ('charmap_check', CHARMAP_CHECK_COLUMNS),
-                    ('charmap_pair', CHARMAP_PAIR_COLUMNS),
-                    ('charmap_build', CHARMAP_BUILD_COLUMNS),
-                    ('charmap_unsearched', CHARMAP_UNSEARCHED_COLUMNS)):
-                cols = tuple(r[1] for r in
-                             c.execute(f'PRAGMA table_info({table})'))
-                if sorted(cols) != sorted(want):
-                    raise StoreError(f'{path}: the table {table} has the '
-                                     f'columns {cols}')
             check = c.execute(
                 f'SELECT {", ".join(CHARMAP_CHECK_COLUMNS)} '
                 f'FROM charmap_check').fetchall()
@@ -1909,36 +1800,21 @@ def charmaps(path):
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     if not check:
-        if pairs or builds or unsearched:
-            raise StoreError(f'{path}: rows of the character set check '
-                             f'with no check')
         return None
-    where = f'{path}: '
-    for what, rows in (('pairs', pairs), ('charmaps unsearched',
-                                          unsearched)):
-        if [r[0] for r in rows] != list(range(len(rows))):
-            raise StoreError(f'{where}the {what} are not in order')
     k = dict(zip(CHARMAP_CHECK_COLUMNS, check[0]))
     del k['id']
     for c in ('charmaps', 'not_compared'):
-        if k[c] is not None:
-            k[c] = _names_back(f'{where}{c}', k[c])
+        k[c] = _back(k[c])
     out = {part: [] for part in CHARMAP_PARTS + TRANSLIT_PARTS}
     for row in builds:
         b = dict(zip(CHARMAP_BUILD_COLUMNS, row))
-        part, pos = b.pop('part'), b.pop('pos')
-        if part not in out or pos != len(out[part]):
-            raise StoreError(f'{where}the builds of {part!r} are not in '
-                             f'order')
-        if b['codepoints'] is not None:
-            b['codepoints'] = _ints_back(f'{where}{part}: code points',
-                                         b['codepoints'])
-        if b['via'] is not None:
-            b['via'] = _names_back(f'{where}{part}: via', b['via'])
+        part = b.pop('part')
+        del b['pos']
+        for c in ('codepoints', 'via'):
+            b[c] = _back(b[c])
         out[part].append(b)
-    return _charmaps_rows(where, Charmaps(
-        k, [tuple(r[1:]) for r in pairs], out,
-        [tuple(r[1:]) for r in unsearched]))
+    return Charmaps(k, [tuple(r[1:]) for r in pairs], out,
+                    [tuple(r[1:]) for r in unsearched])
 
 
 def _empty(c, table, path, what):
@@ -1972,7 +1848,7 @@ def write_aliases(path, aliases):
     rows = _alias_rows('', aliases)
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             _empty(c, 'alias', path, "step 2's aliases")
@@ -1985,16 +1861,11 @@ def write_aliases(path, aliases):
 
 def aliases(path):
     """(old, new), each side's {alias: locale} step 2 wrote into the run
-    PATH holds, every row checked; None where it wrote none; a StoreError
-    otherwise."""
+    PATH holds; None where it wrote none; a StoreError otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(alias)'))
-            if sorted(cols) != sorted(ALIAS_COLUMNS):
-                raise StoreError(f'{path}: the table alias has the columns '
-                                 f'{cols}')
             rows = c.execute('SELECT side, name, target FROM alias '
                              'ORDER BY side, name').fetchall()
         except sqlite3.Error as e:
@@ -2003,10 +1874,7 @@ def aliases(path):
         return None
     out = {side: {} for side in SIDES}
     for side, name, target in rows:
-        _one_of(f'{path}: alias side', side, SIDES)
         out[side][name] = target
-    # Each name and target, held as the writer holds them.
-    _alias_rows(f'{path}: ', (out['old'], out['new']))
     return out['old'], out['new']
 
 
@@ -2082,7 +1950,7 @@ def write_traced(path, names, untraced):
                 f'{path}: step 2 read on the {side} machine '
                 + (f'{extra[:3]!r}, which step 11 did not' if extra else
                    f'none of {gone[:3]!r}, which step 11 measured'))
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             _empty(c, 'traced', path, "the names not traced")
@@ -2095,47 +1963,26 @@ def write_traced(path, names, untraced):
 
 
 def measured(path):
-    """((old, new), (old, new)): the names measured on each machine,
-    sorted, drawn from step 11's verdicts (step11), and each {name: why}
-    of those it could not trace to its charmap, as step 2 wrote them into
-    the run PATH holds, every row checked; None where step 2 wrote none;
-    a StoreError otherwise, and where step 2 wrote them and step 11 wrote
-    no verdicts."""
+    """((old, new), (old, new)): the names measured on each machine, sorted,
+    drawn from step 11's verdicts (step11), and each {name: why} of those it
+    could not trace to its charmap, as step 2 wrote them into the run PATH
+    holds; None where step 2 wrote none; a StoreError otherwise, and where
+    step 2 wrote them and step 11 wrote no verdicts."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in
-                         c.execute('PRAGMA table_info(traced)'))
-            if sorted(cols) != sorted(TRACED_COLUMNS):
-                raise StoreError(f'{path}: the table traced has the '
-                                 f'columns {cols}')
             rows = c.execute('SELECT side, untraced FROM traced').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     if not rows:
         return None
-    un = {}
-    for side, text in rows:
-        _one_of(f'{path}: traced side', side, SIDES)
-        try:
-            got = json.loads(text)
-        except ValueError as e:
-            raise StoreError(f'{path}: the {side} names not traced '
-                             f'{text!r} are not JSON: {e}')
-        un[side] = got
-    if sorted(un) != sorted(SIDES) or len(rows) != 2:
-        raise StoreError(f'{path}: names not traced of {sorted(un)}, not of '
-                         f'both machines')
+    un = {side: json.loads(text) for side, text in rows}
     s11 = step11(path)
     if s11 is None:
         raise StoreError(f'{path}: step 2 wrote the names not traced, and '
                          f'step 11 wrote no verdicts')
-    got = _side_names(s11[1])
-    traced = (un['old'], un['new'])
-    # Each name and reason, held as the writer holds them.
-    _traced_rows(f'{path}: ', got, traced)
-    return got, traced
+    return _side_names(s11[1]), (un['old'], un['new'])
 
 
 def _verdict_rows(where, verdicts):
@@ -2517,7 +2364,7 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs,
         raise StoreError('step 11 gave no locale')
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             # Every table of step 11 is written here, together: the
@@ -2582,22 +2429,12 @@ def step11(path):
     """((old, new), {name: (verdict, basis)}): each machine of step 11's
     measurements (Step11) and step 11's verdict for each locale of
     either machine (a changed one's, CHANGED, from its row of
-    change_locale), as step 11 wrote them into the run PATH holds, each
-    checked; None where it wrote none; a StoreError otherwise, and
-    where the machines' table holds rows and the locales' none, or the
-    other way round."""
+    change_locale), as step 11 wrote them into the run PATH holds; None
+    where it wrote none; a StoreError otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            for table, want in (('step11', STEP11_COLUMNS),
-                                ('verdict', VERDICT_COLUMNS),
-                                ('change_locale', LOCALE_COLUMNS)):
-                cols = tuple(r[1] for r in
-                             c.execute(f'PRAGMA table_info({table})'))
-                if sorted(cols) != sorted(want):
-                    raise StoreError(f'{path}: the table {table} has the '
-                                     f'columns {cols}')
             srows = c.execute('SELECT side, version, build, '
                               'measurement_sha256 FROM step11').fetchall()
             vrows = c.execute('SELECT name, verdict, basis FROM verdict '
@@ -2606,50 +2443,25 @@ def step11(path):
                               'ORDER BY name').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    if not srows and not vrows and not crows:
+    if not srows:
         return None
-    if not srows or not (vrows or crows):
-        raise StoreError(f'{path}: step 11 wrote '
-                         + ('its verdicts and no machine' if vrows or crows
-                            else 'its machines and no verdict'))
-    by = {}
-    for side, *machine in srows:
-        _one_of(f'{path}: step11 side', side, SIDES)
-        by[side] = Step11(*machine)
-    if len(by) != 2:
-        raise StoreError(f'{path}: step 11 wrote the machines {sorted(by)}')
-    sides = (by['old'], by['new'])
-    verdicts = {}
-    for b, v, basis in vrows:
-        if not isinstance(b, bytes):
-            raise StoreError(f'{path}: the verdict of {b!r}: not a name')
-        verdicts[b.decode('utf-8', 'surrogateescape')] = (v, basis)
-    # Each verdict held as the writer holds it: a row of `verdict` is never
-    # a changed one, whose verdict is its row of change_locale.
-    _step11_rows(f'{path}: ', sides)
-    _verdict_rows(f'{path}: ', verdicts)
-    for b, in crows:
-        if not isinstance(b, bytes):
-            raise StoreError(f'{path}: the changed locale {b!r}: not a name')
-        name = b.decode('utf-8', 'surrogateescape')
-        if name in verdicts:
-            raise StoreError(f'{path}: {name!r} has two verdicts')
-        verdicts[name] = CHANGED
-    return sides, verdicts
+    by = {side: Step11(*machine) for side, *machine in srows}
+    verdicts = {b.decode('utf-8', 'surrogateescape'): (v, basis)
+                for b, v, basis in vrows}
+    verdicts.update((b.decode('utf-8', 'surrogateescape'), CHANGED)
+                    for b, in crows)
+    return (by['old'], by['new']), verdicts
 
 
 def old_codesets(path):
-    """{locale: the old machine's encoding of it, 'unknown' where not
-    read}, of every locale that machine holds, the changed ones (their rows
-    of change_locale) and the others (`verdict`) alike, as step 11 wrote
-    them into the run PATH holds. The rows are not checked again here: the
-    writer checked each one before it wrote them, in the same call, and the
-    tables' CHECKs and keys hold them. None where step 11 wrote no machines
-    (step11); a StoreError where step11 refuses the run or the tables
-    cannot be read."""
+    """{locale: the old machine's encoding of it, 'unknown' where not read},
+    of every locale that machine holds, the changed ones (their rows of
+    change_locale) and the others (`verdict`) alike, as step 11 wrote them
+    into the run PATH holds. None where step 11 wrote no machines (step11); a
+    StoreError where step11 refuses the run or the tables cannot be read."""
     if step11(path) is None:
         return None
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
             rows = c.execute('SELECT name, codeset_old FROM verdict WHERE '
                              'codeset_old IS NOT NULL UNION ALL SELECT name, '
@@ -2661,38 +2473,16 @@ def old_codesets(path):
             cs.decode('utf-8', 'surrogateescape') for b, cs in rows}
 
 
-def _json_back(what, text):
-    """TEXT, compact JSON of an object, back as that object."""
-    try:
-        got = json.loads(text)
-    except (TypeError, ValueError) as e:
-        raise StoreError(f'{what} {text!r} is not JSON: {e}')
-    if not isinstance(got, dict):
-        raise StoreError(f'{what} {text!r} is not an object')
-    return got
-
-
 def step11_groups(path):
     """Step 11's groups of what changed as it wrote them into the run
     PATH holds (write_step11), each a dict with its keys in the order of
     their names as stored_groups gives them, the groups in their order and each
     group's locales in the order of their names. None where step 11 wrote no
-    machines (step11); a StoreError otherwise, and where a locale, a run that
-    moved or a finding is of no group, a group has no locale, its runs or its
-    findings are not in their places, or a finding names its kind twice."""
-    s11 = step11(path)
-    if s11 is None:
+    machines (step11); a StoreError otherwise."""
+    if step11(path) is None:
         return None
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            for table, want in (('change_group', GROUP_COLUMNS),
-                                ('change_moved', MOVED_COLUMNS),
-                                ('change_finding', FINDING_COLUMNS)):
-                cols = tuple(r[1] for r in
-                             c.execute(f'PRAGMA table_info({table})'))
-                if sorted(cols) != sorted(want):
-                    raise StoreError(f'{path}: the table {table} has the '
-                                     f'columns {cols}')
             grows = c.execute('SELECT grp, found_by, pairs_by, sort_table '
                               'FROM change_group ORDER BY grp').fetchall()
             lrows = c.execute('SELECT name, grp, codeset_old, codeset_new '
@@ -2703,52 +2493,22 @@ def step11_groups(path):
                               'change_finding ORDER BY grp, pos').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    if [r[0] for r in grows] != list(range(len(grows))):
-        raise StoreError(f'{path}: the groups are numbered '
-                         f'{[r[0] for r in grows][:5]}')
-    groups = []
-    for k, fb, pb, st in grows:
-        groups.append({'findings': [], 'found_by': fb, 'locales': {},
-                       'moved': [], 'pairs_by': pb,
-                       'sort_table': _json_back(f'{path}: group {k} sort '
-                                                'table', st)})
+    groups = [{'findings': [], 'found_by': fb, 'locales': {}, 'moved': [],
+               'pairs_by': pb, 'sort_table': json.loads(st)}
+              for _, fb, pb, st in grows]
     named = {}
     for b, k, *parts in lrows:
-        if not (isinstance(k, int) and 0 <= k < len(groups)):
-            raise StoreError(f'{path}: the changed locale {b!r} is of the '
-                             f'group {k!r}')
-        for part, x in zip(('old codeset', 'new codeset'), parts):
-            if not isinstance(x, bytes):
-                raise StoreError(f'{path}: the {part} of the changed locale '
-                                 f'{b!r} is {x!r}, not a name')
         co, cn = (x.decode('utf-8', 'surrogateescape') for x in parts)
         named[b.decode('utf-8', 'surrogateescape')] = (k, {
             'codeset': {'new': cn, 'old': co}})
     for name in sorted(named):
         k, e = named[name]
         groups[k]['locales'][name] = e
-    for k, p, *run in mrows:
-        if not 0 <= k < len(groups) or p != len(groups[k]['moved']):
-            raise StoreError(f'{path}: a run that moved of the group {k!r} at '
-                             f'{p!r}, out of its place')
+    for k, _, *run in mrows:
         groups[k]['moved'].append(run)
-    for k, p, kind, data in frows:
-        if not (isinstance(k, int) and 0 <= k < len(groups)) or \
-                p != len(groups[k]['findings']):
-            raise StoreError(f'{path}: a finding of the group {k!r} at '
-                             f'{p!r}, out of its place')
-        x = _json_back(f'{path}: group {k} finding {p}', data)
-        if 'kind' in x:
-            raise StoreError(f'{path}: group {k} finding {p} names its '
-                             'kind twice')
-        x['kind'] = kind
-        groups[k]['findings'].append(dict(sorted(x.items())))
-    for k, g in enumerate(groups):
-        if not g['locales']:
-            raise StoreError(f'{path}: the group {k} has no locale')
-    # Each row held as the writer holds it.
-    _group_rows(f'{path}: ', groups, {n: vb for n, vb in s11[1].items()
-                                     if vb != CHANGED})
+    for k, _, kind, data in frows:
+        groups[k]['findings'].append(dict(sorted(
+            {**json.loads(data), 'kind': kind}.items())))
     return groups
 
 
@@ -2756,14 +2516,11 @@ def step11_beside(path):
     """(in part, not compared): what two `!!` of step 11 give in part, whole,
     as it wrote them into the run PATH holds (write_step11), in the form it
     gave them (locale_order.in_part_groups; table_verdicts' findings, the
-    reasons in their order). The rows are not checked again here: the writer
-    checked each one before it wrote them, in the same call, and the tables'
-    CHECKs and keys hold them. None where step 11 wrote no machines (step11);
-    a StoreError where step11 refuses the run or the tables cannot be
-    read."""
+    reasons in their order). None where step 11 wrote no machines (step11); a
+    StoreError where step11 refuses the run or the tables cannot be read."""
     if step11(path) is None:
         return None
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
             lrows = c.execute('SELECT side, charmap, name FROM '
                               'in_part_locale').fetchall()
@@ -2788,16 +2545,13 @@ def step11_beside(path):
 
 
 def step11_checks(path):
-    """Step 11's checks beside the order as it wrote them into the run
-    PATH holds (write_step11), in the
-    form it gave them (_stored_rows: {'parts', 'lines'}). The rows
-    are not checked again here: the writer checked each one before it
-    wrote them, in the same call, and the tables' CHECKs and keys hold
-    them. None where step 11 wrote no machines (step11); a StoreError
+    """Step 11's checks beside the order as it wrote them into the run PATH
+    holds (write_step11), in the form it gave them (_stored_rows: {'parts',
+    'lines'}). None where step 11 wrote no machines (step11); a StoreError
     where step11 refuses the run or the tables cannot be read."""
     if step11(path) is None:
         return None
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
             prows = c.execute('SELECT part, data FROM check_part').fetchall()
             lrows = c.execute('SELECT name, ctype_line, use_line FROM '
@@ -2813,13 +2567,11 @@ def step11_sql(path):
     """(whether step 11 was asked for SQL files, of SQL_STATES; tests, raw,
     initcap): what it wrote of them into the run PATH holds (write_step11), in
     the form it gave it (locale_order.SqlFacts), each empty where it was not
-    asked. The rows are not checked again here: the writer checked each one
-    before it wrote them, in the same call, and the tables' CHECKs and keys
-    hold them. None where step 11 wrote no machines (step11); a StoreError
-    where step11 refuses the run or the tables cannot be read."""
+    asked. None where step 11 wrote no machines (step11); a StoreError where
+    step11 refuses the run or the tables cannot be read."""
     if step11(path) is None:
         return None
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
             state, = c.execute('SELECT state FROM sql_state').fetchone()
             trows = c.execute('SELECT grp, a, b, before FROM table_test '
@@ -2839,17 +2591,15 @@ def step11_sql(path):
 
 
 def step11_warnings(path):
-    """(encoding, [(kind, data)]): the encoding of the output step 11
-    prints its report to, and the `!!` it wrote into the run PATH holds
-    (write_step11), in the order it prints them, each one's kind and what
-    of its data no other table holds. The rows are not checked again here:
-    the writer checked each one before it wrote them, in the same call, and
-    the tables' CHECKs and keys hold them. None where step 11 wrote no
-    machines (step11); a StoreError where step11 refuses the run or the
-    tables cannot be read."""
+    """(encoding, [(kind, data)]): the encoding of the output step 11 prints
+    its report to, and the `!!` it wrote into the run PATH holds
+    (write_step11), in the order it prints them, each one's kind and what of
+    its data no other table holds. None where step 11 wrote no machines
+    (step11); a StoreError where step11 refuses the run or the tables cannot
+    be read."""
     if step11(path) is None:
         return None
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
             encoding, = c.execute('SELECT encoding FROM '
                                   'step11_output').fetchone()
@@ -2885,7 +2635,7 @@ def write_warning(path, step, kind, data):
     text = json.dumps(_warning_data(f'warning {kind}', data))
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
-    with contextlib.closing(_connect(path, 'rw')) as c:
+    with contextlib.closing(_open(path, 'rw')) as c:
         try:
             c.execute('BEGIN IMMEDIATE')
             pos = c.execute('SELECT count(*) FROM warning WHERE step = ?',
@@ -2901,40 +2651,26 @@ def write_warning(path, step, kind, data):
 
 def warnings(path, step):
     """[(kind, data)] of the `!!` STEP wrote into the run PATH holds, in
-    their order, every row checked: its positions 0, 1, ... with no gap,
-    each kind a name, each data an object; a StoreError otherwise. Step
-    11's are read with the encoding of its output (step11_warnings)."""
+    their order; a StoreError otherwise. Step 11's are read with the
+    encoding of its output (step11_warnings)."""
     _one_of('step', step, WARNING_STEPS)
     if step == 11:
         raise StoreError("step 11's `!!` are read with the encoding of its "
                          'output (step11_warnings)')
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in
-                         c.execute('PRAGMA table_info(warning)'))
-            if sorted(cols) != sorted(WARNING_COLUMNS):
-                raise StoreError(f'{path}: the table warning has the '
-                                 f'columns {cols}')
             rows = c.execute('SELECT pos, kind, data FROM warning WHERE '
                              'step = ? ORDER BY pos', (step,)).fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    out = []
-    for i, (pos, kind, data) in enumerate(rows):
-        if pos != i:
-            raise StoreError(f'{path}: `!!` {pos} of step {step} where {i} '
-                             f'was due')
-        out.append((_text(f'{path}: warning kind', kind),
-                    _warning_data(f'{path}: `!!` {pos} of step {step}',
-                                  data)))
-    return out
+    return [(kind, json.loads(data)) for _, kind, data in rows]
 
 
 def compared(path):
     """What the sides wrote of 'What was compared' in the run PATH holds,
-    every row checked: Compared(tags [(commit, status, detail)] in order,
+    Compared(tags [(commit, status, detail)] in order,
     machines {build: Machine}, rebuilt {build: Rebuilt}, versions {name:
     version or None}); a StoreError otherwise. Rows not written yet are
     none: the callers hold them to the sides (glibc_locale_data.
@@ -2942,84 +2678,45 @@ def compared(path):
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
     got = {}
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
             for table, want in COMPARED_COLUMNS.items():
-                cols = tuple(r[1] for r in
-                             c.execute(f'PRAGMA table_info({table})'))
-                if sorted(cols) != sorted(want):
-                    raise StoreError(f'{path}: the table {table} has the '
-                                     f'columns {cols}')
                 got[table] = c.execute(
                     f'SELECT {", ".join(want)} FROM {table} '
                     f'ORDER BY {", ".join(want[:2])}').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    tags = []
-    for i, (pos, *row) in enumerate(got['tag']):
-        if pos != i:
-            raise StoreError(f'{path}: tag {pos} where {i} was due')
-        tags.append(_tag_row(row))
-    machines = {}
-    for name, *row in got['machine']:
-        machines[name] = _machine_row(name, row)
     files, lines = {}, {}
     for name, package, url, sha, listed in got['rebuilt_file']:
-        if listed not in (0, 1):
-            raise StoreError(f'{path}: build {name}: listed {listed!r}')
         files.setdefault(name, []).append((package, url, sha, bool(listed)))
-    for name, pos, line in got['rebuilt_line']:
-        have = lines.setdefault(name, [])
-        if pos != len(have):
-            raise StoreError(f'{path}: build {name}: line {pos} where '
-                             f'{len(have)} was due')
-        have.append(line)
-    rebuilt = {}
-    for name, applied, of in got['rebuilt']:
-        fs = sorted(files.pop(name, []), key=lambda f: PACKAGES.index(f[0]))
-        rebuilt[name] = _rebuilt_row(name, (applied, of, fs,
-                                            lines.pop(name, [])))
-    if files or lines:
-        raise StoreError(f'{path}: files or lines of no rebuilt build: '
-                         f'{sorted(set(files) | set(lines))}')
-    versions = {}
-    for name, version in got['tag_version']:
-        _text('tag', name)
-        if version is not None:
-            _text(f'tag {name} version', version)
-        versions[name] = version
-    return Compared(tags, machines, rebuilt, versions)
+    for name, _, line in got['rebuilt_line']:
+        lines.setdefault(name, []).append(line)
+    return Compared(
+        [tuple(row) for _, *row in got['tag']],
+        {name: Machine(*row) for name, *row in got['machine']},
+        {name: Rebuilt(applied, of,
+                       sorted(files.get(name, []),
+                              key=lambda f: PACKAGES.index(f[0])),
+                       lines.get(name, []))
+         for name, applied, of in got['rebuilt']},
+        dict(got['tag_version']))
 
 
 def builds(path):
-    """{build: commit} of the run PATH holds, every row checked; a
-    StoreError otherwise."""
+    """{build: commit} of the run PATH holds; a StoreError otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(build)'))
-            if sorted(cols) != sorted(BUILD_COLUMNS):
-                raise StoreError(f'{path}: the table build has the columns '
-                                 f'{cols}')
             rows = c.execute('SELECT name, commit_id FROM build').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    out = {}
-    for name, commit in rows:
-        _text('build', name)
-        if name in out:
-            raise StoreError(f'{path}: the build {name} twice')
-        if not isinstance(commit, str) or len(commit) not in (40, 64) or \
-                commit.strip('0123456789abcdef'):
-            raise StoreError(f'{path}: build {name}: {commit!r} is not a '
-                             f'commit')
-        out[name] = commit
-    return out
+    return dict(rows)
 
 
 def read(path):
-    """The run PATH holds, every fact checked; a StoreError otherwise."""
+    """The run PATH holds; a StoreError otherwise, and where its order words
+    were never written."""
     return _read(path, during=False)
 
 
@@ -3033,14 +2730,8 @@ def read_run(path):
 def _read(path, during):
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
-    with contextlib.closing(_connect(path, 'ro')) as c:
+    with contextlib.closing(_open(path, 'ro')) as c:
         try:
-            cols = tuple(r[1] for r in c.execute('PRAGMA table_info(run)'))
-            if not cols:
-                raise StoreError(f'{path} holds no table run')
-            if sorted(cols) != sorted(COLUMNS):
-                raise StoreError(f'{path}: the table run has the columns '
-                                 f'{cols}')
             rows = c.execute('SELECT old, new, machine_old, machine_new, '
                              'out_dir, old_asked, new_asked, ord, '
                              'nothing_compared, old_class, new_class '
@@ -3053,25 +2744,6 @@ def _read(path, during):
     if r.order is None and not during:
         raise StoreError(f'{path}: the order words were never written: the '
                          f'run stopped before them')
-    _text('old', r.old)
-    _text('new', r.new)
-    _bytes('out_dir', r.out_dir)
-    if (r.machine_old is None) != (r.machine_new is None):
-        raise StoreError(f'{path}: one machine file without the other')
-    if r.machine_old is not None:
-        _bytes('old machine file', r.machine_old)
-        _bytes('new machine file', r.machine_new)
-    if (r.old_asked is None) != (r.new_asked is None):
-        raise StoreError(f'{path}: one side asked without the other')
-    if r.old_asked is not None:
-        _text('old side asked', r.old_asked)
-        _text('new side asked', r.new_asked)
-    if not during or r.order is not None or r.nothing_compared is not None:
-        _one_of('order', r.order, ORDERS)
-        _one_of('nothing compared', r.nothing_compared, NOTHING)
-    if not during or r.old_class is not None or r.new_class is not None:
-        _one_of('old class', r.old_class, CLASSES)
-        _one_of('new class', r.new_class, CLASSES)
     return r
 
 
