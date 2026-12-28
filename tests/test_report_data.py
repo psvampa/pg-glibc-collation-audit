@@ -1279,6 +1279,21 @@ class EveryFileWritten(_Folder):
                                'why': 'step 11 wrote nothing in '
                                       f'run.{PAIR}.sqlite'})
 
+    def test_step_11s_verdicts_that_cannot_be_read(self):
+        """An error naming step 11's verdicts, never 'not reported'."""
+        import sqlite3
+        step2_files(self.d)
+        step11_files(self.d)
+        a = args(self.d, old_node='/a', new_node='/b', step11=True)
+        c = sqlite3.connect(run_db(a))
+        c.execute('DROP TABLE verdict')
+        c.commit()
+        c.close()
+        with self.assertRaisesRegex(rd.ReportError,
+                                    "^step 11's verdicts: .*cannot read: no "
+                                    'such table: verdict'):
+            rd.build(a)
+
     def test_rules_not_set_beside_on_the_tags(self):
         """Step 2 compared the tags (a machine's file without sources):
         no rule is beside step 11's verdicts, and why."""
@@ -11862,7 +11877,7 @@ class ADatabaseOfAnotherVersion(_Folder):
     writes into each database it makes: another word, column or table gives
     another number, and a database with another, or with no table at all, is
     refused by the page, by step 11's report and by every function that
-    reads or writes one, never read past."""
+    opens one with run_store._open, never read past."""
 
     SIDES = ('glibc-2.28', 'glibc-2.34')
     READ = {
@@ -11953,7 +11968,7 @@ class ADatabaseOfAnotherVersion(_Folder):
         for name, call in (*self.reads(), *self.writes()):
             with self.subTest(name), self.assertRaisesRegex(
                     rs.StoreError, 'was made by another version of this '
-                                   'tool, with other tables$'):
+                                   'tool$'):
                 call(db)
         with open(db, 'rb') as f:
             self.assertEqual(f.read(), before)
@@ -11995,7 +12010,7 @@ class ADatabaseOfAnotherVersion(_Folder):
         db = run_db(args(self.d))
         for what, said in (
                 ('another number', 'was made by another version of this '
-                                   'tool, with other tables'),
+                                   'tool\n'),
                 ('no table', 'holds no table: the run was cut while it was '
                              'put there')):
             if what == 'no table':
@@ -14571,8 +14586,9 @@ class StepTwosNamesStored(unittest.TestCase):
         db = self.made()
         self.assertIsNone(rs.aliases(db))
         self.assertIsNone(rs.measured(db))
-        rs.write_aliases(db, self.AL)
-        self.assertEqual(rs.aliases(db), self.AL)
+        sides = (self.AL[0], {'thai': 'th_TH.TIS-620'})
+        rs.write_aliases(db, sides)
+        self.assertEqual(rs.aliases(db), sides)
         # A name not UTF-8, as locale_order reads it (surrogateescape),
         # kept as its bytes and given back in the order Python sorts it.
         odd = b'caf\xe9'.decode('utf-8', 'surrogateescape')
@@ -14981,9 +14997,9 @@ class StepTwosCharmapsStored(unittest.TestCase):
     (node_charmaps.charmap_facts, charmap_drawn;
     filter_lc_collate_changes.charmap_check, charmaps_drawn,
     no_charmaps_drawn, charmaps_from_db), on what no audit.sh run of the
-    suite reaches: each refusal of the writer, of the tables and of the
-    reader, with its message; the drawing's refusals; and what is drawn
-    back, the same as what was computed."""
+    suite reaches: each refusal of the writer and of the tables, with its
+    message; the drawing's refusals; and what is drawn back, the same as
+    what was computed."""
 
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='step2_charmaps_')
@@ -15091,6 +15107,13 @@ class StepTwosCharmapsStored(unittest.TestCase):
 
     def good(self):
         return self.facts()
+
+    def test_the_charmaps_unsearched_in_their_order(self):
+        """Read back as step 2 found them, not by name."""
+        db = self.made()
+        two = [('KOI8-R', 'no file'), ('BIG5', 'bad big5')]
+        rs.write_charmaps(db, self.good()._replace(unsearched=two))
+        self.assertEqual(rs.charmaps(db).unsearched, two)
 
     def test_the_writer_refuses(self):
         db = self.made()

@@ -169,15 +169,15 @@ tables: none of these is a row of its own. A run has none where step 11 did not
 run (no machines' files), stopped before it wrote them, or gave up after it did
 (remove_step11).
 
-The functions that open the file refuse one that is missing, not a database,
-with no table (the run was cut while it was put there) or made with other
-tables than these (FORMAT), another version of this tool's. Those that read
-it check no row again: a value outside the rules below was never stored, for
-its writer or the table's own CHECKs and keys refused it. They still refuse,
-never read as a default, a database with no `run` row, the order words not
-written yet (unless asked for during the run, read_run) and names not traced
-where step 11 wrote no verdicts (measured); where a step wrote none of its
-rows they give none.
+The functions that open the file with _open refuse one that is missing, not
+a database, with no table (the run was cut while it was put there) or that
+does not carry the number of these tables (FORMAT): another version of this
+tool made it. Those that read it check no row again: a value outside the
+rules below was never stored, for its writer or the table's own CHECKs and
+keys refused it. They still refuse, never read as a default, a database with
+no `run` row (read, read_run), the order words not written yet (unless asked
+for during the run, read_run) and names not traced where step 11 wrote no
+verdicts (measured); where a step wrote none of its rows they give none.
 
 The writer of `outcome` refuses a database that is another run's (began) and
 a second end, but for a run that ended and is then stopped, which stays
@@ -942,8 +942,7 @@ class StoreError(Exception):
 
 def _connect(path, mode):
     """The database at PATH, opened read-only ('ro'), read-write ('rw'),
-    or created ('rwc'): never created by a reader or by a later write,
-    which would read an empty file as a run that wrote nothing. The
+    or created ('rwc'): never created by a reader or by a later write. The
     address names no host ('file://' and the path): a path that starts
     with two slashes is then a path, never a host SQLite refuses."""
     uri = 'file://' + urllib.parse.quote(os.fsencode(os.path.abspath(path))) \
@@ -955,9 +954,9 @@ def _connect(path, mode):
 
 
 def _open(path, mode):
-    """The database at PATH (_connect), made with this code's tables
-    (FORMAT): one of another version is refused, whose columns or words this
-    code would read past."""
+    """The database at PATH (_connect), which must carry the number of this
+    code's tables (FORMAT): one of another version, whose columns or words
+    this code could read past, is refused, and so is one with no table."""
     c = _connect(path, mode)
     try:
         got = c.execute('PRAGMA user_version').fetchone()[0]
@@ -971,8 +970,7 @@ def _open(path, mode):
                          f'was put there')
     if got != FORMAT:
         c.close()
-        raise StoreError(f'{path} was made by another version of this tool, '
-                         f'with other tables')
+        raise StoreError(f'{path} was made by another version of this tool')
     return c
 
 
