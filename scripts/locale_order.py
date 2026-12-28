@@ -15736,11 +15736,11 @@ def stored_checks(checks):
         for name in sorted(set(ctype) | set(use))}}
 
 
-# What stored_checks leaves out of step 11's checks, given back from what it
-# keeps and from the rest of step 11's rows (run_store.step11_checks), as
-# drawn_groups gives back a group's: nothing here takes a value from the
-# function that made it in compare, which holds its own to these
-# (verdicts_back).
+# What the rest of step 11's rows gives of its checks, which stored_checks
+# leaves out, given back from them and from what it keeps
+# (run_store.step11_checks), as drawn_groups gives back a group's: nothing here
+# takes a value from the function that made it in compare, which holds its own
+# to these (verdicts_back).
 
 
 def drawn_checks(parts, lines, bangs, verdicts):
@@ -15750,14 +15750,15 @@ def drawn_checks(parts, lines, bangs, verdicts):
     what each machine's come to, and whether either was checked. Of money:
     whether it was compared, or which machine's file is too old to, the one
     whose processes were not checked, since one format brought the two parts
-    (PARTS). Of upper(), lower() and ILIKE: whether both machines were checked;
-    what each row is; the name of each group, by its place; the names of the
-    locales the new machine alone converts (error_sides), and of those a `!!`
-    says are not known in part, each with its machine; and the line of each
-    locale only on the new machine (use_lines_given, 'none' where only another
-    line names it). Of the character rules: whether they were compared, and the
-    names of the locales of EUC compared for ASCII alone where the rest of
-    their text changes, by the machine whose converter does not open
+    (PARTS). Of upper(), lower() and ILIKE: whether both machines, one or
+    neither were checked; what each row is; whether a machine gives bytes for a
+    character that comes back otherwise; the name of each group, by its place;
+    the names of the locales the new machine alone converts (error_sides), and
+    of those a `!!` says are not known in part, each with its machine; and the
+    line of each locale only on the new machine (use_lines_given, 'none' where
+    only another line names it). Of the character rules: whether they were
+    compared, and the names of the locales of EUC compared for ASCII alone in
+    which something changes, by the machine whose converter does not open
     (error_sides). And the lines (drawn_lines)."""
     u, c = parts['postgres_use'], parts['ctype']
     given = use_lines_given(u, bangs, verdicts)
@@ -15808,7 +15809,8 @@ def drawn_checks(parts, lines, bangs, verdicts):
 
 def drawn_libc(libc):
     """What is stored of the processes of the two machines (libc_data), LIBC,
-    with what it gives: nothing of a machine whose file holds no such part."""
+    with each machine's state and what its processes come to, 'earlier format'
+    alone where nothing is stored of it, and whether either was checked."""
     out = {}
     for side in ('old', 'new'):
         p = libc[side]
@@ -15826,8 +15828,8 @@ def drawn_libc(libc):
 
 def drawn_money(m, libc):
     """What is stored of money's decimals (money_data), M, with whether they
-    were compared, which nothing stored says they were not; LIBC, what is
-    stored of the processes, says which machine's file is too old."""
+    were compared: they were not where nothing is stored; LIBC, what is stored
+    of the processes, says which machine's file is too old."""
     earlier = [side for side in ('old', 'new') if not libc[side]]
     if bool(m) == bool(earlier):
         raise ValueError(f'money holds {sorted(m)} where the files too old '
@@ -15861,11 +15863,11 @@ def error_sides(rows, bangs):
 
 def use_lines_given(u, bangs, verdicts):
     """{name: its line of upper(), lower() and ILIKE}, of each locale whose
-    line the rest of step 11's rows gives (drawn_checks), U being what is
-    stored of them: C and POSIX, which PostgreSQL reads itself; one of the
-    list of those left out; one with a row of an error, or of what is not
-    checked; else one glibc refuses, which only its own line names; else one
-    of an encoding PostgreSQL does not know, which the `!!` on those names."""
+    line the rest of step 11's rows gives but 'back unknown' (drawn_lines), U
+    being what is stored of them: C and POSIX, which PostgreSQL reads itself;
+    one of the list of those left out; one with a row of an error, or of what
+    is not checked; else one glibc refuses; else one of an encoding PostgreSQL
+    does not know, which the `!!` on those names."""
     if 'rows' not in u:
         return {}
     other = {n for kind, d in bangs if kind == 'other_encoding'

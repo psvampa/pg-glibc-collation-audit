@@ -840,18 +840,17 @@ CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
 # verdicts), those measured in part or not compared by their sort tables
 # (_beside_of, from the tables that hold them whole), those the tables
 # contradict (_beside_of, from the groups and the locales not compared), the
-# names PostgreSQL gives the locales a `!!` names, and the
-# locales a `!!` lists by encoding, with what it says from that list, where
-# in every case the encoding is the old machine's (locale_order.use_texts
-# and euc_texts; the other `!!` that list them so can name the new one's):
-# written as their names; what changes in the characters the old machine
-# classified, or in the bytes, of a group of the character rules, from the
-# group the checks hold; who a head names (locale_order.WHO), from the
-# rest of its data; the glibc version a machine was measured on, from its
-# row; and each count, mark, machine or reason the checks, the verdicts or
-# another `!!` give (_drawn11). Every other key of a `!!` with a row is
-# written but those of DRAWN11_EACH, a sentence step 11 made of values as
-# those values (locale_order.Said).
+# names PostgreSQL gives the locales a `!!` names, and the locales a `!!` lists
+# by encoding, with what it says from that list, where in every case the
+# encoding is the old machine's (locale_order.use_texts and euc_texts; the
+# other `!!` that list them so can name the new one's): written as their names;
+# what changes in the characters the old machine classified, or in the bytes,
+# of a group of the character rules, from the group the checks hold; who a head
+# names (locale_order.WHO), from the rest of its data; the glibc version a
+# machine was measured on, from its row; and each count, mark, machine or
+# reason the rest of the run's rows gives (_drawn11, _beside_of). Every other
+# key of a `!!` with a row is written but those of DRAWN11_EACH, a sentence
+# step 11 made of values as those values (locale_order.Said).
 DRAWN11 = dict({k: None for k in CHECK_KINDS}, closing=None,
                not_on_new_machine=None, measured_in_part=None,
                tables_not_compared=None, tables_disagree=None,
@@ -892,8 +891,8 @@ ORDER_KINDS = ('same_build', 'machines_order_undetermined')
 
 
 def stored11(kind, data):
-    """What of DATA, the data of a `!!` of step 11 of KIND, no other table
-    of the run's database holds, nor the rest of it gives (DRAWN11): what
+    """What of DATA, the data of a `!!` of step 11 of KIND, the rest of the
+    run's database does not give (DRAWN11, DRAWN11_EACH): what
     run_store.write_step11 writes of it (of ORDER_KINDS, no row), once
     locale_order.stored_values puts in place of its sentences the values they
     are made of; where its locales by encoding are drawn, their names."""
@@ -945,7 +944,7 @@ def _drawn11(kind, data, run):
     the order their `!!` are printed, and its name, from its place among the
     groups of every kind; who a change names; the glibc version of a machine;
     each reason made of values (_why_said); and each other count, mark, machine
-    and reason from the rows of the checks."""
+    and reason from the rest of the run's rows."""
     import locale_order
     out, drawn = dict(data), DRAWN11.get(kind) or ()
     if 'label' in drawn:
@@ -1595,10 +1594,10 @@ def _back_side_ok(x):
 
 
 def _use_shape(where, u):
-    """Every key of step 11's data on upper(), lower() and ILIKE, as its
-    state picks them, and the values the run's database keeps, but its
-    state, drawn from its keys, and the lines of the locales on both machines,
-    which run_store holds (write_step11)."""
+    """Every key of step 11's data on upper(), lower() and ILIKE, as its state
+    picks them, and the values the run's database keeps, but its state and the
+    lines of the locales on both machines, which run_store.step11_checks
+    gives."""
     import run_store as rs
     lists = {'checked': USE_LISTS + ['converts', 'one_byte', 'left_out',
                                      'elsewhere'],
@@ -3189,15 +3188,15 @@ def step11_warnings(db, characters_to):
     it repeats (a check's from the checks step11_checks draws, through
     _check_bangs, in the order the checks give them; the closing from the
     verdicts, _closing_of; those on the locales measured in part, not compared
-    by their sort tables or contradicted by them, and on the pairs no table was
-    read for, _beside_of; the others in _drawn11); and its text, printed from
-    its kind and that data by the function step 11 prints it with
+    by their sort tables or contradicted by them, and tables_not_used's,
+    _beside_of; the others in _drawn11); and its text, printed from its kind
+    and that data by the function step 11 prints it with
     (locale_order.bang_block), for an output of the encoding step 11 wrote,
     CHARACTERS_TO being the path of the characters file the run was given, or
     None. None where step 11 wrote nothing, [] where it wrote none of its `!!`;
     a ReportError where run_store refuses the run, step11_checks cannot draw
-    the checks back, a `!!` holds what is drawn, or the checks print other `!!`
-    than those written."""
+    the checks back, a `!!` holds what is drawn or cannot be drawn, or the
+    checks print other `!!` than those written."""
     import types
     import locale_order
     import run_store as rs

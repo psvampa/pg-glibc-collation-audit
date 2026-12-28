@@ -14225,7 +14225,7 @@ class StepElevensChecksStored(unittest.TestCase):
             {'names': ['b'], 'why': self.NO_ENCODING, 'about': 'order'},
             {'names': ['zh_TW'], 'why': rs.CTYPE_UNKNOWN, 'about': 'ctype',
              'also': client_only}])
-        # The locales a part lists by encoding, written by name.
+        # The locales a part lists by encoding, from the rows and the `!!`.
         s = self.stored()
         s['parts']['postgres_use']['rows'] += [
             {'name': n, 'rows': [{'bytes': 'a1a1', 'before': 'error',
@@ -14367,11 +14367,8 @@ class StepElevensChecksStored(unittest.TestCase):
                           else said.replace(e, 'U+00E9')}])
 
     def test_the_drawing_refuses(self):
-        """What the rows hold and no drawing can give back as step 11
-        prints it: a control of C or POSIX on a machine that does not
-        hold it, or none on one that does; money's locales not checked
-        not a list of them; a list of upper(), lower() and ILIKE missing,
-        or a group of it without names."""
+        """What the rows hold and no drawing can give back as step 11 prints
+        it."""
         def ch(f, v=None):
             s = self.stored()
             f(s)
@@ -14956,8 +14953,8 @@ class TheRestGivesAWarning(unittest.TestCase):
         return [w['data'] for w in rd.step11_warnings(db, None)][1:]
 
     def held(self, kind, whole, written, before=(), **run):
-        """WHOLE is written as WRITTEN, and drawn whole from it after
-        BEFORE."""
+        """WHOLE is written as WRITTEN, and drawn whole from it after BEFORE
+        (the names PostgreSQL gives its locales aside)."""
         self.assertEqual(rd.stored11(kind, whole), written)
         got = self.drawn([*before, (kind, written)], **run)[-1]
         self.assertEqual(json.dumps(got), json.dumps(
@@ -15165,9 +15162,14 @@ class TheRestGivesAWarning(unittest.TestCase):
                 {'encoding': 'E', 'names': ['a', 'b']},
                 {'encoding': 'E', 'names': ['f']}]},
             use={'back_changed': changed})
+        with self.assertRaisesRegex(rd.ReportError, 'have 2 values'):
+            self.drawn([('use_back_changed', {'entries': [
+                {'encoding': 'E', 'names': ['a', 'f']}]})],
+                use={'back_changed': changed})
 
     def test_one_written_with_what_is_drawn(self):
-        """Every key drawn of a kind that has a row, alone: refused."""
+        """Each key DRAWN11 and DRAWN11_EACH name, alone, and one of each kind
+        drawn whole but the checks': refused."""
         for kind, keys in rd.DRAWN11.items():
             if kind in rd.CHECK_KINDS:
                 continue

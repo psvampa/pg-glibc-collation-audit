@@ -24243,10 +24243,10 @@ class StepElevensDrawingHeld(Checks):
         return kept['data']
 
     def test_each_value_drawn_otherwise_names_its_part(self):
-        """Each key of CHECK_DRAWN, the line on the character sets, a
-        control not in the file and the names and also of the SQL entries
-        drawn, each moved alone, and each count drawn as a number of another
-        type of the same value: the drawing and what compare worked out
+        """Each key of CHECK_DRAWN this run has, the line on the character
+        sets, a control not in the file and the names and also of the SQL
+        entries drawn, each moved alone, and each count drawn as a number of
+        another type of the same value: the drawing and what compare worked out
         differ there, and only there."""
         import run_store as rs
         d = self.drawn_run()
