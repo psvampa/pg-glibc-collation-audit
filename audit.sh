@@ -153,14 +153,15 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # of a build, whose own sources the steps read. latest-elN is a build too,
 # and nothing here asks the network what it is: that is done once, below,
 # after the machines' files are checked.
-# What a run leaves when it ends, however it ends (but by SIGKILL, or, in a
-# run without the machines' files, by SIGQUIT, Ctrl-\, which can end bash
-# without running this function): how it ended, in its database (below), its
-# temporary files gone, and, where step 11 had compared the two measurements
-# and a later step stopped the run before step 11's report was printed, the
-# command that prints it (16.144): it is worked out first (below), and
-# printed only after 'What was compared' and step 2. One function, set once,
-# so that no trap replaces another; it changes no exit code.
+# What a run leaves when it ends, however it ends (but by SIGKILL, or, where
+# no machine's file is being laid out nor was, by SIGQUIT, Ctrl-\, which can
+# end bash without running this function): how it ended, in its database
+# (below), its temporary files gone, and, where step 11 had compared the two
+# measurements and a later step stopped the run before step 11's report was
+# printed, the command that prints it (16.144): it is worked out first
+# (below), and printed only after 'What was compared' and step 2. One
+# function, set once, so that no trap replaces another; it changes no exit
+# code.
 #
 # A run that stops before its pair is named -- refused for a machine's file
 # cut short, the two files the other way round, a side that is not the
@@ -210,7 +211,7 @@ stop() { CODE=$1; exit "$1"; }
 on_exit() {
   # A second signal (Ctrl-C twice, a terminal that closes, `timeout`), or a
   # reader that is gone, does not cut what is below, tenths of a second; the
-  # run still ends by the signal that ended it.
+  # run still ends as it was ending.
   trap '' INT TERM HUP QUIT PIPE
   local left="" silent="" unstored=""
   if [ -n "$SAID" ]; then
@@ -534,8 +535,8 @@ OLD_STEP1_LIST="$OUT_DIR/changed_locales.txt"
 # under its NOT checked.
 ORDER_CM=()
 # From here the run removes and writes in $OUT_DIR under the pair's name
-# (on_exit, above), and a signal ends it at once again once the run's
-# database is there (below).
+# (on_exit, above), and a SIGTERM or a SIGHUP ends it at once again once the
+# run's database is there (below).
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says, which
