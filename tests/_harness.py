@@ -81,7 +81,7 @@ tempfile.mkdtemp = _mkdtemp_kept
 # passes out_dir= still gets the folder it names; one that forgets, or that
 # launches a step through a helper of its own, lands here. In the default
 # folder it would overwrite the step 2 list that a real audit.sh running at
-# the same time reads back between its steps (backlog 13.37).
+# the same time writes for its user (backlog 13.37).
 SUITE_OUT_DIR = tempfile.mkdtemp(prefix='pg-glibc-audit-suite-')
 os.environ['PG_GLIBC_AUDIT_OUT'] = SUITE_OUT_DIR
 atexit.register(shutil.rmtree, SUITE_OUT_DIR, True)
@@ -6412,7 +6412,6 @@ def step11_sql_held(r, sql, sql_to, path, where):
     checks, its line whole from its names and reason, and the line under
     it whole from its "also" words, or none; and no such block where the
     run was given no --sql-to (SQL_TO)."""
-    import test_locale_order as t
     got = r['sql']
     if sql_to is None:
         if got is not None:
@@ -8206,18 +8205,25 @@ def _slug(path):
 
 def removed_held(out, r, out_dir, path):
     """The summary's Removed block against step2.removed and the run's own
-    facts: its source told by its own words, each other value at its
-    line."""
+    facts: its source told by its own words, each other value at its line;
+    and the list file it points to, which the user opens, against
+    step2.removed: its heading and each file with what became of it, C
+    written C (both drawn from the run's database since 29.10a, the summary
+    no longer reading the file)."""
     run, rem = r['run'], r['step2']['removed']
     old, new = r['pair']['old'], r['pair']['new']
     word = run['word']
     lines = [x.strip() for x in _summary_body(out, REMOVED_HEADING, path)]
     flat_ = _collapsed(' '.join(lines))
     if rem['state'] == 'not reported':
-        if 'NOT REPORTED -- step 2 wrote no removal list' not in flat_:
-            raise AssertionError(f'{path}: removed not reported, summary '
-                                 f'{lines!r}')
-        return
+        raise AssertionError(f'{path}: removed {rem!r}, but audit.sh went on')
+    listed = os.path.join(out_dir, f'step2_removed_locales.{_slug(path)}.txt')
+    with open(listed, encoding='utf-8') as fh:
+        _held(path, 'the removed list file', fh.read(), ''.join(
+            [f'# locale files at {old} and not at {new}\n']
+            + [f"{x['name']} (deleted)\n" if x['how'] == 'deleted' else
+               f"{x['name']} (renamed to {x['to']})\n"
+               for x in rem['rows']]))
     cannot = (f'The {word} cannot show what your distro adds or drops: NOT '
               f'CHECKED.')
     sources = {
@@ -8249,8 +8255,6 @@ def removed_held(out, r, out_dir, path):
         if len(at) != 1:
             raise AssertionError(f'{path}: {len(at)} Between lines under '
                                  f'Removed: {lines!r}')
-        listed = os.path.join(out_dir,
-                              f'step2_removed_locales.{_slug(path)}.txt')
         _held(path, 'Removed\'s rows', lines[at[0]:],
               [f'Between the {word}, gone at {new}:'] + rows
               + [f'({len(rows)} name(s); full list: {listed})'])
@@ -10364,7 +10368,7 @@ def backported_c():
     """localedata/locales/C as RHEL8 actually ships it.
 
     Copied from glibc-2.28-251.el8_10.40 on collaudit8, 2026-09-06 -- not
-    invented. Six ellipsis ranges, which is why step 4 flags it.
+    invented. Six ellipsis ranges.
     """
     return locale_file(
         'order_start forward',

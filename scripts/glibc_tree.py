@@ -111,25 +111,22 @@ class Tree(object):
     """The runs of every locale of one tree. Names are str, as the steps
     print them; the files are the bytes glibc reads."""
 
-    def __init__(self, label, files, build, cache_dir=None):
-        self.label = label
-        self.build = build
+    def __init__(self, files, build):
         self._files = files
-        self._cache_dir = cache_dir
         self._unresolved = None
         self._runs = {_name(k): v for k, v in rc.tree_runs(
-            files, build, cache_dir).items()}
+            files, build).items()}
         self.names = sorted(self._runs)
 
     @classmethod
-    def at_tag(cls, repo, tag, build=None, cache_dir=None):
+    def at_tag(cls, repo, tag, build=None):
         """Every locale file at `tag`, read for glibc at `tag`, or for
         `build` when the caller has it already."""
         paths = g.list_locale_files(repo, tag)
         contents, missing = g.read_blobs(repo, tag, paths, raw=True)
         g.require_read(tag, paths, missing, 'the locale files')
         files = {_key(os.path.basename(p)): v for p, v in contents.items()}
-        return cls(tag, files, build or build_at(repo, tag), cache_dir)
+        return cls(files, build or build_at(repo, tag))
 
     # -- one run ------------------------------------------------------------
 
@@ -348,7 +345,6 @@ class _Side(object):
 
     def __init__(self, tree, name):
         self.tree = tree
-        self.name = name
         self.bounds, self.steer, self.maps = _read_collate(tree, name)
         self._got = {}
         self._lines = {}
@@ -359,15 +355,14 @@ class _Side(object):
         run, by the line each starts on (reader_cache.statement_map); {}
         for a file where none starts; None when the map is not kept."""
         if f not in self._lines:
-            self._lines[f] = rc.statement_map(
-                self.line_maps[f], self.tree._cache_dir) \
+            self._lines[f] = rc.statement_map(self.line_maps[f]) \
                 if f in self.line_maps else {}
         return self._lines[f]
 
     def map(self, f):
         """The character map of `f` in this run, or None when not kept."""
         if f not in self._got:
-            self._got[f] = rc.char_map(self.maps[f], self.tree._cache_dir) \
+            self._got[f] = rc.char_map(self.maps[f]) \
                 if f in self.maps else None
         return self._got[f]
 

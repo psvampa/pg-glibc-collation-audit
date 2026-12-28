@@ -38,7 +38,8 @@ what it writes into the run's database, each side's locale.alias
 (run_store.write_rules), and then its notes
 (run_store.write_rules_notes), which say it got to the end of its rules,
 and from what the sides and step 1 wrote there; by hand, from what it
-computed, by the same function (rules_drawn). Its list, the
+computed, by the same function (rules_drawn). audit.sh's summary draws
+what is gone with it too (removed_from_db). Step 2's list, the
 "Listed in the summary" line and the list file, is drawn the same way,
 by one function (listed_drawn), which audit.sh's summary
 (summary_from_db) and report_data draw it with too; so are, for step 11
@@ -166,7 +167,7 @@ class CharmapReads:
     shares the text.
     """
 
-    def __init__(self, old, new, listed, ids, content_changed, new_paths):
+    def __init__(self, old, new, ids, content_changed, new_paths):
         self.old, self.new, self.ids = old, new, ids
         self._early = self._ahead = None
         self.cm = {t: _named_under(ids[t], ck.CHARMAPS_DIR) for t in (old, new)}
@@ -188,7 +189,7 @@ class CharmapReads:
                 if f'{g.LOCALES_DIR}/{n}' not in have_old
                 and self.loc[new].get(n) != i]))
 
-    def sides(self, repo, results, old_contents, new_contents, sup_new):
+    def sides(self, results, old_contents, new_contents, sup_new):
         """(old Side, new Side, SUPPORTED texts {tag: text or None}) once the
         batch is back. `results` holds this object's groups, in order. A
         file in the tree that comes back unread dies, as every read of a
@@ -1117,6 +1118,33 @@ def rules_from_db(path, during=False):
                        else unread_drawn(path, facts), not_ascii)
 
 
+def removed_from_db(path, list_path):
+    """What audit.sh's summary prints under "-- Removed" of the locale
+    files the old side has and the new side does not, from what the run
+    PATH holds (rules_from_db): each file, with what git found it renamed
+    to, as the list file LIST_PATH names it (removed_line) but C as
+    C.UTF-8, the count and that file; or none
+    (glibc_locale_data.py's step2-removed). A run_store.StoreError where
+    step 2 did not get to its notes (none would read as nothing removed),
+    or the rows cannot be read or do not hold together (a ValueError
+    too)."""
+    import run_store as rs
+    drawn = rules_from_db(path)
+    if drawn is None:
+        raise rs.StoreError(f'step 2 did not get to the end of its rules in '
+                            f'{path}')
+    facts, rows = drawn.facts, drawn.removed_rows
+    word = g.class_word(facts.old_class, facts.new_class)
+    if not rows:
+        return [f"     Between the {word}: none -- no locale file at "
+                f"{facts.old}",
+                f"     is gone at {facts.new}"]
+    return ([f"     Between the {word}, gone at {facts.new}:"]
+            + ['       ' + removed_line('C.UTF-8' if n == 'C' else n, to)
+               for n, to in rows]
+            + [f"   ({len(rows)} name(s); full list: {list_path})"])
+
+
 def charmap_check(state, why=None):
     """run_store.Charmaps of a character set check that compared no build
     of a report: STATE 'not run' with WHY (a reason found before
@@ -1759,7 +1787,7 @@ def _main(opts):
     repo = g.find_repo(opts.repo)
     # Each side a tag or a build (step_sides): from here on git reads a
     # build by its commit, and every line printed names it by its name.
-    # The names are kept for the lists audit.sh reads by name.
+    # The names are kept for the lists, which audit.sh's summary points to.
     (old_side, new_side), commits = g.step_sides(repo, opts.old_tag,
                                                  opts.new_tag)
     old_name, new_name = opts.old_tag, opts.new_tag
@@ -1773,10 +1801,10 @@ def _main(opts):
 
     # The corpus floor (list_tree_ids dies below it), and the blob ids the
     # character set check compares.
-    listed_ids, ids = {}, {}
+    ids = {}
     for tag in (old, new):
-        if tag not in listed_ids:
-            listed_ids[tag], ids[tag] = g.list_tree_ids(
+        if tag not in ids:
+            _, ids[tag] = g.list_tree_ids(
                 repo, tag, [ck.CHARMAPS_DIR + '/', g.SUPPORTED])
 
     # git's list of the files that differ: where a file was renamed to,
@@ -1963,8 +1991,8 @@ def _main(opts):
         # translit_neutral (found writing the 9.2 tests). A file of git's
         # list that comes back unread is refused, never read as absent.
         new_paths = sorted({new_path[p] for p in content_changed})
-        charmap_reads = CharmapReads(old, new, listed_ids, ids,
-                                     content_changed, new_paths)
+        charmap_reads = CharmapReads(old, new, ids, content_changed,
+                                     new_paths)
         read = g.read_blobs_at(repo, [(old, content_changed),
                                       (new, new_paths), (new, [g.SUPPORTED])]
                                + charmap_reads.groups)
@@ -1979,7 +2007,7 @@ def _main(opts):
             charmap_reads.prefetch(repo, read[3:], old_contents,
                                    new_contents, read[2])
         side_old, side_new, sup = charmap_reads.sides(
-            repo, read[3:], old_contents, new_contents, read[2])
+            read[3:], old_contents, new_contents, read[2])
         sources = set(old_tree.names) | set(new_tree.names)
         already = {n for n in differs + listed if n in sources}
         if machine:

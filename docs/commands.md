@@ -199,9 +199,12 @@ A run that finished exits with 0. Any other exit code means it did not, and
 what it printed may not be the whole answer. The reason is on its error
 output, unless it was cut from outside (a kill, Ctrl-C).
 
-The run's database says it too, for whoever opens the folder later. The
-folder is `/tmp/pg-glibc-collation-audit`, or the one `PG_GLIBC_AUDIT_OUT`
-names:
+The run's database says it too, for whoever opens the folder later. It is
+`run.<old>..<new>.sqlite`, named after what the run compared. With the
+machines' files that is each machine's build, even if you typed its tag,
+unless the run said that both sides read their tags. The folder is
+`/tmp/pg-glibc-collation-audit`, or the one `PG_GLIBC_AUDIT_OUT` names. With
+the `sqlite3` program, which the run itself does not need:
 
 ```sh
 sqlite3 /tmp/pg-glibc-collation-audit/run.glibc-2.28..glibc-2.34.sqlite 'SELECT began, state, code, why FROM outcome'
@@ -217,7 +220,8 @@ A run that stops before it knows which two versions it compares, for
 instance because a machine's file is cut short, leaves
 `run.stopped.<old>..<new>.sqlite` instead, named after the two sides as you
 typed them. A run that could not start, such as one with a mistyped option,
-leaves no database. In both cases the `run.<old>..<new>.sqlite` of an earlier
+or that was cut with no warning (`kill -9`) before that point, leaves no
+database there. In all these cases the `run.<old>..<new>.sqlite` of an earlier
 run stays as it was, and may say `ended`: `began` is when the run it belongs
 to began.
 

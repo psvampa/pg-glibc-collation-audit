@@ -613,11 +613,10 @@ if [ -n "$OLD_NODE" ]; then
   rmdir "$NODE_TMP"
 fi
 
-# Every file this script later READS must have been written by this run. A
-# name that carries no pair (step 4's, until step 9.3) let a leftover from a
-# different pair be summarised as if it were this pair's answer -- the exact bug
-# filter_lc_collate_changes.py's docstring records having removed. Targeted
-# removal only: $OUT_DIR is user-supplied and is not ours to wipe.
+# The lists the summary names must be this run's, because who reads it opens
+# them. A name that carries no pair (step 4's, until step 9.3) let a leftover
+# from a different pair be summarised as if it were this pair's answer.
+# Targeted removal only: $OUT_DIR is user-supplied and is not ours to wipe.
 #
 # The step logs an earlier version left (steps 0 to 10; none is written since
 # 29.8) go too, so that none is taken for this run's.
@@ -647,8 +646,8 @@ rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
 # strings, say; --unpack has already refused one cut short or damaged --
 # stops the run here instead of after them and step 2. What it found goes
 # into the run's database, from which its report and its summary are drawn
-# once step 2 has run, below (locale_order.print_stored). It
-# prints nothing itself but why it refused, if it does, which goes where
+# once step 2 has run, below (locale_order.print_stored). What it prints
+# here is dropped, but for why it refused, if it does, which goes where
 # every error goes (SAID, above). It is not run in a $(...), nor with the
 # real error output (fd 3) open: either would leave whoever reads this run
 # through a pipe waiting for step 11 to end when this script alone is
@@ -853,15 +852,6 @@ fi
 
 # ---------------------------------------------------------------- summary ----
 
-# awk, not `grep -c ... || echo 0`: grep -c prints "0" AND exits 1 when
-# nothing matches, so the fallback printed a second "0" and every clean run
-# fed "0\n0" to `[ -gt ]`, which complained "integer expression expected" on
-# stderr and fell into the else branch. The right branch, by luck. Minus the
-# `#` provenance header step 2's removed list carries: counting it would
-# report one finding where there are none -- and "1 locale differs" is the
-# wrong direction to be wrong in.
-count_names() { [ -f "$1" ] || { echo 0; return; }; awk '!/^#/ && NF {n++} END {print n+0}' "$1"; }
-
 banner "AUDIT SUMMARY  $OLD -> $NEW"
 
 echo
@@ -937,25 +927,13 @@ else
     echo "     Pass --old-node and --new-node, each machine's file, to check it."
   fi
 fi
-# Each count is assigned before it is tested. A failing count inside `[ ]`
-# escapes set -e, and the test then falls through to the branch that prints
-# "none".
-if [ -f "$STEP2_REMOVED" ]; then
-  GONE=$(count_names "$STEP2_REMOVED")
-fi
-if [ ! -f "$STEP2_REMOVED" ]; then
-  # Unreachable as the step stands: step 2 writes this list on every run,
-  # and a step 2 that failed has already ended this script under set -e.
-  echo "     Between the $WORD: NOT REPORTED -- step 2 wrote no removal list."
-  echo "     Read its output above; do not read this as nothing removed"
-elif [ "$GONE" -gt 0 ]; then
-  echo "     Between the $WORD, gone at $NEW:"
-  awk '!/^#/ && NF' "$STEP2_REMOVED" | sed 's/^C /C.UTF-8 /; s/^/       /'
-  echo "   ($GONE name(s); full list: $STEP2_REMOVED)"
-else
-  echo "     Between the $WORD: none -- no locale file at $OLD"
-  echo "     is gone at $NEW"
-fi
+# Drawn from the run's database (filter_lc_collate_changes.removed_from_db):
+# each file that is gone, the count and the list file, or none. Refused
+# where step 2 did not get to the end of its rules, and taken whole first
+# and printed after, both as the list above.
+REMOVED_LINES=$(python3 "$SCRIPTS/glibc_locale_data.py" step2-removed \
+  "$RUN_DB" "$STEP2_REMOVED")
+printf '%s\n' "$REMOVED_LINES"
 
 # What each machine's own glibc says, beside what the tags say. Below Removed,
 # not above it: that section sits directly under step 2's list on purpose,

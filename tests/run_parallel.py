@@ -494,7 +494,7 @@ def aggregate(shards, expected, seconds, workers, tail=80, touched=(),
         lines.extend('    ' + line for line in body)
     if touched:
         lines.append('--- %d path(s) changed during the run in %s, the folder '
-                     'a real audit.sh reads its own lists back from; the '
+                     'a real audit.sh writes its own lists to; the '
                      'suite writes to a folder of its own, so either a test '
                      'wrote there or an audit.sh ran at the same time:'
                      % (len(touched), DEFAULT_OUT_DIR))

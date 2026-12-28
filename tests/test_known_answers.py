@@ -86,7 +86,7 @@ class Step2Compare(StepRun):
                     self.assertNotIn(name, r.reindex)
 
     def test_the_reindex_list_is_written_for_each_pair(self):
-        """audit.sh's summary reads this file. The file must exist --
+        """audit.sh's summary points to this file. It must exist --
         reverting step 2's write fails here -- and it must be named for the
         version pair, because this class runs step 2 for both pairs into one
         scratch directory and a pair-agnostic name would have each run

@@ -1903,7 +1903,7 @@ def read_list(path):
 class Step2ListsWhatTheTagsRemove(unittest.TestCase):
     """With no node read, step 2 is the only step that knows a
     locale file is gone at the new tag, and it said so only in its own output.
-    It now writes the list the summary relays. Fabricated, because none of
+    It now writes the list the summary points to. Fabricated, because none of
     the pairs this suite pins deletes a locale file. The clone's real
     deletions are older -- glibc-2.23..glibc-2.24 deletes iw_IL and pap_AN --
     on tags the suite does not pin; the rename is tested on the real
