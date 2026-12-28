@@ -2669,7 +2669,8 @@ whose blobs differ; sizes: {pair: (size of K, added, removed), or None when
 the pair could not be compared}; found: [Found] listed in the summary;
 skipped: [Found] whose source step 2 lists anyway; not_compared: the
 SUPPORTED entries at both tags whose source is not at both; unsearched:
-[(charmap, reason)] changed charmaps where point 5 could not run;
+[charmap] changed charmaps where point 5 could not run, each for the
+reason its builds in found or skipped give;
 translit: the TranslitReport of point 6, None when no charmap changed, no
 LC_CTYPE is read differently (ctype_moved) and both tags read bytes alike
 (_readers_differ), its found without the builds step 2 lists
@@ -2843,7 +2844,7 @@ def compare(old, new, builds_old, builds_new, already_listed,
             except Unsettled:
                 cs = None
             if cs not in CLIENT_ONLY_CODESETS:
-                unsearched.append((p[1], bad[p]))
+                unsearched.append(p[1])
             continue
         # With K empty only a `...` range can still move (file_result checks
         # it first), and evaluate() finds that too.

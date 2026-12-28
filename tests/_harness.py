@@ -2465,7 +2465,6 @@ PAGE_NOT_READ = {
     ('held', "'step2.rules_by_name'"): _TEXT,
     ('by_name', "f'{where}.compared'"): _TEXT,
     ('by_name', "f'{where}.nothing'"): _TEXT,
-    ('by_name', "f'{where}.measurements'"): _TEXT,
     ('by_name', "f'{where}.charmaps'"): _TEXT,
     ('by_name', "f'{where}.locales'"): _TEXT,
     ('removed', "f'{where}.between'"): _TEXT,

@@ -11,8 +11,10 @@ point. A wrapper that returns a plausible clean audit when a step crashed is
 worse than five commands.
 """
 import ast
+import contextlib
 import copy
 import glob
+import hashlib
 import html
 import json
 import os
@@ -1147,23 +1149,16 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         os.chmod(shim, 0o755)
         return {'PATH': shim_dir + os.pathsep + os.environ.get('PATH', '')}
 
-    def test_reindex_keeps_its_sentence_when_the_pair_is_two_commits(self):
-        """The other branch of the summary's empty step 2 list. With the order
-        check stood in for, the wrapper takes this pair for two commits and
-        step 2 lists nothing: the line must not say that nothing was
-        compared, which is the one-commit branch. Step 2 itself still
-        compared one commit, which the stood-in order check contradicts (no
-        real run does): the page's data keeps step 2's record, 'not compared',
-        and check_report refuses the run for printing otherwise."""
+    def test_step_2_and_the_run_apart_stop_it(self):
+        """What the run holds of whether anything is compared is the sides'
+        answer, and step 2 asks git again: with another in its place, a run
+        of one commit that says two were compared, step 2 stops, and no
+        summary says that nothing it compared differs."""
         rc, out = run_wrapper(NEW, NEW, out_dir=self.out_dir,
-                              env_extra=self.env, check=False)
-        with self.assertRaisesRegex(AssertionError,
-                                    'nothing compared: printed'):
-            check_report(rc, out, self.out_dir)
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(summary_block(out, REINDEX), [
-            'none -- of what step 2 compared, nothing differs; step 2, above,',
-            'names what it did not compare'])
+                              env_extra=self.env)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("error: cannot record step 2's rules: ", out)
+        self.assertNotIn('AUDIT SUMMARY', out)
 
     def test_an_unrecognised_state_stops_the_run(self):
         """The branch that keeps the four states honest: a word the wrapper
@@ -2409,6 +2404,7 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         }
         tags = {'link': (OLD, MID), 'same_sources': (MID, MID),
                 'one_build': (MID, MID), 'same_no_charmaps': (MID, MID)}
+        cls.files = files
         for label, (old, new) in files.items():
             out_dir = tempfile.mkdtemp(prefix='pg-glibc-wrapper-machines-')
             cls.made.append(out_dir)
@@ -2442,6 +2438,20 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         body, end, _ = after.partition('\n====')
         self.assertTrue(end, n)
         return body
+
+    def test_two_machines_of_one_build_each_with_its_measurement(self):
+        """The sha256 printed for each machine is its own file's."""
+        shas = []
+        for path in self.files['one_build']:
+            with tarfile.open(path) as tar:
+                shas.append(hashlib.sha256(tar.extractfile(
+                    'locale_order.out').read()).hexdigest())
+        self.assertNotEqual(*shas)
+        r = run_report(self.runs['one_build'][0])
+        self.assertEqual([m['measurement_sha256']
+                          for m in r['compared']['machines']], shas)
+        self.assertEqual(re.findall(r'measurement    sha256 (\S+)',
+                                    self.out('one_build')), shas)
 
     def test_links_on_both_machines_each_with_its_reasons(self):
         """An entry skipped on both machines, one on the old machine only that
@@ -2854,6 +2864,18 @@ class WrapperNodeFileCharmapsNew(NodeFileCharmaps, unittest.TestCase):
 @needs_clone
 class WrapperNodeFileCharmapsUnread(NodeFileCharmaps, unittest.TestCase):
     KINDS = {'old': 'link', 'new': 'link'}
+
+    def test_the_reason_is_kept_once(self):
+        """The check did not run because a machine's file holds no charmaps:
+        its row keeps no reason, which is that machine's row's."""
+        import sqlite3
+        db, = glob.glob(os.path.join(self.out_dir, 'run.*.sqlite'))
+        with contextlib.closing(sqlite3.connect(db)) as c:
+            self.assertEqual(c.execute('SELECT state, why FROM '
+                                       'charmap_check').fetchall(),
+                             [('not run', None)])
+            whys = [w for w, in c.execute('SELECT charmaps_why FROM machine')]
+        self.assertTrue(len(whys) == 2 and all(whys), whys)
 
 
 @needs_clone

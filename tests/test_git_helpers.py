@@ -2801,6 +2801,44 @@ class StepTwoComparesCharmaps(unittest.TestCase):
                             'UTF-8: charmap UTF-8: line 1' in b
                             for b in blocks), out)
 
+    def stored(self, new, start):
+        """t2 -> NEW by hand and under a run's database: the same from START
+        on. That text and the database."""
+        import run_store as rs
+        _, by_hand, _ = self.step2('t2', new)
+        out_dir = tempfile.mkdtemp(dir=self.tmp)
+        db = os.path.join(out_dir, 'run.sqlite')
+        rs.create(db)
+        rs.write_run(db, 't2', new, os.fsencode(out_dir))
+        rs.write_order(db, 'forward', 'none', 'commit', 'commit')
+        rc, out = run_script('filter_lc_collate_changes.py', 't2', new,
+                             '--repo', self.repo, env_extra={
+                                 'PG_GLIBC_AUDIT_OUT': out_dir,
+                                 g.RUN_DB_ENV: db})
+        self.assertEqual(rc, 0, out)
+        cut = lambda text: text.split(start, 1)[1]
+        self.assertEqual(cut(out), cut(by_hand))
+        return out, db
+
+    def test_a_check_not_run_keeps_a_reason_of_its_own(self):
+        """A charmap missing at t4: no machine's row gives that reason."""
+        import run_store as rs
+        out, db = self.stored('t4', '!! NOT RUN: ')
+        why = rs.charmaps(db).check['why']
+        self.assertIn('ISO-8859-15 at t4', why)
+        self.assertIn(why, flat(out))
+
+    def test_a_charmap_not_searched_in_the_runs_database(self):
+        """The same pair under a run's database, which keeps the charmap
+        and no reason beside it: step 2 prints what it prints by hand."""
+        import run_store as rs
+        out, db = self.stored('t5', 'Character sets (')
+        self.assertIn('UTF-8: charmap UTF-8: line 1', flat(out))
+        self.assertEqual(rs.charmaps(db).unsearched, ['UTF-8'])
+        with contextlib.closing(rs._connect(db, 'ro')) as c:
+            self.assertEqual(c.execute('SELECT * FROM charmap_unsearched')
+                             .fetchall(), [(0, 'UTF-8')])
+
     def test_a_charmap_with_no_character_changed(self):
         """UTF-8 changes in a comment only: it was read, K is empty, and
         step 2 said so. It died on this, over five pairs of real tags,

@@ -8,7 +8,8 @@ output folder under the pair's name once the pair is named, with what
 audit.sh alone knows of the run written first (place), or as
 run.stopped.<the sides as typed>.sqlite when the run stops before that
 (stopped); then the commit made for each build, what 'What was compared'
-says, each side's class, step 1's `!!` and the order check's words, written
+says but each machine's measurement, each side's class, step 1's `!!` and the
+order check's words, written
 by the sides (glibc_locale_data.compared_sides), then step 2's aliases,
 rules, names not traced, character set check and `!!`, written by step 2
 (filter_lc_collate_changes), and step 11's verdicts, machines, groups of
@@ -53,13 +54,14 @@ it again:
 
 Six tables of what 'What was compared' says, each value once, written by
 the sides before they print it; a side's name, a build's commit, tag and
-version and the tarball's line are drawn from the two tables above
+version and the tarball's line are drawn from the two tables above, and each
+machine's `rpm -q glibc` word and its measurement's sha256 from `step11`
 (glibc_locale_data.compared_record), never written:
   tag                each tag the sides read, by position: its commit's
                      12 hex, verify_tag's status and detail
-  machine            each machine's build: `rpm -q glibc`'s word, the
-                     measurement's sha256, the locale sources counted, the
-                     charmaps counted or why there are none
+  machine            each machine's build (one row where both run one): the
+                     locale sources counted, the charmaps counted or why
+                     there are none
   rebuilt            each rebuilt build: the patches applied of the SRPM's
   rebuilt_file       each file fetched for it: package, URL, sha256 and
                      whether metadata lists it (only the SRPM may not be)
@@ -93,25 +95,27 @@ character of step 11's is shown beside its code point, as the output it was
 printed to could show it (step11_output).
 
 `rule`, a row for each name step 2's comparison answered for
-(glibc_tree.compare_rules): its answer (the same, differs with the
-characters the lines that count name or every rule, or not compared with
-why), which trees hold a file of that name, the file git found it renamed
+(glibc_tree.compare_rules) but an alias both sides give for one file both
+hold, whose answer is that file's (_of_one_file): its answer (the same,
+differs with the characters the lines that count name or every rule, or not
+compared with why, but for a file only one side has, whose name and side say
+it), which trees hold a file of that name, the file git found it renamed
 to and the names the new side builds a file only it holds under; and
-`rules_notes`, one row, which says step 2 got to the end of its rules:
-why it compared nothing, or the names of its list no SUPPORTED lists;
-where it compared, the last of step 2's rows, where it compared nothing
-the first. What step 2 prints of its rules, its characters file, its Removed
-list and report_data's three parts of them are drawn from these two, the
-run's row, the machines' rows and step 1's `!!` of the entries not read
-(filter_lc_collate_changes.rules_from_db), never written.
+`rules_notes`, one row, which says step 2 got to the end of its rules: the
+names of its list no SUPPORTED lists; where it compared, the last of step 2's
+rows, where it compared nothing, which the run's row says, the first. `rules`
+gives every answer back. What step 2 prints of its rules, its characters
+file, its Removed list and report_data's three parts of them are drawn from
+these two, `alias`, the run's row, the machines' rows and step 1's `!!` of the
+entries not read (filter_lc_collate_changes.rules_from_db), never written.
 
 `charmap_check`, `charmap_pair`, `charmap_build` and
 `charmap_unsearched`, step 2's character set check and its
 transliterations, written where step 2 got to the check, where it
 compared nothing too (the comment above CHARMAP_STATES). What step 2
 prints of them and report_data's two parts of them are drawn from these
-four, the run's row, the build table, the machines' rows and step 2's
-notes (filter_lc_collate_changes.charmaps_from_db), never written.
+four, the run's row, the build table and the machines' rows
+(filter_lc_collate_changes.charmaps_from_db), never written.
 
 `alias`, each side's intl/locale.alias as step 2 read it, written where
 it compared, before its rules; and `traced`, where both sides are
@@ -201,8 +205,9 @@ written with its verdicts and read with the encoding of its output
 The writer of `latest` refuses no N, an N that is not a whole number, an
 empty folder or date, and an N written twice. The writers of `rule` and
 `rules_notes` refuse an answer outside compare_rules' (_rule_row), no rule,
-notes that do not go with whether step 2 compared, a name written twice and
-the notes written twice. The writer of the character set check's four tables
+an alias of one file whose answer is not that file's, rules that do not read
+back as they were given, a name written twice and the notes written twice.
+The writer of the character set check's four tables
 (write_charmaps) refuses a value outside its type or set, a fact that does
 not go with the check's state or with the list it is in, a pair given twice
 and a second write. The writers of `alias` and `traced` refuse anything but
@@ -297,11 +302,12 @@ CREATE TABLE build (
 # value once, written by the sides as they print it: what each tag read
 # (its commit's 12 hex as printed, verify_tag's status and detail, by
 # position; its name is drawn from the sides), what each machine's file
-# gave and how each build was rebuilt (by the build's name, a row of the
-# table build), and the glibc version of each side that is a tag or a
-# commit (by its name). A side's name, a build's commit, tag and version,
-# and the tarball's line are drawn (glibc_locale_data.compared_record),
-# never written twice.
+# gave but its measurement, and how each build was rebuilt (by the build's
+# name, a row of the table build), and the glibc version of each side that is
+# a tag or a commit (by its name). A side's name, a build's commit, tag and
+# version, the tarball's line, and each machine's `rpm -q glibc` word and its
+# measurement's sha256 (step 11's rows) are drawn
+# (glibc_locale_data.compared_record), never written twice.
 # glibc_locale_data.SIGNATURE_MARKS's statuses (verify_tag): 'bad' too,
 # written before the run dies on it.
 TAG_STATUSES = ('good', 'bad', 'no-key', 'no-gpg', 'unverifiable',
@@ -326,8 +332,7 @@ def _hex(col, n):
 
 COMPARED_COLUMNS = {
     'tag': ('pos', 'commit_id', 'status', 'detail'),
-    'machine': ('name', 'word', 'measurement_sha256', 'locales', 'charmaps',
-                'charmaps_why'),
+    'machine': ('name', 'locales', 'charmaps', 'charmaps_why'),
     'rebuilt': ('name', 'patches_applied', 'patches_of'),
     'rebuilt_file': ('name', 'package', 'url', 'sha256', 'listed'),
     'rebuilt_line': ('name', 'pos', 'line'),
@@ -344,8 +349,6 @@ CREATE TABLE tag (
 )""", f"""
 CREATE TABLE machine (
   name TEXT PRIMARY KEY NOT NULL CHECK ({_name('name')}),
-  word TEXT NOT NULL CHECK ({_name('word')}),
-  measurement_sha256 TEXT NOT NULL CHECK ({_hex('measurement_sha256', 64)}),
   locales INTEGER NOT NULL CHECK ({_count('locales')}),
   charmaps INTEGER CHECK (charmaps IS NULL OR ({_count('charmaps')})),
   charmaps_why TEXT CHECK (charmaps_why IS NULL OR ({_name('charmaps_why')})),
@@ -407,11 +410,12 @@ Step0 = collections.namedtuple('Step0', ['given', 'build', 'unread'])
 # Step 2's rules (filter_lc_collate_changes): compare_rules' answer for
 # each name it compared (glibc_tree.Rules), which trees hold a file of that
 # name, the file git found it renamed to, and the names the new side builds
-# a file only it holds under; and, once, why it compared nothing, or what
-# it adds under its list, which says it got to the end of its rules
-# (rules_notes). Its text, its characters file, its Removed list and
-# report_data's three parts of them are drawn from these, the run's row,
-# the machines' rows and step 1's `!!` of the entries not read
+# a file only it holds under; and, once, what it adds under its list, which
+# says it got to the end of its rules (rules_notes). An alias that is one file
+# on both sides has no row, and a file only one side has no reason: rules()
+# puts them back. Its text, its characters file, its Removed list and
+# report_data's three parts of them are drawn from these, each side's aliases,
+# the run's row, the machines' rows and step 1's `!!` of the entries not read
 # (filter_lc_collate_changes.rules_from_db).
 RULE_STATES = ('same', 'differs', 'not compared')
 RULE_TREES = ('both', 'old', 'new', 'neither')
@@ -434,38 +438,35 @@ CREATE TABLE rule (
   CHECK (state <> 'same' OR (why IS NULL AND chars IS '[]'
                              AND every_rule = 0)),
   CHECK (state <> 'differs' OR ((why IS NULL) <> (chars IS NULL))),
-  CHECK (state <> 'not compared' OR (why IS NOT NULL AND chars IS NULL
-                                     AND every_rule = 0)),
+  CHECK (state <> 'not compared' OR (chars IS NULL AND every_rule = 0)),
+  CHECK (trees IN ('both', 'neither') OR (state = 'not compared'
+                                          AND why IS NULL)),
+  CHECK (trees IN ('old', 'new') OR state <> 'not compared'
+         OR why IS NOT NULL),
   CHECK (renamed_to IS NULL OR trees = 'old'),
   CHECK (spellings IS NULL OR (trees = 'new' AND state = 'not compared'))
 )"""
 
-# Why step 2 compared nothing (its own order check: glibc_locale_data.
-# nothing_compared), NULL where it compared.
-RULES_NOTHING = ('commit', 'tree')
-
 RULES_NOTES_SCHEMA = f"""
 CREATE TABLE rules_notes (
   id INTEGER PRIMARY KEY CHECK (id = 1),
-  nothing_compared TEXT CHECK (nothing_compared IS NULL OR
-                              {_in('nothing_compared', RULES_NOTHING)}),
   unbuilt TEXT CHECK (unbuilt IS NULL OR (typeof(unbuilt) = 'text'
-                                          AND unbuilt GLOB '[[]*]')),
-  CHECK (nothing_compared IS NULL OR unbuilt IS NULL)
+                                          AND unbuilt GLOB '[[]*]'))
 )"""
 
 Rule = collections.namedtuple('Rule', [
     'trees', 'state', 'why', 'chars', 'every_rule', 'renamed_to',
     'spellings'])
-RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt'])
+RulesNotes = collections.namedtuple('RulesNotes', ['unbuilt'])
 
 # Step 2's character set check and the collating elements its builds
 # build out of transliterations (node_charmaps.charmap_facts), each fact
 # once, a reason as the check gives it: `charmap_check`, one row written where
 # step 2 got to the check, on every route (its row says it got there):
-# what became of the check (compared; not run, with why; or nothing,
-# where step 2 compared nothing, whose reason the run's row, the
-# machines' rows and step 2's notes hold), how many builds it compared,
+# what became of the check (compared; not run, with why, unless it is that a
+# machine's file holds no charmaps, which that machine's row says; or nothing,
+# where step 2 compared nothing, whose reason the run's row and the
+# machines' rows hold), how many builds it compared,
 # the charmaps they use and the entries it did not compare, and, where it
 # compared, what the transliterations' check found (no change; or
 # compared, with the counts of the line it prints); `charmap_pair`, each
@@ -473,7 +474,8 @@ RulesNotes = collections.namedtuple('RulesNotes', ['nothing', 'unbuilt'])
 # it could not be compared; `charmap_build`, each build the two checks
 # name, by list and position (the four lists of the character set check,
 # the three of the transliterations); `charmap_unsearched`, each changed
-# charmap the search for locales a distro can build skipped, with why.
+# charmap the search for locales a distro can build skipped, whose builds
+# in `charmap_build` say why.
 # What step 2 prints of them and report_data's two parts are drawn from
 # these (filter_lc_collate_changes.charmaps_from_db), never written.
 CHARMAP_STATES = ('compared', 'not run', 'nothing')
@@ -488,7 +490,7 @@ TRANSLIT_PARTS = ('translit listed', 'translit unsettled',
                   'translit skipped')
 CHARMAP_BUILD_COLUMNS = ('part', 'pos', 'entry', 'source', 'old', 'new',
                          'codepoints', 'via', 'count', 'why')
-CHARMAP_UNSEARCHED_COLUMNS = ('pos', 'charmap', 'why')
+CHARMAP_UNSEARCHED_COLUMNS = ('pos', 'charmap')
 
 
 def _list(col):
@@ -518,8 +520,7 @@ CREATE TABLE charmap_check (
                                  AND charmaps IS NOT NULL
                                  AND not_compared IS NOT NULL
                                  AND translit IS NOT NULL)),
-  CHECK (state <> 'not run' OR (why IS NOT NULL AND builds IS NULL
-                                AND charmaps IS NULL
+  CHECK (state <> 'not run' OR (builds IS NULL AND charmaps IS NULL
                                 AND not_compared IS NOT NULL
                                 AND translit IS NULL)),
   CHECK (state <> 'nothing' OR (why IS NULL AND builds IS NULL
@@ -569,8 +570,7 @@ CREATE TABLE charmap_build (
 )""", f"""
 CREATE TABLE charmap_unsearched (
   pos INTEGER PRIMARY KEY CHECK ({_count('pos')}),
-  charmap TEXT NOT NULL CHECK ({_name('charmap')}),
-  why TEXT NOT NULL CHECK ({_name('why')})
+  charmap TEXT NOT NULL CHECK ({_name('charmap')})
 )""")
 
 # Step 2's names of what it compared, besides compare_rules' answers: each
@@ -927,7 +927,7 @@ TABLES = (SCHEMA, OUTCOME_SCHEMA, BUILD_SCHEMA, *COMPARED_SCHEMA,
 FORMAT = zlib.crc32('\n'.join(TABLES).encode()) & 0x7fffffff
 
 Machine = collections.namedtuple('Machine', [
-    'word', 'measurement_sha256', 'locales', 'charmaps', 'charmaps_why'])
+    'locales', 'charmaps', 'charmaps_why'])
 Rebuilt = collections.namedtuple('Rebuilt', [
     'patches_applied', 'patches_of', 'files', 'lines'])
 Compared = collections.namedtuple('Compared', [
@@ -1342,10 +1342,6 @@ def write_tags(path, tags):
 def _machine_row(name, row):
     _text('machine', name)
     m = Machine(*row)
-    _text(f'machine {name} word', m.word)
-    if not _is_hex(m.measurement_sha256, 64):
-        raise StoreError(f'machine {name}: measurement '
-                         f'{m.measurement_sha256!r} is not a sha256')
     if not _is_count(m.locales):
         raise StoreError(f'machine {name}: locales {m.locales!r}')
     if (m.charmaps is None) == (m.charmaps_why is None):
@@ -1359,13 +1355,13 @@ def _machine_row(name, row):
 
 
 def write_machines(path, machines):
-    """What each machine's file gave 'Machine provenance', {build: (word,
-    measurement sha256, locale sources, charmaps or None, why none or
-    None)}; once."""
+    """What each machine's file gave 'Machine provenance' that step 11 did not
+    write of it (step11), {build: (locale sources, charmaps or None, why none
+    or None)}; once."""
     rows = [(n,) + tuple(_machine_row(n, r)) for n, r in machines.items()]
     _write(path, 'the machines', [(
-        'INSERT INTO machine (name, word, measurement_sha256, locales, '
-        'charmaps, charmaps_why) VALUES (?, ?, ?, ?, ?, ?)', rows)])
+        'INSERT INTO machine (name, locales, charmaps, charmaps_why) '
+        'VALUES (?, ?, ?, ?)', rows)])
 
 
 def _rebuilt_row(name, row):
@@ -1512,14 +1508,18 @@ def _names_json(what, value):
 
 
 def _rule_row(name, r):
-    """R, a Rule, checked as the table holds it: compare_rules' answer
-    (glibc_tree.Rules' rules for each state), and the rename and the
-    spellings only where they can be."""
+    """R, a Rule, checked as step 2 gives it and rules() gives it back:
+    compare_rules' answer (glibc_tree.Rules' rules for each state), and the
+    rename and the spellings only where they can be."""
     _text('rule name', name)
     _one_of(f'{name}: trees', r.trees, RULE_TREES)
     _one_of(f'{name}: state', r.state, RULE_STATES)
     if r.why is not None:
         _text(f'{name}: why', r.why)
+    if r.trees in ('old', 'new') and (r.state, r.why) != (
+            'not compared', _no_file(name, r.trees)):
+        raise StoreError(f'{name}: {r.state} with why {r.why!r}, and only '
+                         f'the {r.trees} side has a file of that name')
     if r.every_rule not in (True, False):
         raise StoreError(f'{name}: every rule {r.every_rule!r}')
     chars = r.chars
@@ -1551,66 +1551,112 @@ def _rule_row(name, r):
                       else list(r.spellings))
 
 
-def write_rules(path, rules):
-    """Step 2's rules, {name: Rule} for every name compare_rules answered
-    (at least one: a compared corpus holds files); a name already written
-    is refused."""
-    if not rules:
+def _no_file(name, trees):
+    """Why a file only the side TREES ('old' or 'new') holds was not
+    compared, as compare_rules says it."""
+    import glibc_locale_data as g
+    return g.no_file(name, 'new' if trees == 'old' else 'old')
+
+
+def _of_one_file(al, trees):
+    """{alias: file} of the aliases of AL ((old, new), each side's {alias:
+    locale}; None where step 2 wrote none) both sides give for one locale file
+    both hold, TREES ({name: which trees hold a file of that name}): what
+    compare_rules answers for one is what it answers for that file. Not an
+    alias that names another file on each side, one only one side has, one
+    whose file a side lacks, nor one spelled as a file, which is that file."""
+    import glibc_locale_data as g
+    if al is None:
+        return {}
+    out = {}
+    for name in sorted(set(al[0]) & set(al[1])):
+        files = {g.locale_source(side[name]) for side in al}
+        if trees.get(name, 'neither') == 'neither' and len(files) == 1:
+            file, = files
+            if trees.get(file) == 'both':
+                out[name] = file
+    return out
+
+
+def write_rules(path, given):
+    """Step 2's rules, GIVEN, {name: Rule} for every name compare_rules
+    answered (at least one: a compared corpus holds files), after its aliases
+    (write_aliases); a name already written is refused. An alias of one file
+    both sides hold (_of_one_file) gets no row: its answer is that file's,
+    refused where it is not, and rules() gives it back. Nor is why a file only
+    one side has was not compared (_no_file), refused where it is another.
+    Read back, and refused where rules() does not give GIVEN whole."""
+    if not given:
         raise StoreError('no rule to write')
+    given = {name: _rule_row(name, r) for name, r in given.items()}
+    same = _of_one_file(aliases(path), {n: r.trees for n, r in given.items()})
+    for name, file in same.items():
+        if given.get(name) != given[file]._replace(trees='neither'):
+            raise StoreError(f'{name}: an alias of {file} on both sides, and '
+                             + ('its answer is another' if name in given
+                                else 'it has no answer'))
     rows = []
-    for name, r in rules.items():
-        r = _rule_row(name, r)
-        rows.append((name, r.trees, r.state, r.why,
+    for name, r in given.items():
+        if name in same:
+            continue
+        rows.append((name, r.trees, r.state,
+                     None if r.trees in ('old', 'new') else r.why,
                      None if r.chars is None else json.dumps(r.chars),
                      int(r.every_rule), r.renamed_to,
                      None if r.spellings is None else json.dumps(r.spellings)))
     _write(path, "step 2's rules", [(
         'INSERT INTO rule (name, trees, state, why, chars, every_rule, '
         'renamed_to, spellings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', rows)])
+    back = rules(path)[0]
+    if back != given:
+        other = sorted(n for n in set(back) | set(given)
+                       if back.get(n) != given.get(n))
+        raise StoreError(f"{path}: step 2's rules of {', '.join(other[:5])} "
+                         f'are not read back as they were written')
 
 
-def write_rules_notes(path, nothing, unbuilt):
+def write_rules_notes(path, unbuilt):
     """Once, after its rules' rows where it compared, what step 2 says
-    of its rules besides each name's:
-    NOTHING, why it compared nothing ('commit' or 'tree', as its order
-    check found), else None and what it adds under its list, the names of
-    it no SUPPORTED lists (UNBUILT, a list of names; None where SUPPORTED
-    is not read: two machines' files). Its row says step 2 got there. Its
-    names that are not ASCII, the other note under its list, are drawn
-    with the list (filter_lc_collate_changes.listed_drawn)."""
-    if nothing is not None:
-        _one_of('nothing compared', nothing, RULES_NOTHING)
-        if unbuilt is not None:
-            raise StoreError(f'step 2 compared nothing ({nothing}), with the '
-                             f'note {unbuilt!r}')
+    of its rules besides each name's: what it adds under its list, the names
+    of it no SUPPORTED lists (UNBUILT, a list of names; None where SUPPORTED
+    is not read, two machines' files, and where it compared nothing, which
+    the run's row says). Its row says step 2 got there. Its names that are
+    not ASCII, the other note under its list, are drawn with the list
+    (filter_lc_collate_changes.listed_drawn)."""
     u = None if unbuilt is None else _names_json('unbuilt', unbuilt)
     _write(path, "step 2's notes", [(
-        'INSERT INTO rules_notes (id, nothing_compared, unbuilt) '
-        'VALUES (1, ?, ?)', [(nothing, u)])])
+        'INSERT INTO rules_notes (id, unbuilt) VALUES (1, ?)', [(u,)])])
 
 
 def rules(path):
     """({name: Rule}, RulesNotes or None) of what step 2 wrote of its
-    rules into the run PATH holds: no notes where step 2 did not get
-    there; a StoreError otherwise."""
+    rules into the run PATH holds, every name compare_rules answered for, each
+    alias write_rules gave no row and each reason it left out put back: no
+    notes where step 2 did not get there; a StoreError otherwise."""
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there')
     with contextlib.closing(_open(path, 'ro')) as c:
         try:
             rows = c.execute(f'SELECT {", ".join(RULE_COLUMNS)} FROM rule '
                              'ORDER BY name').fetchall()
-            notes = c.execute('SELECT nothing_compared, unbuilt '
-                              'FROM rules_notes').fetchall()
+            notes = c.execute('SELECT unbuilt FROM rules_notes').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    out = {name: Rule(trees, state, why, _back(chars), bool(every), renamed,
-                      _back(spellings))
+    out = {name: Rule(trees, state, _no_file(name, trees)
+                      if trees in ('old', 'new') else why,
+                      _back(chars), bool(every), renamed, _back(spellings))
            for name, trees, state, why, chars, every, renamed, spellings
            in rows}
+    if out:
+        same = _of_one_file(aliases(path),
+                            {n: r.trees for n, r in out.items()})
+        out.update({name: out[file]._replace(trees='neither')
+                    for name, file in same.items()})
+        out = {name: out[name] for name in sorted(out)}
     if not notes:
         return out, None
-    (nothing, unbuilt), = notes
-    return out, RulesNotes(nothing, _back(unbuilt))
+    (unbuilt,), = notes
+    return out, RulesNotes(_back(unbuilt))
 
 
 def _back(text):
@@ -1624,8 +1670,8 @@ as the four tables hold them: check, {column: value} of `charmap_check`
 but its id; pairs, [(old, new, added, removed, other)] in order, the
 three sizes None where the pair could not be compared; builds, {part:
 [{column: value} of `charmap_build` but part and pos]} for every part of
-CHARMAP_PARTS and TRANSLIT_PARTS, in order; unsearched, [(charmap,
-why)] in order."""
+CHARMAP_PARTS and TRANSLIT_PARTS, in order; unsearched, [charmap] in
+order."""
 
 BUILD_KEYS = ('entry', 'source', 'old', 'new', 'codepoints', 'via', 'count',
               'why')
@@ -1704,9 +1750,8 @@ def _charmaps_rows(cm):
     has = {c: k[c] is not None for c in want}
     ok = {'compared': not has['why'] and has['builds'] and has['charmaps']
           and has['not_compared'] and has['translit'],
-          'not run': has['why'] and not has['builds']
-          and not has['charmaps'] and has['not_compared']
-          and not has['translit'],
+          'not run': not has['builds'] and not has['charmaps']
+          and has['not_compared'] and not has['translit'],
           'nothing': not any(has[c] for c in (
               'why', 'builds', 'charmaps', 'not_compared', 'translit'))}[state]
     ok = ok and has['elements'] == has['translit_builds'] == has['changed'] \
@@ -1742,10 +1787,7 @@ def _charmaps_rows(cm):
     if not isinstance(cm.unsearched, list):
         raise StoreError(f'unsearched {cm.unsearched!r}')
     for u in cm.unsearched:
-        if not (isinstance(u, tuple) and len(u) == 2):
-            raise StoreError(f'unsearched {u!r}')
-        _text('unsearched charmap', u[0])
-        _text('unsearched why', u[1])
+        _text('unsearched charmap', u)
     if state != 'compared' and (cm.pairs or cm.unsearched or any(
             cm.builds.values())):
         raise StoreError(f'the check {state}, with pairs, builds or '
@@ -1784,8 +1826,8 @@ def write_charmaps(path, cm):
         ('INSERT INTO charmap_build (part, pos, entry, source, old, new, '
          'codepoints, via, count, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
          builds),
-        ('INSERT INTO charmap_unsearched (pos, charmap, why) '
-         'VALUES (?, ?, ?)', [(i,) + u for i, u in enumerate(cm.unsearched)])])
+        ('INSERT INTO charmap_unsearched (pos, charmap) VALUES (?, ?)',
+         list(enumerate(cm.unsearched)))])
 
 
 def charmaps(path):
@@ -1825,7 +1867,7 @@ def charmaps(path):
             b[c] = _back(b[c])
         out[part].append(b)
     return Charmaps(k, [tuple(r[1:]) for r in pairs], out,
-                    [tuple(r[1:]) for r in unsearched])
+                    [charmap for _, charmap in unsearched])
 
 
 def _empty(c, table, path, what):

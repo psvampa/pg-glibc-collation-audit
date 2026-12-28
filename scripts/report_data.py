@@ -10,7 +10,8 @@ was not looked at" for "nothing was found". Whether the run ended is not
 here: run.<pair>.sqlite says it (run_store.outcome). What 'What was compared'
 says of the tags, the machines, the builds rebuilt from their packages
 and the glibc versions, and what is printed above it (step 0's note, or
-the line of each latest-elN), is data: what the sides wrote of it into
+the line of each latest-elN), is data: what the sides, and step 11 of each
+machine's measurement, wrote of it into
 run.<pair>.sqlite (glibc_locale_data.compared_record) and, when the
 machines' files are given, what step 0 wrote there (glibc_locale_data.
 step0_draw), or, when a side was typed as latest-elN, what latest wrote
@@ -220,9 +221,6 @@ def rules_by_name(a, data):
         'machines': bool(data['machines']),
         'nothing': ({'state': 'something compared'} if data['nothing'] is None
                     else {'state': data['nothing'], 'what': data['what']}),
-        'measurements': (data['measurements'] if data['measurements']
-                         else {'state': 'not applicable',
-                               'why': 'no machine measurement'}),
         'charmaps': ({'state': cm['state']} if cm['state'] in NO_WHY
                      else {'state': cm['state'], 'why': cm['why']}),
         'locales': locales,
@@ -285,9 +283,9 @@ def rules_drawn(a):
 
 def step2_rules(drawn):
     """Step 2's record of what it prints of its rules (DRAWN's), its state
-    'compared' given as 'reported'. held() (_rules) holds it to step 2's
-    own record: 'not compared' only where step 2 compared nothing, with
-    the same reason."""
+    'compared' given as 'reported'. held() (_rules) holds it to the order
+    check's word: 'not compared' only where nothing was compared, with the
+    reason step2.rules_by_name gives, where that is reported."""
     out = _sorted(drawn.record)
     if out['state'] == 'compared':
         out['state'] = 'reported'
@@ -3181,18 +3179,17 @@ def _sorted(v):
 
 
 def compared_section(a):
-    """What 'What was compared' printed, drawn from what the sides wrote
-    of it into the run's database (glibc_locale_data.compared_record;
-    'not reported' when they wrote none of it), with step 0's note (or
+    """What 'What was compared' printed, drawn from what the sides, and
+    step 11 of each machine's measurement, wrote of it into the run's
+    database (glibc_locale_data.compared_record;
+    'not reported' when the sides wrote none of it), with step 0's note (or
     'not run' without the machines' files, 'not reported' without its
     rows) and what latest-elN resolved of each N (glibc_locale_data.
     latest_drawn; 'not asked' when no side was typed as latest-elN,
     'not reported' without its rows); while the run lasts (run_store.
-    MACHINES_ENV; its machines' files are removed when it ends), each
-    machine's measurement sha256 held to the file laid out for the side its
-    build names: the old side's where both sides are one build, whose file
-    the sides read for both."""
-    import hashlib
+    MACHINES_ENV; its machines' files are removed when it ends), the
+    sha256 step 11 wrote of each machine's measurement held to the file laid
+    out for its side (glibc_locale_data.measurements_held)."""
     import glibc_locale_data as g
     import run_store as rs
     path = _file(a.out_dir, f'run.{a.pair}.sqlite')
@@ -3221,22 +3218,13 @@ def compared_section(a):
     else:
         out['latest'] = {'state': 'not asked'}
     machines = out['machines'] if isinstance(out['machines'], list) else []
-    laid = os.environ.get(rs.MACHINES_ENV)
-    for e in machines:
-        side = ('old' if e.get('build') == a.old else
-                'new' if e.get('build') == a.new else None)
-        if side is None:
-            raise ReportError(f'{path}: a machine {e.get("build")!r} that is '
-                              f'neither side')
-        if not laid:
-            continue
-        f = os.path.join(laid, side, 'locale_order.out')
-        with open(f, 'rb') as fh:
-            sha = hashlib.sha256(fh.read()).hexdigest()
-        if e.get('measurement_sha256') != sha:
-            raise ReportError(f'{path}: {e.get("build")!r} measurement '
-                              f'{e.get("measurement_sha256")!r}, {f} is '
-                              f'{sha}')
+    if machines and [e.get('build') for e in machines] != [a.old, a.new]:
+        raise ReportError(f'{path}: the machines '
+                          f'{[e.get("build") for e in machines]!r}, not one '
+                          f'of each side')
+    wrong = g.measurements_held(machines)
+    if wrong:
+        raise ReportError(f'{path}: {wrong}')
     return out
 
 
@@ -5503,9 +5491,9 @@ def held(r):
     _stated('step2.listed', s2['listed'],
             ('reported', 'not compared', 'not reported'),
             {'reported': listed, 'not compared': ['why'], **nr})
-    # Nothing compared is never a list read as nothing found: what step
-    # 2's rows say of it decides (step2.rules_by_name), the order check's
-    # where that is not reported.
+    # Nothing compared is never a list read as nothing found: the order
+    # check's word decides, as step2.rules_by_name draws it or, where that
+    # is not reported, as the run holds it.
     rb = s2['rules_by_name']
     some = (rb['nothing']['state'] == 'something compared'
             if rb['state'] == 'reported' else
@@ -5549,7 +5537,7 @@ def held(r):
 
     def by_name(where, o):
         _keys(where, o, ['state', 'compared', 'names', 'machines', 'nothing',
-                         'measurements', 'charmaps', 'locales'])
+                         'charmaps', 'locales'])
         _one_of(f'{where}.compared', o['compared'], WORDS)
         _strs(f'{where}.names', o['names'])
         if not isinstance(o['machines'], bool):
@@ -5558,9 +5546,6 @@ def held(r):
                 ('something compared', 'commit', 'tree'),
                 {'something compared': [], 'commit': ['what'],
                  'tree': ['what']})
-        if not isinstance(o['measurements'], list):
-            _stated(f'{where}.measurements', o['measurements'],
-                    ('not applicable',), {'not applicable': ['why']})
         _stated(f'{where}.charmaps', o['charmaps'], CHARMAPS_STATES,
                 {s: [] if s in NO_WHY else ['why']
                  for s in CHARMAPS_STATES})
@@ -5599,9 +5584,6 @@ def held(r):
                               f"{rb['locales']['state']!r} with machines="
                               f"{rb['machines']} and something compared="
                               f'{some}')
-        if isinstance(rb['measurements'], list) != rb['machines']:
-            raise ReportError('step2.rules_by_name.measurements does not go '
-                              'with machines')
     _rules('step2.rules', s2, some, run, r['pair'], w, r['step11'])
     _character_sets('step2.character_sets', s2, some, w)
     _transliteration('step2.transliteration', s2, w)
@@ -5637,10 +5619,8 @@ def held(r):
         _stated(f'{where}.rules_beside', o['rules_beside'],
                 ('set beside', 'not set beside', 'not reported'),
                 {'set beside': [], 'not set beside': ['why'], **nr})
-        # The rules of every locale step 11 names, of the same two
-        # measurements, held here too (locale_order.rules_beside refuses
-        # other measurements; run_store.write_traced, step 2's names other
-        # than step 11's).
+        # The rules of every locale step 11 names (run_store.write_traced
+        # refuses step 2's names other than step 11's).
         if o['rules_beside']['state'] == 'set beside':
             if rb['state'] != 'reported' or \
                     rb['locales']['state'] != 'reported':
@@ -5651,9 +5631,6 @@ def held(r):
             if gone:
                 raise ReportError(f'step 2 gives no rules for {gone[:5]}, '
                                   'which step 11 names')
-            if rb['measurements'] != o['measurements']:
-                raise ReportError('step 2 and step 11 are of different '
-                                  'measurements')
         # Drawn from step 11's machines and verdicts (step11_counts), so
         # reported wherever step 11 is.
         def counts(w, c):

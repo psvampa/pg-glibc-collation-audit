@@ -50,7 +50,8 @@ measured on each machine, held to those step 2 read, and the names each
 machine could not trace to its charmap, written there too (run_store.
 write_traced).
 So is what it prints of
-its character set check and of the transliterations: drawn from what the
+its character set check and of the transliterations: drawn from the
+machines' rows and what the
 check found, written there once wherever step 2 gets to the check,
 before it prints the check's lines, where it compared nothing too
 (run_store.write_charmaps), by the one function report_data draws them
@@ -516,6 +517,47 @@ def not_compared_names(names, listed, unread, keyed, differs, aliases):
     return [n for n in names if n in apart]
 
 
+def no_charmaps_said(name, why):
+    """Why the character set check did not run where the file of the
+    machine that runs NAME holds no charmaps this reads, for WHY."""
+    return (f"The file of the machine that runs {name} holds no charmaps "
+            f"this reads, because {why}")
+
+
+def machine_rows(path, facts):
+    """[(name, run_store.Machine)] of the two sides (FACTS), the old one
+    first, from the run PATH holds; [] unless both are machines' files; a
+    run_store.StoreError for a side with no row."""
+    import run_store as rs
+    if not facts.machine:
+        return []
+    rows = rs.compared(path).machines
+    for name in (facts.old, facts.new):
+        if name not in rows:
+            raise rs.StoreError(f'{path}: no machine row of {name}')
+    return [(name, rows[name]) for name in (facts.old, facts.new)]
+
+
+def no_charmaps_of(path, facts):
+    """no_charmaps_said of the first machine (machine_rows) whose file holds
+    no charmaps this reads; None where neither is so. A check that did not run
+    for it keeps no reason of its own (charmaps_from_db)."""
+    for name, row in machine_rows(path, facts):
+        if row.charmaps is None:
+            return no_charmaps_said(name, row.charmaps_why)
+    return None
+
+
+def reason_once(path, facts, cm):
+    """CM (run_store.Charmaps) as the run PATH holds keeps it: a check that
+    did not run for the very reason the machines' rows give (no_charmaps_of)
+    without it, any other with its own."""
+    why = cm.check['why']
+    if why is None or why != no_charmaps_of(path, facts):
+        return cm
+    return cm._replace(check=dict(cm.check, why=None))
+
+
 def machine_builds(repo, sides, aliases):
     """For two sides read from machines' own files: ([old builds, new
     builds], [(machine, unmapped names)], None) from each machine's
@@ -527,9 +569,8 @@ def machine_builds(repo, sides, aliases):
     for sd, al in zip(sides, aliases):
         p = sd.prov
         if p['charmaps'] is None:
-            return None, None, (f"The file of the machine that runs "
-                                f"{g.label(sd)} holds no charmaps this reads, "
-                                f"because {p['charmaps_why']}")
+            return None, None, no_charmaps_said(g.label(sd),
+                                                p['charmaps_why'])
         try:
             m = nc.measured_builds(
                 os.path.join(p['machine'], 'locale_order.out'), p['word'],
@@ -982,8 +1023,7 @@ def rules_drawn(rules, notes, facts, unread, not_ascii):
     where compare_rules answered for it. A ValueError when the rows do not
     go with the facts."""
     if facts.nothing:
-        if rules or (notes is not None and (notes.nothing != facts.nothing
-                                            or notes.unbuilt is not None)) \
+        if rules or (notes is not None and notes.unbuilt is not None) \
                 or unread:
             raise ValueError(f"step 2 compared nothing ({facts.what}), and "
                              f"holds {len(rules)} rule(s), the notes "
@@ -1028,8 +1068,7 @@ def rules_drawn(rules, notes, facts, unread, not_ascii):
         'unread': [{'name': shown_name(n), 'why': list(w),
                     'counted': n in rules} for n, w in sorted(unread.items())]}
     if notes is not None:
-        if notes.nothing is not None or not_ascii is None or \
-                (notes.unbuilt is None) != facts.machine:
+        if not_ascii is None or (notes.unbuilt is None) != facts.machine:
             raise ValueError(f"step 2's notes {notes!r} with "
                              f"machines={facts.machine} and the names not "
                              f"ASCII {not_ascii!r}")
@@ -1051,16 +1090,17 @@ def removed_line(name, renamed_to):
             else f"{name} (renamed to {renamed_to})")
 
 
-def rules_facts(path, nothing):
-    """RulesFacts of the run PATH holds (run_store): the sides and their
-    classes the sides wrote; whether both are machines' files (the
-    machines' files given and both sides builds: machine_sides makes both
-    sides machines or neither); and, where step 2 compared nothing
-    (NOTHING, 'commit' or 'tree' as its own order check found, which its
-    notes keep), why, drawn as step 2 says it (nothing_what), with whether
-    both machines' files hold charmaps from their rows."""
+def rules_facts(path):
+    """RulesFacts of the run PATH holds (run_store): the sides, their
+    classes and whether anything is compared, as the sides wrote them;
+    whether both are machines' files (the machines' files given and both
+    sides builds: machine_sides makes both sides machines or neither); and,
+    where nothing is ('commit' or 'tree'), why, drawn as step 2 says it
+    (nothing_what), with whether both machines' files hold charmaps from
+    their rows."""
     import run_store as rs
     run = rs.read(path)
+    nothing = None if run.nothing_compared == 'none' else run.nothing_compared
     machine = (run.machine_old is not None
                and run.old_class == run.new_class == 'build')
     cm = None
@@ -1107,7 +1147,7 @@ def rules_from_db(path, during=False):
     rules, notes = rs.rules(path)
     if notes is None and not during:
         return None
-    facts = rules_facts(path, None if notes is None else notes.nothing)
+    facts = rules_facts(path)
     # The names of its list that are not ASCII, drawn with the list once
     # it got to its notes.
     not_ascii = (listed_from_db(path).not_ascii
@@ -1148,8 +1188,9 @@ def removed_from_db(path, list_path):
 def charmap_check(state, why=None):
     """run_store.Charmaps of a character set check that compared no build
     of a report: STATE 'not run' with WHY (a reason found before
-    collation_keys.compare: the machines' charmaps, SUPPORTED), kept as
-    found (node_charmaps.charmap_facts), or 'nothing' (step 2 compared
+    collation_keys.compare: the machines' charmaps, SUPPORTED), as found
+    (node_charmaps.charmap_facts; reason_once takes out one a machine's row
+    gives before it is stored), or 'nothing' (step 2 compared
     nothing)."""
     import run_store as rs
     check = dict.fromkeys(c for c in rs.CHARMAP_CHECK_COLUMNS if c != 'id')
@@ -1162,7 +1203,7 @@ def charmap_check(state, why=None):
 def not_run_kept(draw, why):
     """The NOT RUN of a character set check that stops before
     collation_keys.compare, for WHY: given to DRAW first (step 2's: under
-    audit.sh the run's database keeps it, by hand it is drawn in memory)
+    audit.sh the run's database gives it back, by hand it is drawn in memory)
     and its `!!` given to step2_warn as DRAW gives it back; with no DRAW,
     as found."""
     if draw is not None:
@@ -1178,8 +1219,7 @@ def named_facts(cm, names):
     return cm._replace(
         check=dict(cm.check, why=n(cm.check['why'])),
         builds={p: [dict(b, why=n(b['why'])) for b in rows]
-                for p, rows in cm.builds.items()},
-        unsearched=[(c, n(w)) for c, w in cm.unsearched])
+                for p, rows in cm.builds.items()})
 
 
 def charmap_words(facts):
@@ -1233,25 +1273,21 @@ def no_charmaps_drawn(path, facts):
     with the reason its row gives (the run PATH holds); [] unless both
     sides are machines' files of one source tree (rules_facts reads
     their rows there too)."""
-    import run_store as rs
-    if not (facts.machine and facts.nothing == 'tree'):
+    if facts.nothing != 'tree':
         return []
-    rows = rs.compared(path).machines
-    out = []
-    for name in (facts.old, facts.new):
-        if name not in rows:
-            raise rs.StoreError(f'{path}: no machine row of {name}')
-        if rows[name].charmaps is None and name not in dict(out):
-            out.append((name, rows[name].charmaps_why))
-    return out
+    out = {}
+    for name, row in machine_rows(path, facts):
+        if row.charmaps is None:
+            out[name] = row.charmaps_why
+    return list(out.items())
 
 
 def charmaps_from_db(path, commits=False):
     """charmaps_drawn of what the run PATH holds: step 2's character set
-    check (run_store.charmaps), the run's facts (rules_facts, with why
-    step 2 compared nothing from its notes where it compared nothing) and
-    the machines' rows (no_charmaps_drawn); None where step 2 did not get
-    to its character set check. A build is named by its name in the
+    check (run_store.charmaps), the run's facts (rules_facts) and the
+    machines' rows (no_charmaps_drawn, and no_charmaps_of where the check did
+    not run and keeps no reason); None where step 2 did not get to its
+    character set check. A build is named by its name in the
     sides and in each reason (named_facts), or, with COMMITS, by its
     commit (run_store.builds), as the check gives it and step 2 wraps its
     lines before its stream prints the name (glibc_locale_data.named). A
@@ -1261,8 +1297,13 @@ def charmaps_from_db(path, commits=False):
     cm = rs.charmaps(path)
     if cm is None:
         return None
-    _, notes = rs.rules(path)
-    facts = rules_facts(path, None if notes is None else notes.nothing)
+    facts = rules_facts(path)
+    if cm.check['state'] == 'not run' and cm.check['why'] is None:
+        why = no_charmaps_of(path, facts)
+        if why is None:
+            raise rs.StoreError(f'{path}: the character set check did not '
+                                f'run, and nothing says why')
+        cm = cm._replace(check=dict(cm.check, why=why))
     old, new = facts.old, facts.new
     built = rs.builds(path)
     if commits:
@@ -1327,7 +1368,7 @@ def listed_from_db(path, during=False):
     rules, notes = rs.rules(path)
     if notes is None and not during:
         return None
-    facts = rules_facts(path, None if notes is None else notes.nothing)
+    facts = rules_facts(path)
     if facts.nothing:
         return listed_drawn({}, facts, {}, {}, ())
     aliases = rs.aliases(path)
@@ -1340,27 +1381,25 @@ def listed_from_db(path, during=False):
                         ck.listed_sources(cm), aliases)
 
 
-def by_name_drawn(facts, charmaps, measurements, locales):
+def by_name_drawn(facts, charmaps, locales):
     """What step 2 compared, for step 11's cross (locale_order.
     rules_beside) and step2.rules_by_name of the page's data: the route
     (glibc_locale_data.class_route of the classes), the two sides' names,
     whether both are machines' files, why it compared nothing and what it
-    says of it (FACTS, RulesFacts), each machine's measurement's sha256
-    (MEASUREMENTS, or None without two machines' files), what became of
-    the character set check (CHARMAPS: one of report_data.
-    CHARMAPS_STATES and its reason, as charmaps_drawn draws it) and, for
+    says of it (FACTS, RulesFacts), what became of the character set check
+    (CHARMAPS: one of report_data.CHARMAPS_STATES and its reason, as
+    charmaps_drawn draws it) and, for
     two machines' files it compared, its rules for every measured name
     (LOCALES, rules_by_name; else None)."""
     return {'compared': g.class_route(facts.old_class, facts.new_class),
             'names': [facts.old, facts.new], 'machines': facts.machine,
             'nothing': facts.nothing, 'what': facts.what,
-            'measurements': measurements, 'charmaps': charmaps,
-            'locales': locales}
+            'charmaps': charmaps, 'locales': locales}
 
 
 def by_name_from_db(path):
     """by_name_drawn of what the run PATH holds: the run's facts
-    (rules_facts), the machines' rows, the character set check as
+    (rules_facts), the character set check as
     report_data draws it, a build named by its name (charmaps_from_db),
     and, for two machines' files step 2 compared, its rules for every
     name measured on either machine (rules_by_name) from its rules, its
@@ -1374,7 +1413,7 @@ def by_name_from_db(path):
     rules, notes = rs.rules(path)
     if notes is None:
         return None
-    facts = rules_facts(path, notes.nothing)
+    facts = rules_facts(path)
     drawn = charmaps_from_db(path)
     if drawn is None:
         if not facts.nothing:
@@ -1383,14 +1422,8 @@ def by_name_from_db(path):
         return None
     cs = drawn[0]
     charmaps = {'state': cs['state'], 'why': cs.get('why')}
-    measurements = locales = None
-    if facts.machine:
-        rows = rs.compared(path).machines
-        for name in (facts.old, facts.new):
-            if name not in rows:
-                raise rs.StoreError(f'{path}: no machine row of {name}')
-        measurements = [rows[facts.old].measurement_sha256,
-                        rows[facts.new].measurement_sha256]
+    locales = None
+    machine_rows(path, facts)       # refused where a machine has none
     if facts.machine and not facts.nothing:
         got = rs.measured(path)
         aliases = rs.aliases(path)
@@ -1404,7 +1437,7 @@ def by_name_from_db(path):
             names, aliases, rules, unread_drawn(path, facts),
             ck.listed_sources(rs.charmaps(path), skipped=True),
             {n for un in untraced for n in un})
-    return by_name_drawn(facts, charmaps, measurements, locales)
+    return by_name_drawn(facts, charmaps, locales)
 
 
 def not_beside(by_name):
@@ -1633,9 +1666,8 @@ class _Held:
         # What step 2 drew of its rules when it printed them, before its
         # notes (rules_drawn).
         def make():
-            rules, notes = self.rows()
-            facts = rules_facts(self.path,
-                                None if notes is None else notes.nothing)
+            rules, _ = self.rows()
+            facts = rules_facts(self.path)
             return rules_drawn(rules, None, facts,
                                {} if facts.nothing
                                else unread_drawn(self.path, facts), None)
@@ -1714,8 +1746,7 @@ def _bang_drawn(kind, stored, held):
                 else None)
     rec, tr = held.charmaps()
     import node_charmaps as nc
-    rules, notes = held.rows()
-    facts = rules_facts(held.path, None if notes is None else notes.nothing)
+    facts = rules_facts(held.path)
     return nc.charmap_bang(kind, rec, tr, charmap_words(facts), facts.old,
                            facts.new)
 
@@ -1851,7 +1882,8 @@ def _main(opts):
         except (rs.StoreError, ValueError) as e:
             g.die(f"cannot record step 2's rules: {e}", 2)
 
-    # The two sides, their classes and whether both are machines' files:
+    # The two sides, their classes, whether anything is compared and whether
+    # both are machines' files:
     # under audit.sh what the run holds of them (rules_facts), with the
     # entries of the machines' sources not read that step 1 wrote
     # (unread_drawn); by hand, what this step read (no machine's file is
@@ -1859,7 +1891,7 @@ def _main(opts):
     if db:
         import run_store as rs
         try:
-            facts = rules_facts(db, nothing or None)
+            facts = rules_facts(db)
             unread = {} if nothing else unread_drawn(db, facts)
         except (rs.StoreError, ValueError) as e:
             g.die(f"cannot read back what the run holds for step 2's "
@@ -1879,7 +1911,8 @@ def _main(opts):
         # What step 2 prints of its character set check and of its
         # transliterations: under audit.sh (RUN_DB_ENV), drawn from the
         # run's database (charmaps_from_db) once CM, the check's facts, is
-        # written there; by hand, nothing written, drawn from CM by the
+        # written there (reason_once); by hand, nothing written, drawn from
+        # CM by the
         # same function (charmaps_drawn), and CM kept for the list
         # (collation_keys.listed_sources); a build named by its commit,
         # sides and reasons, which the stream prints by name
@@ -1889,7 +1922,7 @@ def _main(opts):
             return charmaps_drawn(cm, facts, [], old, new)
         import run_store as rs
         try:
-            rs.write_charmaps(db, cm)
+            rs.write_charmaps(db, reason_once(db, facts, cm))
             return charmaps_from_db(db, commits=True)
         except (rs.StoreError, ValueError) as e:
             g.die(f"cannot record step 2's character set check: {e}", 2)
@@ -1900,9 +1933,9 @@ def _main(opts):
         # A commit given as a side is no tag (16.155): the pair is then two
         # sides, as pair_check says it (nothing_what).
         import run_store as rs
-        drawn = stored(lambda p: rs.write_rules_notes(p, nothing, None),
-                       lambda: rules_drawn({}, rs.RulesNotes(
-                           nothing, None), facts, unread, None), during=False)
+        drawn = stored(lambda p: rs.write_rules_notes(p, None),
+                       lambda: rules_drawn({}, rs.RulesNotes(None), facts,
+                                           unread, None), during=False)
         what = drawn.record['why']
         print(_fill(f"Rules: not compared, {what}.", '', '   '))
         # Nor the character sets: one commit, one tree, or, for one source
@@ -2064,9 +2097,9 @@ def _main(opts):
         unbuilt = None if machine else [
             n for n in names if n in sources
             and n not in supported[0] and n not in supported[1]]
-        drawn = stored(lambda p: rs.write_rules_notes(p, None, unbuilt),
-                       lambda: rules_drawn(rows, rs.RulesNotes(
-                           None, unbuilt), facts, unread, not_ascii),
+        drawn = stored(lambda p: rs.write_rules_notes(p, unbuilt),
+                       lambda: rules_drawn(rows, rs.RulesNotes(unbuilt),
+                                           facts, unread, not_ascii),
                        during=False)
         ub = drawn.record['unbuilt']
         if ub['state'] == 'listed' and ub['names']:

@@ -539,7 +539,8 @@ ORDER_CM=()
 # run's database is there (below).
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
-# the run, each build's commit and what 'What was compared' says, which
+# the run, each build's commit and what 'What was compared' says but each
+# machine's measurement, which
 # the sides write, step 11's verdicts, its groups of what changed, its
 # checks, what its SQL files test, the encoding of its output, its
 # `!!`, the locales measured in part or not compared by their sort tables and
@@ -571,7 +572,7 @@ trap - TERM HUP
 # For the steps (glibc_locale_data.RUN_DB_ENV): the sides record each
 # build's commit there, which the steps after them read back, what they
 # print under 'What was compared' (its `!!` included, drawn from what
-# it holds), and last the order check's words,
+# it holds) but each machine's measurement, and last the order check's words,
 # which this script reads back below; step 2 its aliases, its rules, the
 # names on each machine it could not trace, its character set check and
 # its `!!`, which it prints and draws its list from there; step 11 each
@@ -581,9 +582,9 @@ trap - TERM HUP
 # or not compared by their sort tables, from which its report, its summary, its
 # characters file and its SQL files are printed.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
-# For the steps too, and for the summary page, which holds each measurement
-# to its sha256: the folder each machine's file is laid out in, old/ and
-# new/ (run_store.MACHINES_ENV); empty without the two files.
+# For the steps too, and for the sides and the summary page, which hold each
+# measurement to its sha256: the folder each machine's file is laid out in,
+# old/ and new/ (run_store.MACHINES_ENV); empty without the two files.
 export PG_GLIBC_AUDIT_MACHINES="$NODE_TMP"
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
