@@ -153,14 +153,14 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # of a build, whose own sources the steps read. latest-elN is a build too,
 # and nothing here asks the network what it is: that is done once, below,
 # after the machines' files are checked.
-# What a run leaves when it ends, however it ends (but by SIGKILL, or by
-# SIGQUIT, Ctrl-\, which can end bash without running this function): how
-# it ended, in its database (below), its temporary files gone, and, where
-# step 11 had compared the two measurements and a later step stopped the
-# run before step 11's report was printed, the command that prints it
-# (16.144): it is worked out first (below), and printed only after 'What
-# was compared' and step 2. One function, set once, so that no trap
-# replaces another; it changes no exit code.
+# What a run leaves when it ends, however it ends (but by SIGKILL, or, in a
+# run without the machines' files, by SIGQUIT, Ctrl-\, which can end bash
+# without running this function): how it ended, in its database (below), its
+# temporary files gone, and, where step 11 had compared the two measurements
+# and a later step stopped the run before step 11's report was printed, the
+# command that prints it (16.144): it is worked out first (below), and
+# printed only after 'What was compared' and step 2. One function, set once,
+# so that no trap replaces another; it changes no exit code.
 #
 # A run that stops before its pair is named -- refused for a machine's file
 # cut short, the two files the other way round, a side that is not the
@@ -170,7 +170,7 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # an earlier run's files, of whichever pair, or the user's own; and, when
 # this function runs, it says that none of it is this run's (16.211). The
 # machines' files are laid out under TMPDIR (NODE_TMP, below), and this
-# function removes them however the run ends.
+# function removes them.
 # UNTOUCHED_OUT is cleared at the first file it removes or writes there,
 # under the pair's name, and no run ends well before that. The exit code is
 # not asked: bash 3.2 hands this function 0 after a SIGTERM or a SIGHUP.
@@ -178,8 +178,8 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # Until then a SIGTERM or a SIGHUP sent to this script alone (kill <pid>,
 # pkill -f audit.sh) reaches no step it runs, and bash used to end at once
 # and run this function while the step went on: --unpack laid its side out
-# again in NODE_TMP after it had been removed, and the run said it had left
-# nothing there (16.339); resolve wrote RESOLVED again. So bash takes both
+# again after it had been removed, then in $OUT_DIR, and the run said it had
+# left nothing there (16.339); resolve wrote RESOLVED again. So bash takes both
 # signals until the run's database is in $OUT_DIR (RUN_DB, below), runs the
 # trap once the step under way has ended (measured: about 0.3 s for
 # --unpack), and ends by the same signal. latest-elN, which waits on the
@@ -355,7 +355,9 @@ fi
 # as long as the run lasts.
 OLD_TAG=$OLD; NEW_TAG=$NEW; NODE_NOTE=""
 if [ -n "$OLD_NODE" ]; then
-  # Removed by on_exit, above.
+  # Removed by on_exit, above, which macOS's bash 3.2 does not run after a
+  # SIGQUIT (Ctrl-\) it has no trap for; 131, as bash 5 ends by one.
+  trap 'stop 131' QUIT
   NODE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-nodes.XXXXXX")
   for side in old new; do
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
@@ -636,8 +638,8 @@ rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
       "$OLD_ORDER_LOG" "$OLD_ORDER_SUMMARY" "$OLD_CROSS" "$OLD_CROSS_LOG"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
-# The folders each machine's file was laid out in, left there by every run
-# until 29.10b: never this run's, which lays them out in NODE_TMP.
+# The folders each machine's file was laid out in, left there until 29.10b
+# by a run given the two files: never this run's, which uses NODE_TMP.
 rm -rf "$OUT_DIR/node_file.$PAIR.old" "$OUT_DIR/node_file.$PAIR.new"
 # The data file an earlier version wrote beside the page: never this run's.
 REPORT_DATA="$OUT_DIR/report.$PAIR.json"
@@ -677,8 +679,8 @@ if [ -n "$OLD_ORDER" ]; then
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \
        ${ORDER_CM[@]+"${ORDER_CM[@]}"} \
        > /dev/null 3>&-; then
-    # The message above names the file it is about (--files), where it is
-    # about one.
+    # What is wrong in a measurement is said above of the file it was given
+    # in (--files).
     echo "error: step 11 could not compare the measurements in $OLD_NODE" >&2
     echo "       and $NEW_NODE (above). Not continuing." >&2
     stop 2

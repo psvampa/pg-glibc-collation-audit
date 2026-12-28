@@ -11907,7 +11907,8 @@ class HowTheRunEnded(unittest.TestCase):
             with self.subTest(rc=rc, err=err), self.assertRaisesRegex(
                     AssertionError, 'its database says'):
                 held(rc, err, self.d, {})
-        # What a run may leave of the machines' files or of its own.
+        # What no run may leave: a temporary file of its own, or a folder of
+        # the machines' files.
         name = os.path.basename(self.db)[len('run.'):-len('.sqlite')]
         for folder, left in (
                 (_harness.SUITE_TMP, 'pg-glibc-nodes.x'),

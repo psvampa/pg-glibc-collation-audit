@@ -1,6 +1,8 @@
 """The data the summary page (scripts/report_html.py) is drawn from: read().
 It is made from what the steps wrote (run.<pair>.sqlite, and the files of
 the run's folder), and nothing is written. The page does not show all of it.
+While the run lasts, each machine's measurement is also held to its file
+(compared_section).
 
 Every section is always there. What a run did not do is a state with its
 reason, never an absent key or a null, so that a reader cannot take "this

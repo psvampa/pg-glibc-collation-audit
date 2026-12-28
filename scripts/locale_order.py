@@ -15991,8 +15991,8 @@ def main():
                          'glibc than its tag is refused')
     ap.add_argument('--files', nargs=2, metavar=('OLD_FILE', 'NEW_FILE'),
                     help='with --compare: the machines\' files OLD and NEW '
-                         'came in, as audit.sh was given them; a refusal '
-                         'names them')
+                         'came in, as audit.sh was given them; what is wrong '
+                         'in one is said of its file')
     ap.add_argument('--summary-to', metavar='FILE',
                     help='with --compare or --report: also write the report '
                          'in brief to FILE, as audit.sh\'s summary prints '

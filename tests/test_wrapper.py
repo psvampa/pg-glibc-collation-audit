@@ -3429,6 +3429,28 @@ class WrapperStoresHowItEnds(HeldRun, unittest.TestCase):
             with self.subTest(hold):
                 self.closed_at(hold, f'run.{name}.sqlite')
 
+    def test_ctrl_backslash_with_the_machines_files(self):
+        """SIGQUIT to the group while a file is laid out, and once the
+        run's database is in its folder: on_exit runs, macOS's bash 3.2
+        included, and nothing of the machines' files is left."""
+        for hold, name in ((r'--unpack \S*/new\.tar ',
+                            f'stopped.{OLD}..{MID}'),
+                           (r'locale_order\.py --compare ',
+                            pair_slug(OLD, MID))):
+            with self.subTest(hold):
+                p, work, out, tmp = self.start(
+                    (OLD, MID, '--old-node', self.old, '--new-node',
+                     self.new), hold=hold)
+                self.wait_held(p, work)
+                os.killpg(p.pid, signal.SIGQUIT)
+                got = p.communicate(timeout=60)[0].decode('utf-8', 'replace')
+                self.assertEqual(p.returncode, 131, got)
+                state, code, why = self.ended(
+                    os.path.join(out, f'run.{name}.sqlite'))
+                self.assertEqual((state, code), ('stopped', 131), why)
+                self.assertEqual(os.listdir(tmp), [], got)
+                nothing_laid_out(out, tmp, pair_slug(OLD, MID))
+
     def closed_at(self, hold, name):
         p, work, out, tmp = self.start(
             (OLD, MID, '--old-node', self.old, '--new-node', self.new),

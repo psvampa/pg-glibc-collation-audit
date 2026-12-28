@@ -172,12 +172,14 @@ run (no machines' files), stopped before it wrote them, or gave up after it did
 The functions that open the file with _open refuse one that is missing, not
 a database, with no table (the run was cut while it was put there) or that
 does not carry the number of these tables (FORMAT): another version of this
-tool made it. Those that read it check no row again: a value outside the
-rules below was never stored, for its writer or the table's own CHECKs and
-keys refused it. They still refuse, never read as a default, a database with
-no `run` row (read, read_run), the order words not written yet (unless asked
-for during the run, read_run) and names not traced where step 11 wrote no
-verdicts (measured); where a step wrote none of its rows they give none.
+tool made it. Those that write, but write_outcome, refuse too once the folder
+of the machines' files is gone (MACHINES_ENV). Those that read it check no
+row again: a value outside the rules below was never stored, for its writer
+or the table's own CHECKs and keys refused it. They still refuse, never read
+as a default, a database with no `run` row (read, read_run), the order words
+not written yet (unless asked for during the run, read_run) and names not
+traced where step 11 wrote no verdicts (measured); where a step wrote none of
+its rows they give none.
 
 The writer of `outcome` refuses a database that is another run's (began) and
 a second end, but for a run that ended and is then stopped, which stays

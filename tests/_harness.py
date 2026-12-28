@@ -787,7 +787,8 @@ def outcome_held(rc, err, out_dir, before):
     refused before it starts (its command line, an old python3) leaves none.
     Not for a run ended by a signal nor one that printed no reason, whose
     reason is run_store.why_stopped's words: their tests read the database.
-    However it ended, it left nothing of its own behind (nothing_laid_out).
+    However it ended, it left none of its temporary files, nor a folder of
+    the machines' files (nothing_laid_out).
     BEFORE: run_databases before the run. Returns the reason."""
     import sqlite3
     wrote = [p for p, was in run_databases(out_dir).items()
