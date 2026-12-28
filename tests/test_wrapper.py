@@ -22,6 +22,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -48,7 +49,8 @@ import run_store as rs
 
 from _harness import (ANSWERS_DIR, CONSOLES_DIR, GLIBC_CLONE, NO_GPG,
                       PAGES_DIR, Step2Report, console_held, materialise_tag,
-                      no_key_gpg, outcome_held, step11_kept, swap_alpha_beta,
+                      no_key_gpg, nothing_laid_out, outcome_held, step11_kept,
+                      swap_alpha_beta,
                       tag_charmaps)
 from test_locale_order import (CHANGED_8_TO_9, CHANGED_9_TO_10, RHEL8, RHEL9,
                                RHEL10, changes_in, parse_characters,
@@ -3108,10 +3110,11 @@ class HeldRun:
         cls.new = node_file('new.tar', cut_few(RHEL9), MID, sources=False)
 
     def start(self, args, hold='^$', env_extra=None, folder=None,
-              terminal=False):
+              terminal=False, programs=None):
         """audit.sh in a process group of its own, a step held; the folders
         it writes in (its output folder, FOLDER when given, and TMPDIR)
-        and the hold's. In a TERMINAL, the process is the terminal's."""
+        and the hold's. In a TERMINAL, the process is the terminal's.
+        PROGRAMS ({name: shell script}) go before those of PATH too."""
         work = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-')
         self.addCleanup(shutil.rmtree, work, ignore_errors=True)
         out, tmp, bin_ = (os.path.join(work, d) for d in ('out', 'tmp', 'bin'))
@@ -3121,10 +3124,11 @@ class HeldRun:
         with open(os.path.join(out, 'left-by-an-earlier-run.txt'), 'w',
                   encoding='utf-8') as f:
             f.write('earlier\n')
-        fake = os.path.join(bin_, 'python3')
-        with open(fake, 'w', encoding='utf-8') as f:
-            f.write(self.HOLD)
-        os.chmod(fake, 0o755)
+        for name, text in dict(programs or {}, python3=self.HOLD).items():
+            fake = os.path.join(bin_, name)
+            with open(fake, 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.chmod(fake, 0o755)
         env = dict(os.environ, PG_GLIBC_AUDIT_OUT=out, TMPDIR=tmp,
                    PATH=bin_ + os.pathsep + os.environ['PATH'],
                    HOLD_WHAT=hold, HOLD_DIR=work,
@@ -3315,6 +3319,75 @@ class WrapperKilledAlone(HeldRun, unittest.TestCase):
         self.assertEqual(p.returncode, -signal.SIGTERM, got)
         self.assertNotIn('This run left', flat(got))
         self.assertEqual(os.listdir(tmp), [], got)
+        nothing_laid_out(out, tmp, pair_slug(OLD, MID))
+
+    # Holds step 11 where it is about to list a machine's charmaps, both
+    # measurements read, and says when it has ended.
+    AT_THE_CHARMAPS = (
+        'import sys\n'
+        'if sys.argv[1:2] == ["--compare"]:\n'
+        '    import atexit, os, time\n'
+        '    d = os.environ["HOLD_DIR"]\n'
+        '    atexit.register(lambda: open(d + "/done", "w").close())\n'
+        '    def hold(event, args):\n'
+        '        if (event == "os.listdir"\n'
+        '                and str(args[0]).endswith("/charmaps")):\n'
+        '            open(d + "/held", "w").close()\n'
+        '            while not os.path.exists(d + "/go"):\n'
+        '                time.sleep(0.02)\n'
+        '    sys.addaudithook(hold)\n')
+    # An rm half way through the machines' files, their charmaps gone and
+    # the folder still there, while step 11 goes on to its end.
+    HALF_REMOVED = (
+        '#!/bin/bash\n'
+        'if [[ "$*" == *pg-glibc-nodes.* ]]; then\n'
+        '  for d in "$@"; do\n'
+        '    case $d in -*) ;; *) /bin/rm -rf "$d"/*/charmaps ;; esac\n'
+        '  done\n'
+        '  : > "$HOLD_DIR/go"\n'
+        '  for ((i = 0; i < 1200; i++)); do\n'
+        '    [ ! -e "$HOLD_DIR/done" ] || break\n'
+        '    sleep 0.05\n'
+        '  done\n'
+        '  [ ! -e "$HOLD_DIR/done" ] || : > "$HOLD_DIR/inside"\n'
+        'fi\n'
+        'exec /bin/rm "$@"\n')
+
+    def test_the_step_left_stores_nothing_of_files_that_are_gone(self):
+        """audit.sh alone is killed while step 11 is about to read the
+        charmaps, and step 11 goes on to its end while the machines' files
+        are being removed: it stores nothing, where it would have stored
+        that the machines' charmaps cannot be read."""
+        import sqlite3
+        hook = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-h-')
+        self.addCleanup(shutil.rmtree, hook, ignore_errors=True)
+        with open(os.path.join(hook, 'sitecustomize.py'), 'w',
+                  encoding='utf-8') as f:
+            f.write(self.AT_THE_CHARMAPS)
+        # With their sources and charmaps, so the pair is the two builds.
+        old = node_file('old.tar', cut_few(RHEL8), OLD)
+        new = node_file('new.tar', cut_few(RHEL9), MID)
+        p, work, out, tmp = self.start(
+            (OLD, MID, '--old-node', old, '--new-node', new),
+            env_extra={'PYTHONPATH': hook},
+            programs={'rm': self.HALF_REMOVED})
+        self.wait_held(p, work)
+        os.kill(p.pid, signal.SIGTERM)
+        got = p.communicate(timeout=120)[0].decode('utf-8', 'replace')
+        self.assertEqual(p.returncode, -signal.SIGTERM, got)
+        self.assertTrue(os.path.exists(os.path.join(work, 'inside')),
+                        'step 11 did not end while the files were removed')
+        pair = pair_slug(g.without_arch(build_of(RHEL8)),
+                         g.without_arch(build_of(RHEL9)))
+        db = os.path.join(out, f'run.{pair}.sqlite')
+        self.assertEqual(self.ended(db)[:2], ('stopped', None))
+        c = sqlite3.connect(db)
+        self.addCleanup(c.close)
+        for table in ('step11', 'verdict', 'warning WHERE step = 11'):
+            self.assertEqual(c.execute(
+                f'SELECT count(*) FROM {table}').fetchall(), [(0,)], table)
+        self.assertEqual(os.listdir(tmp), [], got)
+        nothing_laid_out(out, tmp, pair)
 
 
 @needs_clone
@@ -3600,6 +3673,16 @@ class WrapperNodeFileRefused(unittest.TestCase):
                      data + '.partial', page, page + '.partial'):
             with open(path, 'w', encoding='utf-8') as f:
                 f.write('left by an earlier run\n')
+        # The folders a run before 29.10b left each machine's file in go too;
+        # another pair's stay.
+        laid = [os.path.join(self.out_dir, f'node_file.{pair}.{side}',
+                             'locales', 'C')
+                for pair in (pair_slug(OLD, OLD), pair_slug(OLD, MID))
+                for side in ('old', 'new')]
+        for path in laid:
+            os.makedirs(os.path.dirname(path))
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('left by an earlier run\n')
         out = self.assertRefusedBeforeTheSides('--old-node', self.old,
                                             '--new-node', self.old,
                                             tags=(OLD, OLD), untouched=False)
@@ -3614,6 +3697,29 @@ class WrapperNodeFileRefused(unittest.TestCase):
         self.assertFalse(os.path.exists(data + '.partial'))
         self.assertFalse(os.path.exists(page))
         self.assertFalse(os.path.exists(page + '.partial'))
+        self.assertEqual([os.path.exists(path) for path in laid],
+                         [False, False, True, True])
+
+    def test_step_11_names_the_file_it_refuses(self):
+        """By the path it was given, not by where it was laid out, which is
+        gone when the run ends: on each side, a machine's file measured with
+        another copy of locale_order.py."""
+        for side, path in (('old', self.old), ('new', self.new)):
+            with self.subTest(side=side):
+                with tarfile.open(path) as tar:
+                    data = json.load(tar.extractfile('locale_order.out'))
+                data['corpus'] = '0' * 64
+                other = os.path.join(self.out_dir, f'other-{side}.tar')
+                with open(other, 'wb') as f:
+                    f.write(lom.archive(json.dumps(data) + '\n', data,
+                                        NO_SOURCES_DIR, NO_SOURCES_DIR)[0])
+                files = {'old': self.old, 'new': self.new, side: other}
+                out = self.assertRefusedBeforeTheSides(
+                    '--old-node', files['old'], '--new-node', files['new'],
+                    untouched=False)
+                self.assertIn(f'{other} was measured over a different set of '
+                              f'strings', out)
+                self.assertNotIn('locale_order.out', out)
 
     def test_latest_with_the_machines_files(self):
         """A side typed as latest-elN stands for a machine not installed
@@ -3631,8 +3737,8 @@ class WrapperNodeFileRefused(unittest.TestCase):
 
     def test_a_second_run_lays_the_files_out_again(self):
         """The folders a run lays the files out in are its own: a second run
-        in the same output folder removes them first, like every other file
-        this run reads, instead of reading the first run's.
+        in the same output folder reads its own files, never the first
+        run's.
 
         The two runs are given different files on both sides, so a second run
         that read the first one's folders would print the first one's answer.

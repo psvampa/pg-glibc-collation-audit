@@ -3757,17 +3757,17 @@ def unpack(path, dest):
 
     try:
         os.makedirs(dest)
+        with open(os.path.join(dest, 'locale_order.out'), 'wb') as f:
+            f.write(measurement)
+        with open(os.path.join(dest, 'build-id'), 'w') as f:
+            f.write(build.strip() + '\n')
+        for name, why in (('sources-not-included', missing),
+                          ('charmaps-not-included', cm_missing)):
+            if why is not None:
+                with open(os.path.join(dest, name), 'w') as f:
+                    f.write(why + '\n')
     except OSError as e:
         die(f'cannot lay the file out in {dest}: {e}')
-    with open(os.path.join(dest, 'locale_order.out'), 'wb') as f:
-        f.write(measurement)
-    with open(os.path.join(dest, 'build-id'), 'w') as f:
-        f.write(build.strip() + '\n')
-    for name, why in (('sources-not-included', missing),
-                      ('charmaps-not-included', cm_missing)):
-        if why is not None:
-            with open(os.path.join(dest, name), 'w') as f:
-                f.write(why + '\n')
     for prefix, listed in (('locales/', entries), ('charmaps/', cm_entries)):
         if listed is not None:
             lay_out(groups[prefix], prefix, os.path.join(dest, prefix[:-1]),
@@ -3851,13 +3851,16 @@ def shown(name):
     return name.encode('utf-8', 'surrogateescape').decode('utf-8', 'replace')
 
 
-def load(path, digest):
-    """One machine's measurement, refused unless it is whole."""
+def load(path, digest, named=None):
+    """One machine's measurement, refused unless it is whole. What is wrong
+    with it is said of NAMED, the file it came in, where one is given; a
+    PATH that cannot be read, of PATH."""
     try:
         with open(path, 'rb') as f:
             raw = f.read()
     except OSError as e:
         die(f'cannot read {path}: {e}')
+    path = named or path
     try:
         data = json.loads(raw.decode('utf-8'))
     except ValueError:
@@ -15631,7 +15634,8 @@ def rule_line(state, words, rule, why, charmap):
 
 
 def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
-            charmaps=(('why', ALONE), ('why', ALONE)), sql_to=None):
+            charmaps=(('why', ALONE), ('why', ALONE)), sql_to=None,
+            files=(None, None)):
     if sql_to:
         try:
             remove_sql(sql_to)
@@ -15647,8 +15651,8 @@ def compare(old_path, new_path, tags=None, summary_to=None, characters_to=None,
         except OSError as e:
             die(f'cannot write {characters_to}: {e}')
     digest = corpus_digest()
-    old, old_raw = load(old_path, digest)
-    new, new_raw = load(new_path, digest)
+    old, old_raw = load(old_path, digest, files[0])
+    new, new_raw = load(new_path, digest, files[1])
     if old_raw == new_raw:
         die('the two files hold the same measurement, so nothing would be '
             'compared')
@@ -15985,6 +15989,10 @@ def main():
                     help='with --compare: the glibc tags of the pair audited, '
                          'as audit.sh passes them; a file measured on another '
                          'glibc than its tag is refused')
+    ap.add_argument('--files', nargs=2, metavar=('OLD_FILE', 'NEW_FILE'),
+                    help='with --compare: the machines\' files OLD and NEW '
+                         'came in, as audit.sh was given them; a refusal '
+                         'names them')
     ap.add_argument('--summary-to', metavar='FILE',
                     help='with --compare or --report: also write the report '
                          'in brief to FILE, as audit.sh\'s summary prints '
@@ -16041,9 +16049,9 @@ def main():
             die(f'--{side}-no-charmaps needs a reason that prints')
         charmaps.append(('dir', folder) if folder is not None
                         else ('why', why if why is not None else ALONE))
-    if (args.tags or args.characters_to or args.sql_to
+    if (args.tags or args.files or args.characters_to or args.sql_to
             or given) and not args.compare:
-        die('--tags, --characters-to, --sql-to '
+        die('--tags, --files, --characters-to, --sql-to '
             'and the charmaps options go with --compare')
     if args.summary_to and not (args.compare or args.report):
         die('--summary-to goes with --compare or --report')
@@ -16072,7 +16080,8 @@ def main():
         return compare(*args.compare, tags=args.tags,
                        summary_to=args.summary_to,
                        characters_to=args.characters_to,
-                       charmaps=tuple(charmaps), sql_to=args.sql_to)
+                       charmaps=tuple(charmaps), sql_to=args.sql_to,
+                       files=args.files or (None, None))
     if args.jobs is not None and args.jobs < 1:
         die('--jobs must be at least 1')
     jobs = args.jobs or default_jobs()

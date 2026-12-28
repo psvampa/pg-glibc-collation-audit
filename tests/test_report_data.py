@@ -15,6 +15,7 @@ steps 1 and 2, rows of the run's database (step1_rows, StepOnesWarningsStored;
 step2_warnings, StepTwosWarningsStored)."""
 import contextlib
 import copy
+import hashlib
 import html
 import io
 import html.parser
@@ -7156,10 +7157,8 @@ class WhatWasComparedRead(_Folder):
         run = compared_run(True)
         for side, m in zip(('old', 'new'), run['compared']['machines']):
             data = f'measurement of {side}'.encode()
-            os.makedirs(os.path.join(self.d, f'node_file.{PAIR}.{side}'),
-                        exist_ok=True)
-            write(self.d, f'node_file.{PAIR}.{side}/locale_order.out',
-                  data.decode())
+            os.makedirs(os.path.join(self.d, 'laid', side), exist_ok=True)
+            write(self.d, f'laid/{side}/locale_order.out', data.decode())
             m['measurement_sha256'] = hashlib.sha256(data).hexdigest()
         if sha_old:
             run['compared']['machines'][0]['measurement_sha256'] = sha_old
@@ -7171,7 +7170,9 @@ class WhatWasComparedRead(_Folder):
         return run
 
     def section(self):
-        return rd.compared_section(self.a())
+        with mock.patch.dict(os.environ, {
+                rs.MACHINES_ENV: os.path.join(self.d, 'laid')}):
+            return rd.compared_section(self.a())
 
     def test_the_record_and_the_note(self):
         run = self.files()
@@ -7182,6 +7183,54 @@ class WhatWasComparedRead(_Folder):
         self.files(sha_old='c' * 64)
         with self.assertRaisesRegex(rd.ReportError, 'measurement'):
             self.section()
+
+    def test_the_page_is_refused_over_a_measurement_not_the_files(self):
+        """report_html.main() as audit.sh runs it, the machines' files still
+        laid out: a page where each measurement is its file's; none, and
+        exit 1, where one is not. By hand, once the run has ended, the files
+        are gone and the page is written."""
+        import report_html
+        with pair_of(B8, B9):
+            laid = os.path.join(self.d, 'laid')
+            c = compared_run(True)['compared']
+            a = args(self.d, old=B8, new=B9, **ON_MACHINES)
+            for side, m in zip(('old', 'new'), c['machines']):
+                os.makedirs(os.path.join(laid, side))
+                write(laid, f'{side}/locale_order.out', side)
+                m['measurement_sha256'] = hashlib.sha256(
+                    side.encode()).hexdigest()
+            step2_files(self.d, **dict(MACHINES, measurements=[
+                m['measurement_sha256'] for m in c['machines']]))
+            step11_files(self.d)
+            db = compared_stored(a, c)
+            with contextlib.closing(rs._connect(db, 'rw')) as con:
+                con.execute("UPDATE machine SET word = name || '.x86_64'")
+            page = os.path.join(self.d, f'report.{PAIR}.html')
+
+            def drawn(main=page_main):
+                err = io.StringIO()
+                with mock.patch('sys.stderr', err):
+                    rc = main([db])
+                there = os.path.exists(page)
+                if there:
+                    os.remove(page)
+                return rc, there, err.getvalue()
+            with mock.patch.dict(os.environ, {rs.MACHINES_ENV: laid}):
+                self.assertEqual(drawn(), (0, True, ''))
+                for side in ('old', 'new'):
+                    with self.subTest(side=side):
+                        write(laid, f'{side}/locale_order.out', 'another')
+                        rc, there, err = drawn()
+                        self.assertEqual((rc, there), (1, False), err)
+                        self.assertIn('error: cannot write the summary page',
+                                      err)
+                        self.assertIn(f'{laid}/{side}/locale_order.out is '
+                                      + hashlib.sha256(b'another')
+                                      .hexdigest(), err)
+                        write(laid, f'{side}/locale_order.out', side)
+                self.assertEqual(drawn(), (0, True, ''))
+            shutil.rmtree(laid)
+            self.assertEqual(drawn(report_html.main)[:2], (0, True))
 
     def builds_args(self, asked=(R8, 'latest-el9')):
         return args(self.d, old=R8, new=R9, route='builds',
@@ -11802,15 +11851,11 @@ class HowTheRunEnded(unittest.TestCase):
         self.assertEqual(os.listdir(self.d), ['made.sqlite'])
 
     def test_every_file_of_the_pair_is_on_the_disk_before_the_end(self):
-        """The pair's files, those inside each machine's folder included,
-        and no other pair's; a file that cannot be put there stops the run,
-        a folder some file systems refuse does not."""
+        """The pair's files and no other pair's; a file that cannot be put
+        there stops the run, a folder some file systems refuse does not."""
         rs.create(self.db)
         write(self.d, f'report.{PAIR}.html', 'x')
         write(self.d, 'report.other..pair.html', 'x')
-        locales = os.path.join(self.d, f'node_file.{PAIR}.old', 'locales')
-        os.makedirs(locales)
-        write(locales, 'de_DE', 'x')
         real, seen = os.fsync, []
 
         def fsync(fd):
@@ -11820,9 +11865,7 @@ class HowTheRunEnded(unittest.TestCase):
             rs.synced(self.db)
         self.assertEqual(sorted(seen), sorted(
             os.stat(os.path.join(self.d, n)).st_ino for n in (
-                '.', f'report.{PAIR}.html', f'node_file.{PAIR}.old',
-                f'node_file.{PAIR}.old/locales',
-                f'node_file.{PAIR}.old/locales/de_DE')))
+                '.', f'report.{PAIR}.html')))
 
         def refused(folders):
             def fsync(fd):
@@ -11864,6 +11907,23 @@ class HowTheRunEnded(unittest.TestCase):
             with self.subTest(rc=rc, err=err), self.assertRaisesRegex(
                     AssertionError, 'its database says'):
                 held(rc, err, self.d, {})
+        # What a run may leave of the machines' files or of its own.
+        name = os.path.basename(self.db)[len('run.'):-len('.sqlite')]
+        for folder, left in (
+                (_harness.SUITE_TMP, 'pg-glibc-nodes.x'),
+                (_harness.SUITE_TMP, 'pg-glibc-nodes.x.gone'),
+                (_harness.SUITE_TMP, 'pg-glibc-run.x'),
+                (_harness.SUITE_TMP, 'pg-glibc-said.x'),
+                (_harness.SUITE_TMP, 'pg-glibc-resolve.x'),
+                (self.d, 'node_files.x'), (self.d, f'node_file.{name}.old'),
+                (self.d, f'node_file.{name}.new')):
+            os.mkdir(os.path.join(folder, left))
+            with self.subTest(left=left), self.assertRaisesRegex(
+                    AssertionError, 'the run left'):
+                held(0, '', self.d, {})
+            os.rmdir(os.path.join(folder, left))
+        os.mkdir(os.path.join(self.d, 'node_file.other..pair.old'))
+        self.assertIsNone(held(0, '', self.d, {}))
 
 
 class ADatabaseOfAnotherVersion(_Folder):
@@ -11977,6 +12037,48 @@ class ADatabaseOfAnotherVersion(_Folder):
                     rs.StoreError, 'holds no table: the run was cut while '
                                    'it was put there$'):
                 call(db)
+
+    def traced_over(self, db, env):
+        """write_traced under ENV, over step 11's names in DB."""
+        real = rs.write_traced
+        with mock.patch.object(rs, 'write_traced', lambda *a: (
+                os.environ.update(env), real(*a))), \
+                mock.patch.dict(os.environ):
+            measured_stored(db, (['a'], ['a']), ({}, {}))
+
+    def test_nothing_is_written_once_the_machines_files_are_gone(self):
+        """The folder MACHINES_ENV names not there: a step goes on after
+        audit.sh alone was killed. Each function that writes refuses and
+        writes nothing, but the one that says how the run ended. With the
+        folder there, or none named, it is written."""
+        db = os.path.join(self.d, 'gone.sqlite')
+        began = rs.create(db)
+        with open(db, 'rb') as f:
+            before = f.read()
+        gone = {rs.MACHINES_ENV: os.path.join(self.d, 'none')}
+        said = "the run ended, and its machines' files are gone"
+        for name, call in self.writes():
+            if name == 'write_outcome':
+                continue
+            with self.subTest(name), mock.patch.dict(os.environ, gone), \
+                    self.assertRaisesRegex(rs.StoreError, said):
+                call(db)
+        with open(db, 'rb') as f:
+            self.assertEqual(f.read(), before)
+        # Step 2's names not traced, written only over step 11's names.
+        other = os.path.join(self.d, 'traced.sqlite')
+        rs.create(other)
+        self.assertRaisesRegex(rs.StoreError, said, self.traced_over, other,
+                               gone)
+        for i, laid in enumerate((self.d, '')):
+            with mock.patch.dict(os.environ, {rs.MACHINES_ENV: laid}):
+                rs.write_builds(db, [(B8, f'{i}' * 39 + 'a')])
+                with contextlib.closing(rs._connect(db, 'rw')) as c:
+                    self.assertEqual(c.execute(
+                        'DELETE FROM build').rowcount, 1)
+        with mock.patch.dict(os.environ, gone):
+            rs.write_outcome(db, began, 'stopped', 2, 'x')
+            self.assertEqual(rs.outcome(db), (began, 'stopped', 2, 'x'))
 
     def test_a_table_that_cannot_be_read(self):
         """In SQLite's words, by the function that reads it."""
@@ -12526,11 +12628,12 @@ class TheRunsFacts(unittest.TestCase):
 
     def test_the_machines_folders_drawn_from_the_run(self):
         """glibc_locale_data.machine_folders: the folder audit.sh lays each
-        machine's file out in, <out_dir>/node_file.<pair>.<side>, for a
-        side that is `name` and a build; the old side's first when both
-        are; none without the machines' files, when both sides are read
-        as their tags (a file that fell back), or for another build; a
-        database that cannot be read dies."""
+        machine's file out in, old/ or new/ of the one MACHINES_ENV names,
+        for a side that is `name` and a build; the old side's first when
+        both are; none without the machines' files, when both sides are
+        read as their tags (a file that fell back), or for another build; a
+        database that cannot be read dies, and so does a side to be read
+        with nothing that says where."""
         import glibc_locale_data as g
         cases = (
             ((B8, B9), True, B8, ['old']),
@@ -12546,13 +12649,32 @@ class TheRunsFacts(unittest.TestCase):
                 rs.create(self.db)
                 rs.write_run(self.db, *sides, os.fsencode(self.d),
                              (b'/a', b'/b') if machines else None)
-                pair = g.pair_slug(*sides)
-                with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}):
-                    self.assertEqual(g.machine_folders(name), [
-                        f'{self.d}/node_file.{pair}.{s}' for s in want])
+                with mock.patch.dict(os.environ, {
+                        g.RUN_DB_ENV: self.db, rs.MACHINES_ENV: '/laid'}):
+                    self.assertEqual(g.machine_folders(name),
+                                     [f'/laid/{s}' for s in want])
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop(g.RUN_DB_ENV, None)
             self.assertEqual(g.machine_folders(B8), [])
+        # Nothing says where the files are laid out: unset, or empty, as
+        # audit.sh exports it without them.
+        for p in (self.db, self.db + '-journal'):
+            if os.path.exists(p):
+                os.remove(p)
+        rs.create(self.db)
+        rs.write_run(self.db, B8, B9, os.fsencode(self.d), (b'/a', b'/b'))
+        for laid in (None, ''):
+            err = io.StringIO()
+            with self.subTest(laid=laid), mock.patch.dict(os.environ, {
+                    g.RUN_DB_ENV: self.db}), mock.patch('sys.stderr', err):
+                os.environ.pop(rs.MACHINES_ENV, None)
+                if laid is not None:
+                    os.environ[rs.MACHINES_ENV] = laid
+                with self.assertRaises(SystemExit) as e:
+                    g.machine_folders(B8)
+                self.assertEqual(e.exception.code, 2)
+                self.assertIn('does not say where they are laid out',
+                              ' '.join(err.getvalue().split()))
         os.remove(self.db)
         err = io.StringIO()
         with mock.patch.dict(os.environ, {g.RUN_DB_ENV: self.db}), \

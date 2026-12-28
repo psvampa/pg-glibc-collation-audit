@@ -122,8 +122,9 @@ class CharmapsDir:
             else:
                 self.files[name] = entry
         if odd:
-            raise Unusable(f"{root} holds what this does not read as a "
-                           f"charmap: {'; '.join(odd[:3])}"
+            raise Unusable(f"its /usr/share/i18n/charmaps holds what this "
+                           f"does not read as a charmap: "
+                           f"{'; '.join(odd[:3])}"
                            f"{' and more' if len(odd) > 3 else ''}")
         if not self.files:
             raise Unusable(f"{root} holds no charmap")

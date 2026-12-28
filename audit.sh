@@ -166,11 +166,11 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # cut short, the two files the other way round, a side that is not the
 # build its file names, or cut short itself -- leaves in $OUT_DIR its
 # database alone, under the sides as typed (STOPPED_DB, below, in place of
-# the one an earlier such run left; the machines' files are laid out there
-# under a temporary name, which this function removes). Whatever else is
-# there stays as it was: an earlier run's files, of whichever pair, or the
-# user's own; and, when this function runs, it says that none of it is
-# this run's (16.211).
+# the one an earlier such run left). Whatever else is there stays as it was:
+# an earlier run's files, of whichever pair, or the user's own; and, when
+# this function runs, it says that none of it is this run's (16.211). The
+# machines' files are laid out under TMPDIR (NODE_TMP, below), and this
+# function removes them however the run ends.
 # UNTOUCHED_OUT is cleared at the first file it removes or writes there,
 # under the pair's name, and no run ends well before that. The exit code is
 # not asked: bash 3.2 hands this function 0 after a SIGTERM or a SIGHUP.
@@ -222,8 +222,14 @@ on_exit() {
       silent=1
     fi
   fi
-  # First what takes the most room: the disk may be full.
-  [ -z "$NODE_TMP" ] || rm -rf "$NODE_TMP" || true
+  # First what takes the most room: the disk may be full. Renamed before it
+  # is removed: a step this script alone was killed under goes on, and finds
+  # all of it or none, and with none it writes nothing in the run's database
+  # (run_store._open).
+  if [ -n "$NODE_TMP" ]; then
+    mv "$NODE_TMP" "$NODE_TMP.gone" 2>/dev/null || true
+    rm -rf "$NODE_TMP" "$NODE_TMP.gone" || true
+  fi
   [ -z "$RESOLVED" ] || rm -f "$RESOLVED" || true
   # Before the pair is named, the database is still under TMPDIR: it goes
   # into the folder under the sides as typed. `stopped` removes SAID once
@@ -345,13 +351,12 @@ fi
 # names a build that is not of RHEL 8, 9 or 10, makes both sides read their
 # tags when that side was given as its tag (given as the build itself, the
 # run is refused), and NODE_NOTE says so; the warnings block repeats it
-# from what step 0 wrote into the run's database. Laid out under a name of its
-# own, and moved under the pair's name once the pair is named.
+# from what step 0 wrote into the run's database. Laid out under TMPDIR, for
+# as long as the run lasts.
 OLD_TAG=$OLD; NEW_TAG=$NEW; NODE_NOTE=""
 if [ -n "$OLD_NODE" ]; then
-  mkdir -p "$OUT_DIR"
   # Removed by on_exit, above.
-  NODE_TMP=$(mktemp -d "$OUT_DIR/node_files.XXXXXX")
+  NODE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-nodes.XXXXXX")
   for side in old new; do
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
     if ! python3 "$SCRIPTS/locale_order.py" --unpack "$file" "$NODE_TMP/$side"; then
@@ -445,10 +450,10 @@ export PYTHONUNBUFFERED=1
 # then looked for a file the step had written under another name.
 PAIR=$(slug "$OLD" "$NEW")
 
-# Written until 29.4a by the sides and by this script: each build's commit
-# and each machine's folder, which the run's database holds now (RUN_DB,
-# below). Nothing reads them; removed below, so that one an earlier version
-# left there is never taken for this run's.
+# Written until 29.4a by the sides and by this script: each build's commit,
+# which the run's database holds now (RUN_DB, below), and the folder each
+# machine's file was laid out in. Nothing reads them; removed below, so that
+# one an earlier version left there is never taken for this run's.
 OLD_SIDES_FILE="$OUT_DIR/build_sides.$PAIR.txt"
 OLD_MACHINES_FILE="$OUT_DIR/machine_files.$PAIR.txt"
 # Written by the sides until 29.4c: what 'What was compared' says of the
@@ -515,13 +520,11 @@ OLD_STEP4_BYTE_ORDER="$OUT_DIR/step4_byte_order_locales.txt"
 # earlier version left there is never taken for this run's.
 OLD_STEP1_LIST="$OUT_DIR/changed_locales.txt"
 
-# The node files, laid out above (locale_order.py --unpack checks each one
-# whole), are moved here under a name for the pair, like every other file
-# this run reads: the measurement always, which step 11 compares; the
-# sources and the charmaps when the file holds them, which the
-# sides and step 2 read from it (glibc_locale_data.machine_folders, which
-# draws its name from the run's database; a file without the sources
-# was decided above, and NODE_NOTE says why).
+# What the run reads of the node files, laid out above (locale_order.py
+# --unpack checks each one whole): the measurement always, which step 11
+# compares; the sources and the charmaps when the file holds them, which the
+# sides and step 2 read from it (glibc_locale_data.machine_folders; a file
+# without the sources was decided above, and NODE_NOTE says why).
 #
 # The charmaps also go to step 11, which checks the strings it measured
 # against them and names, by the old machine's, the strings of a locale not
@@ -573,15 +576,16 @@ trap - TERM HUP
 # locale's verdict, its groups of what changed, its checks, what its SQL files
 # test, the encoding of its output, its `!!` and the locales measured in part
 # or not compared by their sort tables, from which its report, its summary, its
-# characters file and its SQL files are printed; the folder each
-# machine's file is laid out in, below, is drawn from the run's row.
+# characters file and its SQL files are printed.
 export PG_GLIBC_AUDIT_RUN_DB="$RUN_DB"
+# For the steps too, and for the summary page, which holds each measurement
+# to its sha256: the folder each machine's file is laid out in, old/ and
+# new/ (run_store.MACHINES_ENV); empty without the two files.
+export PG_GLIBC_AUDIT_MACHINES="$NODE_TMP"
 if [ -n "$OLD_NODE" ]; then
   for side in old new; do
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
-    dir="$OUT_DIR/node_file.$PAIR.$side"
-    rm -rf "$dir"
-    mv "$NODE_TMP/$side" "$dir"
+    dir="$NODE_TMP/$side"
     if [ ! -d "$dir/locales" ] && [ ! -s "$dir/sources-not-included" ]; then
       # Unreachable as --unpack stands: it lays out one of the two or fails.
       echo "error: the $side node's file laid out neither its locale sources" >&2
@@ -610,7 +614,6 @@ if [ -n "$OLD_NODE" ]; then
       NEW_ORDER="$dir/locale_order.out"
     fi
   done
-  rmdir "$NODE_TMP"
 fi
 
 # The lists the summary names must be this run's, because who reads it opens
@@ -633,6 +636,9 @@ rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
       "$OLD_ORDER_LOG" "$OLD_ORDER_SUMMARY" "$OLD_CROSS" "$OLD_CROSS_LOG"
 rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
       "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
+# The folders each machine's file was laid out in, left there by every run
+# until 29.10b: never this run's, which lays them out in NODE_TMP.
+rm -rf "$OUT_DIR/node_file.$PAIR.old" "$OUT_DIR/node_file.$PAIR.new"
 # The data file an earlier version wrote beside the page: never this run's.
 REPORT_DATA="$OUT_DIR/report.$PAIR.json"
 rm -f "$REPORT_DATA" "$REPORT_DATA.partial"
@@ -667,12 +673,12 @@ rm -f "$ORDER_CHARACTERS"
 python3 "$SCRIPTS/locale_order.py" --remove-sql "$ORDER_SQL"
 if [ -n "$OLD_ORDER" ]; then
   if ! python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
-       --tags "$OLD_TAG" "$NEW_TAG" \
+       --tags "$OLD_TAG" "$NEW_TAG" --files "$OLD_NODE" "$NEW_NODE" \
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \
        ${ORDER_CM[@]+"${ORDER_CM[@]}"} \
        > /dev/null 3>&-; then
-    # The message above names the measurement as laid out; the reader
-    # passed the two node files.
+    # The message above names the file it is about (--files), where it is
+    # about one.
     echo "error: step 11 could not compare the measurements in $OLD_NODE" >&2
     echo "       and $NEW_NODE (above). Not continuing." >&2
     stop 2

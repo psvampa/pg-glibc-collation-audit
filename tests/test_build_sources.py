@@ -3959,6 +3959,46 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
                     rc.build_id(glibc_tree.build_at(self.repo, commit, build)),
                     rc.build_id(glibc_tree.builds_at(self.repo, [built])[built]))
 
+    def small_machine(self, name):
+        """A machine's laid-out file of one locale and one charmap."""
+        folder = os.path.join(self.tmp, name)
+        for sub, entry, data in (('locales', 'C', b'c\n'), (
+                'charmaps', 'UTF-8.gz', gzip.compress(b'x\n'))):
+            os.makedirs(os.path.join(folder, sub))
+            with open(os.path.join(folder, sub, entry), 'wb') as fh:
+                fh.write(data)
+        return folder
+
+    def test_a_machine_laid_out_under_a_relative_path(self):
+        """TMPDIR may be one, and git runs in the clone: the same commit."""
+        folder = self.small_machine('small-relative')
+        want = g.machine_commit(self.repo, 'glibc-2.34', folder, 'small',
+                                '0' * 64)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        with mock.patch.object(tempfile, 'tempdir', '.'):
+            self.assertEqual(g.machine_commit(
+                self.repo, 'glibc-2.34', 'small-relative', 'small',
+                '0' * 64), want)
+
+    def test_a_disk_that_fills_up_under_a_machines_charmaps(self):
+        folder = self.small_machine('small-full')
+        real, err = open, io.StringIO()
+
+        def full(path, mode='r', *args, **kwargs):
+            if 'w' in mode:
+                raise OSError(28, 'No space left on device')
+            return real(path, mode, *args, **kwargs)
+        with mock.patch.object(g, 'open', full, create=True), \
+                mock.patch('sys.stderr', err), \
+                self.assertRaises(SystemExit) as e:
+            g.machine_commit(self.repo, 'glibc-2.34', folder, 'small',
+                             '0' * 64)
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn('cannot read the machine that runs small: its charmaps '
+                      f'cannot be written in {tempfile.gettempdir()}: No '
+                      'space left on device', flat(err.getvalue()))
+
     def test_latest_is_the_run_its_builds_would_give(self):
         """latest-el8 latest-el9 is resolved before anything reads the
         sides: after the lines that say which build each stands for, the
