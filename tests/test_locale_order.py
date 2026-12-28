@@ -5657,14 +5657,20 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
     def test_a_group_read_back_otherwise_stops_the_run(self):
         """What changed, which the report prints from the groups read back,
         held to what compare found: a count of a finding drawn otherwise, or
-        a group less, stops the comparison, naming the group."""
+        of another type, or a group less, stops the comparison, naming the
+        group."""
         import report_data as rd
         real = rd.step11_answer
 
         def count(groups):
             x = next(x for x in groups[1]['findings'] if 'count' in x)
             x['count'] += 1
-        for change, k in ((count, 1), (lambda groups: groups.pop(), 2)):
+        def kind(groups):
+            # 2.0 for 2: equal in Python, and not what compare counted.
+            x = next(x for x in groups[1]['findings'] if 'count' in x)
+            x['count'] = float(x['count'])
+        for change, k in ((count, 1), (kind, 1),
+                          (lambda groups: groups.pop(), 2)):
             def otherwise(db, change=change):
                 got = real(db)
                 change(got['groups'])
@@ -8014,6 +8020,253 @@ class Pieces(unittest.TestCase):
         self.assertEqual(names['C.utf8'], (None, 'C.UTF-8'))
         self.assertEqual(names['sv_SE.iso885915'], ('sv_SE', 'sv_SE.ISO-8859-15'))
         self.assertEqual(names['ko_KR'], (None, None))
+
+
+class GroupsDrawnBack(unittest.TestCase):
+    """stored_groups and drawn_groups: what the run's database keeps of a
+    group of what changed, written here by hand, and the group whole, by hand
+    too: each turned into the other. One group read from the sort tables, one
+    of them compared as bytes on one machine; one compared by the measured
+    pairs, a level left out; and one its sort table alone found."""
+
+    PAIRS = [{'from_the_end': False, 'pair': ['U+0061', x], 'state': 'pair'}
+             for x in ('U+0062', 'U+00E1', 'U+0041')]
+    LEVELS = ('letters', 'accents', 'case')
+    REASONS = [[{'beside': False, 'machine': 'old', 'reason': 'joins'}]] * 2
+
+    @classmethod
+    def tables(cls):
+        """(kept, whole) of a group read from the sort tables."""
+        runs = [[['U+0061', 'U+0062'], ['bytes 80', 'bytes 80']],
+                [['bytes 81', 'bytes 82']]]
+        kept = {
+            'locales': {'x': {'codeset': {'new': 'UTF-8', 'old': 'UTF-8'}}},
+            'moved': [['U+0062', 'U+0063', 'U+0070', '<'],
+                      ['bytes 82', 'bytes 82', 'U+0070', '>']],
+            'sort_table': {'step11': 'changed'},
+            'findings': [
+                {'kind': 'reversed', 'all': False,
+                 'runs': [['U+0062', 'U+0070'], ['bytes 82', 'bytes 83']]},
+                {'kind': 'told apart', 'probes': cls.PAIRS, 'chains': [
+                    {'runs': runs[0], 'before': 'table 1', 'now': 'table 2',
+                     'test': {'before': '<', 'text': ['U+0061', 'U+0062']}},
+                    {'runs': runs[1], 'before': 'table 3', 'now': 'bytes',
+                     'test': {}}]},
+                {'kind': 'undecided', 'pairs': [['U+0061', 'U+0063']] * 2,
+                 'reasons': cls.REASONS,
+                 'relations': ['bytes start', 'not at all']}]}
+        probes = [dict(e, level=k) for e, k in zip(cls.PAIRS, cls.LEVELS)]
+        whole = dict(kept, found_by='step 11', pairs_by='tables', sort_table={
+            'reason': 'no levels on one machine', 'state': 'changed',
+            'step11': 'changed'}, findings=[
+            {'kind': 'reversed', 'all': False, 'count': 17, 'characters': 15,
+             'other_strings': 2,
+             'runs': [['U+0062', 'U+0070'], ['bytes 82', 'bytes 83']]},
+            {'kind': 'told apart', 'compared': ['table'], 'count': 3,
+             'listed': 'each', 'probes': probes, 'pairs': [
+                 {'strings': ['U+0061', 'U+0062'], 'before': 'table 1',
+                  'now': 'table 2'},
+                 {'strings': ['U+0062', 'bytes 80'], 'before': 'table 1',
+                  'now': 'table 2'},
+                 {'strings': ['bytes 81', 'bytes 82'], 'before': 'table 3',
+                  'now': 'bytes'}], 'chains': [
+                 {'runs': runs[0], 'before': 'table 1', 'now': 'table 2',
+                  'measured': 'table', 'test': {
+                      'state': 'pair', 'level': 'table', 'before': '<',
+                      'now': '>', 'text': ['U+0061', 'U+0062']}},
+                 {'runs': runs[1], 'before': 'table 3', 'now': 'bytes',
+                  'measured': 'table', 'test': {'state': 'none'}}]},
+            {'kind': 'did not move', 'count': 3, 'characters': 1,
+             'other_strings': 2, 'listed': 'runs',
+             'runs': [['U+0061', 'U+0061'], ['bytes 80', 'bytes 81']]},
+            {'kind': 'no test text', 'count': 1,
+             'pairs': [['bytes 81', 'bytes 82']]},
+            {'kind': 'undecided', 'count': 2, 'why': 'tables',
+             'pairs': [['U+0061', 'U+0063']] * 2, 'reasons': cls.REASONS,
+             'relations': [['bytes start', 'table 1 start'],
+                           ['not at all', 'not at all']]}])
+        return kept, whole
+
+    @classmethod
+    def measured(cls):
+        """(kept, whole) of a group compared by the measured pairs."""
+        kept, whole = cls.tables()
+        none = {'state': 'none'}
+        now = [cls.PAIRS[0], dict(cls.PAIRS[1], pair=['U+0061', 'U+00E0']),
+               none]
+        chain = {'runs': [['U+0061', 'U+0063']], 'before': 'letters',
+                 'now': 'less than case', 'measured': 'old'}
+        own = [{'kind': 'not from tables', 'why': 'tables', 'text': 'why'}]
+        out = {'kind': 'left out', 'compared': ['letters', 'case'],
+               'left_out': ['accents']}
+        kept = dict(kept, sort_table={}, moved=[], findings=own + [
+            {'kind': 'probes changed', 'before': cls.PAIRS, 'now': now}, out,
+            {'kind': 'told apart', 'probes': cls.PAIRS, 'chains': [
+                dict(chain, test={'before': '>', 'level': 'case'}),
+                dict(chain, measured='new', test={})]},
+            {'kind': 'undecided', 'pairs': [['U+0061', 'U+0063']]}])
+
+        def said(probes):
+            return [dict(e, level=k) for e, k in zip(probes, cls.LEVELS)]
+        pairs = [{'strings': x, 'before': 'letters', 'now': 'less than case'}
+                 for x in (['U+0061', 'U+0062'], ['U+0062', 'U+0063'])]
+        whole = dict(whole, sort_table={'state': 'no line'}, moved=[],
+                     pairs_by='measured', findings=own + [
+            {'kind': 'probes changed', 'before': said(cls.PAIRS),
+             'now': said(now)}, out,
+            {'kind': 'told apart', 'compared': ['letters', 'case'],
+             'count': 4, 'listed': 'each', 'pairs': pairs * 2,
+             'probes': said(cls.PAIRS), 'chains': [
+                 dict(chain, test={'state': 'pair', 'before': '>', 'now': '<',
+                                   'level': 'case'}),
+                 dict(chain, measured='new', test=none)]},
+            {'kind': 'undecided', 'count': 1, 'why': 'measured',
+             'pairs': [['U+0061', 'U+0063']]}])
+        return kept, whole
+
+    @classmethod
+    def alone(cls, n=21):
+        """(kept, whole) of a group its sort table alone found, which names
+        N strings and ranges."""
+        items = [['marked', 'U+0061..U+0063'], ['marked', 'U+0063 U+0068'],
+                 ['old', 'bytes 80..FF'], ['new', 'bytes A0 FF..A1 00']]
+        items += [['flip', f'U+{0x100 + 2 * i:04X}'] for i in range(n - 4)]
+        kept, whole = cls.tables()
+        naming = {'state': 'named', 'items': items}
+        kept = dict(kept, moved=[], findings=[], sort_table={
+            'step11': 'same', 'naming': naming})
+        return kept, dict(
+            whole, moved=[], findings=[], found_by='its sort table alone',
+            pairs_by='none', sort_table={
+                'step11': 'same', 'state': 'changed', 'reason': 'items differ',
+                'naming': dict(naming, more=n - 20, others=True, counts={
+                    'marked': 4, 'old': 128, 'new': 2, 'flip': n - 4})})
+
+    def test_each_from_the_other(self):
+        for what in (self.tables, self.measured, self.alone):
+            with self.subTest(what=what.__name__):
+                kept, whole = what()
+                self.assertEqual(m.drawn_groups([kept], (), False), [whole])
+                moved = {'kind': 'moved',
+                         'runs': [r[:2] for r in whole['moved']],
+                         'against': [r[2:] for r in whole['moved']]}
+                self.assertEqual(m.stored_groups([dict(
+                    whole, findings=[moved] + whole['findings'])], []), [kept])
+
+    def test_how_its_pairs_were_compared(self):
+        """Not at all where its sort table alone found it; by the run's `!!`;
+        by the group's own reason, or that of one of its locales; else from
+        the tables."""
+        kept, _ = self.tables()
+        plain = dict(kept, findings=[])
+        own = dict(kept, findings=[
+            {'kind': 'not from tables', 'why': 'tie', 'text': 'why'}])
+        for g, apart, not_used, want in (
+                (plain, (), False, 'tables'), (plain, {'y'}, False, 'tables'),
+                (plain, {'x'}, False, 'measured'),
+                (own, (), False, 'measured'),
+                (plain, {'x'}, True, 'run'), (plain, (), True, 'run'),
+                (self.alone()[0], {'x'}, True, 'none')):
+            with self.subTest(want=want, apart=apart):
+                got, = m.drawn_groups([g], apart, not_used)
+                self.assertEqual(got['pairs_by'], want)
+
+    def test_a_run_of_what_moved_lost(self):
+        """change_data refuses runs of what moved that do not hold as many
+        strings as moved."""
+        naming = m.Naming(m.Names([b'a', b'b', b'x', b'z'], 'UTF-8'))
+        d = {'moved': [0, 1, 2], 'runs': naming.runs([0, 1, 2]),
+             'partner': {0: (3, '<'), 2: (3, '<')}}
+        x, = m.change_data([('moved', d)], naming, '')
+        self.assertEqual((x['count'], x['runs']), (
+            3, [['U+0061', 'U+0062'], ['U+0078', 'U+0078']]))
+        with self.assertRaisesRegex(LookupError, '3 strings moved, and '
+                                    'their runs hold 2'):
+            m.change_data([('moved', dict(d, runs=d['runs'][:1]))], naming, '')
+
+    def test_at_the_limit_and_past_it(self):
+        """The pairs are listed up to LIST_LIMIT, and what did not move up to
+        that many runs; the names left out of the report are those past
+        it."""
+        L = m.LIST_LIMIT
+        kept, _ = self.tables()
+        for n in (L, L + 1):
+            one = {'runs': [['U+0061', f'U+{0x61 + n:04X}']], 'test': {},
+                   'before': 'table 1', 'now': 'table 2'}
+            many = dict(one, runs=[[f'U+{0x100 + 2 * i:04X}'] * 2
+                                   for i in range(n)])
+            told, _, _ = m.drawn_groups([dict(kept, findings=[
+                {'kind': 'told apart', 'probes': [], 'chains': [one]}])],
+                (), False)[0]['findings']
+            self.assertEqual((told['count'], told['listed'],
+                              len(told['pairs'])),
+                             (n, 'each', n) if n == L else (n, 'too many', 0))
+            _, still, _ = m.drawn_groups([dict(kept, findings=[
+                {'kind': 'told apart', 'probes': [], 'chains': [many]}])],
+                (), False)[0]['findings']
+            self.assertEqual((still['count'], still['listed']),
+                             (n, 'runs' if n == L else 'too many'))
+            table = m.drawn_groups([self.alone(n)[0]], (), False)[0]
+            self.assertEqual(table['sort_table']['naming']['more'], n - L)
+
+    def test_the_strings_of_some_runs_that_others_do_not_hold(self):
+        def u(*spans):
+            return [[f'U+{a:04X}', f'U+{b:04X}'] for a, b in spans]
+        b = [['bytes 80', 'bytes 85'], ['bytes A0 FE', 'bytes A1 02']]
+        for runs, others, want in (
+                ([], [], []), (u((1, 3)), [], u((1, 3))),
+                ([], u((1, 3)), []), (u((1, 3)), u((1, 3)), []),
+                (u((1, 9)), u((3, 4), (6, 6)), u((1, 2), (5, 5), (7, 9))),
+                (u((1, 9)), u((0, 1), (9, 12)), u((2, 8))),
+                (u((5, 6), (1, 2), (3, 4)), u((8, 9)), u((1, 6))),
+                (u((1, 5), (3, 8), (4, 4)), u((4, 4)), u((1, 3), (5, 8))),
+                (u((1, 2), (7, 8)), u((2, 7)), u((1, 1), (8, 8))),
+                (b, u((0x80, 0x85)), b),
+                (u((0x80, 0x90)), b, u((0x80, 0x90))),
+                (b + u((0x80, 0x81)), [['bytes 82', 'bytes 82'],
+                                       ['bytes A0 FF', 'bytes A1 00']],
+                 u((0x80, 0x81)) + [
+                     ['bytes 80', 'bytes 81'], ['bytes 83', 'bytes 85'],
+                     ['bytes A0 FE', 'bytes A0 FE'],
+                     ['bytes A1 01', 'bytes A1 02']])):
+            with self.subTest(runs=runs, others=others):
+                self.assertEqual(m.strings_apart(runs, others), want)
+
+    def test_a_value_drawn_is_never_stored_too(self):
+        """A value drawn of a finding, a chain, a test, a probe pair or a sort
+        table, put into what is kept as step 11 made it: refused, naming
+        it."""
+        kept, whole = self.tables()
+        told, more = kept['findings'][1], whole['findings']
+        named, names = (x['sort_table'] for x in self.alone())
+        cases = [(dict(kept, findings=[dict(x, **{k: y[k]})]), k)
+                 for x, y in zip(kept['findings'][:2] + kept['findings'][2:],
+                                 more[:2] + more[4:])
+                 for k in sorted(set(y) - set(x))]
+        self.assertEqual(len(cases), 9)
+        cases += [(dict(kept, sort_table=dict(
+            kept['sort_table'], **{k: whole['sort_table'][k]})), k)
+            for k in ('state', 'reason')]
+        cases += [(dict(kept, sort_table=dict(named, naming=dict(
+            named['naming'], **{k: names['naming'][k]}))), k)
+            for k in ('counts', 'more', 'others')]
+        chain, whole_chain = told['chains'][0], more[1]['chains'][0]
+        cases += [(dict(kept, findings=[dict(told, chains=[x])]), k)
+                  for x, k in (
+                      [(dict(chain, measured='table'), 'measured')]
+                      + [(dict(chain, test=dict(
+                          chain['test'], **{k: whole_chain['test'][k]})), k)
+                         for k in ('state', 'now', 'level')])]
+        cases += [(dict(kept, findings=[dict(told, probes=more[1][
+            'probes'])]), 'level')]
+        changed, said = (x['findings'][1] for x in self.measured())
+        cases += [(dict(kept, findings=[dict(changed, **{k: said[k]})]),
+                   'level') for k in ('before', 'now')]
+        for g, key in cases:
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, f"stored.*'{key}'|"
+                                            f"'{key}'.*stored, though drawn"):
+                    m.drawn_groups([g], (), False)
 
 
 class FindingKinds(unittest.TestCase):

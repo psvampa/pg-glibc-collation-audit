@@ -5705,7 +5705,8 @@ def change_data(found, naming, probes):
     Moved, reversed and did not move get how many strings each holds, of them
     characters and other strings (Names.other), and their runs; moved, for
     each run, the string that kept its place its first is tested against, and
-    how that first sorted against it before (witnesses); undecided its
+    how that first sorted against it before (witnesses), and runs that do not
+    hold as many strings as moved are refused (LookupError); undecided its
     pairs and why (the measurement cannot decide them, or the sort tables
     cannot: then each pair's reasons, reason_data's, and both machines'
     relations, table_state's); no test text its pairs; proven how many pairs;
@@ -5741,6 +5742,9 @@ def change_data(found, naming, probes):
                 string_token(names, a), string_token(names, b),
                 string_token(names, d['partner'][a][0]), d['partner'][a][1])
                 for a, b in d['runs']])
+            if x['count'] != len(d['moved']):
+                raise LookupError(f'{len(d["moved"])} strings moved, and '
+                                  f'their runs hold {x["count"]}')
         elif kind == 'reversed':
             x = {'kind': kind, **split(d['flagged']), 'all': d['all'],
                  'runs': runs(d['runs'])}
@@ -15114,7 +15118,7 @@ def verdicts_back(db, answer, files, characters_to):
         return f"cannot read back step 11's checks: {e}", None, None
     for k, (x, y) in enumerate(itertools.zip_longest(
             json.loads(json.dumps(answer.groups)), found['groups'])):
-        if not x or not y or x != y:
+        if json.dumps(x, sort_keys=True) != json.dumps(y, sort_keys=True):
             return (f'step 11 finds what changed in its group {k} otherwise '
                     "than the run's database gives it"), None, None
     apart = drawn_apart(drawn, json.loads(json.dumps(
@@ -15402,20 +15406,273 @@ def stored_groups(groups, not_compared):
     (run_store.write_step11): what moved, the first finding of each group step
     11 found, as its runs alone, each with the string it is tested against
     (moved_data gives it back); each sentence made of values as those values
-    (stored_values); and without the finding that says why its pairs were not
+    (stored_values); without the finding that says why its pairs were not
     read from the sort tables where that is why its locales were not compared
-    by them (reasons_joined, of NOT_COMPARED, table_verdicts' findings)."""
+    by them (reasons_joined, of NOT_COMPARED, table_verdicts' findings); and
+    without what drawn_groups gives back of the rest."""
     out = []
     for g in groups:
         moved = [x for x in g['findings'] if x['kind'] == 'moved']
         said = reasons_joined(g['locales'], not_compared)
-        out.append(stored_values(dict(
-            g, moved=[[*run, *x['against'][i]] for x in moved
+        out.append(stored_values({
+            'locales': g['locales'],
+            'sort_table': stored_table(g['sort_table']),
+            'moved': [[*run, *x['against'][i]] for x in moved
                       for i, run in enumerate(x['runs'])],
-            findings=[x for x in g['findings'] if x['kind'] != 'moved'
-                      and not (x['kind'] == 'not from tables'
-                               and x['text'] == said)])))
+            'findings': [
+                stored_finding(x, g['pairs_by']) for x in g['findings']
+                if x['kind'] not in ('moved', 'did not move', 'no test text')
+                and not (x['kind'] == 'not from tables'
+                         and x['text'] == said)]}))
     return out
+
+
+def less(d, *keys):
+    """D without KEYS, a copy."""
+    return {k: v for k, v in d.items() if k not in keys}
+
+
+def stored_finding(x, pairs_by):
+    """X, a finding (change_data) of a group whose pairs were compared as
+    PAIRS_BY says, as stored_groups keeps it."""
+    if x['kind'] == 'reversed':
+        return less(x, 'count', 'characters', 'other_strings')
+    if x['kind'] == 'probes changed':
+        return dict(x, **{side: [less(e, 'level') for e in x[side]]
+                          for side in ('before', 'now')})
+    if x['kind'] == 'undecided':
+        x = less(x, 'count', 'why')
+        if 'relations' in x:
+            x['relations'] = [before for before, _ in x['relations']]
+        return x
+    if x['kind'] == 'told apart':
+        by_tables = pairs_by == 'tables'
+        return dict(
+            less(x, 'count', 'listed', 'pairs', 'compared'),
+            probes=[less(e, 'level') for e in x['probes']],
+            chains=[dict(less(c, *['measured'] * by_tables), test=less(
+                c['test'], 'state', 'now', *['level'] * by_tables))
+                for c in x['chains']])
+    return x
+
+
+def stored_table(t):
+    """T, a group's sort_table (change_groups), as stored_groups keeps it."""
+    t = less(t, 'state', 'reason')
+    if 'naming' in t:
+        t['naming'] = less(t['naming'], 'counts', 'more', 'others')
+    return t
+
+
+# The counts, marks and findings stored_groups leaves out of a group, given
+# back from what it keeps (run_store.step11_groups). Under audit.sh compare
+# holds every group it worked out to the one drawn (verdicts_back), so nothing
+# here takes a value from the function that made it there: each is worked out
+# again from what is kept, and one that either side loses stops the run.
+
+
+def with_drawn(d, **drawn):
+    """D with the values DRAWN, its keys in the order of their names. One D
+    has already was stored though it is drawn, and is refused."""
+    twice = sorted(set(d) & set(drawn))
+    if twice:
+        raise ValueError(f'{twice} stored, though drawn')
+    return dict(sorted({**d, **drawn}.items()))
+
+
+def drawn_groups(groups, not_compared, not_used):
+    """GROUPS, as stored_groups gives them, with what the rest of each gives
+    (what moved stays its runs, and why its pairs were not read from the sort
+    tables as it is kept, report_data.step11_answer): how each was found, from
+    what step 11 said of a locale whose table changed; how its pairs were
+    compared: not at all where its table alone found it, else from NOT_USED,
+    whether the run says that none was read from the sort tables (its `!!`
+    tables_not_used), its own finding that says why, and NOT_COMPARED, the
+    locales their sort tables did not compare; its sort_table; and its
+    findings."""
+    out = []
+    for g in groups:
+        table = drawn_table(g['sort_table'])
+        alone = table.get('step11', 'changed') != 'changed'
+        own = any(x['kind'] == 'not from tables' for x in g['findings'])
+        by = ('none' if alone else 'run' if not_used else
+              'measured' if own or any(x in not_compared for x in g['locales'])
+              else 'tables')
+        out.append({'findings': drawn_findings(g['findings'], g['moved'], by,
+                                               table),
+                    'found_by': 'its sort table alone' if alone else 'step 11',
+                    'locales': g['locales'], 'moved': g['moved'],
+                    'pairs_by': by, 'sort_table': table})
+    return out
+
+
+def drawn_table(t):
+    """The sort_table of a group (table_data), from T, what stored_table
+    keeps of it: nothing where its table printed no line."""
+    if not t:
+        return {'state': 'no line'}
+    if 'naming' not in t:
+        return with_drawn(t, state='changed',
+                          reason='no levels on one machine')
+    naming = t['naming']
+    if 'items' in naming:
+        counts = dict.fromkeys(sorted(NAMED_HOW), 0)
+        for kind, name in naming['items']:
+            first, _, last = name.partition('..')
+            counts[kind] += run_size(first, (
+                '' if last.startswith('U+') else 'bytes ') + last) \
+                if last else 1
+        naming = with_drawn(
+            naming, counts=counts,
+            more=max(len(naming['items']) - LIST_LIMIT, 0),
+            others=any(name.startswith('bytes ')
+                       for _, name in naming['items']))
+    return with_drawn(less(t, 'naming'), state='changed',
+                      reason='items differ', naming=naming)
+
+
+def drawn_findings(findings, moved, by, table):
+    """The findings of a group, from FINDINGS, what is stored of them, MOVED,
+    the runs that moved, how its pairs were compared (BY, pairs_by) and its
+    sort TABLE (drawn_table)."""
+    out = []
+    left_out = [k for x in findings if x['kind'] == 'left out'
+                for k in x['left_out']]
+    for x in findings:
+        if x['kind'] == 'reversed':
+            x = with_drawn(x, **strings_in(x['runs']))
+        elif x['kind'] == 'probes changed':
+            x = with_drawn(less(x, 'before', 'now'),
+                           before=drawn_probes(x['before']),
+                           now=drawn_probes(x['now']))
+        elif x['kind'] == 'undecided':
+            x = with_drawn(x, count=len(x['pairs']), why=(
+                'tables' if 'reasons' in x else 'measured'))
+            if 'relations' in x:
+                x['relations'] = [[k, relation_now(k, table)]
+                                  for k in x['relations']]
+        elif x['kind'] == 'told apart':
+            x = drawn_told_apart(x, by == 'tables', left_out)
+        out.append(dict(sorted(x.items())))
+        if x['kind'] == 'told apart':
+            still = strings_apart([r for c in x['chains'] for r in c['runs']],
+                                  [run[:2] for run in moved]) if moved else []
+            if still:
+                out.append(with_drawn(
+                    {'kind': 'did not move', 'runs': still},
+                    listed='runs' if len(still) <= LIST_LIMIT else 'too many',
+                    **strings_in(still)))
+            bare = [[c['runs'][0][0], second_of(c['runs'])]
+                    for c in x['chains'] if c['test']['state'] == 'none']
+            if bare and by == 'tables':
+                out.append({'count': len(bare), 'kind': 'no test text',
+                            'pairs': bare})
+    return out
+
+
+def drawn_probes(probes):
+    """One machine's probe pairs (probe_data), each with the level its place
+    in PROBES says."""
+    return [with_drawn(e, level=level)
+            for level, e in zip(LEVEL_NAMES, probes)]
+
+
+def drawn_told_apart(x, by_tables, left_out):
+    """The pairs told apart differently (change_data), from X, what is
+    stored of them: read from the sort tables (BY_TABLES), or by the levels
+    a probe pair measured but LEFT_OUT."""
+    chains, count = [], 0
+    kept = {'before', 'now', 'runs', 'test'} | (
+        set() if by_tables else {'measured'})
+    for c in x['chains']:
+        if set(c) != kept:
+            raise ValueError(f'a chain stored with {sorted(c)}')
+        count += sum(1 if a == b else run_size(a, b)
+                     for a, b in c['runs']) - 1
+        test = c['test']
+        if test:
+            test = with_drawn(test, state='pair',
+                              now='>' if test['before'] == '<' else '<',
+                              **({'level': 'table'} if by_tables else {}))
+        else:
+            test = {'state': 'none'}
+        chains.append({
+            'before': c['before'],
+            'measured': 'table' if by_tables else c['measured'],
+            'now': c['now'], 'runs': c['runs'], 'test': test})
+    pairs = []
+    if count <= LIST_LIMIT:
+        for c in chains:
+            names = [t for r in c['runs'] for t in run_strings(*r)]
+            pairs += [{'before': c['before'], 'now': c['now'],
+                       'strings': [a, b]} for a, b in zip(names, names[1:])]
+    probes = drawn_probes(x['probes'])
+    return with_drawn(
+        less(x, 'chains', 'probes'), chains=chains, probes=probes,
+        count=count, listed='each' if count <= LIST_LIMIT else 'too many',
+        pairs=pairs, compared=['table'] if by_tables else [
+            e['level'] for e in probes
+            if e['state'] == 'pair' and e['level'] not in left_out])
+
+
+def relation_now(before, table):
+    """The relation on the new machine of a pair not decided from the sort
+    tables, whose relation on the old one is BEFORE: the same one
+    (table_pair_changes), which table_state names otherwise where one
+    machine alone compares bytes, as TABLE, the group's sort_table, says."""
+    if table.get('reason') == 'no levels on one machine':
+        for names in BYTES_AS_LEVEL_1:
+            if before in names:
+                now, = names - {before}
+                return now
+    return before
+
+
+def strings_in(runs):
+    """How many strings RUNS hold, of them characters and other strings."""
+    sizes = {True: 0, False: 0}
+    for a, b in runs:
+        sizes[a.startswith('U+')] += run_size(a, b)
+    return {'count': sizes[True] + sizes[False], 'characters': sizes[True],
+            'other_strings': sizes[False]}
+
+
+def strings_apart(runs, others):
+    """The strings of RUNS that OTHERS, runs too, do not hold, as the longest
+    runs they make, in the order Naming.runs lists them: characters first, then
+    the other strings, shorter first."""
+    def spans(got):
+        # (the length of its strings, 0 for characters; its first; its last)
+        out = []
+        for a, b in got:
+            size = 0 if a.startswith('U+') else len(a.split()) - 1
+            first, last = (int(x[2:] if not size else
+                               x[len('bytes '):].replace(' ', ''), 16)
+                           for x in ((a, b) if a != b else (a, a)))
+            out.append((size, first, last))
+        return sorted(out)
+
+    def name(size, at):
+        return (f'U+{at:04X}' if not size
+                else 'bytes ' + spaced(at.to_bytes(size, 'big')))
+    left, out, k = [], spans(others), 0
+    for size, first, last in spans(runs):
+        # Those others that end before this run end before every later one.
+        while k < len(out) and out[k][::2] < (size, first):
+            k += 1
+        n = k
+        while first <= last:
+            stop = out[n] if n < len(out) else (size, last + 1, last + 1)
+            end = last if stop[0] != size else min(last, stop[1] - 1)
+            if first <= end:
+                if left and left[-1][0] == size and first <= left[-1][2] + 1:
+                    left[-1][2] = max(left[-1][2], end)
+                else:
+                    left.append([size, first, end])
+            first = last + 1 if end == last else max(first, stop[2] + 1)
+            n += 1
+    return [[name(size, first), name(size, last)]
+            for size, first, last in left]
 
 
 def reasons_joined(names, not_compared):
