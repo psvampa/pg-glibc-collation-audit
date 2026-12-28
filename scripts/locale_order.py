@@ -7159,8 +7159,9 @@ def refused_groups_of(partial, views, machines):
     many times larger): [{'names', 'encoding', 'label', 'sequences':
     [{'before', 'now', 'bytes': [hex, ...]}]}], the sequences grouped by
     what the two machines do with them; 'label' the name the characters
-    file gives the group (upper_lower_ILIKE_group_N, N its place),
-    written here once and printed from here (refused_rows_of)."""
+    file gives the group (upper_lower_ILIKE_group_N, N its place), as
+    refused_rows_of prints it, which the run's database gives again from
+    that place (drawn_checks)."""
     groups = {}
     for name, sides in partial.items():
         for enc in sorted({e for e, _ in sides.values()}):
@@ -7211,7 +7212,8 @@ def back_groups_of(back_error):
     once: [{'names', 'encoding', 'label', 'characters': [{'char',
     'through': [{'fn', 'to'}], 'before', 'now'}]}]; 'label' the name the
     characters file gives the group (upper_lower_back_group_N, N its
-    place), written here once and printed from here (back_rows_of)."""
+    place), as back_rows_of prints it, which the run's database gives again
+    from that place (drawn_checks)."""
     groups = {}
     for name, (sides, reads) in back_error.items():
         for enc in sorted({e for e, _ in sides.values()}):
@@ -15685,18 +15687,16 @@ def reasons_joined(names, not_compared):
 
 
 def stored_checks(checks):
-    """CHECKS (compare's check_data) in the form the run's database holds
-    them (run_store.write_step11), each value once: {'parts': each check part
-    less what report_data.step11_stored draws from step 11's rows
-    (run_store.CHECK_DRAWN, a control's 'not in the file', the encodings
-    postgres_use.back and ctype.euc.ascii_alone list their locales by) and with
-    each reason made of values as those values (stored_values), but the line on
-    the character sets, drawn whole from them and from step 11's `!!`; 'lines':
-    {each locale with a line: (its line of the character rules, None where it
-    is drawn: refused, built in, or no lines; its line of upper(), lower() and
-    ILIKE, None where there are none or it is drawn: a locale of
-    postgres_use.left_out)}}. A value the database cannot draw back as CHECKS
-    hold it is refused when it is read back (verdicts_stored)."""
+    """CHECKS (compare's check_data) in the form the run's database holds them
+    (run_store.write_step11), each value once: {'parts': each check part less
+    what drawn_checks gives back of it and what report_data.step11_stored draws
+    (the counts, a control's 'not in the file') and with each reason made of
+    values as those values (stored_values), but the line on the character sets,
+    drawn whole from them and from step 11's `!!`; 'lines': {each locale with a
+    line: (its line of the character rules; its line of upper(), lower() and
+    ILIKE), each None where there are none or drawn_lines gives it}}. A value
+    the database cannot draw back as CHECKS hold it is refused when it is read
+    back (verdicts_stored)."""
     import run_store as rs
     parts = json.loads(json.dumps(stored_values(checks)))
     del parts['charmaps']
@@ -15709,20 +15709,216 @@ def stored_checks(checks):
         for name in [n for n, x in side.items()
                      if x.get('state') == 'not in the file']:
             del side[name]
-    # Locales listed by encoding, always the old machine's: their names.
-    if 'back' in parts['postgres_use']:
-        parts['postgres_use']['back'] = names_of(parts['postgres_use']['back'])
-    for x in parts['ctype'].get('euc', {}).get('ascii_alone', ()):
-        x['names'] = names_of(x.pop('groups'))
+    libc, u = parts['postgres_libc'], parts['postgres_use']
+    for side in ('old', 'new'):
+        libc[side] = less(libc[side], 'state', 'result')
+    for x in u.get('rows', ()):
+        del x['kind']
+    for x in u.get('groups', []) + u.get('back_groups', []):
+        del x['label']
+    for x in u.get('back_changed', ()):
+        x['characters'] = [dict(c, old=less(c['old'], 'state'),
+                                new=less(c['new'], 'state'))
+                           for c in x['characters']]
+    if 'added' in u:
+        u['added'] = sorted(u['added'])
+    parts['ctype'].get('euc', {}).pop('ascii_alone', None)
     # A locale left out, where upper(), lower() and ILIKE are checked
     # wholly, is a name of postgres_use.left_out, from which its line is
     # drawn.
-    left = {n for g in parts['postgres_use'].get('left_out', [])
-            for n in g['names']}
+    left = {n for g in u.get('left_out', []) for n in g['names']}
     return {'parts': parts, 'lines': {
-        name: (None if ctype.get(name) in (None, 'refused', 'built in')
-               else ctype[name], None if name in left else use.get(name))
+        name: (None if ctype.get(name) in ('refused', 'built in',
+                                           'not checked')
+               else ctype.get(name),
+               use.get(name) if use.get(name) in rs.USE_STORED
+               and name not in left and name not in ('C', 'POSIX') else None)
         for name in sorted(set(ctype) | set(use))}}
+
+
+# What the rest of step 11's rows gives of its checks, which stored_checks
+# leaves out, given back from them and from what it keeps
+# (run_store.step11_checks), as drawn_groups gives back a group's: nothing here
+# takes a value from the function that made it in compare, which holds its own
+# to these (verdicts_back).
+
+
+def drawn_checks(parts, lines, bangs, verdicts):
+    """{'parts', 'lines'}: PARTS and LINES, as stored_checks gives them, with
+    what the rest of step 11's rows gives: BANGS, its `!!` as they are written,
+    [(kind, data)], and VERDICTS, {name: (verdict, basis)}. Of the processes:
+    what each machine's come to, and whether either was checked. Of money:
+    whether it was compared, or which machine's file is too old to, the one
+    whose processes were not checked, since one format brought the two parts
+    (PARTS). Of upper(), lower() and ILIKE: whether both machines, one or
+    neither were checked; what each row is; whether a machine gives bytes for a
+    character that comes back otherwise; the name of each group, by its place;
+    the names of the locales the new machine alone converts (error_sides), and
+    of those a `!!` says are not known in part, each with its machine; and the
+    line of each locale only on the new machine (use_lines_given, 'none' where
+    only another line names it). Of the character rules: whether they were
+    compared, and the names of the locales of EUC compared for ASCII alone in
+    which something changes, by the machine whose converter does not open
+    (error_sides). And the lines (drawn_lines)."""
+    u, c = parts['postgres_use'], parts['ctype']
+    given = use_lines_given(u, bangs, verdicts)
+    sides = error_sides(u.get('rows', ()), bangs)
+    if 'rows' not in u:
+        u = with_drawn(u, state='not checked')
+    else:
+        u = with_drawn(
+            less(u, 'rows', 'groups', 'back_groups', 'back_changed',
+                 'added'),
+            added={n: given.get(n, 'none') for n in u['added']},
+            state='partly' if 'earlier' in u else 'checked',
+            rows=[with_drawn(x, kind='error' if 'rows' in x else
+                             'not checked') for x in u['rows']],
+            groups=[with_drawn(g, label=f'upper_lower_ILIKE_group_{i}')
+                    for i, g in enumerate(u['groups'], 1)],
+            back_groups=[with_drawn(g, label=f'upper_lower_back_group_{i}')
+                         for i, g in enumerate(u['back_groups'], 1)],
+            back_changed=[dict(x, characters=[
+                dict(y, **{side: with_drawn(y[side], state=(
+                    'bytes' if 'bytes' in y[side] else 'no bytes'))
+                           for side in ('old', 'new')})
+                for y in x['characters']]) for x in u['back_changed']],
+            back=sorted(n for n, side in sides.items() if side == 'old'),
+            part_unknown=[{'name': n, 'side': x['side']}
+                          for kind, d in bangs if kind == 'use_partial_unknown'
+                          for x in d['places'] for n in sorted(
+                              n for g in x['groups'] for n in g['names'])])
+    if 'euc' in c:
+        changed = {n for g in c['euc']['character_groups']
+                   for n in g['names']} | {
+            n for kind, d in bangs if kind == 'euc_sequences_changed'
+            for n in d['names']}
+        alone = {}
+        for n in sorted(changed & set(sides)):
+            alone.setdefault(sides[n], []).append(n)
+        c = dict(c, euc=with_drawn(c['euc'], ascii_alone=[
+            {'side': side, 'names': names}
+            for side, names in sorted(alone.items())]))
+    c = with_drawn(c, state=('compared' if 'character_groups' in c else
+                             'earlier format'))
+    return {'parts': dict(
+        parts, ctype=c, postgres_use=u, postgres_libc=drawn_libc(
+            parts['postgres_libc']), money=drawn_money(
+                parts['money'], parts['postgres_libc'])),
+            'lines': drawn_lines(parts, lines, bangs, verdicts)}
+
+
+def drawn_libc(libc):
+    """What is stored of the processes of the two machines (libc_data), LIBC,
+    with each machine's state and what its processes come to, 'earlier format'
+    alone where nothing is stored of it, and whether either was checked."""
+    out = {}
+    for side in ('old', 'new'):
+        p = libc[side]
+        if not p:
+            out[side] = {'state': 'earlier format'}
+            continue
+        wrong = [p[k] for k in ('replaced', 'stale', 'other')]
+        wrong += p['not_checked'].values()
+        out[side] = with_drawn(p, state='checked', result=(
+            'flagged' if any(wrong) else 'clean' if 'processes' in p
+            else 'no process found'))
+    return with_drawn(dict(libc, **out), note=any(
+        libc[side] for side in ('old', 'new')))
+
+
+def drawn_money(m, libc):
+    """What is stored of money's decimals (money_data), M, with whether they
+    were compared: they were not where nothing is stored; LIBC, what is stored
+    of the processes, says which machine's file is too old."""
+    earlier = [side for side in ('old', 'new') if not libc[side]]
+    if bool(m) == bool(earlier):
+        raise ValueError(f'money holds {sorted(m)} where the files too old '
+                         f'to are {earlier}')
+    if m:
+        return with_drawn(m, state='compared')
+    return {'side': 'both' if len(earlier) == 2 else earlier[0],
+            'state': 'earlier format'}
+
+
+def error_sides(rows, bangs):
+    """{name: the machine whose glibc cannot convert the encoding of that
+    locale, 'old', 'new' or 'both'}, of each locale with an error among ROWS
+    (postgres_use's), from what its row says each machine does; but those a
+    `!!` of BANGS says for another reason: its encoding changed, any database
+    can use it, or one machine alone says."""
+    said = {n for kind, d in bangs if kind == 'use_error_moved'
+            for n in d['names']} | {
+        n for kind, d in bangs
+        if kind in ('use_error_any_db', 'use_error_one_side')
+        for g in d['groups'] for n in g['names']}
+    out = {}
+    for x in rows:
+        if 'rows' in x and x['name'] not in said:
+            (r,) = x['rows']
+            out[x['name']] = {
+                ('error', 'converts'): 'old', ('converts', 'error'): 'new',
+                ('error', 'error'): 'both'}[r['before'], r['now']]
+    return out
+
+
+def use_lines_given(u, bangs, verdicts):
+    """{name: its line of upper(), lower() and ILIKE}, of each locale whose
+    line the rest of step 11's rows gives but 'back unknown' (drawn_lines), U
+    being what is stored of them: C and POSIX, which PostgreSQL reads itself;
+    one of the list of those left out; one with a row of an error, or of what
+    is not checked; else one glibc refuses; else one of an encoding PostgreSQL
+    does not know, which the `!!` on those names."""
+    if 'rows' not in u:
+        return {}
+    other = {n for kind, d in bangs if kind == 'other_encoding'
+             for g in d['groups'] for n in g['names']}
+    out = dict.fromkeys(other, 'elsewhere')
+    out.update((n, 'none') for n, (v, _) in verdicts.items()
+               if v == 'refused')
+    for key, line in (('why', 'unknown'), ('rows', 'error')):
+        out.update((x['name'], line) for x in u['rows'] if key in x)
+    out.update((n, 'left out') for g in u.get('left_out', ())
+               for n in g['names'])
+    out.update((n, 'one byte') for n in ('C', 'POSIX'))
+    return out
+
+
+def drawn_lines(parts, lines, bangs, verdicts):
+    """{name: (its line of the character rules, its line of upper(), lower()
+    and ILIKE)}, of LINES, as stored_checks gives them, each line it leaves out
+    drawn from the rest of step 11's rows (drawn_checks); None of a part with
+    no lines. Of the character rules, those of a locale glibc refuses, of C and
+    POSIX, and of one a `!!` says is not checked; of upper(), lower() and
+    ILIKE, those use_lines_given gives, and that of a locale that converts and
+    whose conversion back a file is too old to say
+    (postgres_use.back_not_checked). A line stored though it is drawn, and one
+    neither stored nor drawn, are refused."""
+    u = parts['postgres_use']
+    given = use_lines_given(u, bangs, verdicts)
+    back = {x['name'] for x in u.get('back_not_checked', ())}
+    unread = {x['name'] for kind, d in bangs if kind == 'ctype_not_checked'
+              for x in d['locales']}
+    out = {}
+    for name, stored in lines.items():
+        ctype, use = None, given.get(name)
+        if 'character_groups' in parts['ctype']:
+            ctype = ('refused' if verdicts[name][0] == 'refused' else
+                     'built in' if name in ('C', 'POSIX') else
+                     'not checked' if name in unread else None)
+        if use is None and stored[1] in (None, 'converts') and name in back:
+            use = 'back unknown'
+        for what, kept, drawn, has in (
+                ('the character rules', stored[0], ctype,
+                 'character_groups' in parts['ctype']),
+                ('upper(), lower() and ILIKE', stored[1], use, 'rows' in u)):
+            if (kept is None) != (drawn is not None or not has):
+                raise ValueError(
+                    f'the line of {name!r} on {what} is '
+                    + ('neither stored nor drawn' if kept is None else
+                       f'{kept!r}, and ' + (f'{drawn!r} is drawn' if has else
+                                            'there are no lines')))
+        out[name] = (ctype or stored[0], use or stored[1])
+    return out
 
 
 def drawn_apart(drawn, want):
