@@ -48,9 +48,9 @@ pointer):
    them; sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order
    moved in glibc-2.28-93.el8 with the upstream tag unchanged. See
    docs/results.md.
-Rules: not compared, the two tags are one commit.
-Character sets and transliterations: not compared, the two tags are one
-   commit.
+Rules: not compared, the two tags are two commits of one source tree.
+Character sets and transliterations: not compared, the two tags are two
+   commits of one source tree.
 
 ================================================================
 == AUDIT SUMMARY  glibc-2.39 -> glibc-2.39

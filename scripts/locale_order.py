@@ -15504,8 +15504,7 @@ def rules_lines(db_path):
     audit.sh prints under step 11 and in its summary. Reads step 11's
     verdicts (verdicts_stored) and step 2's rules by name, drawn from the
     run's database DB_PATH (run_store.step11, filter_lc_collate_changes.
-    by_name_from_db), refuses the two where the machines' rows are not of
-    step 11's measurements, and works neither answer out again; step 2's
+    by_name_from_db), and works neither answer out again; step 2's
     rules are for the names step 11 measured, which it draws them for.
 
     Not compared is asked first: where step 2 compared nothing, or not the
@@ -15553,10 +15552,6 @@ def rules_lines(db_path):
             lines.append((5, 'Character sets (step 2): not compared. '
                           + ' '.join(cm['why'])))
     else:
-        if rules['measurements'] != [m.measurement_sha256 for m in s11[0]]:
-            die(f'the machines\' rows in {db_path} are not of step 11\'s '
-                'measurements, so step 2\'s rules cannot be set beside step '
-                '11\'s verdict')
         said = {}
         for name, (state, basis) in sorted(s11[1].items()):
             key, rule, why, charmap, source = rules['locales'][name]

@@ -4302,7 +4302,7 @@ class SummaryForTheAudit(unittest.TestCase):
         every locale of either machine with the verdict the report prints,
         by name: the fourteen changed of RHEL8 to RHEL9 and the two it
         removes, each of 9 to 10's; and each measurement's sha256, which
-        the sides record for a machine's file."""
+        'Machine provenance' prints."""
         for key, old, new in (('8-9', RHEL8, RHEL9), ('9-10', RHEL9, RHEL10)):
             with self.subTest(pair=key):
                 got = self.kept[key]
@@ -20141,11 +20141,10 @@ class RulesBesideTheVerdicts(unittest.TestCase):
     from the run's database (run_store.step11, filter_lc_collate_changes.
     by_name_from_db): not compared first, step 11's own words first under
     every verdict but a change, one line per group of locales whose line
-    is the same, and a refusal for machines' rows not of step 11's
-    measurements, a state it does not know, and what the run does not
-    hold. In process: step 11's verdicts written into a database as
-    compare writes them, step 2's answers injected through by_name_from_db
-    stood in for, each state of each side once."""
+    is the same, and a refusal for a state it does not know and for what
+    the run does not hold. In process: step 11's verdicts written into a
+    database as compare writes them, step 2's answers injected through
+    by_name_from_db stood in for, each state of each side once."""
 
     SHA = ['a' * 64, 'b' * 64]
 
@@ -20161,7 +20160,6 @@ class RulesBesideTheVerdicts(unittest.TestCase):
         db = self.verdicts_db(verdicts)
         r = {'compared': 'builds', 'names': ['o', 'n'],
              'machines': True, 'nothing': None, 'what': None,
-             'measurements': self.SHA,
              'charmaps': {'state': 'compared', 'why': None}, 'locales': rules}
         r.update(more)
         out = io.TextIOWrapper(io.BytesIO(), encoding='ascii')
@@ -20330,13 +20328,12 @@ class RulesBesideTheVerdicts(unittest.TestCase):
         for more, line in (
                 ({'machines': False, 'compared': 'tags',
                   'names': ['glibc-2.28', 'glibc-2.34'], 'locales': None,
-                  'measurements': None,
                   'charmaps': {'state': 'not run', 'why': 'no build'}},
                  'Rules (step 2) are not set beside each locale: step 2 '
                  'compared the tags glibc-2.28 and glibc-2.34, not the '
                  "machines' own locale sources."),
                 ({'nothing': 'commit', 'what': 'the two tags are one commit',
-                  'machines': False, 'locales': None, 'measurements': None,
+                  'machines': False, 'locales': None,
                   'charmaps': {'state': 'one commit', 'why': None}},
                  'Rules (step 2) are not set beside each locale: step 2 '
                  'compared nothing, the two tags are one commit.'),
@@ -20366,12 +20363,6 @@ class RulesBesideTheVerdicts(unittest.TestCase):
             'Character sets (step 2): not compared. Old holds none. New '
             'holds none.']))
 
-    def test_two_runs_are_refused(self):
-        self.refused({'x': ['changed', 'the order changes']},
-                     {'x': ['x', 'same', '', '-', 'x']},
-                     "are not of step 11's measurements",
-                     measurements=['c' * 64, 'b' * 64])
-
     def test_a_state_it_does_not_know_is_refused(self):
         self.refused({'x': ['changed', 'the order changes']},
                      {'x': ['x', 'similar', '', '-', 'x']},
@@ -20393,7 +20384,7 @@ class RulesBesideTheVerdicts(unittest.TestCase):
         empty = os.path.join(self.dir, 'empty.sqlite')
         rs.create(empty)
         norun = self.verdicts_db({'C': ['firm', 'built into glibc']})
-        rs.write_rules_notes(norun, None, None)
+        rs.write_rules_notes(norun, None)
         db = self.verdicts_db({'C': ['firm', 'built into glibc']})
         rs.write_run(db, 'o', 'n', b'/out')
         rs.write_order(db, 'forward', 'none', 'tag', 'tag')

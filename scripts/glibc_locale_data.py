@@ -32,7 +32,8 @@ the project's CI uses provenance:
       provenance and where PostgreSQL warns about a collation's version
       between the sides; under audit.sh it also records each build's commit for
       the steps after it (RUN_DB_ENV), writes what it prints of the tags,
-      the machines, the rebuilt builds and the glibc versions, each
+      the machines (but their measurements, which step 11 wrote), the
+      rebuilt builds and the glibc versions, each
       side's class and each of its `!!` into the run's database and
       prints them from there (compared_record, step1_items), and, last,
       writes the order check's words (write_order_words)
@@ -1920,7 +1921,8 @@ def _need_tags(repo, tags):
 # made for each build of the run (its table build), and the steps after it
 # take the commit from there instead of making it again. A step run on its
 # own makes the commit. The sides also write there what 'What was compared'
-# says of the tags, the machines, the rebuilt builds and the glibc versions,
+# says of the tags, the machines (but their measurements, which step 11
+# records), the rebuilt builds and the glibc versions,
 # each side's class and each `!!` of step 1, and print them
 # from there (compared_record, step1_items), and last the order check's words
 # (write_order_words). Step 2 writes its rules there and prints them, its
@@ -2649,6 +2651,13 @@ def locale_aliases(repo, tag):
     return out
 
 
+def no_file(name, side):
+    """Why `name` was not compared where the SIDE ('old' or 'new') holds no
+    locale file of that name: what glibc_tree.compare_rules answers, and what
+    run_store.rules puts back."""
+    return f"no file {shown(name)} on the {side} side"
+
+
 def _aliases_reaching(sources, aliases):
     return {alias: locale_source(target) for alias, target in aliases.items()
             if locale_source(target) in sources
@@ -2736,7 +2745,8 @@ def compared_sides(here, old, new):
     (print_collation_version, a `!!` when it never does or cannot be
     told), a `!!` for the sides read as tags (tag_sides_text) and one for
     what no step compares (CODE_NOT_COMPARED), and hold each side to the
-    floor; under audit.sh, what it prints of the tags, the machines, the
+    floor; under audit.sh, what it prints of the tags, the machines (but
+    their measurements, which step 11 wrote before), the
     rebuilt builds and the glibc versions is written into the run's
     database first and printed from what the database holds (_stored),
     and so is each `!!`, after each side's class (step1_warn); and,
@@ -2782,7 +2792,8 @@ def compared_sides(here, old, new):
         step1_warn(kind, data, facts)
     # What is printed below, written into the run's database part by
     # part and printed from it (_stored); the machines' rows, written
-    # above (store_machines), only read back (_drawn).
+    # above (store_machines), and their measurements, written by step 11,
+    # only read back (_drawn).
     if not builds:
         report_tag_provenance(repo, old, new)
     else:
@@ -2814,7 +2825,8 @@ def compared_sides(here, old, new):
 
 def _drawn(draw):
     """Under audit.sh (RUN_DB_ENV), what `draw` draws from the run's
-    database (written by compared_sides before); None by hand."""
+    database (written before: the machines' rows by compared_sides, their
+    measurements by step 11); None by hand."""
     import run_store as rs
     path = os.environ.get(RUN_DB_ENV)
     if not path:
@@ -3170,8 +3182,21 @@ def _drawn_builds(path, table):
 
 
 def drawn_machines(path):
-    """'Machine provenance' of the run's database (machine_entry)."""
-    return [machine_entry(*e) for e in _drawn_builds(path, 'machines')]
+    """'Machine provenance' of the run's database (machine_entry): each
+    side's row, with the build and the sha256 of that side's own measurement
+    as step 11, which ran before the sides, wrote them; two machines of one
+    build have one row and two measurements."""
+    import run_store as rs
+    rows = _drawn_builds(path, 'machines')
+    if not rows:
+        return []
+    s11 = rs.step11(path)
+    if s11 is None or len(rows) != len(s11[0]):
+        raise rs.StoreError(f'{path}: {len(rows)} machine side(s), and the '
+                            f'measurements step 11 wrote are '
+                            f'{None if s11 is None else len(s11[0])}')
+    return [machine_entry(*e, m.build, m.measurement_sha256)
+            for e, m in zip(rows, s11[0])]
 
 
 def drawn_rebuilt(path):
@@ -3434,20 +3459,19 @@ MACHINE_PROVENANCE_HEAD = (
 
 
 def machine_row(sd):
-    """What the machine Side `sd`'s file gave 'Machine provenance'
-    (run_store's table machine): `rpm -q glibc`'s word, the measurement's
-    sha256, the count of locale sources, and the count of charmaps or why
-    there are none."""
+    """What the machine Side `sd`'s file gave 'Machine provenance' besides
+    its measurement (run_store's table machine): the count of locale sources,
+    and the count of charmaps or why there are none."""
     prov = sd.prov
-    return (prov['word'], prov['measurement_sha256'], prov['locales'],
-            prov['charmaps'],
+    return (prov['locales'], prov['charmaps'],
             prov['charmaps_why'] if prov['charmaps'] is None else None)
 
 
-def machine_entry(name, commit, row):
+def machine_entry(name, commit, row, word, sha):
     """What 'Machine provenance' prints of the machine side whose build
-    is `name` and commit `commit`, from its row (machine_row)."""
-    word, sha, locales, charmaps, why = row
+    is `name` and commit `commit`, from its row (machine_row) and its
+    measurement: `rpm -q glibc`'s word there and the sha256."""
+    locales, charmaps, why = row
     return {'build': name, 'commit': commit[:12], 'tag': upstream_tag(name),
             'word': word, 'measurement_sha256': sha, 'locales': locales,
             'charmaps': ({'state': 'none', 'why': why} if charmaps is None
@@ -3474,6 +3498,25 @@ def machine_provenance_lines(entries):
     return lines
 
 
+def measurements_held(entries):
+    """Why ENTRIES (machine_entry, the old side's and the new's) are not of
+    the measurements laid out for this run, each side's in its folder of the
+    one run_store.MACHINES_ENV names: the sha256 step 11 wrote of one is not
+    its file's; None where each is, where there are none, or once the run has
+    ended, whose files are gone. OSError where a file cannot be read."""
+    import hashlib
+    import run_store as rs
+    laid = os.environ.get(rs.MACHINES_ENV)
+    for side, e in zip(rs.SIDES, entries if laid else ()):
+        path = os.path.join(laid, side, 'locale_order.out')
+        with open(path, 'rb') as fh:
+            sha = hashlib.sha256(fh.read()).hexdigest()
+        if e['measurement_sha256'] != sha:
+            return (f"{e['build']!r} measurement "
+                    f"{e['measurement_sha256']!r}, {path} is {sha}")
+    return None
+
+
 def report_machine_provenance(machines):
     """Print, for each Side read from a machine's own files, which file and
     what it held (machine_entry, returned); a `!!` for the entries of its
@@ -3481,12 +3524,22 @@ def report_machine_provenance(machines):
     machine (MACHINE_NOT_CHECKED)."""
     entries = _drawn(drawn_machines)
     if entries is None:
-        entries = [machine_entry(label(sd), sd.ref, machine_row(sd))
+        entries = [machine_entry(label(sd), sd.ref, machine_row(sd),
+                                 sd.prov['word'],
+                                 sd.prov['measurement_sha256'])
                    for sd in machines]
     elif [e['build'] for e in entries] != [label(sd) for sd in machines]:
         die(f"the run's database holds the machines "
             f"{[e['build'] for e in entries]}, the sides are "
             f"{[label(sd) for sd in machines]}", 2)
+    else:
+        try:
+            wrong = measurements_held(entries)
+        except OSError as e:
+            wrong = e
+        if wrong:
+            die(f"the machines' files are not the ones step 11 compared: "
+                f"{wrong}", 2)
     for line in machine_provenance_lines(entries):
         print(line)
     for sd in machines:

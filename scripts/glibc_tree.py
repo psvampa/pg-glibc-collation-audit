@@ -254,8 +254,8 @@ def compare_rules(old_tree, new_tree, aliases):
     for name in sorted(set(old_tree.names) | set(new_tree.names)):
         missing = [w for t, _, w in sides if name not in t._runs]
         if missing:
-            out[name] = Rules(NOT_COMPARED, f"no file {g.shown(name)} on the "
-                              f"{missing[0]} side", None, False)
+            out[name] = Rules(NOT_COMPARED, g.no_file(name, missing[0]),
+                              None, False)
         else:
             out[name] = _compare_one(old_tree, name, new_tree, name)
     alias_names = set()

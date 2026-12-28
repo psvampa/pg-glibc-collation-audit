@@ -1466,6 +1466,8 @@ class CharmapReportLines(unittest.TestCase):
         transliteration's builds it could not settle; two of each."""
         found = [ck.Found('a', 'a.UTF-8', ('UTF-8', 'UTF-8'), {0xe9},
                           ['a'], 'its LC_COLLATE could not be read'),
+                 ck.Found('e', 'e.ISO-8859-2', ('ISO-8859-2',) * 2, set(),
+                          [], 'why e'),
                  ck.Found('b', None, ('UTF-8', 'ISO-8859-15'), {0xe9},
                           ['b'], 'a reason of b'),
                  ck.Found('c', None, ('UTF-8', 'ISO-8859-15'), {0xe9},
@@ -1480,7 +1482,7 @@ class CharmapReportLines(unittest.TestCase):
                     changed=[('UTF-8', 'UTF-8')],
                     sizes={('UTF-8', 'UTF-8'): (1, 1, 0)}, found=found,
                     skipped=[], not_compared=['x.UTF-8', 'y.UTF-8'],
-                    unsearched=[('KOI8-R', 'why k'), ('CP1251', 'why c')],
+                    unsearched=['ISO-8859-2', 'UTF-8'],
                     translit=ck.TranslitReport(1, 2, 0, tr),
                     translit_skipped=[])
         _, recs = _harness.held_warnings(
@@ -1490,14 +1492,17 @@ class CharmapReportLines(unittest.TestCase):
             ('charmap_builds_unsettled', {'builds': [
                 {'build': 'a.UTF-8', 'charmap': 'UTF-8',
                  'why': 'its LC_COLLATE could not be read'},
+                {'build': 'e.ISO-8859-2', 'charmap': 'ISO-8859-2',
+                 'why': 'why e'},
                 {'build': 'b', 'charmap': 'ISO-8859-15',
                  'why': 'a reason of b'}]}),
             ('charmap_distro_buildable', {'locales': [
                 {'source': 'c', 'charmap': 'ISO-8859-15'},
                 {'source': 'd', 'charmap': 'ISO-8859-15'}]}),
             ('charmap_search_not_run', {'charmaps': [
-                {'charmap': 'KOI8-R', 'why': 'why k'},
-                {'charmap': 'CP1251', 'why': 'why c'}]}),
+                {'charmap': 'ISO-8859-2', 'why': 'why e'},
+                {'charmap': 'UTF-8',
+                 'why': 'its LC_COLLATE could not be read'}]}),
             ('translit_unsettled', {'builds': [
                 {'build': 't.UTF-8', 'charmap': 'UTF-8', 'why': 'why t'},
                 {'build': 'u.UTF-8', 'charmap': 'UTF-8', 'why': 'why u'}]}),

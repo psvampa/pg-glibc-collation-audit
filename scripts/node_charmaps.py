@@ -663,8 +663,20 @@ def charmap_facts(report, words=STEP2_WORDS, old=None, new=None):
                    - report.sizes[p][2]))
              for p in report.changed]
     return rs.Charmaps(check, [tuple(p) for p in pairs], parts,
-                       [(name, why)
-                        for name, why in report.unsearched])
+                       list(report.unsearched))
+
+
+def _unsearched_why(builds, charmap):
+    """Why the search was skipped for CHARMAP: why its pair could not be
+    compared, the one reason each of its builds of the character set check
+    gives (BUILDS, Charmaps.builds); a ValueError where they give none or
+    two."""
+    whys = {x['why'] for part in ('unsettled', 'anyway') for x in builds[part]
+            if x['old'] == x['new'] == charmap}
+    if len(whys) != 1 or None in whys:
+        raise ValueError(f'the charmap {charmap} was not searched, and its '
+                         f'builds give the reasons {sorted(map(str, whys))}')
+    return whys.pop()
 
 
 def charmap_drawn(cm, words, old, new):
@@ -723,7 +735,8 @@ def charmap_drawn(cm, words, old, new):
         'unsettled': [dict(build(x), why=x['why']) for x in b['unsettled']],
         'distro': [dict(build(x), codepoints=list(x['codepoints']),
                         via=list(x['via'])) for x in b['distro']],
-        'unsearched': [{'charmap': c, 'why': y} for c, y in cm.unsearched],
+        'unsearched': [{'charmap': c, 'why': _unsearched_why(b, c)}
+                       for c in cm.unsearched],
         'not_compared': list(k['not_compared'])}
     _charmap_said(rec, w)
     if k['translit'] == 'no change':
