@@ -847,10 +847,10 @@ CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
 # what changes in the characters the old machine classified, or in the bytes,
 # of a group of the character rules, from the group the checks hold; who a head
 # names (locale_order.WHO), from the rest of its data; the glibc version a
-# machine was measured on, from its row; and each count, mark, machine or
-# reason the rest of the run's rows gives (_drawn11, _beside_of). Every other
-# key of a `!!` with a row is written but those of DRAWN11_EACH, a sentence
-# step 11 made of values as those values (locale_order.Said).
+# machine was measured on, from its row; and each other key named here, from
+# the rest of the run's rows (_drawn11, _beside_of). Every other key of a `!!`
+# with a row is written but those of DRAWN11_EACH, a sentence step 11 made of
+# values as those values (locale_order.Said).
 DRAWN11 = dict({k: None for k in CHECK_KINDS}, closing=None,
                not_on_new_machine=None, measured_in_part=None,
                tables_not_compared=None, tables_disagree=None,
@@ -891,9 +891,9 @@ ORDER_KINDS = ('same_build', 'machines_order_undetermined')
 
 
 def stored11(kind, data):
-    """What of DATA, the data of a `!!` of step 11 of KIND, the rest of the
-    run's database does not give (DRAWN11, DRAWN11_EACH): what
-    run_store.write_step11 writes of it (of ORDER_KINDS, no row), once
+    """What run_store.write_step11 writes of DATA, the data of a `!!` of step
+    11 of KIND (of ORDER_KINDS, no row): all but the keys DRAWN11 and
+    DRAWN11_EACH name, which the rest of the run's database gives, once
     locale_order.stored_values puts in place of its sentences the values they
     are made of; where its locales by encoding are drawn, their names."""
     import locale_order
@@ -943,8 +943,8 @@ def _drawn11(kind, data, run):
     characters or bytes of a group, from the checks, the groups of one kind in
     the order their `!!` are printed, and its name, from its place among the
     groups of every kind; who a change names; the glibc version of a machine;
-    each reason made of values (_why_said); and each other count, mark, machine
-    and reason from the rest of the run's rows."""
+    each reason made of values (_why_said); and each other value from the rest
+    of the run's rows."""
     import locale_order
     out, drawn = dict(data), DRAWN11.get(kind) or ()
     if 'label' in drawn:
