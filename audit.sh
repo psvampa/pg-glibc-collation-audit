@@ -613,11 +613,10 @@ if [ -n "$OLD_NODE" ]; then
   rmdir "$NODE_TMP"
 fi
 
-# Every file of this pair's name must have been written by this run: the
-# summary names step 2's two lists, and who reads it opens them. A name that
-# carries no pair (step 4's, until step 9.3) let a leftover from a different
-# pair be summarised as if it were this pair's answer. Targeted removal only:
-# $OUT_DIR is user-supplied and is not ours to wipe.
+# The lists the summary names must be this run's, because who reads it opens
+# them. A name that carries no pair (step 4's, until step 9.3) let a leftover
+# from a different pair be summarised as if it were this pair's answer.
+# Targeted removal only: $OUT_DIR is user-supplied and is not ours to wipe.
 #
 # The step logs an earlier version left (steps 0 to 10; none is written since
 # 29.8) go too, so that none is taken for this run's.

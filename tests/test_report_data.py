@@ -14948,7 +14948,7 @@ class StepTwosNamesStored(unittest.TestCase):
 
     def test_the_list_files_path_under_a_latin_1_locale(self):
         """Python decodes an argument with the locale's encoding: under
-        en_US.ISO-8859-1 (RHEL 8 and 9) the folder caf\\xc3\\xa9 arrives as
+        en_US.ISO-8859-1 the folder caf\\xc3\\xa9 arrives as
         two characters, and is printed as the two bytes it was given, by
         step2-list and by step2-removed."""
         import contextlib
