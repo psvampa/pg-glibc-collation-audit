@@ -3734,9 +3734,9 @@ def _main(argv):
         return 0
     if argv and argv[0] == 'order-words':
         # audit.sh, after the sides: the order check's words as the sides
-        # wrote them (write_order_words), each checked by run_store.read,
-        # which refuses a run whose words were never written, then the
-        # pair's word drawn from the two classes as report_data draws it
+        # wrote them (write_order_words), read by run_store.read, which
+        # refuses a run whose words were never written, then the pair's
+        # word drawn from the two classes as report_data draws it
         # (class_word). Words on stdout and nothing else, because audit.sh
         # captures them in a variable; a refusal goes to stderr.
         if len(argv) != 2:

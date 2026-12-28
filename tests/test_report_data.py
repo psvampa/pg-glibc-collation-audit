@@ -1279,23 +1279,19 @@ class EveryFileWritten(_Folder):
                                'why': 'step 11 wrote nothing in '
                                       f'run.{PAIR}.sqlite'})
 
-    def test_step_11s_rows_that_do_not_hold_together(self):
-        """Step 11's machines in the run's database and none of its
-        verdicts: an error naming step 11's verdicts, never 'not
-        reported'."""
+    def test_step_11s_verdicts_that_cannot_be_read(self):
+        """An error naming step 11's verdicts, never 'not reported'."""
         import sqlite3
         step2_files(self.d)
         step11_files(self.d)
         a = args(self.d, old_node='/a', new_node='/b', step11=True)
-        db = run_db(a)
-        c = sqlite3.connect(db)
-        c.execute('DELETE FROM verdict')
-        c.execute('DELETE FROM change_locale')
+        c = sqlite3.connect(run_db(a))
+        c.execute('DROP TABLE verdict')
         c.commit()
         c.close()
         with self.assertRaisesRegex(rd.ReportError,
-                                    "step 11's verdicts: .*its machines "
-                                    'and no verdict'):
+                                    "^step 11's verdicts: .*cannot read: no "
+                                    'such table: verdict'):
             rd.build(a)
 
     def test_rules_not_set_beside_on_the_tags(self):
@@ -7256,18 +7252,6 @@ class WhatWasComparedRead(_Folder):
         compared_stored(self.a(), run['compared'])
         self.assertEqual(self.section()['note']['state'], 'not reported')
 
-    def test_a_note_of_one_side(self):
-        """Step 0's rows of one side only: refused by the reader, never
-        read as a note."""
-        import sqlite3
-        self.files()
-        c = sqlite3.connect(os.path.join(self.d, f'run.{PAIR}.sqlite'))
-        c.execute("DELETE FROM step0 WHERE side = 'new'")
-        c.commit()
-        c.close()
-        with self.assertRaisesRegex(rs.StoreError, 'step 0 wrote the sides'):
-            self.section()
-
     def test_nothing_the_sides_wrote_is_not_reported(self):
         """A run whose sides wrote nothing of 'What was compared': not
         reported, as the summary page says (_harness.compared_held refuses
@@ -10615,16 +10599,15 @@ class EarlyWarningsHeld(unittest.TestCase):
                        'entries')])
 
 class WhatWasComparedStored(unittest.TestCase):
-    """run_store's tables of what 'What was compared' says (29.4c), which
-    the sides write and print from (glibc_locale_data._stored), and
-    report_data reads (compared_record): each written once and read back
-    as written, the values of routes no audit.sh run of the suite meets
-    included (a good and a bad signature, a version.h with no version, an
-    SRPM no metadata lists, a machine of two architectures, a charmaps
-    `!!` of a build); refused by the writers, by the tables' own checks
-    for a row past them, and by the reader; drawn back with each side's
-    name, each build's commit, tag and version and the tarball's line
-    from the run and the table build; and the sides die when they cannot
+    """run_store's tables of what 'What was compared' says (29.4c), which the
+    sides write and print from (glibc_locale_data._stored), and report_data
+    reads (compared_record): each written once and read back as written, the
+    values of routes no audit.sh run of the suite meets included (a good and a
+    bad signature, a version.h with no version, an SRPM no metadata lists, a
+    machine of two architectures, a charmaps `!!` of a build); refused by the
+    writers and by the tables' own checks for a row past them; drawn back with
+    each side's name, each build's commit, tag and version and the tarball's
+    line from the run and the table build; and the sides die when they cannot
     write them."""
 
     TAG = 'glibc-2.39'
@@ -10788,38 +10771,9 @@ class WhatWasComparedStored(unittest.TestCase):
                     c.close()
 
     def test_the_reader_refuses(self):
-        """No database, a table missing or with other columns, a position
-        missing among the tags or a build's lines, a file or a line of no
-        rebuilt build, a value outside its set past the table's checks:
-        refused, never read as less than was written."""
-        import sqlite3
+        """No database: refused, never read as nothing compared."""
         with self.assertRaisesRegex(rs.StoreError, 'is not there'):
             rs.compared(os.path.join(self.d, 'none.sqlite'))
-        for what, sql, message in (
-                ('no table tag', 'DROP TABLE tag', 'columns'),
-                ('other columns', 'ALTER TABLE machine ADD COLUMN x',
-                 'columns'),
-                ('a tag missing', 'DELETE FROM tag WHERE pos = 0',
-                 'where 0 was due'),
-                ('a line missing', 'DELETE FROM rebuilt_line WHERE pos = 0',
-                 'where 0 was due'),
-                ('the build gone', "DELETE FROM rebuilt", 'no rebuilt build'),
-                ('a status past the checks',
-                 "DROP TABLE tag; CREATE TABLE tag (pos, commit_id, status, "
-                 "detail); INSERT INTO tag VALUES (0, '3c03baca37fd', 'fine', "
-                 "'d')", 'is none of')):
-            with self.subTest(what):
-                db = self.made(B8, self.TAG, ('build', 'tag'))
-                rs.write_tags(db, self.tags())
-                rs.write_rebuilt(db, {R9: self.rebuilt()})
-                c = sqlite3.connect(db)
-                try:
-                    c.executescript(sql)
-                    c.commit()
-                finally:
-                    c.close()
-                with self.assertRaisesRegex(rs.StoreError, message):
-                    rs.compared(db)
 
     def test_drawn_from_the_run(self):
         """compared_record: the tags named by the sides, a machine's and a
@@ -11296,12 +11250,12 @@ class StepTwosWarningsStored(_Folder):
 class StepOnesWarningsStored(unittest.TestCase):
     """run_store's table warning, a row for each `!!` step 1 prints
     (glibc_locale_data.step1_warn), and what draws them back
-    (glibc_locale_data.step1_items, report_data.step1_warnings), on what
-    no audit.sh run of the suite reaches: each refusal of the writer and
-    of the reader of the table, and of step1_items for a row step 1 does
-    not write, with its message; no row, 'not reported'; and the rows of
-    each kind the run's row alone draws, drawn back with the data and the
-    text warning_text gives that data built by hand."""
+    (glibc_locale_data.step1_items, report_data.step1_warnings), on what no
+    audit.sh run of the suite reaches: each refusal of the writer, of warnings
+    for a step it does not read, and of step1_items for a row step 1 does not
+    write, with its message; no row, 'not reported'; and the rows of each kind
+    the run's row alone draws, drawn back with the data and the text
+    warning_text gives that data built by hand."""
 
     COMMIT = 'a4d4e2bd2a5c0c1d9b7e6f5a4b3c2d1e0f9a8b7c'
     OTHER = '3c03baca37fd6e5d4c3b2a1f0e9d8c7b6a5f4e3d'
@@ -11360,39 +11314,13 @@ class StepOnesWarningsStored(unittest.TestCase):
         self.assertEqual(rs.warnings(db, 1), [])
 
     def test_the_reader_refuses(self):
-        """Rows written past the writer: a position missing, the table
-        with another column, data that is not an object (in a table
-        without the check that refuses it); and step 11's, read with the
-        encoding of its output by another reader."""
-        import sqlite3
-        for what, sql, message in (
-                ('a position missing',
-                 "INSERT INTO warning (step, pos, kind, data) VALUES (1, 0, "
-                 "'code_not_compared', '{}'); INSERT INTO warning (step, "
-                 "pos, kind, data) VALUES (1, 2, 'machine_not_checked', "
-                 "'{}')",
-                 '{db}: `!!` 2 of step 1 where 1 was due'),
-                ('another column', 'ALTER TABLE warning ADD COLUMN x',
-                 "{db}: the table warning has the columns ('step', 'pos', "
-                 "'kind', 'data', 'x')"),
-                ('data a list',
-                 'DROP TABLE warning; CREATE TABLE warning (step, pos, kind, '
-                 "data); INSERT INTO warning (step, pos, kind, data) "
-                 "VALUES (1, 0, 'code_not_compared', '[1]')",
-                 '{db}: `!!` 0 of step 1: data [1] is not an object')):
-            with self.subTest(what):
-                db = self.made()
-                c = sqlite3.connect(db)
-                try:
-                    c.executescript(sql)
-                    c.commit()
-                finally:
-                    c.close()
-                self.refused(lambda: rs.warnings(db, 1),
-                             message.format(db=db))
+        """Step 11's, read with the encoding of its output by another
+        function; and a step whose `!!` are no rows of the table."""
         self.refused(lambda: rs.warnings(self.made(), 11),
                      "step 11's `!!` are read with the encoding of its "
                      'output (step11_warnings)')
+        self.refused(lambda: rs.warnings(self.made(), 3),
+                     'step 3 is none of (1, 2, 11)')
 
     def test_rows_step1_does_not_write_are_refused(self):
         """step1_items: a kind step 1 does not give; stored keys that are
@@ -11745,14 +11673,6 @@ class HowTheRunEnded(unittest.TestCase):
     def test_the_reader_refuses(self):
         with self.assertRaisesRegex(rs.StoreError, 'is not there'):
             rs.outcome(self.db)
-        rs.create(self.db)
-        self.sql(self.db, ('DELETE FROM outcome',))
-        with self.assertRaisesRegex(rs.StoreError, 'holds 0 outcomes'):
-            rs.outcome(self.db)
-        self.sql(self.db, ('DROP TABLE outcome',),
-                 ('CREATE TABLE outcome (id, began, state, code)',))
-        with self.assertRaisesRegex(rs.StoreError, 'has the columns'):
-            rs.outcome(self.db)
         write(self.d, 'other', 'not a database\n' * 99)
         with self.assertRaisesRegex(rs.StoreError, 'cannot read: '):
             rs.outcome(os.path.join(self.d, 'other'))
@@ -11952,6 +11872,169 @@ class HowTheRunEnded(unittest.TestCase):
                 held(rc, err, self.d, {})
 
 
+class ADatabaseOfAnotherVersion(_Folder):
+    """The number run_store draws from the text of its tables (FORMAT) and
+    writes into each database it makes: another word, column or table gives
+    another number, and a database with another, or with no table at all, is
+    refused by the page, by step 11's report and by every function that
+    opens one with run_store._open, never read past."""
+
+    SIDES = ('glibc-2.28', 'glibc-2.34')
+    READ = {
+        'read': 'run', 'read_run': 'run', 'outcome': 'outcome',
+        'step0': 'step0', 'latest': 'latest', 'rules': 'rules_notes',
+        'charmaps': 'charmap_unsearched', 'aliases': 'alias',
+        'measured': 'traced', 'compared': 'tag_version', 'builds': 'build',
+        'warnings': 'warning', 'step11': 'change_locale',
+        'old_codesets': None, 'step11_groups': 'change_finding',
+        'step11_beside': 'table_reason', 'step11_checks': 'check_line',
+        'step11_sql': 'ctype_initcap', 'step11_warnings': 'step11_output'}
+
+    def reads(self):
+        for name in self.READ:
+            f = getattr(rs, name)
+            yield name, (lambda db, f=f: f(db, 1)) if name == 'warnings' \
+                else f
+
+    def writes(self):
+        ok = {'a': ('firm', 'sort table')}
+        for name, *given in (
+                ('write_run', *self.SIDES, b'/o'),
+                ('write_outcome', 'when', 'ended', 0),
+                ('write_classes', 'tag', 'tag'),
+                ('write_order', 'forward', 'none', 'tag', 'tag'),
+                ('write_builds', [(B8, 'a' * 40)]),
+                ('write_tags', [('3c03baca37fd', 'good', 'd')]),
+                ('write_warning', 1, 'code_not_compared', {}),
+                ('write_aliases', ({'a': 'b'}, {'a': 'b'})),
+                ('write_step11', (rs.Step11('v', None, 'a' * 64),
+                                  rs.Step11('v', 'n', 'b' * 64)), ok,
+                 {'a': 'UTF-8'}, [], _harness.bare_checks(ok), [], 'utf-8',
+                 [], [], None)):
+            yield name, lambda db, f=getattr(rs, name), a=given: f(db, *a)
+
+    def changed(self, name, sql):
+        import sqlite3
+        db = os.path.join(self.d, f'{name}.sqlite')
+        rs.create(db)
+        c = sqlite3.connect(db)
+        try:
+            c.executescript(sql)
+        finally:
+            c.close()
+        return db
+
+    def numbers(self):
+        """The number of run_store.py as it is, and with each of its texts
+        changed."""
+        with open(rs.__file__, encoding='utf-8') as f:
+            text = f.read()
+
+        def number(old, new):
+            self.assertEqual(text.count(old), 1, old)
+            made = {'__name__': 'changed', '__file__': rs.__file__}
+            exec(compile(text.replace(old, new), rs.__file__, 'exec'), made)
+            return made['FORMAT']
+        yield 'as it is', number('TABLES = (', 'TABLES = (')
+        yield 'a word more', number(
+            "TRANSLIT_STATES = ('no change', 'compared')",
+            "TRANSLIT_STATES = ('no change', 'compared', 'new')")
+        yield 'a table more', number(
+            'TABLES = (', "TABLES = ('CREATE TABLE more (x)', ")
+        for table in re.findall(r'^CREATE TABLE (\w+) \($', text, re.M):
+            yield f'{table}, a column more', number(
+                f'CREATE TABLE {table} (', f'CREATE TABLE {table} (x,')
+
+    def test_the_number_changes_with_the_tables(self):
+        import sqlite3
+        got = dict(self.numbers())
+        self.assertEqual(got['as it is'], rs.FORMAT)
+        self.assertEqual(len(got), len(rs.TABLES) + 3)
+        self.assertEqual(len(set(got.values())), len(got))
+        db = self.changed('as-made', '')
+        c = sqlite3.connect(db)
+        try:
+            self.assertEqual(
+                sorted(x for x, in c.execute(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table'")),
+                sorted(x.strip() for x in rs.TABLES))
+        finally:
+            c.close()
+
+    def test_every_function_refuses_it(self):
+        db = self.changed('other', 'PRAGMA user_version = 5')
+        with open(db, 'rb') as f:
+            before = f.read()
+        for name, call in (*self.reads(), *self.writes()):
+            with self.subTest(name), self.assertRaisesRegex(
+                    rs.StoreError, 'was made by another version of this '
+                                   'tool$'):
+                call(db)
+        with open(db, 'rb') as f:
+            self.assertEqual(f.read(), before)
+
+    def test_a_database_with_no_table(self):
+        """What a run cut while its database was copied into the folder
+        leaves."""
+        db = os.path.join(self.d, 'empty.sqlite')
+        for name, call in (*self.reads(), *self.writes()):
+            open(db, 'w').close()
+            with self.subTest(name), self.assertRaisesRegex(
+                    rs.StoreError, 'holds no table: the run was cut while '
+                                   'it was put there$'):
+                call(db)
+
+    def test_a_table_that_cannot_be_read(self):
+        """In SQLite's words, by the function that reads it."""
+        rows = ("INSERT INTO sql_state VALUES (1, 'not asked'); "
+                + ''.join(f"INSERT INTO step11 VALUES ('{s}', 'v', NULL, "
+                          f"'{x * 64}');" for s, x in (('old', 'a'),
+                                                       ('new', 'b'))))
+        for name, call in self.reads():
+            table = self.READ[name]
+            db = self.changed(name, rows + (
+                f'DROP TABLE {table}' if table else
+                'ALTER TABLE verdict RENAME COLUMN codeset_old TO x'))
+            with self.subTest(name), self.assertRaisesRegex(
+                    rs.StoreError, 'cannot read: no such '
+                    + (f'table: {table}$' if table else 'column: ')):
+                call(db)
+
+    def test_the_page_and_step_11s_report_refuse_it(self):
+        import contextlib
+        import io
+        import sqlite3
+        import locale_order
+        import report_html
+        step2_files(self.d)
+        db = run_db(args(self.d))
+        for what, said in (
+                ('another number', 'was made by another version of this '
+                                   'tool\n'),
+                ('no table', 'holds no table: the run was cut while it was '
+                             'put there')):
+            if what == 'no table':
+                open(db, 'w').close()
+            else:
+                with contextlib.closing(sqlite3.connect(db)) as c:
+                    c.execute('PRAGMA user_version = 5')
+            for call in (report_html.main,
+                         lambda a: locale_order.print_stored(*a)):
+                out, err = io.StringIO(), io.StringIO()
+                with self.subTest(what, call=call), \
+                        contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(err):
+                    try:
+                        code = call([db])
+                    except SystemExit as e:
+                        code = e.code
+                    self.assertIn(code, (1, 2))
+                    self.assertIn(said, err.getvalue())
+                    self.assertEqual(out.getvalue(), '')
+            self.assertEqual([n for n in os.listdir(self.d)
+                              if n.startswith('report.')], [])
+
+
 class TheRunsFacts(unittest.TestCase):
     """scripts/run_store.py: the database made with no run and not ended,
     and moved whole once its run is written (create, place); what step 0
@@ -11963,10 +12046,9 @@ class TheRunsFacts(unittest.TestCase):
     value outside its set, one machine's file or one typed side without the
     other, an empty value, a second write of the order words: refused by
     the writer, and by the table's own checks for a row written past it. A
-    file missing, not a database, without its table or with other columns,
-    with no row or two, a NULL where a value is required, a value outside
-    its set, the order words not written yet: refused by the reader, never
-    read as a run. And no page is written from a database report_data
+    file missing or not a database, one with no run or two, the order words
+    not written yet: refused when it is read, never read as a run. And no
+    page is written from a database report_data
     refuses, nor from one that is not the file of the folder and pair it
     names."""
 
@@ -11984,28 +12066,6 @@ class TheRunsFacts(unittest.TestCase):
         if order:
             rs.write_order(self.db, 'forward', 'none', 'tag', 'tag')
         return self.db
-
-    def bare(self, rows, columns=rs.COLUMNS):
-        """A table run of COLUMNS with none of the schema's checks, holding
-        ROWS: what the reader alone must refuse."""
-        import sqlite3
-        c = sqlite3.connect(self.db)
-        try:
-            c.execute(f'CREATE TABLE run ({", ".join(columns)})')
-            for row in rows:
-                c.execute(f'INSERT INTO run VALUES '
-                          f'({", ".join("?" * len(columns))})', row)
-            c.commit()
-        finally:
-            c.close()
-
-    GOOD = (1, 'glibc-2.28', 'glibc-2.34', None, None, b'/out', None, None,
-            'forward', 'none', 'tag', 'tag')
-
-    def good(self, **over):
-        row = dict(zip(rs.COLUMNS, self.GOOD))
-        row.update(over)
-        return tuple(row[c] for c in rs.COLUMNS)
 
     def test_written_and_read_back(self):
         """Each fact as given: the machines' files as bytes, a name that
@@ -12064,8 +12124,8 @@ class TheRunsFacts(unittest.TestCase):
                     rs.read_run(self.db)
 
     def test_made_with_no_run(self):
-        """Made with every table and no run: the reader refuses it as a
-        run, and its run is written once."""
+        """Made with every table and no run: refused when it is read
+        as a run, and its run is written once."""
         rs.create(self.db)
         for read in (rs.read, rs.read_run):
             with self.assertRaisesRegex(rs.StoreError, 'holds 0 runs'):
@@ -12087,6 +12147,8 @@ class TheRunsFacts(unittest.TestCase):
         rs.create(made)
         with sqlite3.connect(made) as c:
             schema = sorted(c.execute('SELECT name, sql FROM sqlite_master'))
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone(),
+                             (rs.FORMAT,))
         c.close()
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
@@ -12105,6 +12167,8 @@ class TheRunsFacts(unittest.TestCase):
         with sqlite3.connect(self.db) as c:
             self.assertEqual(sorted(c.execute(
                 'SELECT name, sql FROM sqlite_master')), schema)
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone(),
+                             (rs.FORMAT,))
         c.close()
 
     def test_moved_only_where_nothing_is(self):
@@ -12132,8 +12196,7 @@ class TheRunsFacts(unittest.TestCase):
     def test_latest_written_and_read_back(self):
         """What latest-elN resolved of each N, once, read back as written;
         none written reads as none; refused: no N, an N that is not a whole
-        number, an empty folder or date, an N twice, other columns."""
-        import sqlite3
+        number, an empty folder or date, an N twice."""
         rs.create(self.db)
         self.assertEqual(rs.latest(self.db), {})
         rows = {8: ('https://m/pub/rocky/8', '1763704920'),
@@ -12156,37 +12219,11 @@ class TheRunsFacts(unittest.TestCase):
                                     'cannot write what latest-elN'):
             rs.write_latest(self.db, {9: ('f', None)})
         os.remove(self.db)
-        self.bare([], columns=rs.COLUMNS)
-        c = sqlite3.connect(self.db)
-        c.execute('CREATE TABLE latest (major, folder)')
-        c.commit()
-        c.close()
-        with self.assertRaisesRegex(rs.StoreError, 'the table latest has'):
-            rs.latest(self.db)
-        os.remove(self.db)
         with self.assertRaisesRegex(rs.StoreError, 'is not there'):
             rs.latest(self.db)
         write(self.d, os.path.basename(self.db), 'not a database')
         with self.assertRaisesRegex(rs.StoreError, 'cannot read'):
             rs.latest(self.db)
-        os.remove(self.db)
-        # A table without its checks: what its reader refuses itself.
-        for row, message in (("'9', 'f', NULL", 'not a whole number'),
-                             ("-1, 'f', NULL", 'not a whole number'),
-                             ("9, '', NULL", 'not a name'),
-                             ("9, x'66', NULL", 'not a name'),
-                             ("9, 'f', ''", 'not a name'),
-                             ("9, 'f', 1762000000", 'not a name')):
-            with self.subTest(row=row):
-                self.bare([], columns=rs.COLUMNS)
-                c = sqlite3.connect(self.db)
-                c.execute('CREATE TABLE latest (major, folder, stamp)')
-                c.execute(f'INSERT INTO latest VALUES ({row})')
-                c.commit()
-                c.close()
-                with self.assertRaisesRegex(rs.StoreError, message):
-                    rs.latest(self.db)
-                os.remove(self.db)
 
     def test_a_refusal_to_record_stops_latest(self):
         """glibc_locale_data.py latest, under audit.sh, with no run's
@@ -12247,8 +12284,7 @@ class TheRunsFacts(unittest.TestCase):
     def test_step0_written_and_read_back(self):
         """What step 0 read of each side, once, read back as written;
         none written reads as none; refused: not two sides, an empty
-        value, a second write, one side only, other columns."""
-        import sqlite3
+        value, a second write."""
         rs.create(self.db)
         self.assertEqual(rs.step0(self.db), [])
         facts = [('glibc-2.28', 'glibc-2.28-1.el8', 'why'),
@@ -12266,20 +12302,6 @@ class TheRunsFacts(unittest.TestCase):
         self.assertEqual([tuple(r) for r in rs.step0(self.db)], facts)
         with self.assertRaisesRegex(rs.StoreError, "cannot write step 0's"):
             rs.write_step0(self.db, facts)
-        c = sqlite3.connect(self.db)
-        c.execute("DELETE FROM step0 WHERE side = 'old'")
-        c.commit()
-        c.close()
-        with self.assertRaisesRegex(rs.StoreError, 'wrote the sides'):
-            rs.step0(self.db)
-        os.remove(self.db)
-        self.bare([], columns=rs.COLUMNS)
-        c = sqlite3.connect(self.db)
-        c.execute('CREATE TABLE step0 (side, given, build)')
-        c.commit()
-        c.close()
-        with self.assertRaisesRegex(rs.StoreError, 'the table step0 has'):
-            rs.step0(self.db)
 
     def test_a_refusal_to_record_stops_step_0(self):
         """glibc_locale_data.py machines, under audit.sh, with no run's
@@ -12432,81 +12454,14 @@ class TheRunsFacts(unittest.TestCase):
                     c.close()
 
     def test_the_builds_reader_refuses(self):
-        """No database, no table build or other columns, a commit that is
-        not one: refused, never read as a run with no builds."""
-        import sqlite3
+        """No database: refused, never read as a run with no builds."""
         with self.assertRaisesRegex(rs.StoreError, 'is not there'):
-            rs.builds(self.db)
-        for what, sql, message in (
-                ('no table', 'DROP TABLE build', 'columns'),
-                ('other columns', 'ALTER TABLE build ADD COLUMN x',
-                 'columns')):
-            with self.subTest(what):
-                for n in os.listdir(self.d):
-                    os.remove(os.path.join(self.d, n))
-                self.made()
-                c = sqlite3.connect(self.db)
-                try:
-                    c.execute(sql)
-                    c.commit()
-                finally:
-                    c.close()
-                with self.assertRaisesRegex(rs.StoreError, message):
-                    rs.builds(self.db)
-        for n in os.listdir(self.d):
-            os.remove(os.path.join(self.d, n))
-        self.made()
-        c = sqlite3.connect(self.db)
-        try:
-            c.execute('DROP TABLE build')
-            c.execute('CREATE TABLE build (name, commit_id)')
-            c.execute("INSERT INTO build VALUES ('b', 'abc')")
-            c.commit()
-        finally:
-            c.close()
-        with self.assertRaisesRegex(rs.StoreError, 'not a commit'):
-            rs.builds(self.db)
-        c = sqlite3.connect(self.db)
-        try:
-            c.execute('DELETE FROM build')
-            c.execute("INSERT INTO build VALUES ('b', '%s')" % ('a' * 40))
-            c.execute("INSERT INTO build VALUES ('b', '%s')" % ('b' * 40))
-            c.commit()
-        finally:
-            c.close()
-        with self.assertRaisesRegex(rs.StoreError, 'the build b twice'):
-            rs.builds(self.db)
-        c = sqlite3.connect(self.db)
-        try:
-            c.execute('DELETE FROM build')
-            c.execute("INSERT INTO build VALUES ('', '%s')" % ('a' * 40))
-            c.commit()
-        finally:
-            c.close()
-        with self.assertRaisesRegex(rs.StoreError, 'not a name'):
             rs.builds(self.db)
 
     def test_read_during_the_run(self):
-        """read_run reads a run whose order words are not written yet, and
-        refuses every other fault read() refuses: some words written and
-        not others, a word outside its set."""
+        """read_run reads a run whose order words are not written yet."""
         self.made(order=False)
         self.assertEqual(rs.read_run(self.db).order, None)
-        for what, row, message in (
-                ('a word NULL', self.good(new_class=None), 'new class None'),
-                ('the order NULL alone', self.good(ord=None), 'order None'),
-                ('an order outside', self.good(ord='backward'),
-                 'is none of'),
-                ('a side NULL', self.good(old=None, ord=None,
-                                          nothing_compared=None,
-                                          old_class=None, new_class=None),
-                 'not a name')):
-            with self.subTest(what):
-                for n in os.listdir(self.d):
-                    os.remove(os.path.join(self.d, n))
-                self.bare([row])
-                with self.assertRaisesRegex(rs.StoreError, message):
-                    rs.read_run(self.db)
 
     def test_the_sides_die_when_they_cannot_record(self):
         """glibc_locale_data.write_recorded: a run's database it cannot
@@ -12667,43 +12622,25 @@ class TheRunsFacts(unittest.TestCase):
                     c.close()
 
     def test_the_reader_refuses(self):
+        def twice():
+            import sqlite3
+            c = sqlite3.connect(self.made())
+            try:
+                c.executescript('CREATE TABLE two AS SELECT * FROM run; '
+                                'INSERT INTO two SELECT * FROM run; '
+                                'DROP TABLE run; '
+                                'ALTER TABLE two RENAME TO run')
+            finally:
+                c.close()
         cases = (
             ('missing', lambda: None, 'is not there'),
             ('not a database', lambda: write(
                 self.d, os.path.basename(self.db), 'x' * 200),
              'not a database'),
-            ('no table', lambda: self.bare([], columns=('x',)) or
-             self.drop(), 'no table run'),
-            ('other columns', lambda: self.bare(
-                [self.GOOD + ('x',)], rs.COLUMNS + ('word',)), 'columns'),
-            ('no row', lambda: self.bare([]), '0 runs'),
-            ('two rows', lambda: self.bare([self.GOOD, self.GOOD]),
-             '2 runs'),
-            ('a side NULL', lambda: self.bare([self.good(old=None)]),
-             'not a name'),
-            ('out_dir NULL', lambda: self.bare([self.good(out_dir=None)]),
-             'not a path'),
-            ('out_dir as text', lambda: self.bare([self.good(out_dir='/o')]),
-             'not a path'),
-            ('the words not written', lambda: self.bare(
-                [self.good(ord=None)]), 'never written'),
-            ('a word NULL', lambda: self.bare(
-                [self.good(new_class=None)]), 'new class None'),
-            ('an order outside', lambda: self.bare(
-                [self.good(ord='backward')]), 'is none of'),
-            ('nothing outside', lambda: self.bare(
-                [self.good(nothing_compared='x')]), 'is none of'),
-            ('a class outside', lambda: self.bare(
-                [self.good(old_class='ref')]), 'is none of'),
-            ('one machine', lambda: self.bare(
-                [self.good(machine_old=b'/a')]), 'one machine file'),
-            ('a machine as text', lambda: self.bare(
-                [self.good(machine_old='/a', machine_new='/b')]),
-             'not a path'),
-            ('one side asked', lambda: self.bare(
-                [self.good(new_asked='x')]), 'one side asked'),
-            ('a side asked empty', lambda: self.bare(
-                [self.good(old_asked='', new_asked='x')]), 'not a name'))
+            ('no row', lambda: rs.create(self.db), 'holds 0 runs, not one'),
+            ('two rows', twice, 'holds 2 runs, not one'),
+            ('the words not written', lambda: self.made(order=False),
+             'never written'))
         for what, make, message in cases:
             with self.subTest(what):
                 for n in os.listdir(self.d):
@@ -12711,15 +12648,6 @@ class TheRunsFacts(unittest.TestCase):
                 make()
                 with self.assertRaisesRegex(rs.StoreError, message):
                     rs.read(self.db)
-
-    def drop(self):
-        import sqlite3
-        c = sqlite3.connect(self.db)
-        try:
-            c.execute('DROP TABLE run')
-            c.commit()
-        finally:
-            c.close()
 
     def no_report(self, db=None):
         err = io.StringIO()
@@ -12800,11 +12728,9 @@ class TheRunsFacts(unittest.TestCase):
 
 
 class StepElevensVerdictsStored(unittest.TestCase):
-    """run_store's step11 and verdict: written once by step 11 and read
-    back as written, a name not UTF-8 included, changed and not; every
-    refusal of the
-    writer, each CHECK of the two tables by a row only it refuses, and
-    every refusal of the reader."""
+    """run_store's step11 and verdict: written once by step 11 and read back
+    as written, a name not UTF-8 included, changed and not; every refusal of
+    the writer, and each CHECK of the two tables by a row only it refuses."""
 
     SIDES = [('glibc 2.28', 'glibc-2.28-251.el8', 'a' * 64),
              ('glibc 2.34', 'glibc-2.34-100.el9', 'b' * 64)]
@@ -13037,64 +12963,9 @@ class StepElevensVerdictsStored(unittest.TestCase):
             c.close()
 
     def test_the_reader_refuses(self):
-        """Rows the tables hold but the reader refuses: other columns;
-        rows of one table and none of the other; a table made without its
-        CHECKs holding what they refuse, a changed locale among them (a
-        changed one is a row of change_locale, never of `verdict`)."""
-        import sqlite3
-
-        def edited(*sql):
-            db = self.made()
-            c = sqlite3.connect(db)
-            for x in sql:
-                c.execute(x)
-            c.commit()
-            c.close()
-            return db
-        ok_s = ["INSERT INTO step11 VALUES ('old', 'v', NULL, '" + 'a' * 64
-                + "')", "INSERT INTO step11 VALUES ('new', 'v', 'n', '"
-                + 'b' * 64 + "')"]
-        ok_v = ["INSERT INTO verdict VALUES (x'61', 'firm', "
-                "'sort table', x'61')"]
-        bare_s = ['DROP TABLE step11',
-                  'CREATE TABLE step11 (side, version, build, '
-                  'measurement_sha256)']
-        bare_v = ['DROP TABLE verdict',
-                  'CREATE TABLE verdict (name, verdict, basis, '
-                  'codeset_old)']
-        for sql, message in (
-                (['ALTER TABLE step11 ADD COLUMN x TEXT'],
-                 'the table step11 has the columns'),
-                (['ALTER TABLE verdict ADD COLUMN x TEXT'],
-                 'the table verdict has the columns'),
-                (ok_s, 'its machines and no verdict'),
-                (ok_v, 'its verdicts and no machine'),
-                (ok_s[:1] + ok_v, 'wrote the machines'),
-                (bare_s + ok_s + [
-                    "INSERT INTO step11 VALUES ('mid', 'v', 'm', '"
-                    + 'c' * 64 + "')"] + ok_v, 'step11 side'),
-                (bare_s + [ok_s[0], "INSERT INTO step11 VALUES ('new', '', "
-                           "'n', '" + 'b' * 64 + "')"] + ok_v,
-                 'new machine glibc version'),
-                (bare_s + [ok_s[0], "INSERT INTO step11 VALUES ('new', 'v', "
-                           "'n', 'x')"] + ok_v,
-                 'new measurement sha256 .* is not 64 lowercase hex'),
-                (bare_v + ok_s + ["INSERT INTO verdict VALUES ('a', "
-                                  "'firm', 'sort table', x'61')"],
-                 'not a name'),
-                (bare_v + ok_s + ["INSERT INTO verdict VALUES (x'61', "
-                                  "'moved', '-', x'61')"],
-                 'none of VERDICT_BASES'),
-                (bare_v + ok_s + ["INSERT INTO verdict VALUES (x'61', "
-                                  "'changed', '-', x'61')"],
-                 'none of VERDICT_BASES'),
-                (bare_v + ok_s + ["INSERT INTO verdict VALUES (x'43', "
-                                  "'firm', 'sort table', x'61')"],
-                 "gave 'C' the verdict")):
-            with self.subTest(message=message):
-                self.refused(lambda: rs.step11(edited(*sql)), message)
-        self.refused(lambda: rs.step11(os.path.join(self.d, 'no.sqlite')),
-                     'is not there')
+        """No database: refused, never read as a run with no verdicts."""
+        self.refused(lambda: rs.step11(
+            os.path.join(self.d, 'none.sqlite')), 'is not there')
 
 
 class StepElevensGroupsStored(unittest.TestCase):
@@ -13102,8 +12973,7 @@ class StepElevensGroupsStored(unittest.TestCase):
     change_finding: step 11's groups of what changed, written once with its
     verdicts and read back as written (step11_groups), a name not UTF-8
     included, each changed locale read by step11 as changed; every refusal of
-    the writer, each CHECK of the four tables by a row only it refuses, and
-    every refusal of the reader."""
+    the writer, and each CHECK of the four tables by a row only it refuses."""
 
     SIDES = [('glibc 2.28', 'glibc-2.28-251.el8', 'a' * 64),
              ('glibc 2.34', 'glibc-2.34-100.el9', 'b' * 64)]
@@ -13325,95 +13195,9 @@ class StepElevensGroupsStored(unittest.TestCase):
             c.close()
 
     def test_the_reader_refuses(self):
-        """Rows the tables hold but the reader refuses: other columns; groups
-        out of their numbers; a locale, a run that moved or a finding of no
-        group, either out of its place, its kind twice, its data or a sort
-        table not JSON; a group of no locale; a name with two verdicts; and
-        tables made without their CHECKs holding what they refuse."""
-        import sqlite3
-
-        def edited(*sql):
-            db = self.made()
-            ok = {'a': ('firm', 'sort table')}
-            rs.write_step11(db, self.SIDES, ok, {'a': 'UTF-8'},
-                            [self.group(['b'])], _harness.bare_checks(ok), [],
-                            'utf-8', [], [], None)
-            c = sqlite3.connect(db)
-            for x in sql:
-                c.execute(x)
-            c.commit()
-            c.close()
-            return db
-
-        def bare(table):
-            cols = {'change_group': rs.GROUP_COLUMNS,
-                    'change_locale': rs.LOCALE_COLUMNS,
-                    'change_moved': rs.MOVED_COLUMNS,
-                    'change_finding': rs.FINDING_COLUMNS}[table]
-            return [f'CREATE TABLE keep AS SELECT * FROM {table}',
-                    f'DROP TABLE {table}',
-                    f'CREATE TABLE {table} ({", ".join(cols)})',
-                    f'INSERT INTO {table} SELECT * FROM keep',
-                    'DROP TABLE keep']
-        for sql, message in (
-                (['ALTER TABLE change_group ADD COLUMN x TEXT'],
-                 'the table change_group has the columns'),
-                (['ALTER TABLE change_locale ADD COLUMN x TEXT'],
-                 'the table change_locale has the columns'),
-                (['ALTER TABLE change_moved ADD COLUMN x TEXT'],
-                 'the table change_moved has the columns'),
-                (['ALTER TABLE change_finding ADD COLUMN x TEXT'],
-                 'the table change_finding has the columns'),
-                (["UPDATE change_moved SET grp = 3 WHERE pos = 1"],
-                 'a run that moved of the group 3 at 1, out of its place'),
-                (["DELETE FROM change_moved WHERE pos = 0"],
-                 'a run that moved of the group 0 at 1, out of its place'),
-                (["UPDATE change_group SET grp = 1",
-                  "UPDATE change_locale SET grp = 1",
-                  "UPDATE change_finding SET grp = 1"],
-                 'the groups are numbered'),
-                (["UPDATE change_locale SET grp = 3"],
-                 'is of the group 3'),
-                (["UPDATE change_finding SET grp = 3 WHERE pos = 1"],
-                 'a finding of the group 3 at 1, out of its place'),
-                (["DELETE FROM change_finding WHERE pos = 0"],
-                 'a finding of the group 0 at 1, out of its place'),
-                (["UPDATE change_finding SET data = '{x}' WHERE pos = 0"],
-                 'finding 0 .* is not JSON'),
-                (["UPDATE change_finding SET data = '{\"kind\": 1}' "
-                  "WHERE pos = 0"], 'finding 0 names its kind twice'),
-                (["UPDATE change_group SET sort_table = '{x}'"],
-                 'group 0 sort table .* is not JSON'),
-                (["INSERT INTO change_group VALUES (1, 'its sort table "
-                  "alone', 'none', '{}')"], 'the group 1 has no locale'),
-                (["INSERT INTO change_locale VALUES (x'61', 0, x'61', "
-                  "x'61')"],
-                 "'a' has two verdicts"),
-                (["DELETE FROM verdict", "DELETE FROM step11"],
-                 'its verdicts and no machine'),
-                (bare('change_moved') + [
-                    "UPDATE change_moved SET before = '=' WHERE pos = 0"],
-                 'before, of the run 0'),
-                (bare('change_group') + [
-                    "UPDATE change_group SET pairs_by = 'x'"], 'pairs by'),
-                (bare('change_group') + [
-                    "UPDATE change_group SET sort_table = '[]'"],
-                 'sort table .* is not an object'),
-                (bare('change_locale') + [
-                    "UPDATE change_locale SET codeset_new = 'none'"],
-                 "the new codeset of the changed locale b'b' is 'none', not "
-                 'a name'),
-                (bare('change_locale') + [
-                    "UPDATE change_locale SET name = 'b'"],
-                 "the changed locale 'b': not a name"),
-                (bare('change_finding') + [
-                    "UPDATE change_finding SET kind = 'x' WHERE pos = 0"],
-                 'finding 0 kind')):
-            with self.subTest(message=message):
-                self.refused(lambda: rs.step11_groups(edited(*sql)),
-                             message)
+        """No database: refused, never read as a run with no groups."""
         self.refused(lambda: rs.step11_groups(
-            os.path.join(self.d, 'no.sqlite')), 'is not there')
+            os.path.join(self.d, 'none.sqlite')), 'is not there')
 
 
 class StepElevensPartsStored(unittest.TestCase):
@@ -14730,15 +14514,15 @@ class StepElevensWarningsStored(unittest.TestCase):
 
 class StepTwosNamesStored(unittest.TestCase):
     """run_store's tables of the names step 2 compared besides its rules
-    (alias, each side's locale.alias; traced, the names each of two
-    machines could not trace and why, the names measured on each drawn
-    from step 11's verdicts), and what draws from
-    them step 2's list (filter_lc_collate_changes.listed_drawn,
-    listed_from_db, summary_lines, summary_from_db; glibc_locale_data's
-    step2-list) and its rules by name (by_name_drawn, by_name_from_db,
-    not_beside), on what no audit.sh run of the suite reaches: each
-    refusal of the writers, of the tables and of the readers, with its
-    message; each refusal of the drawings; and what each draws."""
+    (alias, each side's locale.alias; traced, the names each of two machines
+    could not trace and why, the names measured on each drawn from step 11's
+    verdicts), and what draws from them step 2's list
+    (filter_lc_collate_changes.listed_drawn, listed_from_db, summary_lines,
+    summary_from_db; glibc_locale_data's step2-list) and its rules by name
+    (by_name_drawn, by_name_from_db, not_beside), on what no audit.sh run of
+    the suite reaches: each refusal of the writers and of the tables, with its
+    message, and of the names not traced where step 11 wrote no verdicts; each
+    refusal of the drawings; and what each draws."""
 
     AL = ({'swedish': 'sv_SE.ISO-8859-1', 'thai': 'th_TH.TIS-620'},
           {'swedish': 'sv_SE.ISO-8859-1', 'thai': 'th_TH.TIS-620'})
@@ -14802,8 +14586,9 @@ class StepTwosNamesStored(unittest.TestCase):
         db = self.made()
         self.assertIsNone(rs.aliases(db))
         self.assertIsNone(rs.measured(db))
-        rs.write_aliases(db, self.AL)
-        self.assertEqual(rs.aliases(db), self.AL)
+        sides = (self.AL[0], {'thai': 'th_TH.TIS-620'})
+        rs.write_aliases(db, sides)
+        self.assertEqual(rs.aliases(db), sides)
         # A name not UTF-8, as locale_order reads it (surrogateescape),
         # kept as its bytes and given back in the order Python sorts it.
         odd = b'caf\xe9'.decode('utf-8', 'surrogateescape')
@@ -14938,75 +14723,18 @@ class StepTwosNamesStored(unittest.TestCase):
             c.close()
 
     def test_the_readers_refuse(self):
-        """Rows the tables hold but the readers refuse: other columns; a
-        table made without its CHECKs holding what they refuse; one side
-        without the other."""
+        """No database; and the names not traced of a run step 11 wrote no
+        verdicts in, for which there is no name to give."""
         import sqlite3
-
-        def edited(*sql):
-            db = self.made()
-            c = sqlite3.connect(db)
-            for x in sql:
-                c.execute(x)
+        db = self.made()
+        c = sqlite3.connect(db)
+        try:
+            for side in ('old', 'new'):
+                c.execute("INSERT INTO traced VALUES (?, '{}')", (side,))
             c.commit()
+        finally:
             c.close()
-            return db
-        bare_alias = ['DROP TABLE alias',
-                      'CREATE TABLE alias (side, name, target)']
-        bare_meas = ['DROP TABLE traced',
-                     'CREATE TABLE traced (side, untraced)']
-        ok_new = "INSERT INTO alias VALUES ('new', 'a', 'b')"
-        # Step 11's verdict of a, on both machines, written first.
-        s11 = [f"INSERT INTO step11 VALUES ('{s}', 'v', NULL, '{x * 64}')"
-               for s, x in (('old', 'a'), ('new', 'b'))] + [
-               "INSERT INTO verdict VALUES (x'61', 'far', '-', x'61')"]
-        ok_m = "INSERT INTO traced VALUES ('new', '{}')"
-        for call, sql, message in (
-                (rs.aliases, ['ALTER TABLE alias ADD COLUMN x TEXT'],
-                 'the table alias has the columns'),
-                (rs.measured, ['ALTER TABLE traced ADD COLUMN x TEXT'],
-                 'the table traced has the columns'),
-                (rs.aliases, bare_alias + [
-                    "INSERT INTO alias VALUES ('mid', 'a', 'b')", ok_new],
-                 'alias side'),
-                (rs.aliases, bare_alias + [
-                    "INSERT INTO alias VALUES ('old', '', 'b')", ok_new],
-                 'old alias .* is not a name'),
-                (rs.aliases, bare_alias + [
-                    "INSERT INTO alias VALUES ('old', 'a', '')", ok_new],
-                 'old alias a: locale .* is not a name'),
-                (rs.aliases, ["INSERT INTO alias VALUES ('old', 'a', 'b')"],
-                 "the new side's aliases"),
-                (rs.measured, s11 + bare_meas + [
-                    "INSERT INTO traced VALUES ('mid', '{}')",
-                    ok_m], 'traced side'),
-                (rs.measured, s11 + bare_meas + [
-                    "INSERT INTO traced VALUES ('old', 'x')", ok_m],
-                 "the old names not traced 'x' are not JSON"),
-                (rs.measured, s11 + bare_meas + [
-                    "INSERT INTO traced VALUES ('old', '{\"a\": \"\"}')",
-                    ok_m], 'why untraced .* is not a name'),
-                (rs.measured, s11 + bare_meas + [
-                    "INSERT INTO traced VALUES ('old', '{\"b\": \"w\"}')",
-                    ok_m], 'could not trace .*b.*, which it did not measure'),
-                (rs.measured, s11 + bare_meas + [
-                    "INSERT INTO traced VALUES ('old', '[]')", ok_m],
-                 'the old machine untraced'),
-                (rs.measured, s11 + bare_meas + [
-                    "INSERT INTO traced VALUES ('old', '{}')",
-                    "INSERT INTO traced VALUES ('old', '{}')",
-                    ok_m], 'not of both machines'),
-                (rs.measured, s11 + bare_meas + [
-                    "INSERT INTO traced VALUES ('old', '{}')",
-                    "INSERT INTO traced VALUES ('old', '{}')"],
-                 'not of both machines'),
-                (rs.measured,
-                 s11 + ["INSERT INTO traced VALUES ('old', '{}')"],
-                 'not of both machines'),
-                (rs.measured, ["INSERT INTO traced VALUES ('old', '{}')",
-                               ok_m], 'step 11 wrote no verdicts')):
-            with self.subTest(message=message):
-                self.refused(lambda: call(edited(*sql)), message)
+        self.refused(lambda: rs.measured(db), 'step 11 wrote no verdicts')
         for call in (rs.aliases, rs.measured):
             self.refused(lambda: call(os.path.join(self.d, 'no.sqlite')),
                          'is not there')
@@ -15269,9 +14997,9 @@ class StepTwosCharmapsStored(unittest.TestCase):
     (node_charmaps.charmap_facts, charmap_drawn;
     filter_lc_collate_changes.charmap_check, charmaps_drawn,
     no_charmaps_drawn, charmaps_from_db), on what no audit.sh run of the
-    suite reaches: each refusal of the writer, of the tables and of the
-    reader, with its message; the drawing's refusals; and what is drawn
-    back, the same as what was computed."""
+    suite reaches: each refusal of the writer and of the tables, with its
+    message; the drawing's refusals; and what is drawn back, the same as
+    what was computed."""
 
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='step2_charmaps_')
@@ -15379,6 +15107,13 @@ class StepTwosCharmapsStored(unittest.TestCase):
 
     def good(self):
         return self.facts()
+
+    def test_the_charmaps_unsearched_in_their_order(self):
+        """Read back as step 2 found them, not by name."""
+        db = self.made()
+        two = [('KOI8-R', 'no file'), ('BIG5', 'bad big5')]
+        rs.write_charmaps(db, self.good()._replace(unsearched=two))
+        self.assertEqual(rs.charmaps(db).unsearched, two)
 
     def test_the_writer_refuses(self):
         db = self.made()
@@ -15598,56 +15333,9 @@ class StepTwosCharmapsStored(unittest.TestCase):
             c.close()
 
     def test_the_reader_refuses(self):
-        import sqlite3
-
-        def edited(*sql, cm=None):
-            db = self.made()
-            if cm is not None:
-                rs.write_charmaps(db, cm)
-            c = sqlite3.connect(db)
-            for x in sql:
-                c.execute(x)
-            c.commit()
-            c.close()
-            return db
-        G = self.good
-        for sql, cm, message in [
-                ([f'ALTER TABLE {t} ADD COLUMN x TEXT'], None,
-                 f'the table {t} has the columns')
-                for t in ('charmap_check', 'charmap_pair', 'charmap_build',
-                          'charmap_unsearched')] + [
-                (["INSERT INTO charmap_unsearched (pos, charmap, why) "
-                  "VALUES (0, 'a', 'w')"], None, 'with no check'),
-                (["UPDATE charmap_pair SET pos = 5 WHERE pos = 1"], G(),
-                 'the pairs are not in order'),
-                (["UPDATE charmap_unsearched SET pos = 5"], G(),
-                 'the charmaps unsearched are not in order'),
-                (["UPDATE charmap_build SET pos = 5 WHERE part = 'listed'"],
-                 G(), "the builds of 'listed' are not in order"),
-                (["UPDATE charmap_check SET charmaps = '[x]'"], G(),
-                 'charmaps .* is not JSON'),
-                (["UPDATE charmap_check SET charmaps = '[1]'"], G(),
-                 'charmaps .* is not a name'),
-                (["UPDATE charmap_check SET not_compared = '[1]'"], G(),
-                 'not_compared .* is not a name'),
-                (["UPDATE charmap_build SET codepoints = '[x]' "
-                  "WHERE part = 'listed'"], G(), 'code points .* is not '
-                                                 'JSON'),
-                (["UPDATE charmap_build SET codepoints = '[\"a\"]' "
-                  "WHERE part = 'listed'"], G(), 'code points .* is not a '
-                                                'list of counts'),
-                (["UPDATE charmap_build SET via = '[1]' WHERE part = "
-                  "'listed'"], G(), 'via .* is not a name'),
-                (["UPDATE charmap_build SET via = '[x]' WHERE part = "
-                  "'listed'"], G(), 'via .* is not JSON'),
-                (["UPDATE charmap_check SET translit = 'no change', "
-                  "elements = NULL, translit_builds = NULL, changed = NULL"],
-                 G(), "transliterations 'no change', with builds")]:
-            with self.subTest(message=message):
-                self.refused(lambda: rs.charmaps(edited(*sql, cm=cm)),
-                             message)
-        self.refused(lambda: rs.charmaps(os.path.join(self.d, 'no.sqlite')),
-                     'is not there')
+        """No database: refused, never read as a run with no check."""
+        self.refused(lambda: rs.charmaps(
+            os.path.join(self.d, 'none.sqlite')), 'is not there')
 
     def test_the_drawing_refuses(self):
         import filter_lc_collate_changes as f
@@ -15811,11 +15499,11 @@ class StepTwosCharmapsStored(unittest.TestCase):
 class StepTwosRulesStored(unittest.TestCase):
     """run_store's tables of step 2's rules (rule, rules_notes), and what
     draws them (filter_lc_collate_changes.rules_drawn, rules_from_db,
-    unread_drawn; glibc_locale_data.unshown), on what no audit.sh run of
-    the suite reaches: each refusal of the writers, of the tables and of
-    the reader, with its message; the drawing's refusals; and the entries
-    of a machine's sources not read, drawn from step 1's rows, an editor's
-    backup quoted there and sorted by its own name."""
+    unread_drawn; glibc_locale_data.unshown), on what no audit.sh run of the
+    suite reaches: each refusal of the writers and of the tables, with its
+    message; the drawing's refusals; and the entries of a machine's sources
+    not read, drawn from step 1's rows, an editor's backup quoted there and
+    sorted by its own name."""
 
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='step2_store_')
@@ -15939,44 +15627,9 @@ class StepTwosRulesStored(unittest.TestCase):
                     c.close()
 
     def test_the_reader_refuses(self):
-        import sqlite3
-
-        def edited(*sql):
-            db = self.made()
-            c = sqlite3.connect(db)
-            for s in sql:
-                c.execute(s)
-            c.commit()
-            c.close()
-            return db
-        rule = ("INSERT INTO rule (name, trees, state, why, chars, every_rule, "
-                "renamed_to, spellings) VALUES ")
-        for sql, message in (
-                (['ALTER TABLE rule ADD COLUMN x TEXT'],
-                 'the table rule has the columns'),
-                (['ALTER TABLE rules_notes ADD COLUMN x TEXT'],
-                 'the table rules_notes has the columns'),
-                ([rule + "('a', 'both', 'differs', NULL, '[1,]', 1, NULL, "
-                  "NULL)"], 'characters .* are not JSON'),
-                ([rule + "('a', 'both', 'differs', NULL, '[\"x\"]', 1, NULL,"
-                  " NULL)"], 'characters'),
-                ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
-                  "'[1]')"], 'spellings .* is not a name'),
-                ([rule + "('a', 'new', 'not compared', 'w', NULL, 0, NULL, "
-                  "'[x]')"], 'spellings .* is not JSON'),
-                # A notes list whose item is no name: the CHECK holds
-                # only the brackets, the reader each item.
-                (["INSERT INTO rules_notes (id, nothing_compared, unbuilt) "
-                  "VALUES (1, NULL, '[1]')"],
-                 'unbuilt .* is not a name'),
-                (['DROP TABLE rules_notes',
-                  'CREATE TABLE rules_notes (id, nothing_compared, unbuilt)',
-                  "INSERT INTO rules_notes VALUES (1, 'commit', '[]')"],
-                 "step 2's notes \\('commit', '\\[\\]'\\)")):
-            with self.subTest(message=message):
-                self.refused(lambda: rs.rules(edited(*sql)), message)
-        self.refused(lambda: rs.rules(os.path.join(self.d, 'none.sqlite')),
-                     'is not there')
+        """No database: refused, never read as a run with no rules."""
+        self.refused(lambda: rs.rules(
+            os.path.join(self.d, 'none.sqlite')), 'is not there')
 
     def drawn(self, rules, notes, machine=False, nothing=None, unread=None):
         import filter_lc_collate_changes as f
