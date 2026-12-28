@@ -68,16 +68,11 @@ ORDERS = ('same', 'forward', 'undetermined')
 NOTHING = ('commit', 'tree', 'none')
 CLASSES = ('tag', 'commit', 'build')
 WORDS = ('tags', 'builds', 'sides')
-# Where the locale files Removed compares come from, and whether what the
-# distros add or drop is checked (audit.sh, the Removed block).
-REMOVED_SOURCES = {
-    'machine sources': 'checked against no package',
-    'build packages': 'checked',
-    'old side is a tag': 'not checked',
-    'new side is a tag': 'not checked',
-    'tags': 'not checked',
-    "tags, because of a machine's file": 'not checked',
-}
+# Where the locale files Removed compares come from (audit.sh, the Removed
+# block, says for each whether what the distros add or drop is checked).
+REMOVED_SOURCES = ('machine sources', 'build packages', 'old side is a tag',
+                   'new side is a tag', 'tags',
+                   "tags, because of a machine's file")
 # What became of step 2's character set check, as step 2's rules by name
 # give it (filter_lc_collate_changes.charmaps_drawn, by_name_drawn): the
 # check ran, it did not run (why), or there was nothing to compare, one
@@ -163,7 +158,7 @@ def run_section(a):
 
 # ---------------------------------------------------------------- step 2
 
-def removed_source(a, run):
+def removed_source(a):
     if a.route == 'builds':
         return 'machine sources' if a.old_node else 'build packages'
     if a.route == 'sides':
@@ -175,9 +170,8 @@ def removed_section(a, run, drawn):
     """Removed, as step 2 lists it (DRAWN, filter_lc_collate_changes.
     rules_drawn: its rows, each file as it is named), and where the files
     it compares come from."""
-    source = removed_source(a, run)
+    source = removed_source(a)
     return {'state': 'reported', 'between': run['word'], 'source': source,
-            'distro_files': REMOVED_SOURCES[source],
             'rows': [{'name': n, 'how': 'deleted' if to is None
                       else 'renamed', 'to': '-' if to is None else to}
                      for n, to in drawn.removed_rows]}
@@ -233,17 +227,17 @@ def rules_by_name(a, data):
     }
 
 
-def tsv_rows(path, columns, header_prefix=''):
+def tsv_rows(path, columns):
     """(header comment lines, rows, trailer comment lines) of a TSV a step
     wrote: comments, then the column line, then rows of exactly that many
     cells, then comments."""
     lines = _lines(path)
     head, at = [], 0
     while at < len(lines) and lines[at].startswith('# ') and \
-            lines[at] != header_prefix + '\t'.join(columns):
+            lines[at] != '\t'.join(columns):
         head.append(lines[at][2:])
         at += 1
-    if at >= len(lines) or lines[at] != header_prefix + '\t'.join(columns):
+    if at >= len(lines) or lines[at] != '\t'.join(columns):
         raise ReportError(f'{path} has no column line {columns!r}')
     at += 1
     rows = []
@@ -4135,7 +4129,7 @@ def _build_tag(where, name):
 LATEST_WHEN = re.compile(r'\d{4}-\d\d-\d\d \d\d:\d\d UTC')
 
 
-def _latest(x, pair, sides, es):
+def _latest(x, sides, es):
     """compared.latest: 'not asked' when no side was typed as latest-elN
     (audit.sh stores the sides as typed only then, run_store), else each N
     typed as latest-elN, once, in the order of the sides, named as first
@@ -4409,7 +4403,7 @@ def _compared(r):
     if n['state'] in ('printed', 'not printed') and \
             builds != [pair['old'], pair['new']]:
         raise ReportError(f'compared.note {n!r} on sides {sides!r}')
-    _latest(c['latest'], pair, sides, es)
+    _latest(c['latest'], sides, es)
     if n['state'] == 'printed':
         if n['builds'] != builds or not _is_strs(n['given']) or \
                 len(n['given']) != 2 or n['given'] == n['builds'] or \
@@ -5535,13 +5529,9 @@ def held(r):
                           f"{s2['rules'].get('state')!r}")
 
     def removed(where, o):
-        _keys(where, o, ['state', 'between', 'source', 'distro_files',
-                         'rows'])
+        _keys(where, o, ['state', 'between', 'source', 'rows'])
         _one_of(f'{where}.between', o['between'], WORDS)
         _one_of(f'{where}.source', o['source'], REMOVED_SOURCES)
-        if o['distro_files'] != REMOVED_SOURCES[o['source']]:
-            raise ReportError(f'{where}.distro_files is {o["distro_files"]!r}'
-                              f' for the source {o["source"]!r}')
         for i, row in enumerate(o['rows']):
             _keys(f'{where}.rows[{i}]', row, ['name', 'how', 'to'])
             _one_of(f'{where}.rows[{i}].how', row['how'],

@@ -366,15 +366,15 @@ def measured_builds(path, build_id, charmaps, aliases, tag, tag_ids):
 
 # -- the character set check's report, printed by step 2 -------------------
 
-def print_characters(chars, indent='      ', width=78,
+def print_characters(chars, indent='      ',
                      label='characters in the changed rules'):
     """`W (U+0057)  w (U+0077)`, wrapped, never splitting one character's
     entry. A character a terminal would not show -- a control character, a
     space -- is printed as its code point alone."""
-    print('\n'.join(characters_lines(chars, indent, width, label)))
+    print('\n'.join(characters_lines(chars, indent, label)))
 
 
-def characters_lines(chars, indent='      ', width=78,
+def characters_lines(chars, indent='      ',
                      label='characters in the changed rules'):
     """The lines print_characters prints."""
     entries = [f'U+{c:X}' if isinstance(c, int)
@@ -385,7 +385,7 @@ def characters_lines(chars, indent='      ', width=78,
     line = f'{indent}{label} ({len(chars)}):'
     sep = ' '
     for entry in entries:
-        if columns(line) + len(sep) + columns(entry) > width:
+        if columns(line) + len(sep) + columns(entry) > 78:
             lines.append(line)
             line = indent + entry
         else:
@@ -690,7 +690,6 @@ def charmap_drawn(cm, words, old, new):
     with what it found of it (built differently, how many elements; or
     not compared, why). Every plain sentence it prints is worded once
     (_translit_said); 'not run' keeps none."""
-    import run_store as rs
     k = cm.check
     w = lambda field: _said(words, field, old, new)
     if k['state'] == 'not run':

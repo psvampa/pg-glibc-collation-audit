@@ -1408,19 +1408,16 @@ def _ct_segments_as(m, parts):
     return True
 
 
-def ct_seq_check(m, nrules, s, stored, refs, surr, buf, flip=0):
+def ct_seq_check(m, nrules, s, stored, refs, surr, buf):
     """For one sequence s whose stored (rule vector, order numbers) are
     STORED: s followed by each reference and s between each surrounding
     pair, the key built from stored values only, against glibc's strxfrm.
     Returns (pairs checked, triples checked, mismatches, skipped, the bytes
     of the first mismatch or None)."""
-    def el(x, st=None):
-        rv, nums = st if st is not None else m[x]
-        return bytes(b ^ flip for b in rv), nums
     npair = ntrip = bad = skip = 0
     first = None
-    cases = [((s, z), (el(s, stored), el(z))) for z in refs]
-    cases += [((za, s, zb), (el(za), el(s, stored), el(zb)))
+    cases = [((s, z), (stored, m[z])) for z in refs]
+    cases += [((za, s, zb), (m[za], stored, m[zb]))
               for za, zb in surr]
     for parts, elems in cases:
         if not _ct_segments_as(m, parts):
@@ -1450,7 +1447,7 @@ def ct_seq_check(m, nrules, s, stored, refs, surr, buf, flip=0):
     return npair, ntrip, bad, skip, first
 
 
-def ct_pair_check(rec, flip=0):
+def ct_pair_check(rec):
     """The record as stored, a few elements at a time: every sequence s
     followed by every reference (ct_references) and between every
     surrounding pair (ct_surrounds), each key built from the stored rule
@@ -1458,8 +1455,7 @@ def ct_pair_check(rec, flip=0):
     bytes. One element alone cannot show whether a level is read forward
     or backward; these can. A case glibc would read as other sequences is
     skipped, and a sequence whose every case was skipped is counted apart:
-    nothing checked how it is read beside others. FLIP xors every stored
-    rule byte (a self-test).
+    nothing checked how it is read beside others.
     Returns (pairs, triples, mismatches, skipped, sequences no case
     checked, up to 5 examples)."""
     p = ct_parse(rec)
@@ -1470,7 +1466,7 @@ def ct_pair_check(rec, flip=0):
     ex = []
     for s, stored in m.items():
         a, b, c, d, first = ct_seq_check(m, p['nrules'], s, stored, refs, surr,
-                                      buf, flip)
+                                      buf)
         npair += a
         ntrip += b
         bad += c

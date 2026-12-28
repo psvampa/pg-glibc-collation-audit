@@ -2790,8 +2790,8 @@ class TheProvenanceSaysWhatNoMetadataGives(unittest.TestCase):
         prov = {'tag': 'glibc-2.34', 'tarball': bs.TARBALL_IS_TAG
                 % 'glibc-2.34', 'verified': [], 'applied': [], 'patches': 0,
                 'fetched': {'note': bs.FETCHED_NOTE, 'files': files}}
-        return g.Side('build', 'c' * 40, None, name + '.src', None,
-                      None, None, None, prov)
+        return g.Side('build', 'c' * 40, name + '.src', None, None, None,
+                      prov)
 
     def report(self, listed, *names):
         out = io.StringIO()
@@ -2948,9 +2948,8 @@ class ABuildIsASide(unittest.TestCase):
         self.assertEqual(self.g.order(self.repo, b, a)[0], 'reversed')
         self.assertEqual(self.g.nothing_compared(self.repo, a, b), 'tree')
         # The same two built from el8's .40 and .48: by rpm, not "same".
-        s40 = self.g.Side('build', a.ref, None,
-                          'glibc-2.28-251.el8_10.40.src', 'glibc 2.28',
-                          a.paths, a.ids, (), a.prov)
+        s40 = self.g.Side('build', a.ref, 'glibc-2.28-251.el8_10.40.src',
+                          'glibc 2.28', a.paths, a.ids, a.prov)
         s48 = s40._replace(ref=b.ref, build='glibc-2.28-251.el8_10.48.src')
         self.assertEqual(self.g.order(self.repo, s40, s48)[0], 'forward')
         self.assertEqual(self.g.order(self.repo, s48, s40)[0], 'reversed')
@@ -4011,9 +4010,9 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
     def test_rhel8_to_rhel9_removes_en_us_ampm_with_no_tag_caveat(self):
         r = run_report(os.path.join(self.tmp, 'out', '89'))
         rem = r['step2']['removed']
-        self.assertEqual((rem['source'], rem['distro_files'], rem['between'],
+        self.assertEqual((rem['source'], rem['between'],
                           rem['rows'], r['pair']['new']),
-                         ('build packages', 'checked', 'builds',
+                         ('build packages', 'builds',
                           [{'name': 'en_US@ampm', 'how': 'deleted',
                             'to': '-'}], B275))
         body = summary_block(self.run_of('89'), REMOVED)
@@ -4928,10 +4927,9 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         build's)."""
         r = run_report(os.path.join(self.tmp, 'out', 'read'))
         rem = r['step2']['removed']
-        self.assertEqual((rem['state'], rem['source'], rem['distro_files'],
+        self.assertEqual((rem['state'], rem['source'],
                           r['step11']['state']),
-                         ('reported', 'machine sources',
-                          'checked against no package', 'reported'))
+                         ('reported', 'machine sources', 'reported'))
         self.assertIn({'name': 'en_US@ampm', 'how': 'deleted', 'to': '-'},
                       rem['rows'])
         summary = self.summary('read')

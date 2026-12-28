@@ -1172,9 +1172,7 @@ class EveryFileWritten(_Folder):
         self.assertEqual(r['step2']['removed']['rows'], [
             {'name': 'en_US@ampm', 'how': 'deleted', 'to': '-'},
             {'name': 'xx', 'how': 'renamed', 'to': 'yy'}])
-        self.assertEqual((r['step2']['removed']['source'],
-                          r['step2']['removed']['distro_files']),
-                         ('tags', 'not checked'))
+        self.assertEqual(r['step2']['removed']['source'], 'tags')
         self.assertEqual(r['step2']['rules_characters']['rows'],
                          [['or_IN', 'differs', 'yes', 'U+0000 U+0001']])
         self.assertEqual(r['step11'], {
@@ -1320,23 +1318,21 @@ class EveryFileWritten(_Folder):
         for over, want in (
                 (dict(route='builds',
                       order_words='forward none build build builds'),
-                 ('build packages', 'checked')),
+                 'build packages'),
                 (dict(route='sides', tag_side='old',
                       order_words='forward none tag build sides'),
-                 ('old side is a tag', 'not checked')),
+                 'old side is a tag'),
                 (dict(route='sides', tag_side='new',
                       order_words='forward none build tag sides'),
-                 ('new side is a tag', 'not checked')),
+                 'new side is a tag'),
                 (dict(old_node='/a', new_node='/b', step11=True),
-                 ("tags, because of a machine's file", 'not checked'))):
+                 "tags, because of a machine's file")):
             with self.subTest(over=over):
                 step2_files(self.d)
                 if over.get('step11'):
                     step11_files(self.d)
                 r = self.written(**over)
-                self.assertEqual((r['step2']['removed']['source'],
-                                  r['step2']['removed']['distro_files']),
-                                 want)
+                self.assertEqual(r['step2']['removed']['source'], want)
 
 
 class Warnings(_Folder):
@@ -5033,8 +5029,6 @@ class TheReaderIsStrict(_Folder):
             verdict='same'))
         self.refuses(lambda r: r['step2']['removed']['rows'][0].update(
             how='gone'))
-        self.refuses(lambda r: r['step2']['removed'].update(
-            distro_files='checked'))
 
     def test_a_null(self):
         self.refuses(lambda r: r['step2']['listed'].update(compared=None))
@@ -14549,7 +14543,6 @@ class StepTwosNamesStored(unittest.TestCase):
         """A run whose step 2 compared: its aliases, its rules, its
         character set check (CM; one that compared nothing listed by
         default) and its notes."""
-        import filter_lc_collate_changes as f
         db = self.made(**made)
         rs.write_aliases(db, aliases or self.AL)
         rs.write_rules(db, rules or {
@@ -14888,6 +14881,63 @@ class StepTwosNamesStored(unittest.TestCase):
                  'not get to the end of its list'),
                 (['step2-list', db], 'usage: glibc_locale_data.py '
                  'step2-list <run database> <list file>')):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), \
+                        self.assertRaises(SystemExit) as cm:
+                    g._main(argv)
+                self.assertEqual(cm.exception.code, 2)
+                self.assertRegex(' '.join(err.getvalue().split()), message)
+
+    def test_what_is_gone_from_the_run(self):
+        """removed_from_db and glibc_locale_data's step2-removed: each
+        file only the old side has, C as C.UTF-8, one renamed with its new
+        name, the count and the list file, or none; refused where step 2
+        did not get to its notes, or with arguments other than the
+        database and the list file."""
+        import contextlib
+        import io
+        import filter_lc_collate_changes as f
+        import glibc_locale_data as g
+        gone = lambda to=None: rule('old', 'not compared', renamed_to=to)
+        db = self.compared(rules={
+            'C': gone(), 'aa_ER@saaho': gone('ssy_ER'),
+            'en_US@ampm': gone(), 'sv_SE': rule('both')},
+            classes=('tag', 'build'))
+        odd = os.fsdecode(b'/caf\xe9/l')
+        lines = ['     Between the sides, gone at glibc-2.34:',
+                 '       C.UTF-8 (deleted)',
+                 '       aa_ER@saaho (renamed to ssy_ER)',
+                 '       en_US@ampm (deleted)',
+                 f'   (3 name(s); full list: {odd})']
+        self.assertEqual(f.removed_from_db(db, odd), lines)
+        buf = io.BytesIO()
+        out = io.TextIOWrapper(buf, encoding='utf-8')
+        import signal
+        self.addCleanup(signal.signal, signal.SIGINT,
+                        signal.default_int_handler)
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(g._main(['step2-removed', db, odd]), 0)
+        out.flush()
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.SIG_DFL)
+        self.assertEqual(buf.getvalue(), ''.join(x + '\n' for x in lines)
+                         .encode('utf-8', 'surrogateescape'))
+        self.assertEqual(f.removed_from_db(self.compared(), '/l'), [
+            '     Between the tags: none -- no locale file at glibc-2.28',
+            '     is gone at glibc-2.34'])
+        db = self.made(nothing='commit')
+        rs.write_rules_notes(db, 'commit', None)
+        self.assertEqual(f.removed_from_db(db, '/l')[0].split(' -- ')[0],
+                         '     Between the tags: none')
+        db = self.compared(notes=False)
+        self.refused(lambda: f.removed_from_db(db, '/l'),
+                     'step 2 did not get to the end of its rules')
+        for argv, message in (
+                (['step2-removed', db, '/l'],
+                 "cannot draw what step 2 found gone from the run's "
+                 'database: .*did not get to the end of its rules'),
+                (['step2-removed', db], 'usage: glibc_locale_data.py '
+                 'step2-removed <run database> <list file>')):
             with self.subTest(argv=argv):
                 err = io.StringIO()
                 with contextlib.redirect_stderr(err), \

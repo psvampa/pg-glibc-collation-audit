@@ -1425,14 +1425,14 @@ def _tree_with(tag, extra, build=None):
     for n, b in extra.items():
         data[n.encode('ascii')] = b
     build = build or glibc_tree.build_at(GLIBC_CLONE, tag)
-    return glibc_tree.Tree(tag, data, build)
+    return glibc_tree.Tree(data, build)
 
 
 def _accepted(tree, name):
     """{file: the lines on which a statement glibc accepted into the
     LC_COLLATE of `name` starts}, as step 2 reads them (reader_cache's
     statement maps)."""
-    return {f: sorted(rc.statement_map(sha, tree._cache_dir))
+    return {f: sorted(rc.statement_map(sha))
             for f, sha in tree._collate(name)[2]}
 
 
@@ -3129,15 +3129,18 @@ class CompareRules(unittest.TestCase):
         cls.gt = glibc_tree
         cls.build = glibc_tree.build_at(GLIBC_CLONE, MID)
         cls.cache = tempfile.mkdtemp(prefix='pg-glibc-compare-')
+        cls.env = mock.patch.dict(os.environ,
+                                  PG_GLIBC_READER_CACHE=cls.cache)
+        cls.env.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls.env.stop()
         shutil.rmtree(cls.cache, ignore_errors=True)
 
     def tree(self, files, build=None):
-        return self.gt.Tree('t', {k.encode('ascii'): v
-                                  for k, v in files.items()},
-                            build or self.build, self.cache)
+        return self.gt.Tree({k.encode('ascii'): v for k, v in files.items()},
+                            build or self.build)
 
     def compare(self, old, new, aliases=({}, {}), build=(None, None)):
         return self.gt.compare_rules(self.tree(old, build[0]),
@@ -3412,10 +3415,9 @@ class CompareRules(unittest.TestCase):
             self.assertLessEqual({0x63, 0x64}, set(got[name].chars), name)
 
     def test_a_changed_section_edge_says_every_rule_can_change(self):
-        """A section split in two starts the lines after it from state 0
-        (filter_lc_collate_changes.instruction_changed): the line that ends
-        or starts a section steers the rest. Here an END and a header
-        added; no other instruction changed."""
+        """A section split in two starts the lines after it from state 0:
+        the line that ends or starts a section steers the rest. Here an END
+        and a header added; no other instruction changed."""
         body = (b'<U0061>\n<U0062>\n<U0063>\n')
         old = {'xx_SP': b'LC_COLLATE\norder_start forward\n' + body
                + b'UNDEFINED\norder_end\nEND LC_COLLATE\n'}
@@ -3484,7 +3486,7 @@ class CompareRules(unittest.TestCase):
                 with self.subTest(build=name, case=cid):
                     files = {k.encode('latin-1'): v
                              for k, v in case.files.items()}
-                    tree = self.gt.Tree(cid, files, build, self.cache)
+                    tree = self.gt.Tree(files, build)
                     got = self.gt.compare_rules(tree, tree, ({}, {}))
                     p = predict(case, build)
                     if p['outcome'] == 'unsettled':

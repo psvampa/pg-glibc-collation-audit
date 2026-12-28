@@ -11,8 +11,8 @@ here fails loudly instead, and blobs are read in a single
 `git cat-file --batch` stream.
 
 Also runnable directly; audit.sh uses sides, order-words, resolve,
-machines, latest, step2-list, warnings and pair-slug, and the project's CI
-uses provenance:
+machines, latest, step2-list, step2-removed, warnings and pair-slug, and
+the project's CI uses provenance:
   python3 glibc_locale_data.py provenance <tag> [<tag> ...]
   python3 glibc_locale_data.py order-words <run database>
       for audit.sh, after the sides: the order check's words the sides
@@ -62,6 +62,12 @@ uses provenance:
       (filter_lc_collate_changes.summary_from_db) by the function step 2
       drew it with (listed_drawn), naming <list file> as the full list;
       refused where step 2 did not get to the end of its list
+  python3 glibc_locale_data.py step2-removed <run database> <list file>
+      for audit.sh's summary, after step 2: the locale files the old side
+      has and the new side does not, as its "-- Removed" block names them,
+      drawn from the run's database (filter_lc_collate_changes.
+      removed_from_db), naming <list file> as the full list; refused where
+      step 2 did not get to the end of its rules
   python3 glibc_locale_data.py warnings <run database>
       for audit.sh's summary: the `!!` of steps 0, 1 and 2, drawn from the
       run's database, each block once (warning_blocks); refused where a
@@ -506,10 +512,11 @@ def named_data(v, names=None):
     return v
 
 
-def warn(text, kind, data, split_words=True):
-    """A `!!` block, the shape audit.sh's summary repeats at the bottom,
-    printed, and written as data under `kind` (record_warning); kind and
-    data have no default, so that no block goes unwritten.
+def warn(text, kind, data, split_words):
+    """A `!!` block of step 1 run by hand (step1_warn), printed, and
+    written as data under `kind` (record_warning); under audit.sh a `!!` is
+    drawn from the run's database instead, in the same shape (bang_block).
+    No argument has a default, so that no block goes unwritten.
 
     One copy, in the shared module, because two copies of a formatter drift and
     this repository has already paid for that: the suite's `flat()` exists
@@ -519,9 +526,8 @@ def warn(text, kind, data, split_words=True):
 
     `split_words=False` keeps a path or an option name whole: textwrap breaks
     at hyphens by default, and a temp directory's name printed as `pg-glibc-` /
-    `distro-...` cannot be pasted back into a shell. Splitting stays on by
-    default, so every other block wraps exactly as the published transcripts
-    show it.
+    `distro-...` cannot be pasted back into a shell. Each kind says which it
+    is (STEP1_KINDS).
     """
     block = bang_block(text, split_words)
     print(block)
@@ -1465,8 +1471,8 @@ def list_tree_ids(repo, tag, extra):
 # of the clone: ref is that commit, build Built.build, version 'glibc X.Y',
 # paths and ids as a tag's) or 'machine' (a machine known only by its
 # measurement, as step 11 knows it: its glibc in build, the words `rpm -q
-# glibc` printed, and version, the measurement's 'glibc X.Y'; no root, no
-# paths, no ref). prov is a build's provenance (build_sources: what was
+# glibc` printed, and version, the measurement's 'glibc X.Y'; no paths,
+# no ref). prov is a build's provenance (build_sources: what was
 # fetched, checked and applied, its tag, its patches to strcoll's code),
 # None on a tag or a machine; no default, so a constructor cannot forget it.
 # A 'build' Side is also made from a machine's own file (machine_side: its
@@ -1474,7 +1480,7 @@ def list_tree_ids(repo, tag, extra):
 # folder, `rpm -q` word, measurement sha256, what was skipped and its
 # charmaps; is_machine).
 Side = collections.namedtuple(
-    'Side', 'kind ref root build version paths ids skipped prov')
+    'Side', 'kind ref build version paths ids prov')
 
 
 def side(repo, ref=None, extra=(), build=None, version=None, named=None,
@@ -1512,8 +1518,7 @@ def side(repo, ref=None, extra=(), build=None, version=None, named=None,
                 "named=, not both")
         return build_side(repo, named, extra, make=make)[0]
     if ref is None:
-        return Side('machine', None, None, build, version, None, None, (),
-                    None)
+        return Side('machine', None, build, version, None, None, None)
     return _listed('tag', repo, ref, extra, build, version)
 
 
@@ -1535,7 +1540,7 @@ def _listed(kind, repo, ref, extra, build=None, version=None, prov=None):
             paths.append(path)
     _require_corpus(paths, ref if kind == 'tag' else _asked(build), kind,
                     repo if kind == 'tag' else None)
-    return Side(kind, ref, None, build, version, paths, ids, (), prov)
+    return Side(kind, ref, build, version, paths, ids, prov)
 
 
 # The fetch build_side uses; a test hands its own (no network).
@@ -1929,9 +1934,10 @@ def _need_tags(repo, tags):
 # the names on each it could not trace to their charmap; with the rest,
 # and the names step 11 measured on each machine, its list and its rules
 # for each measured name are drawn from there (filter_lc_collate_changes.
-# listed_from_db, by_name_from_db): audit.sh's summary draws the list
-# from there too (step2-list). Step 11 records each machine's glibc version,
-# its build and the sha256 of its measurement, each locale's verdict, its
+# listed_from_db, by_name_from_db): audit.sh's summary draws the list and
+# what is gone from there too (step2-list, step2-removed). Step 11 records
+# each machine's glibc version, its build and the sha256 of its measurement,
+# each locale's verdict, its
 # groups of what changed, its checks, what its SQL files test, the encoding of
 # its output, its `!!` and the locales measured in part or not compared by
 # their sort tables (run_store.write_step11), from which its report, its
@@ -2688,8 +2694,7 @@ def pair_slug(old_tag, new_tag):
     """Filename fragment identifying a version pair.
 
     A result list named after the pair it describes cannot be mistaken for a
-    leftover from a different one. That matters most where a file becomes argv
-    for a later step: see write_list.
+    leftover from a different one.
     """
     safe = lambda tag: re.sub(r'[^A-Za-z0-9_.@+-]', '_', tag)
     return f"{safe(old_tag)}..{safe(new_tag)}"
@@ -3749,26 +3754,31 @@ def _main(argv):
         print(r.order, r.nothing_compared, r.old_class, r.new_class,
               class_word(r.old_class, r.new_class))
         return 0
-    if argv and argv[0] == 'step2-list':
-        # audit.sh's summary, under "-- Listed by step 2": step 2's list
-        # drawn from the run's database (filter_lc_collate_changes.
-        # summary_from_db) by the function step 2 drew it with
-        # (listed_drawn), for the list file named; refused where step 2
-        # did not get to the end of it.
+    if argv and argv[0] in ('step2-list', 'step2-removed'):
+        # audit.sh's summary, under "-- Listed by step 2" and under
+        # "-- Removed": step 2's list and what is gone, each drawn from the
+        # run's database (filter_lc_collate_changes.summary_from_db and
+        # removed_from_db) by the function step 2 drew it with
+        # (listed_drawn, rules_drawn), for the list file named; refused
+        # where step 2 did not get to the end of it.
         # Ctrl-C ends it as it ends the shell lines it replaced, with no
         # traceback; its lines are written as bytes, the list file's path
         # as given (a folder whose name is not UTF-8 included).
         import signal
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         if len(argv) != 3:
-            die("usage: glibc_locale_data.py step2-list <run database> "
-                "<list file>")
+            die(f"usage: glibc_locale_data.py {argv[0]} <run database> "
+                f"<list file>")
         import filter_lc_collate_changes as flc
         import run_store as rs
+        draw, what = {
+            'step2-list': (flc.summary_from_db, "step 2's list"),
+            'step2-removed': (flc.removed_from_db, "what step 2 found gone"),
+        }[argv[0]]
         try:
-            lines = flc.summary_from_db(argv[1], argv[2])
+            lines = draw(argv[1], argv[2])
         except (rs.StoreError, ValueError) as e:
-            die(f"cannot draw step 2's list from the run's database: {e}")
+            die(f"cannot draw {what} from the run's database: {e}")
         sys.stdout.flush()
         sys.stdout.buffer.write(''.join(line + '\n' for line in lines)
                                 .encode('utf-8', 'surrogateescape'))

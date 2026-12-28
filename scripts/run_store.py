@@ -1407,12 +1407,12 @@ def write_tag_versions(path, versions):
         list(versions.items()))])
 
 
-def _step0_row(where, side, row):
+def _step0_row(side, row):
     r = Step0(*row)
-    _text(f'{where}{side} side given', r.given)
-    _text(f'{where}{side} build', r.build)
+    _text(f'{side} side given', r.given)
+    _text(f'{side} build', r.build)
     if r.unread is not None:
-        _text(f'{where}{side} build unread', r.unread)
+        _text(f'{side} build unread', r.unread)
     return r
 
 
@@ -1422,7 +1422,7 @@ def write_step0(path, sides):
     old side and the new; once."""
     if len(sides) != 2:
         raise StoreError(f'step 0 {sides!r} is not two sides')
-    rows = [(s,) + tuple(_step0_row('', s, r))
+    rows = [(s,) + tuple(_step0_row(s, r))
             for s, r in zip(('old', 'new'), sides)]
     _write(path, "step 0's sides", [(
         'INSERT INTO step0 (side, given, build, unread) VALUES (?, ?, ?, ?)',
@@ -1444,13 +1444,13 @@ def step0(path):
     return [by_side[s] for s in SIDES] if rows else []
 
 
-def _latest_row(where, major, row):
+def _latest_row(major, row):
     if not _is_count(major):
-        raise StoreError(f'{where}latest-el{major!r}: not a whole number')
+        raise StoreError(f'latest-el{major!r}: not a whole number')
     r = Latest(*row)
-    _text(f'{where}latest-el{major} folder', r.folder)
+    _text(f'latest-el{major} folder', r.folder)
     if r.stamp is not None:
-        _text(f'{where}latest-el{major} date', r.stamp)
+        _text(f'latest-el{major} date', r.stamp)
     return r
 
 
@@ -1460,7 +1460,7 @@ def write_latest(path, rows):
     already written is refused by the table's key."""
     if not rows:
         raise StoreError('latest-elN resolved nothing to write')
-    got = [(n,) + tuple(_latest_row('', n, r)) for n, r in rows.items()]
+    got = [(n,) + tuple(_latest_row(n, r)) for n, r in rows.items()]
     _write(path, 'what latest-elN resolved', [(
         'INSERT INTO latest (major, folder, stamp) VALUES (?, ?, ?)', got)])
 
@@ -1498,41 +1498,41 @@ def _names_json(what, value):
     return json.dumps(value)
 
 
-def _rule_row(where, name, r):
+def _rule_row(name, r):
     """R, a Rule, checked as the table holds it: compare_rules' answer
     (glibc_tree.Rules' rules for each state), and the rename and the
     spellings only where they can be."""
-    _text(f'{where}rule name', name)
-    _one_of(f'{where}{name}: trees', r.trees, RULE_TREES)
-    _one_of(f'{where}{name}: state', r.state, RULE_STATES)
+    _text('rule name', name)
+    _one_of(f'{name}: trees', r.trees, RULE_TREES)
+    _one_of(f'{name}: state', r.state, RULE_STATES)
     if r.why is not None:
-        _text(f'{where}{name}: why', r.why)
+        _text(f'{name}: why', r.why)
     if r.every_rule not in (True, False):
-        raise StoreError(f'{where}{name}: every rule {r.every_rule!r}')
+        raise StoreError(f'{name}: every rule {r.every_rule!r}')
     chars = r.chars
     if chars is not None:
         if not isinstance(chars, (list, tuple)) or \
                 not all(_is_count(c) for c in chars):
-            raise StoreError(f'{where}{name}: characters {chars!r}')
+            raise StoreError(f'{name}: characters {chars!r}')
         chars = list(chars)
     ok = {'same': r.why is None and chars == [] and not r.every_rule,
           'differs': (r.why is None) != (chars is None),
           'not compared': r.why is not None and chars is None
           and not r.every_rule}[r.state]
     if not ok:
-        raise StoreError(f'{where}{name}: {r.state} with why {r.why!r}, '
+        raise StoreError(f'{name}: {r.state} with why {r.why!r}, '
                          f'characters {chars!r} and every rule '
                          f'{r.every_rule!r}')
     if r.renamed_to is not None:
-        _text(f'{where}{name}: renamed to', r.renamed_to)
+        _text(f'{name}: renamed to', r.renamed_to)
         if r.trees != 'old':
-            raise StoreError(f'{where}{name}: renamed to {r.renamed_to!r}, '
+            raise StoreError(f'{name}: renamed to {r.renamed_to!r}, '
                              f'and its file is in {r.trees!r}')
     if r.spellings is not None:
         if (r.trees, r.state) != ('new', 'not compared'):
-            raise StoreError(f'{where}{name}: spellings, and it is {r.state} '
+            raise StoreError(f'{name}: spellings, and it is {r.state} '
                              f'in {r.trees!r}')
-        _names_json(f'{where}{name}: spellings', list(r.spellings))
+        _names_json(f'{name}: spellings', list(r.spellings))
     return r._replace(chars=chars, every_rule=bool(r.every_rule),
                       spellings=None if r.spellings is None
                       else list(r.spellings))
@@ -1546,7 +1546,7 @@ def write_rules(path, rules):
         raise StoreError('no rule to write')
     rows = []
     for name, r in rules.items():
-        r = _rule_row('', name, r)
+        r = _rule_row(name, r)
         rows.append((name, r.trees, r.state, r.why,
                      None if r.chars is None else json.dumps(r.chars),
                      int(r.every_rule), r.renamed_to,
@@ -1624,23 +1624,23 @@ def _ints_json(what, value):
     return json.dumps(value)
 
 
-def _charmap_build(where, part, b):
+def _charmap_build(part, b):
     """B, a build of PART, checked as `charmap_build` holds it."""
     if not isinstance(b, dict) or tuple(sorted(b)) != tuple(sorted(
             BUILD_KEYS)):
-        raise StoreError(f'{where}{part}: {b!r} is not a build')
+        raise StoreError(f'{part}: {b!r} is not a build')
     if b['entry'] is not None:
-        _text(f'{where}{part}: entry', b['entry'])
+        _text(f'{part}: entry', b['entry'])
     for k in ('source', 'old', 'new'):
-        _text(f'{where}{part}: {k}', b[k])
+        _text(f'{part}: {k}', b[k])
     if b['why'] is not None:
-        _text(f'{where}{part}: why', b['why'])
+        _text(f'{part}: why', b['why'])
     if b['count'] is not None and not _is_count(b['count']):
-        raise StoreError(f'{where}{part}: count {b["count"]!r}')
+        raise StoreError(f'{part}: count {b["count"]!r}')
     if b['codepoints'] is not None:
-        _ints_json(f'{where}{part}: code points', b['codepoints'])
+        _ints_json(f'{part}: code points', b['codepoints'])
     if b['via'] is not None:
-        _names_json(f'{where}{part}: via', b['via'])
+        _names_json(f'{part}: via', b['via'])
     has = {k: b[k] is not None for k in BUILD_KEYS}
     ok = {'listed': has['entry'] and has['codepoints'] and has['via']
           and not has['count'] and not has['why'],
@@ -1658,36 +1658,36 @@ def _charmap_build(where, part, b):
           'translit skipped': has['entry'] and not has['codepoints']
           and not has['via'] and has['why'] != has['count']}[part]
     if not ok:
-        raise StoreError(f'{where}{part}: {b!r}')
+        raise StoreError(f'{part}: {b!r}')
     return b
 
 
-def _charmaps_rows(where, cm):
+def _charmaps_rows(cm):
     """CM, a Charmaps, checked as the four tables hold it."""
     if not isinstance(cm, Charmaps):
-        raise StoreError(f'{where}{cm!r} is not the character set check')
+        raise StoreError(f'{cm!r} is not the character set check')
     k = cm.check
     want = tuple(c for c in CHARMAP_CHECK_COLUMNS if c != 'id')
     if not isinstance(k, dict) or tuple(sorted(k)) != tuple(sorted(want)):
-        raise StoreError(f'{where}the check {k!r}')
-    state = _one_of(f'{where}the check', k['state'], CHARMAP_STATES)
+        raise StoreError(f'the check {k!r}')
+    state = _one_of('the check', k['state'], CHARMAP_STATES)
     if k['why'] is not None:
-        _text(f'{where}why', k['why'])
+        _text('why', k['why'])
     if k['builds'] is not None and not (_is_count(k['builds'])
                                         and k['builds'] > 0):
-        raise StoreError(f'{where}builds {k["builds"]!r}')
+        raise StoreError(f'builds {k["builds"]!r}')
     if k['charmaps'] is not None:
-        _names_json(f'{where}charmaps', k['charmaps'])
+        _names_json('charmaps', k['charmaps'])
     if k['not_compared'] is not None:
-        _names_json(f'{where}entries not compared', k['not_compared'])
+        _names_json('entries not compared', k['not_compared'])
     if k['translit'] is not None:
-        _one_of(f'{where}transliterations', k['translit'], TRANSLIT_STATES)
+        _one_of('transliterations', k['translit'], TRANSLIT_STATES)
     for c in ('elements', 'translit_builds', 'changed', 'unmoved'):
         if k[c] is not None and not _is_count(k[c]):
-            raise StoreError(f'{where}{c} {k[c]!r}')
+            raise StoreError(f'{c} {k[c]!r}')
     for c in ('elements', 'unmoved'):
         if k[c] == 0:
-            raise StoreError(f'{where}{c} 0')
+            raise StoreError(f'{c} 0')
     has = {c: k[c] is not None for c in want}
     ok = {'compared': not has['why'] and has['builds'] and has['charmaps']
           and has['not_compared'] and has['translit'],
@@ -1701,45 +1701,45 @@ def _charmaps_rows(where, cm):
         and (k['translit'] == 'compared'
              or not (has['elements'] or has['unmoved']))
     if not ok:
-        raise StoreError(f'{where}the check {k!r}')
+        raise StoreError(f'the check {k!r}')
     if not isinstance(cm.pairs, list):
-        raise StoreError(f'{where}pairs {cm.pairs!r}')
+        raise StoreError(f'pairs {cm.pairs!r}')
     seen = set()
     for p in cm.pairs:
         if not (isinstance(p, tuple) and len(p) == 5):
-            raise StoreError(f'{where}pair {p!r}')
-        _text(f'{where}pair old', p[0])
-        _text(f'{where}pair new', p[1])
+            raise StoreError(f'pair {p!r}')
+        _text('pair old', p[0])
+        _text('pair new', p[1])
         sizes = p[2:]
         if not (all(s is None for s in sizes)
                 or all(_is_count(s) for s in sizes)):
-            raise StoreError(f'{where}pair {p!r}')
+            raise StoreError(f'pair {p!r}')
         if p[:2] in seen:
-            raise StoreError(f'{where}the pair {p[:2]!r} twice')
+            raise StoreError(f'the pair {p[:2]!r} twice')
         seen.add(p[:2])
     if not (isinstance(cm.builds, dict)
             and tuple(sorted(cm.builds)) == tuple(sorted(
                 CHARMAP_PARTS + TRANSLIT_PARTS))):
-        raise StoreError(f'{where}builds {cm.builds!r}')
+        raise StoreError(f'builds {cm.builds!r}')
     for part, rows in cm.builds.items():
         if not isinstance(rows, list):
-            raise StoreError(f'{where}{part} {rows!r}')
+            raise StoreError(f'{part} {rows!r}')
         for b in rows:
-            _charmap_build(where, part, b)
+            _charmap_build(part, b)
     if not isinstance(cm.unsearched, list):
-        raise StoreError(f'{where}unsearched {cm.unsearched!r}')
+        raise StoreError(f'unsearched {cm.unsearched!r}')
     for u in cm.unsearched:
         if not (isinstance(u, tuple) and len(u) == 2):
-            raise StoreError(f'{where}unsearched {u!r}')
-        _text(f'{where}unsearched charmap', u[0])
-        _text(f'{where}unsearched why', u[1])
+            raise StoreError(f'unsearched {u!r}')
+        _text('unsearched charmap', u[0])
+        _text('unsearched why', u[1])
     if state != 'compared' and (cm.pairs or cm.unsearched or any(
             cm.builds.values())):
-        raise StoreError(f'{where}the check {state}, with pairs, builds or '
+        raise StoreError(f'the check {state}, with pairs, builds or '
                          f'charmaps unsearched')
     if k['translit'] != 'compared' and any(
             cm.builds[p] for p in TRANSLIT_PARTS):
-        raise StoreError(f'{where}transliterations {k["translit"]!r}, '
+        raise StoreError(f'transliterations {k["translit"]!r}, '
                          f'with builds')
     return cm
 
@@ -1748,7 +1748,7 @@ def write_charmaps(path, cm):
     """Once, where step 2 got to its character set check, what it found
     of it and of the transliterations, CM, a Charmaps; written twice is
     refused."""
-    cm = _charmaps_rows('', cm)
+    cm = _charmaps_rows(cm)
     k = cm.check
     j = lambda v, f: None if v is None else f('', v)
     check = (k['state'], k['why'], k['builds'],
@@ -1822,20 +1822,20 @@ def _empty(c, table, path, what):
         raise StoreError(f'{path}: {what} written already')
 
 
-def _alias_rows(where, aliases):
+def _alias_rows(aliases):
     """ALIASES, the two sides' maps (old, new), each {alias: locale}, as
     the table holds them: two maps, none empty (glibc_locale_data.
     locale_aliases refuses a file with none), every name and target a
     name."""
     if not (isinstance(aliases, (list, tuple)) and len(aliases) == 2):
-        raise StoreError(f'{where}aliases {aliases!r} are not two sides\'')
+        raise StoreError(f'aliases {aliases!r} are not two sides\'')
     rows = []
     for side, al in zip(SIDES, aliases):
         if not isinstance(al, dict) or not al:
-            raise StoreError(f'{where}the {side} side\'s aliases {al!r}')
+            raise StoreError(f'the {side} side\'s aliases {al!r}')
         for name, target in al.items():
-            _text(f'{where}{side} alias', name)
-            _text(f'{where}{side} alias {name}: locale', target)
+            _text(f'{side} alias', name)
+            _text(f'{side} alias {name}: locale', target)
             rows.append((side, name, target))
     return rows
 
@@ -1843,7 +1843,7 @@ def _alias_rows(where, aliases):
 def write_aliases(path, aliases):
     """Once, where step 2 compared, each side's locale.alias as it read
     it, ALIASES (old, new), each {alias: locale}."""
-    rows = _alias_rows('', aliases)
+    rows = _alias_rows(aliases)
     if not os.path.isfile(path):
         raise StoreError(f'{path} is not there: the run was never created')
     with contextlib.closing(_open(path, 'rw')) as c:
@@ -1897,32 +1897,32 @@ def _side_names(verdicts):
             sorted(n for n, (v, _) in verdicts.items() if v != 'only old'))
 
 
-def _traced_rows(where, names, untraced):
+def _traced_rows(names, untraced):
     """UNTRACED, (old, new), each {name: why} of the names that machine
     could not trace to its charmap, as the table holds them, held to
     NAMES, (old, new), the names measured on each machine: two sides,
     each untraced name one measured there with a reason."""
     if not (isinstance(names, (list, tuple)) and len(names) == 2
             and isinstance(untraced, (list, tuple)) and len(untraced) == 2):
-        raise StoreError(f'{where}measured names {names!r} and untraced '
+        raise StoreError(f'measured names {names!r} and untraced '
                          f'{untraced!r} are not two sides\'')
     rows = []
     for side, got, un in zip(SIDES, names, untraced):
         if not isinstance(got, (list, tuple)) or not got:
-            raise StoreError(f'{where}the {side} machine measured {got!r}')
+            raise StoreError(f'the {side} machine measured {got!r}')
         if not isinstance(un, dict):
-            raise StoreError(f'{where}the {side} machine untraced {un!r}')
+            raise StoreError(f'the {side} machine untraced {un!r}')
         if len(set(got)) != len(got):
-            raise StoreError(f'{where}the {side} machine measured a name '
+            raise StoreError(f'the {side} machine measured a name '
                              f'twice')
         stray = sorted(set(un) - set(got))
         if stray:
-            raise StoreError(f'{where}the {side} machine could not trace '
+            raise StoreError(f'the {side} machine could not trace '
                              f'{stray[:3]!r}, which it did not measure')
         for name in got:
-            _measured_name(f'{where}{side} measured', name)
+            _measured_name(f'{side} measured', name)
         for name, why in un.items():
-            _text(f'{where}{side} {name!r}: why untraced', why)
+            _text(f'{side} {name!r}: why untraced', why)
         rows.append((side, json.dumps(un, sort_keys=True)))
     return rows
 
@@ -1934,7 +1934,7 @@ def write_traced(path, names, untraced):
     (old, new), the names step 2 read of each machine (its measurement),
     must be those step 11 wrote (step11), whose verdicts are drawn as each
     machine's names."""
-    rows = _traced_rows('', names, untraced)
+    rows = _traced_rows(names, untraced)
     got = step11(path)
     if got is None:
         raise StoreError(f'{path}: step 2 read names measured, and step 11 '
@@ -1983,22 +1983,22 @@ def measured(path):
     return _side_names(s11[1]), (un['old'], un['new'])
 
 
-def _verdict_rows(where, verdicts):
+def _verdict_rows(verdicts):
     """VERDICTS, {name: (verdict, basis)}, as the table holds them: each
     name a name `locale -a` gives, each pair one of VERDICT_BASES (none
     changed: a changed locale is a row of change_locale), a firm locale
     built in exactly when it is C or POSIX."""
     if not isinstance(verdicts, dict):
-        raise StoreError(f'{where}step 11 gave the verdicts {verdicts!r}')
+        raise StoreError(f'step 11 gave the verdicts {verdicts!r}')
     rows = []
     for name, got in verdicts.items():
-        b = _measured_name(f'{where}verdict of', name)
+        b = _measured_name('verdict of', name)
         if not (isinstance(got, (list, tuple))
                 and tuple(got) in VERDICT_BASES):
-            raise StoreError(f'{where}step 11 gave {name!r} the verdict '
+            raise StoreError(f'step 11 gave {name!r} the verdict '
                              f'{got!r}, which is none of VERDICT_BASES')
         if got[0] == 'firm' and (got[1] == 'built in') != (b in BUILT_IN):
-            raise StoreError(f'{where}step 11 gave {name!r} the verdict '
+            raise StoreError(f'step 11 gave {name!r} the verdict '
                              f'{tuple(got)!r}')
         rows.append((b, got[0], got[1]))
     return rows
@@ -2016,22 +2016,22 @@ def _codesets(verdicts, codesets):
             for n, cs in codesets.items()}
 
 
-def _step11_rows(where, sides):
+def _step11_rows(sides):
     """SIDES, (old, new), each (glibc version, build or None, measurement's
     sha256), as the table holds them."""
     if not (isinstance(sides, (list, tuple)) and len(sides) == 2):
-        raise StoreError(f'{where}step 11 gave the machines {sides!r}')
+        raise StoreError(f'step 11 gave the machines {sides!r}')
     rows = []
     for side, got in zip(SIDES, sides):
         if not (isinstance(got, (list, tuple)) and len(got) == 3):
-            raise StoreError(f'{where}step 11 gave the {side} machine '
+            raise StoreError(f'step 11 gave the {side} machine '
                              f'{got!r}')
         version, build, sha = got
-        _text(f'{where}{side} machine glibc version', version)
+        _text(f'{side} machine glibc version', version)
         if build is not None:
-            _text(f'{where}{side} machine build', build)
+            _text(f'{side} machine build', build)
         if not _is_hex(sha, 64):
-            raise StoreError(f'{where}the {side} measurement sha256 {sha!r} '
+            raise StoreError(f'the {side} measurement sha256 {sha!r} '
                              f'is not 64 lowercase hex')
         rows.append((side, version, build, sha))
     return rows
@@ -2047,7 +2047,7 @@ def _compact(what, value):
         raise StoreError(f'{what} {value!r} is not JSON: {e}')
 
 
-def _group_rows(where, groups, verdicts):
+def _group_rows(groups, verdicts):
     """GROUPS, step 11's groups of what changed (locale_order.
     stored_groups), as the four tables hold them: a list, each
     group with its keys (GROUP_KEYS), at least one locale, none in two
@@ -2057,10 +2057,10 @@ def _group_rows(where, groups, verdicts):
     its two strings, the one its first is tested against and a sign, none in a
     group its sort table alone found."""
     if not isinstance(groups, list):
-        raise StoreError(f'{where}step 11 gave the groups {groups!r}')
+        raise StoreError(f'step 11 gave the groups {groups!r}')
     grows, lrows, mrows, frows, seen = [], [], [], [], set()
     for k, g in enumerate(groups):
-        w = f'{where}group {k}'
+        w = f'group {k}'
         if not isinstance(g, dict) or sorted(g) != sorted(GROUP_KEYS):
             raise StoreError(f'{w} is {g!r}')
         if not (isinstance(g['locales'], dict) and g['locales']):
@@ -2105,14 +2105,14 @@ def _group_rows(where, groups, verdicts):
     return grows, lrows, mrows, frows
 
 
-def _in_part_rows(where, in_part):
+def _in_part_rows(in_part):
     """IN_PART (locale_order.in_part_groups) as its two tables hold it: the
     locales of each charmap of a machine, and its sequences, at least one of
     each; the tables' keys refuse a locale of two charmaps of one machine and
     a sequence twice."""
     lrows, qrows = [], []
     for g in in_part:
-        w = f'{where}measured in part, {g["side"]!r} {g["charmap"]!r}'
+        w = f'measured in part, {g["side"]!r} {g["charmap"]!r}'
         _one_of(f'{w}: the machine', g['side'], SIDES)
         _text(f'{w}: the charmap', g['charmap'])
         if not (g['names'] and g['sequences']):
@@ -2125,7 +2125,7 @@ def _in_part_rows(where, in_part):
     return lrows, qrows
 
 
-def _not_compared_rows(where, not_compared):
+def _not_compared_rows(not_compared):
     """NOT_COMPARED (locale_order.table_verdicts' findings) as its two
     tables hold it: each reason once, by its place, with whether it is a check
     of a table that is the same on both machines; and each of its
@@ -2133,7 +2133,7 @@ def _not_compared_rows(where, not_compared):
     reasons."""
     rrows, nrows = [], []
     for k, g in enumerate(not_compared):
-        w = f'{where}not compared by the sort tables, reason {k}'
+        w = f'not compared by the sort tables, reason {k}'
         _text(w, g['why'])
         if not isinstance(g['same_items'], bool) or not g['names']:
             raise StoreError(f'{w} is {g!r}')
@@ -2143,45 +2143,45 @@ def _not_compared_rows(where, not_compared):
     return rrows, nrows
 
 
-def _part_rows(where, parts):
+def _part_rows(parts):
     """PARTS, {part: object}, each check part as the table holds it:
     every part of CHECK_PARTS, each an object less its keys drawn
     (CHECK_DRAWN), with the state each draw is told by, and a control
     whose 'not in the file' is drawn."""
     if not (isinstance(parts, dict) and sorted(parts) == sorted(CHECK_PARTS)):
         gave = sorted(parts) if isinstance(parts, dict) else parts
-        raise StoreError(f'{where}step 11 gave the check parts {gave!r}')
+        raise StoreError(f'step 11 gave the check parts {gave!r}')
     rows = []
     for part in CHECK_PARTS:
         p = parts[part]
-        data = _compact(f'{where}the check part {part}', p)
+        data = _compact(f'the check part {part}', p)
         drawn = [k for k in CHECK_DRAWN.get(part, ()) if k in p]
         if drawn:
-            raise StoreError(f'{where}the check part {part} holds {drawn}, '
+            raise StoreError(f'the check part {part} holds {drawn}, '
                              'which are drawn')
         rows.append((part, data))
     for part, states in (('money', MONEY_STATES),
                          ('postgres_use', USE_STATES),
                          ('ctype', CTYPE_STATES)):
-        _one_of(f'{where}the state of {part}', parts[part].get('state'),
+        _one_of(f'the state of {part}', parts[part].get('state'),
                 states)
     c = parts['control']
     if not (isinstance(c, dict) and sorted(c) == sorted(SIDES)):
-        raise StoreError(f'{where}the control is {c!r}')
+        raise StoreError(f'the control is {c!r}')
     for side in SIDES:
         if not (isinstance(c[side], dict)
                 and set(c[side]) <= {'C', 'POSIX'}):
-            raise StoreError(f'{where}the control of {side} is {c[side]!r}')
+            raise StoreError(f'the control of {side} is {c[side]!r}')
         for name, x in c[side].items():
             if not isinstance(x, dict):
-                raise StoreError(f'{where}the control of {name} on {side} '
+                raise StoreError(f'the control of {name} on {side} '
                                  f'is {x!r}')
-            _one_of(f'{where}the control of {name} on {side}',
+            _one_of(f'the control of {name} on {side}',
                     x.get('state'), CONTROL_STORED)
     return rows
 
 
-def _line_rows(where, lines, parts, verdicts):
+def _line_rows(lines, parts, verdicts):
     """LINES, {name: (its line of the character rules, its line of
     upper(), lower() and ILIKE)}, as the table holds them: where either
     part has lines (PARTS' states), a row for each locale on both machines
@@ -2194,51 +2194,51 @@ def _line_rows(where, lines, parts, verdicts):
     'left out' there otherwise."""
     has_ctype = parts['ctype']['state'] != 'earlier format'
     has_use = parts['postgres_use']['state'] != 'not checked'
-    left_out = _left_out(where, parts['postgres_use'])
+    left_out = _left_out(parts['postgres_use'])
     both = sorted(n for n, (v, _) in verdicts.items()
                   if v not in ('only old', 'only new'))
     if not isinstance(lines, dict):
-        raise StoreError(f'{where}step 11 gave the lines {lines!r}')
+        raise StoreError(f'step 11 gave the lines {lines!r}')
     want = both if has_ctype or has_use else []
     if sorted(lines) != want:
-        raise StoreError(f'{where}step 11 gave a line to '
+        raise StoreError(f'step 11 gave a line to '
                          f'{len(lines)} locale(s), not to the {len(want)} '
                          'on both machines')
     if not left_out <= set(want):
-        raise StoreError(f'{where}step 11 left out '
+        raise StoreError(f'step 11 left out '
                          f'{sorted(left_out - set(want))[:5]}, of no line')
     rows = []
     for name in want:
         got = lines[name]
         if not (isinstance(got, (list, tuple)) and len(got) == 2):
-            raise StoreError(f'{where}the lines of {name!r} are {got!r}')
+            raise StoreError(f'the lines of {name!r} are {got!r}')
         ctype, use = got
         drawn = (verdicts[name][0] == 'refused'
                  or name.encode('utf-8', 'surrogateescape') in BUILT_IN)
         if not has_ctype or drawn:
             if ctype is not None:
-                raise StoreError(f'{where}the character rules of {name!r} '
+                raise StoreError(f'the character rules of {name!r} '
                                  f'are {ctype!r}, which is drawn')
         else:
-            _one_of(f'{where}the character rules of {name!r}', ctype,
+            _one_of(f'the character rules of {name!r}', ctype,
                     CTYPE_STORED)
         if not has_use or name in left_out:
             if use is not None:
-                raise StoreError(f'{where}upper(), lower() and ILIKE of '
+                raise StoreError(f'upper(), lower() and ILIKE of '
                                  f'{name!r} are {use!r}, which is '
                                  + ('drawn' if has_use else 'no line'))
         else:
-            _one_of(f'{where}upper(), lower() and ILIKE of {name!r}', use,
+            _one_of(f'upper(), lower() and ILIKE of {name!r}', use,
                     USE_LINES)
             if use == 'left out' and 'left_out' in parts['postgres_use']:
-                raise StoreError(f'{where}upper(), lower() and ILIKE of '
+                raise StoreError(f'upper(), lower() and ILIKE of '
                                  f'{name!r} are left out, and the list of '
                                  'those left out does not name it')
-        rows.append((_measured_name(f'{where}line of', name), ctype, use))
+        rows.append((_measured_name('line of', name), ctype, use))
     return rows
 
 
-def _left_out(where, use):
+def _left_out(use):
     """The names of USE's list of the locales left out (locale_order.
     use_texts' left_out, where upper(), lower() and ILIKE are checked
     wholly: by encoding, each name once), a set; empty where it has
@@ -2248,15 +2248,15 @@ def _left_out(where, use):
             and all(isinstance(g, dict) and isinstance(g.get('names'), list)
                     and all(isinstance(n, str) and n for n in g['names'])
                     for g in groups)):
-        raise StoreError(f'{where}postgres_use.left_out is {groups!r}')
+        raise StoreError(f'postgres_use.left_out is {groups!r}')
     names = [n for g in groups for n in g['names']]
     if len(set(names)) != len(names):
-        raise StoreError(f'{where}postgres_use.left_out names a locale '
+        raise StoreError('postgres_use.left_out names a locale '
                          'twice')
     return set(names)
 
 
-def _sql_rows(where, sql, ngroups, nctype):
+def _sql_rows(sql, ngroups, nctype):
     """SQL, what step 11's SQL files test that nothing else tells
     (locale_order.SqlFacts), or None where it was not asked for them, as the
     four tables hold it: each test of a sort table of one of NGROUPS groups, by
@@ -2271,53 +2271,53 @@ def _sql_rows(where, sql, ngroups, nctype):
                            nctype)):
         none = sorted(set(keys) - set(range(n)))
         if none:
-            raise StoreError(f'{where}the SQL files test the groups {none} of '
+            raise StoreError(f'the SQL files test the groups {none} of '
                              f'{what}, which has {n}')
     for k, tests in sorted(sql.tests.items()):
         for pos, (a, b, before) in enumerate(tests):
-            w = f'{where}the test {pos} of the sort table of group {k}'
+            w = f'the test {pos} of the sort table of group {k}'
             _text(w, a)
             _text(w, b)
             trows.append((k, pos, a, b, _one_of(w, before, SIGNS)))
     for (codeset, char), raw in sorted(sql.raw.items()):
-        w = f'{where}the bytes of a character'
+        w = 'the bytes of a character'
         brows.append(tuple(_text(w, x) for x in (codeset, char, raw)))
     for (k, char), answers in sorted(sql.initcap.items()):
-        w = f'{where}initcap() of a character of group {k}'
+        w = f'initcap() of a character of group {k}'
         irows.append((k, *(_text(w, x) for x in (char, *answers))))
     return ('written',), trows, brows, irows
 
 
-def _stored_rows(where, stored, verdicts):
+def _stored_rows(stored, verdicts):
     """STORED, {'parts', 'lines'} (locale_order.stored_checks), as the two
     tables hold it (_part_rows, _line_rows)."""
     if not (isinstance(stored, dict) and sorted(stored) == ['lines', 'parts']):
-        raise StoreError(f'{where}step 11 gave the checks {stored!r}')
-    return (_part_rows(where, stored['parts']),
-            _line_rows(where, stored['lines'], stored['parts'], verdicts))
+        raise StoreError(f'step 11 gave the checks {stored!r}')
+    return (_part_rows(stored['parts']),
+            _line_rows(stored['lines'], stored['parts'], verdicts))
 
 
-def _bang_rows(where, bangs):
+def _bang_rows(bangs):
     """BANGS, [(kind, data)], the `!!` write_step11 is given, in the order step
     11 prints them, as `warning` holds them: each kind a
     name, its data an object (what of it no other table holds,
     report_data.stored11) as compact JSON with its keys in their order,
     in which they are drawn back."""
     if not isinstance(bangs, (list, tuple)):
-        raise StoreError(f'{where}step 11 gave the `!!` {bangs!r}')
+        raise StoreError(f'step 11 gave the `!!` {bangs!r}')
     rows = []
     for pos, b in enumerate(bangs):
         if not (isinstance(b, (list, tuple)) and len(b) == 2):
-            raise StoreError(f'{where}`!!` {pos} is {b!r}')
+            raise StoreError(f'`!!` {pos} is {b!r}')
         kind, data = b
-        _text(f'{where}the kind of `!!` {pos}', kind)
+        _text(f'the kind of `!!` {pos}', kind)
         if not isinstance(data, dict):
-            raise StoreError(f'{where}`!!` {pos}, {kind}: data {data!r} is '
+            raise StoreError(f'`!!` {pos}, {kind}: data {data!r} is '
                              'not an object')
         try:
             stored = json.dumps(data, separators=(',', ':'))
         except (TypeError, ValueError) as e:
-            raise StoreError(f'{where}`!!` {pos}, {kind}: data {data!r} is '
+            raise StoreError(f'`!!` {pos}, {kind}: data {data!r} is '
                              f'not JSON: {e}')
         rows.append((11, pos, kind, stored))
     return rows
@@ -2343,20 +2343,20 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs,
     (_not_compared_rows); and SQL, what its SQL files test that nothing else
     tells, None where it was not asked for them (_sql_rows). At least one
     locale."""
-    srows = _step11_rows('', sides)
-    vrows = _verdict_rows('', verdicts)
+    srows = _step11_rows(sides)
+    vrows = _verdict_rows(verdicts)
     old = _codesets(verdicts, codesets)
     vrows = [(b, v, basis, old.get(name)) for name, (b, v, basis)
              in zip(verdicts, vrows)]
-    grows, lrows, mrows, frows = _group_rows('', groups, verdicts)
+    grows, lrows, mrows, frows = _group_rows(groups, verdicts)
     every = dict(verdicts)
     every.update((name, CHANGED) for g in groups for name in g['locales'])
-    prows, crows = _stored_rows('', checks, every)
-    qrow, ttrows, cbrows, icrows = _sql_rows('', sql, len(groups), len(
+    prows, crows = _stored_rows(checks, every)
+    qrow, ttrows, cbrows, icrows = _sql_rows(sql, len(groups), len(
         checks['parts']['ctype'].get('character_groups', ())))
-    wrows = _bang_rows('', bangs)
-    ilrows, iqrows = _in_part_rows('', in_part)
-    trows, nrows = _not_compared_rows('', not_compared)
+    wrows = _bang_rows(bangs)
+    ilrows, iqrows = _in_part_rows(in_part)
+    trows, nrows = _not_compared_rows(not_compared)
     _text("the encoding of step 11's output", encoding)
     if not vrows and not lrows:
         raise StoreError('step 11 gave no locale')

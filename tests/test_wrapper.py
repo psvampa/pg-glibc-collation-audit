@@ -2,9 +2,8 @@
 
 The wrapper's whole job is to remove a manual handoff -- step 2 prints locale
 names, the user retyped them into step 3 -- and automating a handoff is how you
-reintroduce the bug filter_lc_collate_changes.py's docstring records removing:
-a leftover result from a different version pair, analysed silently and reported
-as if it were the answer.
+get a leftover result from a different version pair, analysed silently and
+reported as if it were the answer.
 
 So these tests are mostly about the wrapper's failure modes, not its happy
 path. Every one of them fails if a specific guard is deleted; that is the
@@ -38,6 +37,7 @@ from _harness import (COMPARED_BANNER, DEFAULT_OUT_DIR, STEP2_LISTED,
                       nothing_compared_lines, summary_warnings,
                       run_wrapper, summary_block,
                       check_report, run_report, printed_plants,
+                      printed_held, report_path,
                       refuses, early_one, early_warns)
 
 
@@ -994,8 +994,8 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
 
     def test_the_summary_counts_without_a_shell_error(self):
         """The summary's counts in the shell were once `grep -c . FILE ||
-        echo 0` (count_lines, of step 2's list, whose lines Python draws
-        since 29.5c; count_names, of Removed, today). grep -c prints "0" AND
+        echo 0` (of step 2's list and of Removed, whose lines Python draws
+        since 29.5c and 29.10a). grep -c prints "0" AND
         exits 1 on no match, so the fallback printed a second 0, `[ "0\\n0"
         -gt 0 ]` failed with "integer expression expected" on stderr, and the
         summary fell into the else branch -- the right one, by luck. Every
@@ -1310,7 +1310,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
 
     def test_a_reversed_pair_is_refused_before_any_summary(self):
         """"Nothing stopped a reversed pair." Reversed, every step ran to
-        the end, and step 2 reports a locale DELETED in the real upgrade as an
+        the end, and step 2 reported a locale DELETED in the real upgrade as an
         addition it did not analyse.
         Nothing in the output said which direction it had been given."""
         rc, out = run_wrapper(MID, OLD, out_dir=self.out_dir)
@@ -1530,6 +1530,42 @@ class WrapperTagsRemoveALocale(_PrintedHeldRefuses, unittest.TestCase):
         self.assertEqual(self.rc, 0, self.out)
         assert_prints_the_example(self, self.out, self.out_dir,
                                   'rhel9-to-rhel10-tags-only.txt')
+
+    def test_the_removed_list_file_is_held_to_the_runs_data(self):
+        """The file the summary points to, which it no longer reads: one
+        that names one file less or one more, gives the rename as a
+        deletion or names other sides is refused (removed_held); so is a
+        summary printed where the data has none of it."""
+        r = run_report(self.out_dir)
+        path = report_path(self.out_dir)
+        [listed] = glob.glob(os.path.join(self.out_dir,
+                                          'step2_removed_locales.*.txt'))
+        with open(listed, encoding='utf-8') as fh:
+            text = fh.read()
+        self.addCleanup(self.put, listed, text)
+        head = f'# locale files at {MID} and not at {NEW}\n'
+        row = 'aa_ER@saaho (renamed to ssy_ER)\n'
+        self.assertEqual(text, head + row)
+        for name, changed in (
+                ('one less', head), ('one more', text + 'xx_YY (deleted)\n'),
+                ('a rename as a deletion', head + 'aa_ER@saaho (deleted)\n'),
+                ('other sides', head.replace(MID, OLD) + row)):
+            with self.subTest(name):
+                self.put(listed, changed)
+                with self.assertRaisesRegex(AssertionError,
+                                            'the removed list file'):
+                    printed_held(self.out, r, self.out_dir, path)
+        self.put(listed, text)
+        printed_held(self.out, r, self.out_dir, path)
+        gone = copy.deepcopy(r)
+        gone['step2']['removed'] = {'state': 'not reported', 'why': 'x'}
+        with self.assertRaisesRegex(AssertionError, 'but audit.sh went on'):
+            printed_held(self.out, gone, self.out_dir, path)
+
+    @staticmethod
+    def put(path, text):
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(text)
 
     def test_the_rename_away_is_named_with_where_it_went(self):
         self.assertEqual(self.rc, 0, self.out)
