@@ -8022,6 +8022,224 @@ class Pieces(unittest.TestCase):
         self.assertEqual(names['ko_KR'], (None, None))
 
 
+class ChecksDrawnBack(unittest.TestCase):
+    """stored_checks and drawn_checks: what the run's database keeps of step
+    11's checks, written here by hand, and the checks whole, by hand too, each
+    turned into the other, on machines that give every value left out; and
+    those of files of an earlier format."""
+
+    VERDICTS = {
+        **{n: ('firm', 'built in') for n in ('C', 'POSIX')},
+        'conv': ('far', '-'), 'one': ('far', '-'), 'late': ('far', '-'),
+        'tis': ('far', '-'), 'tis.bad': ('far', '-'), 'big': ('far', '-'),
+        'gone': ('refused', 'old'), 'gone.new': ('refused', 'new'),
+        'jp.old': ('changed', '-'), 'jp.new': ('changed', '-'),
+        'jp.both': ('changed', '-'), 'jp.same': ('far', '-'),
+        'kr': ('unmeasured', '-'), 'big.moved': ('far', '-'),
+        'new.tis': ('only new', '-'),
+        'new.bad': ('only new', '-'), 'new.what': ('only new', '-'),
+        'new.quiet': ('only new', '-'), 'lost': ('only old', '-')}
+    # The `!!` the checks are given back from, as they are written.
+    BANGS = [
+        ('use_error_new', {'names': ['jp.new']}),
+        ('use_error_both', {'names': ['jp.both']}),
+        ('use_error_moved', {'to': 'BIG5', 'side': 'both', 'why': [],
+                             'names': ['big.moved']}),
+        ('use_error_any_db', {'side': 'old', 'why': 'w', 'groups': [
+            {'encoding': 'TIS-620', 'names': ['tis.bad']}]}),
+        ('use_error_one_side', {'why': [], 'groups': [
+            {'encoding': 'EUC-JP', 'names': ['gone.new', 'new.bad']}]}),
+        ('use_partial_unknown', {'places': [
+            {'side': 'both', 'groups': [
+                {'encoding': 'EUC-JP', 'names': ['jp.same']},
+                {'encoding': 'EUC-KR', 'names': ['conv']}]},
+            {'side': 'old', 'groups': [
+                {'encoding': 'EUC-JP', 'names': ['jp.new']}]}]}),
+        ('ctype_not_checked', {'locales': [
+            {'name': 'one', 'side': 'old', 'why': 'w'}]}),
+        ('euc_sequences_changed', {'names': ['jp.both', 'jp.same']}),
+        ('other_encoding', {'told': True, 'groups': [
+            {'encoding': 'TIS-620', 'names': [
+                'gone', 'new.bad', 'new.tis', 'tis', 'tis.bad']}]})]
+
+    @staticmethod
+    def row(name, before, now):
+        return {'name': name, 'rows': [
+            {'bytes': 'a1a1', 'before': before, 'now': now}]}
+
+    @classmethod
+    def kept(cls):
+        clean = {'replaced': False, 'stale': 0, 'other': 0, 'not_checked': {
+            'machine': [], 'named': [], 'unnamed': 0}}
+        return {
+            'parts': {
+                'control': {'old': {'C': {'state': 'byte order'}}, 'new': {}},
+                'money': {'changed': [], 'not_checked': []},
+                'postgres_libc': {
+                    'old': dict(clean, processes=3, looked_for=['postgres']),
+                    'new': dict(clean, looked_for=['postgres'])},
+                'postgres_use': {
+                    'rows': [cls.row('jp.old', 'error', 'converts'),
+                             cls.row('jp.new', 'converts', 'error'),
+                             cls.row('jp.both', 'error', 'error'),
+                             cls.row('tis.bad', 'error', 'converts'),
+                             cls.row('gone.new', 'error', 'not measured'),
+                             cls.row('new.bad', 'not measured', 'error'),
+                             # Its encoding changed: a row a machine.
+                             {'name': 'big.moved', 'rows': [
+                                 {'bytes': 'a1a1', 'before': 'error',
+                                  'now': 'not measured'},
+                                 {'bytes': 'a140', 'before': 'not measured',
+                                  'now': 'error'}]},
+                             {'name': 'jp.new', 'why': 'back'},
+                             {'name': 'kr', 'why': 'x'},
+                             {'name': 'new.what', 'why': 'y'}],
+                    'added': ['new.bad', 'new.quiet', 'new.tis', 'new.what'],
+                    'groups': [{'encoding': 'EUC-JP', 'names': ['jp.same'],
+                                'sequences': []},
+                               {'encoding': 'EUC-KR', 'names': ['conv'],
+                                'sequences': []}],
+                    'back_groups': [{'encoding': 'EUC-JP', 'names': ['one'],
+                                     'characters': []}],
+                    'back_changed': [{'name': 'conv', 'characters': [
+                        {'char': 65, 'old': {'bytes': '41'}, 'new': {}}]}],
+                    'back_not_checked': [
+                        {'name': n, 'side': 'old', 'utf8': False}
+                        for n in ('late', 'one', 'jp.old')],
+                    'left_out': [{'encoding': 'BIG5', 'names': ['big']}]},
+                'ctype': {
+                    'character_groups': [], 'byte_groups': [], 'euc': {
+                        'character_groups': [{'names': ['jp.new', 'jp.old'],
+                                              'changes': []}],
+                        'not_checked': []}, 'utf8': {'names': []}}},
+            'lines': {n: ('utf8', None) for n in (
+                'late', 'tis', 'tis.bad', 'big', 'jp.old', 'jp.new',
+                'jp.both', 'jp.same', 'kr', 'big.moved')} | {
+                n: (None, None)
+                for n in ('C', 'POSIX', 'gone', 'gone.new')} | {
+                'conv': ('euc', 'converts'), 'one': (None, 'one byte'),
+                'jp.same': ('euc', 'converts')}}
+
+    @classmethod
+    def whole(cls):
+        """The checks as run_store.step11_checks gives them, the locales
+        listed by encoding still as their names."""
+        k = cls.kept()
+        p = k['parts']
+        p['money']['state'] = 'compared'
+        p['postgres_libc']['old'].update(state='checked', result='clean')
+        p['postgres_libc']['new'].update(state='checked',
+                                         result='no process found')
+        p['postgres_libc']['note'] = True
+        u = p['postgres_use']
+        for x in u['rows']:
+            x['kind'] = 'error' if 'rows' in x else 'not checked'
+        u['groups'][0]['label'] = 'upper_lower_ILIKE_group_1'
+        u['groups'][1]['label'] = 'upper_lower_ILIKE_group_2'
+        u['back_groups'][0]['label'] = 'upper_lower_back_group_1'
+        u['back_changed'][0]['characters'][0].update(
+            old={'state': 'bytes', 'bytes': '41'}, new={'state': 'no bytes'})
+        u.update(state='checked', back=['jp.old'], part_unknown=[
+            {'name': 'conv', 'side': 'both'},
+            {'name': 'jp.same', 'side': 'both'},
+            {'name': 'jp.new', 'side': 'old'}], added={
+                'new.bad': 'error', 'new.quiet': 'none',
+                'new.tis': 'elsewhere', 'new.what': 'unknown'})
+        p['ctype']['state'] = 'compared'
+        p['ctype']['euc']['ascii_alone'] = [
+            {'side': 'both', 'names': ['jp.both']},
+            {'side': 'new', 'names': ['jp.new']},
+            {'side': 'old', 'names': ['jp.old']}]
+        use = {'C': 'one byte', 'POSIX': 'one byte', 'conv': 'converts',
+               'one': 'one byte', 'late': 'back unknown', 'tis': 'elsewhere',
+               'tis.bad': 'error', 'big': 'left out', 'gone': 'none',
+               'gone.new': 'error', 'jp.old': 'error', 'jp.new': 'error',
+               'jp.both': 'error', 'jp.same': 'converts', 'kr': 'unknown',
+               'big.moved': 'error'}
+        rules = {n: x[0] or 'refused' for n, x in k['lines'].items()}
+        rules.update(C='built in', POSIX='built in', one='not checked')
+        return {'parts': p, 'lines': {n: (rules[n], use[n]) for n in use}}
+
+    def test_given_back_whole(self):
+        k = self.kept()
+        got = m.drawn_checks(k['parts'], k['lines'], self.BANGS,
+                             self.VERDICTS)
+        want = self.whole()
+        for part in want['parts']:
+            self.assertEqual(json.dumps(got['parts'][part], sort_keys=True),
+                             json.dumps(want['parts'][part], sort_keys=True))
+        self.assertEqual(got['lines'], want['lines'])
+
+    def test_kept_without_what_the_rest_gives(self):
+        """compare's checks: whole(), its locales listed by encoding, the
+        lines in their parts, the counts, and the line on the character
+        sets."""
+        w = self.whole()
+        p, encodings = w['parts'], {'jp.old': 'EUC-JP'}
+        p['charmaps'] = {'state': 'not checked'}
+        p['money']['compared'] = 9
+        u, c = p['postgres_use'], p['ctype']
+        u.update(back=m.by_codeset_data(u['back'], encodings), converts=0,
+                 one_byte=0, elsewhere=0,
+                 lines={n: x[1] for n, x in w['lines'].items()})
+        c['lines'] = {n: x[0] for n, x in w['lines'].items()}
+        for x in c['euc']['ascii_alone']:
+            x['groups'] = m.by_codeset_data(x.pop('names'), encodings)
+        p['control']['new'] = {'C': {'state': 'not in the file'}}
+        before = json.dumps(p, sort_keys=True)
+        self.assertEqual(m.stored_checks(p), self.kept())
+        self.assertEqual(json.dumps(p, sort_keys=True), before)
+
+    def test_what_the_processes_come_to(self):
+        """Each reason alone flags a machine; clean only where some were
+        found."""
+        clean = self.kept()['parts']['postgres_libc']['old']
+        none = m.less(clean, 'processes')
+        for p, result in (
+                (clean, 'clean'), (none, 'no process found'),
+                *((dict(none, **{k: v}), 'flagged') for k, v in (
+                    ('replaced', True), ('stale', 1), ('other', 2))),
+                *((dict(none, not_checked=dict(
+                    none['not_checked'], **{k: v})), 'flagged')
+                  for k, v in (('machine', ['w']), ('unnamed', 1),
+                               ('named', [{'reason': 'r'}])))):
+            with self.subTest(p=p):
+                got = m.drawn_libc({'old': p, 'new': {}})
+                self.assertEqual(got, {
+                    'old': dict(p, state='checked', result=result),
+                    'new': {'state': 'earlier format'}, 'note': True})
+
+    def test_files_of_an_earlier_format(self):
+        early = {'state': 'earlier format'}
+        for libc, side in (({'old': {}, 'new': {}}, 'both'),
+                           ({'old': {}, 'new': {'x': 1}}, 'old'),
+                           ({'old': {'x': 1}, 'new': {}}, 'new')):
+            with self.subTest(side=side):
+                self.assertEqual(m.drawn_money({}, libc), dict(early,
+                                                               side=side))
+        self.assertEqual(m.drawn_libc({'old': {}, 'new': {}}),
+                         {'old': early, 'new': early, 'note': False})
+        k = self.kept()
+        parts = dict(k['parts'], postgres_use={}, ctype={
+            'utf8': {'names': ['x']}}, money={}, postgres_libc={
+                'old': {}, 'new': {}})
+        got = m.drawn_checks(parts, {}, [], self.VERDICTS)
+        self.assertEqual(got['lines'], {})
+        self.assertEqual(got['parts']['postgres_use'], {
+            'state': 'not checked'})
+        self.assertEqual(got['parts']['ctype'], dict(
+            early, utf8={'names': ['x']}))
+        # One machine's file too old for upper() alone: 'partly', a locale
+        # left out on its own line, no list of them.
+        u = m.less(k['parts']['postgres_use'], 'left_out')
+        parts = dict(k['parts'], postgres_use=dict(u, earlier='old'))
+        got = m.drawn_checks(parts, dict(k['lines'], big=('utf8',
+                                                          'left out')),
+                             self.BANGS, self.VERDICTS)
+        self.assertEqual(got['parts']['postgres_use']['state'], 'partly')
+        self.assertEqual(got['lines']['big'], ('utf8', 'left out'))
+
+
 class GroupsDrawnBack(unittest.TestCase):
     """stored_groups and drawn_groups: what the run's database keeps of a
     group of what changed, written here by hand, and the group whole, by hand
@@ -24033,15 +24251,24 @@ class StepElevensDrawingHeld(Checks):
         import run_store as rs
         d = self.drawn_run()
         cases = []
-        # Every key of a check part never written (CHECK_DRAWN), present in
-        # this run: the family is run_store's, not a list of this test's.
+        # Every key of a check part itself never written (CHECK_DRAWN), present
+        # in this run: the family is run_store's, not a list of this test's;
+        # those drawn of what a part holds are ChecksDrawnBack's.
         for part, keys in rs.CHECK_DRAWN.items():
             for key in keys:
+                if (part, key) == ('money', 'side'):
+                    # Of money not compared alone (ChecksDrawnBack).
+                    self.assertNotIn(key, d['checks'][part])
+                    continue
                 self.assertIn(key, d['checks'][part], f'{part}.{key}')
                 v = d['checks'][part][key]
-                if isinstance(v, bool) or not isinstance(v, (int, dict, list)):
+                if not isinstance(v, (int, str, dict, list)):
                     self.fail(f'{part}.{key} is {v!r}: no way to move it')
-                if isinstance(v, int):
+                if isinstance(v, bool):
+                    moves = [not v, int(v)]
+                elif isinstance(v, str):
+                    moves = [v + ' moved']
+                elif isinstance(v, int):
                     moves = [v + 1, float(v), bool(v) if v in (0, 1) else None]
                 elif isinstance(v, dict):
                     self.assertTrue(v, f'{part}.{key}')

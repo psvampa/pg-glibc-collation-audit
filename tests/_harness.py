@@ -2440,8 +2440,7 @@ PAGE_STATE_SITES = {
                                                   "f'{w}.state'"),
 }
 # The records of PAGE_STATES whose state held() does not decide, because
-# the run's database holds it to a closed list: run_store's, which its
-# writer refuses to leave (run_store.write_step11).
+# it is drawn as one of a closed list: run_store's (locale_order.drawn_checks).
 PAGE_STATES_STORED = {'step11/checks/ctype': 'CTYPE_STATES'}
 # Every other _stated/_one_of of report_data: a record the summary page does
 # not read (measured: no render of the pages of
@@ -5975,11 +5974,8 @@ def bare_checks(verdicts):
     return {'parts': {
         'control': {s: {n: {'state': 'byte order'} for n in ('C', 'POSIX')
                         if n in on[s]} for s in ('old', 'new')},
-        'money': {'state': 'earlier format', 'side': 'both'},
-        'postgres_libc': {'old': {'state': 'earlier format'},
-                          'new': {'state': 'earlier format'}, 'note': False},
-        'postgres_use': {'state': 'not checked'},
-        'ctype': {'state': 'earlier format', 'utf8': {'names': []}}},
+        'money': {}, 'postgres_libc': {'old': {}, 'new': {}},
+        'postgres_use': {}, 'ctype': {'utf8': {'names': []}}},
         'lines': {}}
 
 

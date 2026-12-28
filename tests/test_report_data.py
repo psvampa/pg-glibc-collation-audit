@@ -841,10 +841,17 @@ SAMPLES = {
 _STEP11_WARNINGS = {}
 
 
+# SAMPLES' `!!` that names locales whose verdicts it is drawn from, as a run
+# of step11_files gives it: of sv_SE, the one locale it holds besides C.
+OF_A_RUN = {'other_encoding': {
+    'groups': [{'encoding': 'TIS-620', 'names': ['sv_SE']}], 'same': [],
+    'told': False, 'unknown': [], 'errors': [], 'whole': [], 'other': []}}
+
+
 def warnings_rows(d, step, kinds):
     """The `!!` step 11 writes into the run's database with its verdicts
     (step11_stored writes them), for the run in D: one of each of KINDS,
-    its data SAMPLES', and after them, where
+    its data SAMPLES' or OF_A_RUN's, and after them, where
     step11_files recorded the checks of D, each `!!` they print
     (report_data._check_bangs: CHECKS' POSIX, in neither machine's file)
     of a kind not among KINDS, as step 11 writes it whenever its checks
@@ -854,7 +861,7 @@ def warnings_rows(d, step, kinds):
     if step in (0, 1, 2):
         recorder = ('step0_rows', 'step1_rows', 'step2_warnings')[step]
         raise AssertionError(f"step {step}'s `!!` are recorded by {recorder}")
-    recs = [(k, SAMPLES[k][0]) for k in kinds]
+    recs = [(k, OF_A_RUN.get(k, SAMPLES[k][0])) for k in kinds]
     if step == 11 and d in _STEP11_CHECKS:
         recs += [(k, data) for k, data in rd._check_bangs(
             _STEP11_CHECKS[d]) if k not in kinds]
@@ -1060,6 +1067,12 @@ def step11_checks_of(d, verdicts):
     if got is None:
         return _harness.bare_checks(verdicts)
     out = locale_order.stored_checks(copy.deepcopy(got))
+    # The line of a locale a `!!` of the run says is of an encoding PostgreSQL
+    # does not know is drawn from it.
+    for kind, data in _STEP11_WARNINGS.get(d, ()):
+        for n in (data['groups'][0]['names'] if kind == 'other_encoding'
+                  else ()):
+            out['lines'][n] = (out['lines'][n][0], None)
     # A locale on both machines step 2 measured besides those of CHECKS,
     # given the lines a locale step 11 compared and found alike is given:
     # its character rules alike in UTF-8 (drawn for C, POSIX and a locale
@@ -1792,7 +1805,9 @@ class Warnings(_Folder):
         items = self.written(**over)['warnings']['step11']['items']
         self.assertEqual([(i['kind'], i['class'], i['title'])
                           for i in items[:-1]],
-                         [(k, rd.KINDS[k][0], SAMPLES[k][1]) for k in kinds])
+                         [(k, rd.KINDS[k][0], rd.KINDS[k][2](
+                             OF_A_RUN.get(k, SAMPLES[k][0])))
+                          for k in kinds])
         self.assertEqual(items[-1]['kind'], 'control_not_checked')
 
     def test_step0_rows_without_the_machines_are_not_read(self):
@@ -9660,7 +9675,7 @@ class TheSummaryPage(_Folder):
         """Every state report_data.held decides is either a record of the
         page's table (_harness.PAGE_STATES, its call in PAGE_STATE_SITES,
         the same states) or in PAGE_NOT_READ, never both; every other record
-        of the table is one the run's database holds to a list of run_store
+        of the table is one drawn as one of a list of run_store
         (PAGE_STATES_STORED, the same states); and on the pages built from a
         run and passed by held() (on_machines ... on_unread_none_gone),
         the renderer reads no record of PAGE_NOT_READ and every record of
@@ -13718,7 +13733,8 @@ class StepElevensChecksStored(unittest.TestCase):
     """run_store's six tables of step 11's checks and of what its SQL files
     test (check_part, check_line, sql_state, table_test, charmap_byte,
     ctype_initcap), written once with its verdicts, groups and `!!`
-    (write_step11) and read back as written (step11_checks, step11_sql), and
+    (write_step11) and read back (step11_checks, with what the rest gives;
+    step11_sql, as written), and
     what report_data draws back from them, from its `!!` and from the old
     machine's encodings (step11_stored):
     each refusal of the writer, each CHECK and key of the tables by a row
@@ -13756,37 +13772,61 @@ class StepElevensChecksStored(unittest.TestCase):
     def stored():
         """The checks of VERDICTS and the groups, as
         locale_order.stored_checks gives them: every part, both lines of
-        each locale on both machines (zh_TW left out in PostgreSQL, its
-        character rules not compared), and a group of the character rules,
-        a's and b's."""
+        each locale on both machines (zh_TW left out in PostgreSQL, r not
+        checked there), and a group of the character rules, a's and b's."""
         return {
             'parts': {
                 'control': {s: {n: {'state': 'byte order'}
                                 for n in ('C', 'POSIX')}
                             for s in ('old', 'new')},
-                'money': {'state': 'compared', 'changed': [],
-                          'not_checked': []},
-                'postgres_libc': {'old': {'state': 'earlier format'},
-                                  'new': {'state': 'earlier format'},
-                                  'note': False},
+                'money': {'changed': [], 'not_checked': []},
+                'postgres_libc': {s: {
+                    'replaced': False, 'stale': 0, 'other': 0, 'not_checked': {
+                        'machine': [], 'named': [], 'unnamed': 0},
+                    'processes': 3, 'looked_for': ['postgres']}
+                    for s in ('old', 'new')},
                 'postgres_use': {
-                    'state': 'checked', 'rows': [], 'added': {}, 'back': [],
+                    'rows': [{'name': 'r', 'why': 'w'}], 'added': [],
                     'groups': [], 'back_groups': [], 'back_changed': [],
-                    'part_unknown': [], 'back_not_checked': [],
+                    'back_not_checked': [],
                     'left_out': [{'encoding': 'BIG5', 'names': ['zh_TW']}]},
-                'ctype': {'state': 'compared', 'character_groups': [
+                'ctype': {'character_groups': [
                               {'names': ['a', 'b'], 'changes': [
                                   {'chars': ['U+0282'], 'classified': True,
                                    'upper': {'old': 'U+0282',
                                              'new': 'U+A7C5'}}]}],
                           'byte_groups': [],
-                          'euc': {'ascii_alone': [], 'character_groups': [],
+                          'euc': {'character_groups': [],
                                   'not_checked': []},
                           'utf8': {'names': []}}},
-            'lines': {'C': (None, 'one byte'), 'POSIX': (None, 'one byte'),
+            'lines': {'C': (None, None), 'POSIX': (None, None),
                       'a': ('utf8', 'converts'),
-                      'zh_TW': ('not checked', None),
-                      'r': (None, 'unknown'), 'b': ('utf8', 'converts')}}
+                      'zh_TW': ('other encoding', None),
+                      'r': (None, None), 'b': ('utf8', 'converts')}}
+
+    @classmethod
+    def whole(cls):
+        """stored(), with what the rest of its rows gives
+        (locale_order.drawn_checks)."""
+        s = cls.stored()
+        p = s['parts']
+        p['money']['state'] = 'compared'
+        for side in ('old', 'new'):
+            p['postgres_libc'][side].update(state='checked', result='clean')
+        p['postgres_libc']['note'] = True
+        p['postgres_use'].update(state='checked', added={}, back=[],
+                                 part_unknown=[])
+        p['postgres_use']['rows'][0]['kind'] = 'not checked'
+        p['ctype']['state'] = 'compared'
+        p['ctype']['euc']['ascii_alone'] = []
+        return {'parts': p, 'lines': {
+            'C': ('built in', 'one byte'), 'POSIX': ('built in', 'one byte'),
+            'a': ('utf8', 'converts'), 'zh_TW': ('other encoding', 'left out'),
+            'r': ('refused', 'unknown'), 'b': ('utf8', 'converts')}}
+
+    # zh_TW's character rules not compared: the `!!` that says so.
+    NOT_READ = ('ctype_not_checked', {'locales': [
+        {'name': 'zh_TW', 'side': 'both', 'why': 'w'}]})
 
     @staticmethod
     def named_group():
@@ -13818,8 +13858,7 @@ class StepElevensChecksStored(unittest.TestCase):
         (report_data.stored11): r refused and o not on the new machine, and
         the closing."""
         return [('glibc_refused',
-                 {'locales': [{'name': 'r', 'side': 'both',
-                               'categories': ['LC_COLLATE']}]}),
+                 {'locales': [{'name': 'r', 'categories': ['LC_COLLATE']}]}),
                 ('not_on_new_machine', {}), ('closing', {})]
 
     def written(self, stored=None, verdicts=None, bangs=None, sql=None,
@@ -13837,10 +13876,7 @@ class StepElevensChecksStored(unittest.TestCase):
             call()
 
     def test_written_and_read_back(self):
-        db = self.written()
-        want = self.stored()
-        got = rs.step11_checks(db)
-        self.assertEqual(got, want)
+        self.assertEqual(rs.step11_checks(self.written()), self.whole())
         # What the SQL files test, the tests of a group in their order; asked
         # for and none; not asked.
         for sql, state in ((self.facts(), 'written'),
@@ -13851,7 +13887,16 @@ class StepElevensChecksStored(unittest.TestCase):
                                  (state, *(sql or ({}, {}, {}))))
         # No lines where neither part has any.
         s = _harness.bare_checks(self.VERDICTS)
-        self.assertEqual(rs.step11_checks(self.written(s)), s)
+        self.assertEqual(rs.step11_checks(self.written(s)), {
+            'lines': {}, 'parts': {
+                'control': s['parts']['control'],
+                'money': {'state': 'earlier format', 'side': 'both'},
+                'postgres_libc': {'old': {'state': 'earlier format'},
+                                  'new': {'state': 'earlier format'},
+                                  'note': False},
+                'postgres_use': {'state': 'not checked'},
+                'ctype': {'state': 'earlier format',
+                          'utf8': {'names': []}}}})
         # No machines written: None.
         self.assertIsNone(rs.step11_checks(self.made()))
         self.assertIsNone(rs.step11_sql(self.made()))
@@ -13879,20 +13924,20 @@ class StepElevensChecksStored(unittest.TestCase):
              'the check part money .* is not an object'),
             (part('money', x={1}), 'the check part money .* is not JSON'),
             # Each key drawn, in its part.
-            (part('money', compared=1), r"holds \['compared'\], which are "
-             'drawn'),
-            (part('postgres_use', lines={}), r"holds \['lines'\]"),
-            (part('postgres_use', converts=0), r"holds \['converts'\]"),
-            (part('postgres_use', one_byte=0), r"holds \['one_byte'\]"),
-            (part('postgres_use', elsewhere=0), r"holds \['elsewhere'\]"),
-            (part('ctype', lines={}), r"holds \['lines'\]"),
+            *((part(name, **{k: v}), rf"the check part {name} holds "
+               rf"\['{k}'\], which are drawn") for name, k, v in (
+                ('money', 'state', 'compared'), ('money', 'side', 'both'),
+                ('money', 'compared', 1), ('postgres_libc', 'note', True),
+                ('postgres_use', 'state', 'checked'),
+                ('postgres_use', 'back', []),
+                ('postgres_use', 'part_unknown', []),
+                ('postgres_use', 'lines', {}), ('postgres_use', 'converts', 0),
+                ('postgres_use', 'one_byte', 0),
+                ('postgres_use', 'elsewhere', 0),
+                ('ctype', 'state', 'compared'), ('ctype', 'lines', {}))),
             # The line on the character sets, drawn whole: no part.
             (ch(lambda s: s['parts'].__setitem__(
                 'charmaps', {'state': 'checked'})), 'gave the check parts'),
-            # Each state a draw is told by.
-            (part('money', state='x'), 'the state of money'),
-            (part('postgres_use', state='x'), 'the state of postgres_use'),
-            (part('ctype', state='x'), 'the state of ctype'),
             (ch(lambda s: s['parts']['control'].pop('new')),
              'the control is'),
             (ch(lambda s: s['parts'].__setitem__('control', [])),
@@ -13913,36 +13958,50 @@ class StepElevensChecksStored(unittest.TestCase):
              'gave a line to 5 locale.s., not to the 6 on both machines'),
             (line('o', ('utf8', 'converts')),
              'gave a line to 7 locale.s., not to the 6'),
-            (ch(lambda s: s['parts']['postgres_use'].update(
-                state='not checked') or s['parts']['ctype'].update(
-                state='earlier format')),
+            (ch(lambda s: s['parts'].update(postgres_use={}, ctype={
+                'utf8': {'names': []}})),
              'gave a line to 6 locale.s., not to the 0'),
             (line('a', ('utf8',)), "the lines of 'a' are"),
             (line('a', 'utf8'), "the lines of 'a' are"),
-            (line('r', ('utf8', 'unknown')),
-             "the character rules of 'r' are 'utf8', which is drawn"),
-            (line('C', ('utf8', 'one byte')),
-             "the character rules of 'C' are 'utf8', which is drawn"),
-            (line('a', ('refused', 'converts')),
-             "the character rules of 'a' 'refused' is none of"),
-            (line('a', ('built in', 'converts')),
-             "the character rules of 'a' 'built in' is none of"),
-            (line('a', (None, 'converts')),
-             "the character rules of 'a' None is none of"),
-            (ch(lambda s: s['parts']['ctype'].update(
-                state='earlier format')),
-             "the character rules of 'a' are 'utf8', which is drawn"),
-            (line('zh_TW', ('not checked', 'left out')),
-             "upper.*of 'zh_TW' are 'left out', which is drawn"),
-            (line('a', ('utf8', None)),
-             "upper.*of 'a' None is none of"),
-            (line('a', ('utf8', 'x')), "upper.*of 'a' 'x' is none of"),
+            # A line stored though it is drawn, each way it is.
+            *((line(n, v), f"the line of '{n}' on {what} is '{kept}', and "
+               f"'{drawn}' is drawn") for n, v, what, kept, drawn in (
+                ('r', ('utf8', None), 'the character rules', 'utf8',
+                 'refused'),
+                ('C', ('utf8', None), 'the character rules', 'utf8',
+                 'built in'),
+                ('POSIX', (None, 'one byte'), 'upper.*', 'one byte',
+                 'one byte'),
+                ('zh_TW', ('euc', 'converts'), 'upper.*', 'converts',
+                 'left out'),
+                ('r', (None, 'converts'), 'upper.*', 'converts', 'unknown'))),
+            (ch(lambda s: s['parts']['postgres_use'].update(
+                back_not_checked=[{'name': 'a', 'side': 'old',
+                                   'utf8': False}])),
+             "the line of 'a' on upper.* is 'converts', and 'back unknown' "
+             'is drawn'),
+            # One neither stored nor drawn.
+            (line('a', (None, 'converts')), "the line of 'a' on the character "
+             'rules is neither stored nor drawn'),
+            (line('a', ('utf8', None)), "the line of 'a' on upper.* is "
+             'neither stored nor drawn'),
+            # One of a part with no lines.
+            (ch(lambda s: s['parts']['ctype'].pop('character_groups')),
+             "the line of 'a' on the character rules is 'utf8', and there "
+             'are no lines'),
+            (ch(lambda s: s['parts']['postgres_use'].pop('rows')
+                and s['parts']['postgres_use'].pop('left_out')),
+             "the line of 'a' on upper.* is 'converts', and there are no "
+             'lines'),
+            *((line('a', (x, 'converts')),
+               f"the character rules of 'a' '{x}' is none of")
+              for x in ('refused', 'built in', 'not checked', 'x')),
+            *((line('a', ('utf8', x)), f"upper.*of 'a' '{x}' is none of")
+              for x in ('error', 'unknown', 'elsewhere', 'back unknown',
+                        'none', 'x')),
             (line('a', ('utf8', 'left out')),
              "of 'a' are left out, and the list of those left out does not "
              'name it'),
-            (ch(lambda s: s['parts']['postgres_use'].update(
-                state='not checked')),
-             "upper.*of 'C' are 'one byte', which is no line"),
             (ch(lambda s: s['parts']['postgres_use'].update(
                 left_out=[{'encoding': 'BIG5', 'names': ['o']}])),
              r"left out \['o'\], of no line"),
@@ -13966,6 +14025,20 @@ class StepElevensChecksStored(unittest.TestCase):
                 self.refused(lambda: rs.write_step11(
                     db, self.SIDES, self.VERDICTS, self.CODESETS,
                     self.groups(), stored, [], 'utf-8', [], [], None), message)
+        # A line stored that a `!!` gives.
+        for bang, value, message in (
+                (self.NOT_READ, ('euc', None), "'zh_TW' on the character "
+                 "rules is 'euc', and 'not checked' is drawn"),
+                (('other_encoding', {'groups': [{
+                    'encoding': 'X', 'names': ['a']}]}), ('utf8', None),
+                 "'a' on upper.* is 'converts', and 'elsewhere' is drawn")):
+            with self.subTest(message=message):
+                s = self.stored()
+                if bang is self.NOT_READ:
+                    s['lines']['zh_TW'] = value
+                self.refused(lambda: rs.write_step11(
+                    db, self.SIDES, self.VERDICTS, self.CODESETS,
+                    self.groups(), s, [bang], 'utf-8', [], [], None), message)
         # A name `locale -a` cannot give, among the verdicts and so the
         # lines.
         v = dict(self.VERDICTS, **{odd: ('firm', 'sort table')})
@@ -14033,8 +14106,10 @@ class StepElevensChecksStored(unittest.TestCase):
         cases += [(part, at(P, 1, v)) for v in ('x', '[]', b'{}', None)]
         cases += [(line, at(L, 0, v)) for v in ('a', b'', None)]
         cases += [(line, at(L, 1, v)) for v in ('x', 'refused', 'built in',
-                                                b'utf8')]
-        cases += [(line, at(L, 2, v)) for v in ('x', b'converts')]
+                                                'not checked', b'utf8')]
+        cases += [(line, at(L, 2, v)) for v in (
+            'x', 'error', 'unknown', 'elsewhere', 'back unknown', 'none',
+            b'converts')]
         cases += [(state, at(Q, 0, v)) for v in (2, 0)]
         cases += [(state, at(Q, 1, v)) for v in ('x', None, b'written')]
         cases += [(test, at(T, i, v)) for i in (0, 1)
@@ -14106,7 +14181,10 @@ class StepElevensChecksStored(unittest.TestCase):
         'refused' and 'built in', the SQL files and every entry no file
         checks (r's and zh_TW's also from the old machine's encodings; the
         others have none), and the locales listed by them."""
+        s = self.stored()
+        s['lines']['zh_TW'] = (None, None)
         got = rd.step11_stored(self.written(
+            s, bangs=self.bangs() + [self.NOT_READ],
             sql=self.facts(), groups=[_harness.table_alone_group(['b'])]))
         c = got['checks']
         self.assertEqual(c['control'], {s: {n: {'state': 'byte order'}
@@ -14149,10 +14227,13 @@ class StepElevensChecksStored(unittest.TestCase):
              'also': client_only}])
         # The locales a part lists by encoding, written by name.
         s = self.stored()
-        s['parts']['postgres_use']['back'] = ['a', 'zh_TW']
-        s['parts']['ctype']['euc']['ascii_alone'] = [
-            {'side': 'old', 'names': ['zh_TW']}]
-        c = rd.step11_stored(self.written(s))['checks']
+        s['parts']['postgres_use']['rows'] += [
+            {'name': n, 'rows': [{'bytes': 'a1a1', 'before': 'error',
+                                  'now': 'converts'}]} for n in ('a', 'zh_TW')]
+        del s['parts']['postgres_use']['left_out'][0]
+        s['lines']['a'] = ('utf8', None)
+        c = rd.step11_stored(self.written(s, bangs=self.bangs() + [
+            ('euc_sequences_changed', {'names': ['zh_TW']})]))['checks']
         self.assertEqual(c['postgres_use']['back'], [
             {'encoding': 'BIG5', 'names': ['zh_TW']},
             {'encoding': 'UTF-8', 'names': ['a']}])
@@ -14215,7 +14296,7 @@ class StepElevensChecksStored(unittest.TestCase):
                      'measured_in_part'):
             with self.subTest(kind=kind):
                 db = self.written(bangs=self.bangs() + [
-                    (kind, {})])
+                    (kind, {'groups': []})])
                 self.assertEqual(rd.step11_stored(db)['checks']['charmaps'],
                                  {'state': 'not checked'})
         # Nothing compared and some decided by their tables: b unchanged
@@ -14310,16 +14391,53 @@ class StepElevensChecksStored(unittest.TestCase):
              'money is'),
             (ch(lambda s: s['parts']['money'].update(
                 not_checked=[{'name': 'a'}])), 'money is'),
-            (ch(lambda s: s['parts']['postgres_use'].pop('groups')),
-             'postgres_use.groups is None'),
-            (ch(lambda s: s['parts']['postgres_use'].update(added=[])),
-             r'postgres_use.added is \[\]'),
             (ch(lambda s: s['parts']['postgres_use'].update(
                 groups=[{'encoding': 'x'}])), 'postgres_use is'),
+            # What the rows cannot give the checks back from
+            # (locale_order.drawn_checks).
+            *((ch(f), r'the checks cannot be drawn from the rows of step 11: '
+               + message) for f, message in (
+                (lambda s: s['parts']['postgres_use'].pop('groups'),
+                 r"KeyError\('groups'\)"),
+                (lambda s: s['parts']['postgres_use'].update(added=3),
+                 'TypeError'),
+                (lambda s: s['parts']['postgres_use'].update(rows=[
+                    {'name': 'r', 'why': 'w', 'kind': 'error'}]),
+                 r'ValueError.*kind.* stored, though drawn'),
+                (lambda s: s['parts']['postgres_use']['rows'].append(
+                    {'name': 'o', 'rows': [{'before': 'x', 'now': 'error'}]}),
+                 r"KeyError\(\('x', 'error'\)\)"),
+                (lambda s: s['parts']['postgres_use'].update(groups=[
+                    {'names': ['a'], 'label': 'l'}]),
+                 r'ValueError.*label.* stored, though drawn'),
+                (lambda s: s['parts']['postgres_use'].update(back_groups=[
+                    {'names': ['a'], 'label': 'l'}]),
+                 r'ValueError.*label.* stored, though drawn'),
+                (lambda s: s['parts']['postgres_use'].update(back_changed=[
+                    {'name': 'a', 'characters': [{
+                        'old': {'bytes': '41'},
+                        'new': {'state': 'no bytes'}}]}]),
+                 r'ValueError.*state.* stored, though drawn'),
+                (lambda s: s['parts']['postgres_libc']['old'].update(
+                    state='checked'),
+                 r'ValueError.*state.* stored, though drawn'),
+                (lambda s: s['parts']['postgres_libc']['new'].update(
+                    result='clean'),
+                 r'ValueError.*result.* stored, though drawn'),
+                (lambda s: s['parts']['ctype']['euc'].update(ascii_alone=[]),
+                 r'ValueError.*ascii_alone.* stored, though drawn'),
+                # money and the processes came in one format of the files.
+                (lambda s: s['parts'].update(money={}),
+                 r'ValueError.*money holds \[\] where the files too old to '
+                 r'are \[\]'),
+                (lambda s: s['parts']['postgres_libc'].update(old={}),
+                 r"ValueError.*money holds \['changed', 'not_checked'\] where "
+                 r"the files too old to are \['old'\]"))),
         ]
         for call, message in cases:
             with self.subTest(message=message):
                 self.refused(call, message, rd.ReportError)
+
 
 class StepElevensWarningsStored(unittest.TestCase):
     """run_store's rows of `warning` of step 11, written once
@@ -14365,7 +14483,7 @@ class StepElevensWarningsStored(unittest.TestCase):
         in their order, a name not UTF-8 in it too; the encoding of the output
         beside them; none where step 11 wrote none, None where it wrote no
         machines."""
-        bangs = [('other_encoding', {'z': 1, 'a': [{'y': 2, 'b': [
+        bangs = [('partly_measured', {'z': 1, 'a': [{'y': 2, 'b': [
                      'sv_SE.\udce9']}]}), ('closing', {})]
         encoding, got = rs.step11_warnings(self.written(
             bangs, encoding='ISO-8859-15'))
@@ -14448,29 +14566,34 @@ class StepElevensWarningsStored(unittest.TestCase):
         import locale_order as lo
         stored = StepElevensChecksStored.stored()
         stored['parts']['control']['old']['C'] = {'state': 'not byte order'}
+        # zh_TW's line is drawn from the `!!` on another encoding.
+        stored['parts']['postgres_use']['left_out'] = []
         pg = {'o': {'codeset': 'UTF-8', 'alias': 'none', 'spelling': 'none',
                     'reach': 'imported'}}
         other = {'groups': [{'encoding': 'BIG5', 'names': ['zh_TW']}],
                  'same': [], 'told': False, 'unknown': [], 'errors': [],
                  'whole': [], 'other': []}
+        kept = {k: v for k, v in other.items() if k not in ('same', 'whole')}
         bangs = [('control_failed', {}), ('not_on_new_machine', {}),
-                 ('other_encoding', other), ('closing', {})]
-        # r's, and the C library's of stored(), earlier format on both.
+                 ('other_encoding', kept), ('closing', {})]
+        # r's.
         refused = [b for b in StepElevensChecksStored.bangs()
-                   if b[0] == 'glibc_refused'] + [('libc_earlier_format', {})]
+                   if b[0] == 'glibc_refused']
         got = rd.step11_warnings(self.written(refused + bangs, stored), None)
         self.assertEqual(json.dumps([w['data'] for w in got]), json.dumps([
-            {'locales': refused[0][1]['locales'], 'postgres': {'r': {
+            {'locales': [{'name': 'r', 'side': 'both', 'categories': [
+                'LC_COLLATE']}], 'postgres': {'r': {
                 'codeset': 'GBK', 'alias': 'none', 'spelling': 'none',
                 'reach': 'superuser'}}},
-            {'side': 'both'}, {'side': 'old', 'names': ['C']},
-            {'locales': ['o'], 'postgres': pg}, other, {'state': 'tables'}]))
+            {'side': 'old', 'names': ['C']},
+            {'locales': ['o'], 'postgres': pg}, dict(other, same=['zh_TW']),
+            {'state': 'tables'}]))
         self.assertEqual([w['kind'] for w in got],
                          [k for k, _ in refused + bangs])
         for w in got:
             self.assertEqual(w['text'], lo.bang_block(
                 w['kind'], w['data'], lo.Printing('utf-8', None)))
-        self.assertEqual(got[2]['text'].split('\n')[0],
+        self.assertEqual(got[1]['text'].split('\n')[0],
                          '!! Control FAILED on the OLD machine: C did not '
                          'measure as byte order, which')
         self.assertEqual(rd.step11_warnings(self.written([]), None), [])
@@ -14479,7 +14602,7 @@ class StepElevensWarningsStored(unittest.TestCase):
         self.assertEqual(rd.stored11('control_failed', {'side': 'old'}), {})
         self.assertEqual(rd.stored11('not_on_new_machine', {
             'locales': ['o'], 'postgres': pg}), {})
-        self.assertEqual(rd.stored11('other_encoding', other), other)
+        self.assertEqual(rd.stored11('other_encoding', other), kept)
         for kind in ('glibc_refused', 'not_measured'):
             self.assertEqual(rd.stored11(kind, {
                 'locales': [{'name': 'o'}], 'postgres': pg}),
@@ -14497,8 +14620,6 @@ class StepElevensWarningsStored(unittest.TestCase):
                   for s in ('old', 'new')]
         self.assertEqual([rd.stored11(k, dict(d, version='v'))
                           for k, d in stored], [d for _, d in stored])
-        # The checks' own, which stored() gives after them.
-        rows = [('libc_earlier_format', {})]
         for (old, new), first in (
                 ((('glibc 2.34', A), ('glibc 2.34', A)),
                  [('same_build', {})]),
@@ -14506,11 +14627,11 @@ class StepElevensWarningsStored(unittest.TestCase):
                  [('machines_order_undetermined', {'version': 'glibc 2.34'})]),
                 ((('glibc 2.34', A), ('glibc 2.34', B)), [])):
             with self.subTest(first=first):
-                db = self.written(stored + rows, sides=[
+                db = self.written(stored, sides=[
                     (*old, 'a' * 64), (*new, 'b' * 64)])
                 got = rd.step11_warnings(db, None)
                 self.assertEqual(
-                    [(w['kind'], w['data']) for w in got][:-1], first + [
+                    [(w['kind'], w['data']) for w in got], first + [
                         ('version_names_no_release',
                          {'side': s, 'version': v, 'tag': 't'})
                         for s, (v, _) in (('old', old), ('new', new))])
@@ -14562,7 +14683,7 @@ class StepElevensWarningsStored(unittest.TestCase):
         stored = StepElevensChecksStored.stored()
         ctype = stored['parts']['ctype']
         ctype['character_groups'] = []
-        bangs, want = [('libc_earlier_format', {})], []
+        bangs, want = [], []
         for kind, (changes, data, at, drawn) in self.CHANGED.items():
             groups = (ctype['euc']['character_groups'] if at == 'euc'
                       else ctype[at])
@@ -14574,13 +14695,15 @@ class StepElevensWarningsStored(unittest.TestCase):
                     said.update(count=1, classified=[])
                 groups.append({'names': [name], 'changes': here})
                 written = rd.stored11(kind, said)
-                self.assertFalse(set(written) & {'who', *drawn}, kind)
+                self.assertFalse(set(written) & {'who', 'label', *drawn},
+                                 kind)
+                said['label'] = f'LC_CTYPE_group_{len(want) + 1}'
                 bangs.append((kind, written))
                 want.append(said)
         for encoding in ('utf-8', 'ascii'):
             with self.subTest(encoding=encoding):
                 got = rd.step11_warnings(self.written(
-                    bangs, stored, encoding=encoding), None)[1:]
+                    bangs, stored, encoding=encoding), None)
                 there = json.loads(json.dumps(want))
                 if encoding == 'ascii':
                     for d in there:
@@ -14607,15 +14730,16 @@ class StepElevensWarningsStored(unittest.TestCase):
         for kind, more in (('utf8_changed', {}),
                            ('utf8_one_side', {'side': 'old', 'why': []})):
             with self.subTest(kind=kind):
+                stored = StepElevensChecksStored.stored()
+                stored['parts']['ctype']['utf8']['names'] = ['a', 'b']
                 data = dict(more, locales=2, sequences=sequences,
                             label='LC_CTYPE_group_1',
                             who='2 locale(s) of UTF-8')
                 written = rd.stored11(kind, data)
-                self.assertNotIn('who', written)
+                self.assertFalse(set(written) & {'who', 'label', 'locales'})
                 for encoding in ('utf-8', 'ascii'):
                     got = rd.step11_warnings(self.written(
-                        [(kind, written), ('libc_earlier_format', {})],
-                        encoding=encoding), None)
+                        [(kind, written)], stored, encoding=encoding), None)
                     self.assertEqual(json.dumps(got[0]['data']),
                                      json.dumps(data))
                     self.assertEqual('\u00e9 (U+00E9 LATIN' in
@@ -14688,7 +14812,7 @@ class StepElevensWarningsStored(unittest.TestCase):
         data['reasons'].sort(key=lambda x: (x['why'].lower(), x['side']))
         self.assertEqual(rd.stored11('euc_not_checked', data), {})
         got = rd.step11_warnings(self.written(
-            [('euc_not_checked', {}), ('libc_earlier_format', {})], stored,
+            [('euc_not_checked', {})], stored,
             codesets=dict(self.CODESETS, a='EUC-JP', zh_TW='BIG5',
                           r='EUC-KR')), None)
         self.assertEqual(json.dumps(got[0]['data']), json.dumps(data))
@@ -14718,15 +14842,14 @@ class StepElevensWarningsStored(unittest.TestCase):
         'euc_sequences_changed': (
             {'groups': BY_ENCODING, 'sequences': [
                 {'bytes': 'A1 A1', 'old': 'U+0041', 'new': 'U+0042'}],
-             'label': 'l',
+             'label': 'LC_CTYPE_group_1',
              'who': '2 locale(s) (EUC-JP: a; EUC-TW: zh_TW)'},
             {'sequences': [
-                {'bytes': 'A1 A1', 'old': 'U+0041', 'new': 'U+0042'}],
-             'label': 'l'}),
+                {'bytes': 'A1 A1', 'old': 'U+0041', 'new': 'U+0042'}]}),
         'euc_characters_changed': (
             {'groups': BY_ENCODING[1:], 'count': 1, 'classified': [],
-             'label': 'l', 'who': '1 locale(s) (EUC-TW: zh_TW)'},
-            {'count': 1, 'label': 'l'}),
+             'label': 'LC_CTYPE_group_1',
+             'who': '1 locale(s) (EUC-TW: zh_TW)'}, {'count': 1}),
         'euc_same': ({'other': False, 'groups': BY_ENCODING},
                      {'other': False}),
         'euc_ascii_same': ({'side': 'old', 'groups': BY_ENCODING},
@@ -14750,8 +14873,7 @@ class StepElevensWarningsStored(unittest.TestCase):
                     s['parts']['ctype']['euc']['character_groups'] = [
                         {'names': ['zh_TW'], 'changes': []}]
                 got = rd.step11_warnings(self.written(
-                    [(kind, stored), ('libc_earlier_format', {})], s,
-                    codesets=cs), None)
+                    [(kind, stored)], s, codesets=cs), None)
                 self.assertEqual(json.dumps(got[0]['data']),
                                  json.dumps(data))
 
@@ -14760,9 +14882,6 @@ class StepElevensWarningsStored(unittest.TestCase):
         closing's state, the locales not on the new machine and their
         PostgreSQL names), a check's `!!` the checks do not print, and one
         they print that is not written."""
-        # The C library's, earlier format on both in stored(), which its
-        # checks print.
-        libc = [('libc_earlier_format', {})]
         bad = StepElevensChecksStored.stored()
         bad['parts']['control']['old']['C'] = {'state': 'not byte order'}
         for bangs, stored, message in (
@@ -14779,7 +14898,297 @@ class StepElevensWarningsStored(unittest.TestCase):
                  'did not write')):
             with self.subTest(message=message):
                 self.refused(lambda: rd.step11_warnings(self.written(
-                    libc + bangs, stored), None), message, rd.ReportError)
+                    bangs, stored), None), message, rd.ReportError)
+
+
+class TheRestGivesAWarning(unittest.TestCase):
+    """What of a `!!` of step 11 the rest of the run's rows gives, and its row
+    does not hold (report_data.DRAWN11, DRAWN11_EACH): each `!!` whole, by
+    hand, and what is written of it, by hand too, each turned into the other
+    beside the rows it is drawn from; and one written with what is drawn, or
+    whose rows cannot give it."""
+
+    V = {'C': ('firm', 'built in'), 'a': ('far', '-'), 'b': ('far', '-'),
+         'f': ('firm', 'sort table'), 'ro': ('refused', 'old'),
+         'rn': ('refused', 'new'), 'rb': ('refused', 'both'),
+         'r2': ('refused', 'both'), 'new': ('only new', '-'),
+         'gone': ('only old', '-')}
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix='step11-rest-')
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+
+    @staticmethod
+    def error(name, before, now):
+        return {'name': name, 'rows': [
+            {'bytes': 'a1', 'before': before, 'now': now}]}
+
+    def drawn(self, bangs, use=None, utf8=(), changed='UTF-8',
+              not_compared=(), v=None):
+        """The `!!` of a run that holds BANGS as they are written: USE,
+        what is stored of upper() (whose lines of a locale none gives are
+        'converts'), the locales of UTF-8, and x, the changed locale, of
+        CHANGED on the old machine."""
+        import locale_order as lo
+        v = v or self.V
+        s = StepElevensChecksStored.stored()
+        u = s['parts']['postgres_use']
+        u.update(rows=[], left_out=[])
+        u.update(use or {})
+        s['parts']['ctype']['utf8']['names'] = list(utf8)
+        s['parts']['ctype']['character_groups'] = []
+        for c in s['parts']['control'].values():
+            del c['POSIX']
+        given = {*lo.use_lines_given(u, bangs, v),
+                 *(x['name'] for x in u['back_not_checked'])}
+        s['lines'] = {n: (None if x[0] == 'refused' or n == 'C' else 'utf8',
+                          None if n in given else 'converts')
+                      for n, x in {**v, 'x': rs.CHANGED}.items()
+                      if x[0] not in ('only new', 'only old')}
+        db = os.path.join(self.d, f'run{len(os.listdir(self.d))}.sqlite')
+        rs.create(db)
+        rs.write_step11(
+            db, StepElevensChecksStored.SIDES, v, _harness.codesets_of(v),
+            [dict(_harness.table_alone_group(['x']), locales={'x': {
+                'codeset': {'new': 'UTF-8', 'old': changed}}})], s,
+            [('control_not_checked', {})] + bangs, 'utf-8', [],
+            list(not_compared), None)
+        return [w['data'] for w in rd.step11_warnings(db, None)][1:]
+
+    def held(self, kind, whole, written, before=(), **run):
+        """WHOLE is written as WRITTEN, and drawn whole from it after
+        BEFORE."""
+        self.assertEqual(rd.stored11(kind, whole), written)
+        got = self.drawn([*before, (kind, written)], **run)[-1]
+        self.assertEqual(json.dumps(got), json.dumps(
+            {k: got['postgres'] if k == 'postgres' else whole[k]
+             for k in rd.KINDS[kind][1]}))
+
+    def test_the_machine_that_refuses(self):
+        each = [('ro', 'old', ['LC_CTYPE']), ('rn', 'new', ['LC_COLLATE']),
+                ('rb', 'both', ['LC_CTYPE']), ('r2', 'old', ['LC_CTYPE']),
+                ('r2', 'new', ['LC_COLLATE'])]
+        self.held('glibc_refused', {'locales': [
+            {'name': n, 'side': s, 'categories': c} for n, s, c in each],
+            'postgres': {}}, {'locales': [
+                {'name': n, 'categories': c} for n, _, c in each]})
+
+    def test_the_machine_and_the_reason_of_one_error(self):
+        for name, before, now, why, side, reason in (
+                ('rn', 'error', 'not measured', [], 'old', 'refused'),
+                ('ro', 'not measured', 'error', [], 'new', 'refused'),
+                ('new', 'not measured', 'error', [], 'new', 'absent'),
+                ('a', 'converts', 'error', ['w'], 'new', 'unknown'),
+                ('b', 'error', 'not measured', ['w'], 'old', 'unknown')):
+            with self.subTest(name=name):
+                groups = [{'encoding': 'EUC-JP', 'names': [name]}]
+                self.held('use_error_one_side', {
+                    'side': side, 'reason': reason, 'why': why,
+                    'groups': groups}, {'why': why, 'groups': groups},
+                    use={'rows': [self.error(name, before, now)]})
+        groups = [{'encoding': 'EUC-JP', 'names': ['a', 'b']}]
+        for rows, message in (
+                ([self.error('a', 'error', 'converts'),
+                  self.error('b', 'converts', 'error')], 'have 2 values'),
+                ([self.error('a', 'error', 'error'),
+                  self.error('b', 'error', 'converts')], "KeyError\\('a'\\)")):
+            with self.subTest(message=message), \
+                    self.assertRaisesRegex(rd.ReportError, message):
+                self.drawn([('use_error_one_side', {
+                    'why': ['w'], 'groups': groups})], use={'rows': rows})
+        # One the old machine refuses beside one it does not have.
+        with self.assertRaisesRegex(rd.ReportError, 'have 2 values'):
+            self.drawn([('use_error_one_side', {'why': [], 'groups': [
+                {'encoding': 'EUC-JP', 'names': ['new', 'ro']}]})],
+                use={'rows': [self.error(n, 'not measured', 'error')
+                              for n in ('new', 'ro')]})
+
+    def test_why_it_is_not_checked(self):
+        rows = [{'name': n, 'why': w} for n, w in (
+            ('a', 'x'), ('b', 'y'), ('new', 'x'))]
+        reasons = [{'why': 'x', 'groups': [
+            {'encoding': 'EUC-JP', 'names': ['a', 'new']}]},
+            {'why': 'y', 'groups': [{'encoding': 'UTF-8', 'names': ['b']}]}]
+        self.held('use_not_checked', {'reasons': reasons}, {'reasons': [
+            {'groups': x['groups']} for x in reasons]}, use={'rows': rows})
+        with self.assertRaisesRegex(rd.ReportError, 'have 2 values'):
+            self.drawn([('use_not_checked', {'reasons': [{'groups': [
+                {'encoding': 'X', 'names': ['a', 'b']}]}]})],
+                use={'rows': rows})
+
+    def test_what_a_file_before_the_way_back_leaves(self):
+        e = [{'encoding': 'UTF-8', 'count': 2}]
+        for sides, side in ((('old', 'old'), 'old'), (('new', 'new'), 'new'),
+                            (('old', 'new'), 'both'),
+                            (('both', 'old'), 'both'),
+                            (('both', 'both'), 'both')):
+            with self.subTest(sides=sides):
+                self.held('use_back_not_checked', {
+                    'side': side, 'utf8': 1, 'encodings': e},
+                    {'encodings': e}, use={'back_not_checked': [
+                        {'name': n, 'side': s, 'utf8': n == 'a'}
+                        for n, s in zip('ab', sides)]})
+
+    def test_the_numbers_of_the_groups_and_the_locales_of_utf8(self):
+        seq = [{'bytes': 'C2 80', 'old': 'U+0080', 'new': 'U+0041'}]
+        one = ('euc_sequences_changed', {'names': ['a'], 'sequences': seq})
+        for before, label in (((), 'LC_CTYPE_group_1'),
+                              ((one, one), 'LC_CTYPE_group_3')):
+            for kind, more in (('utf8_changed', {}),
+                               ('utf8_one_side', {'side': 'old', 'why': []})):
+                with self.subTest(kind=kind, label=label):
+                    self.held(kind, dict(
+                        more, locales=2, sequences=seq, label=label,
+                        who='2 locale(s) of UTF-8'), dict(
+                            more, sequences=seq), before, utf8=['a', 'b'])
+
+    def test_the_code_of_the_two_machines(self):
+        self.assertEqual(self.drawn(
+            [('tables_not_used', {})], not_compared=[
+                {'why': 'w', 'names': ['a'], 'same_items': False}]),
+            [{'code': 'open'}])
+        self.assertEqual(rd.stored11('tables_not_used', {'code': 'open'}), {})
+        real = rs.step11_groups
+        with unittest.mock.patch.object(rs, 'step11_groups', lambda db: [
+                dict(g, sort_table={'state': 'no line'}) for g in real(db)]):
+            self.assertEqual(self.drawn([('tables_not_used', {})]),
+                             [{'code': 'differs'}])
+
+    def test_what_a_machine_without_charmaps_leaves(self):
+        far = {n: x for n, x in self.V.items() if n != 'f'}
+        for side, changed, v, decide, named in (
+                ('old', 'EUC-JP', None, True, True),
+                ('either', 'EUC-JP', far, False, True),
+                ('new', 'EUC-JP', None, True, False),
+                ('old', 'UTF-8', None, True, False)):
+            with self.subTest(side=side, changed=changed):
+                self.held('charmaps_machine_not_checked', {
+                    'side': side, 'why': 'w', 'named_by_bytes': named,
+                    'tables_decide': decide}, {'side': side, 'why': 'w'},
+                    changed=changed, v=v)
+        for side, changed, names, named in (
+                ('old', 'EUC-JP', ['x'], True), ('old', 'UTF-8', ['x'], False),
+                ('old', 'EUC-JP', ['a'], False), ('new', 'EUC-JP', ['x'],
+                                                  False)):
+            with self.subTest(side=side, changed=changed, names=names):
+                groups = [{'names': ['b'], 'why': 'v'},
+                          {'names': names, 'why': 'w'}]
+                self.held('charmaps_not_checked', {
+                    'side': side, 'named_by_bytes': named, 'groups': groups},
+                    {'side': side, 'groups': groups}, changed=changed)
+
+    def test_the_encodings_postgresql_does_not_know(self):
+        """'whole': an encoding with no error listed, on each machine that
+        has a locale of it that is neither said not known there nor, by a `!!`
+        on an error of upper(), one that does not convert there."""
+        groups = [{'encoding': 'KOI8-T', 'names': ['a']},
+                  {'encoding': 'PT154', 'names': ['b', 'new']},
+                  {'encoding': 'TIS-620', 'names': ['f', 'gone', 'x']}]
+        errors = [{'encoding': 'KOI8-T', 'alike': 'one side', 'sides': [
+            {'side': 'old', 'count': 1}]}]
+        def fails(kind, names, **d):
+            return (kind, dict(d, **(
+                {'names': names} if kind == 'use_error_moved' else
+                {'groups': [{'encoding': 'X', 'names': names}]})))
+        for unknown, before, rows, told, whole in (
+                ([], (), [], True, [
+                    {'side': 'both', 'encodings': ['PT154', 'TIS-620']}]),
+                ([], (), [], False, []),
+                ([{'side': 'old', 'groups': [
+                    {'encoding': 'PT154', 'names': ['b']},
+                    {'encoding': 'TIS-620', 'names': ['f', 'gone', 'x']}]}],
+                 (), [], True, [
+                     {'side': 'new', 'encodings': ['PT154', 'TIS-620']}]),
+                ([{'side': 'both', 'groups': [
+                    {'encoding': 'TIS-620', 'names': ['f', 'gone', 'x']}]}],
+                 [fails('use_error_any_db', ['b', 'new'], side='new',
+                        why='w')], [self.error('b', 'converts', 'error'),
+                                    self.error('new', 'not measured',
+                                               'error')], True,
+                 [{'side': 'old', 'encodings': ['PT154']}]),
+                ([], [fails('use_error_moved', ['f', 'x'], side='both',
+                            to='TIS-620', why=[]),
+                      fails('use_error_one_side', ['gone'], why=[])],
+                 [self.error('f', 'error', 'error'),
+                  self.error('x', 'error', 'error'),
+                  self.error('gone', 'error', 'not measured')], True,
+                 [{'side': 'both', 'encodings': ['PT154']}])):
+            with self.subTest(unknown=unknown, before=before, told=told):
+                d = {'groups': groups, 'told': told, 'errors': errors,
+                     'other': []}
+                self.held('other_encoding', dict(
+                    d, same=['f'], unknown=unknown, whole=whole), dict(
+                        d, unknown=[{'side': x['side'], 'names': [
+                            n for g in x['groups'] for n in g['names']]}
+                            for x in unknown]), before, use={'rows': rows})
+
+    def test_what_does_not_turn_back(self):
+        """What each machine does not turn back into bytes, counted from the
+        groups of characters, on each way the two compare; of a locale of two
+        encodings, the new machine's first."""
+        no, yes = 'not turned back', 'turned back'
+        def group(encoding, names, *states):
+            return {'encoding': encoding, 'names': names, 'characters': [
+                {'char': 65 + i, 'through': [], 'before': b, 'now': n}
+                for i, (b, n) in enumerate(states)]}
+
+        def part(encoding, alike, **sides):
+            return {'encoding': encoding, 'alike': alike, 'sides': [
+                {'side': s, 'count': n} for s, n in sides.items()]}
+        for groups, parts in (
+                ([group('E', ['a', 'b'], (no, no), (no, no))],
+                 [part('E', 'same', old=2, new=2)]),
+                ([group('E', ['a', 'b'], (no, yes), (yes, no))],
+                 [part('E', 'as many', old=1, new=1)]),
+                ([group('E', ['a', 'b'], (no, no), (yes, no))],
+                 [part('E', 'within', old=1, new=2)]),
+                ([group('E', ['a', 'b'], (no, yes), (yes, no), (yes, no))],
+                 [part('E', 'mixed', old=1, new=2)]),
+                ([group('E', ['a'], (no, yes)),
+                  group('E', ['b'], (yes, yes), (no, yes))],
+                 [part('E', 'one side', old=1)]),
+                ([group('E', ['a', 'b'], (no, 'not measured')),
+                  group('F', ['a', 'b'], ('not measured', no))],
+                 [part('F', 'one side', new=1),
+                  part('E', 'one side', old=1)])):
+            with self.subTest(parts=parts):
+                rest = {'lower': [], 'names': ['a', 'b']}
+                self.held('use_wrong_result', {'entries': [
+                    dict({'parts': parts}, **rest)]}, {'entries': [rest]},
+                    use={'back_groups': groups})
+        changed = [{'name': n, 'characters': [
+            {'char': 65 + i, 'old': {'bytes': '41'}, 'new': {}}
+            for i in range(k)]} for n, k in (('a', 2), ('b', 2), ('f', 1))]
+        self.held('use_back_changed', {'entries': [
+            {'encoding': 'E', 'count': 2, 'names': ['a', 'b']},
+            {'encoding': 'E', 'count': 1, 'names': ['f']}]}, {'entries': [
+                {'encoding': 'E', 'names': ['a', 'b']},
+                {'encoding': 'E', 'names': ['f']}]},
+            use={'back_changed': changed})
+
+    def test_one_written_with_what_is_drawn(self):
+        """Every key drawn of a kind that has a row, alone: refused."""
+        for kind, keys in rd.DRAWN11.items():
+            if kind in rd.CHECK_KINDS:
+                continue
+            for k in keys or ('state',):
+                with self.subTest(kind=kind, key=k), self.assertRaisesRegex(
+                        rd.ReportError, rf"{kind}, holds \['{k}'\], which"):
+                    self.drawn([(kind, dict(
+                        {'other_encoding': {'groups': [], 'unknown': []},
+                         'use_error_one_side': {'groups': []},
+                         'use_error_moved': {'names': []},
+                         'euc_sequences_changed': {'names': []},
+                         'glibc_refused': {'locales': []}}.get(kind, {}),
+                        **{k: 1 if k != 'groups' else []}))])
+        for kind, (key, keys) in rd.DRAWN11_EACH.items():
+            for k in keys:
+                with self.subTest(kind=kind, each=k), self.assertRaisesRegex(
+                        rd.ReportError,
+                        rf"{kind}, holds \['{key}.{k}'\], which"):
+                    self.drawn([(kind, dict(
+                        {'groups': []} if kind == 'other_encoding' else {},
+                        **{key: [{k: 1}]}))])
 
 
 class StepTwosNamesStored(unittest.TestCase):

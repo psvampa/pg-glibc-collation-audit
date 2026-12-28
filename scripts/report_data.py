@@ -43,11 +43,12 @@ run's database (run_store.step11), from which its counts are drawn
 what moved in it and its sort table (run_store.step11_groups), from which, with
 why their sort tables were not compared (run_store.step11_beside), its findings
 are drawn (step11_findings), and so are its checks beside the order but the
-line on the character sets (run_store.step11_checks), and what its SQL files
-test that nothing else tells (run_store.step11_sql); that line and what it
-prints of the SQL files, each one's number of tests and each entry no file
-checks, are drawn from these, its verdicts, its groups, its `!!` and the old
-machine's encodings (step11_stored; run_store.old_codesets).
+line on the character sets (run_store.step11_checks: rows, and what the rest of
+step 11's rows gives of them), and what its SQL files test that nothing else
+tells (run_store.step11_sql); that line and what it prints of the SQL files,
+each one's number of tests and each entry no file checks, are drawn from these,
+its verdicts, its groups, its `!!` and the old machine's encodings
+(step11_stored; run_store.old_codesets).
 
 held() is strict: a key missing or added, or a state outside its list, is
 an error, never a default.
@@ -528,15 +529,12 @@ def step11_checks(db):
     money's count compared, the locales on both machines less those whose
     decimals were not read; the line on the character sets, from step 11's
     `!!`, its verdicts and its groups, as _charmaps_drawn draws it; the lines
-    of upper(), lower() and ILIKE (a locale of the list of those left out, that
-    line) and the three counts drawn from them (_use_drawn); the lines of
-    the character rules, a refused locale's 'refused', drawn from the
-    verdicts, and C's and POSIX's 'built in', drawn from the name; the
-    encodings postgres_use.back and ctype.euc.ascii_alone list their locales
-    by, the old machine's; the reasons of ctype.euc.not_checked and
-    postgres_use.rows made of values (_why_said); their keys sorted
-    (_sorted). None where step 11 wrote nothing; a ReportError where what is
-    written cannot be drawn back."""
+    of upper(), lower() and ILIKE and the three counts drawn from them
+    (_use_drawn); the lines of the character rules; the encodings
+    postgres_use.back and ctype.euc.ascii_alone list their locales by, the old
+    machine's; the reasons of ctype.euc.not_checked and postgres_use.rows made
+    of values (_why_said); their keys sorted (_sorted). None where step 11
+    wrote nothing; a ReportError where what is written cannot be drawn back."""
     import locale_order
     import run_store as rs
     try:
@@ -584,19 +582,11 @@ def step11_checks(db):
         if 'why' in x:
             x['why'] = _why_said(x['why'], codesets.get(x['name']))
     if parts['postgres_use']['state'] != 'not checked':
-        # Each locale of the list of those left out has that line
-        # (run_store._line_rows).
-        left = {n for g in parts['postgres_use'].get('left_out', [])
-                for n in g['names']}
         parts['postgres_use'] = _use_drawn(
             where, parts['postgres_use'],
-            {n: 'left out' if n in left else got['lines'][n][1]
-             for n in both})
+            {n: got['lines'][n][1] for n in both})
     if parts['ctype']['state'] != 'earlier format':
-        parts['ctype']['lines'] = {
-            n: ('refused' if verdicts[n][0] == 'refused'
-                else 'built in' if n in BUILTIN else got['lines'][n][0])
-            for n in both}
+        parts['ctype']['lines'] = {n: got['lines'][n][0] for n in both}
     return _sorted(parts)
 
 
@@ -648,10 +638,6 @@ def _use_drawn(where, u, lines):
     converts, the locales another line names in their place (the groups,
     what converts back otherwise, what changed on the way back, what is
     not known in part)."""
-    for k in ('added', 'groups', 'back_groups', 'back_changed',
-              'part_unknown'):
-        if not isinstance(u.get(k), (dict if k == 'added' else list)):
-            raise ReportError(f'{where}: postgres_use.{k} is {u.get(k)!r}')
     out = dict(u, lines=lines)
     if u['state'] != 'checked':
         return out
@@ -861,24 +847,42 @@ CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
 # written as their names; what changes in the characters the old machine
 # classified, or in the bytes, of a group of the character rules, from the
 # group the checks hold; who a head names (locale_order.WHO), from the
-# rest of its data; and the glibc version a machine was measured on, from its
-# row. Every other key of a `!!` with a row is written, a sentence step 11
-# made of values as those values (locale_order.Said).
+# rest of its data; the glibc version a machine was measured on, from its
+# row; and each count, mark, machine or reason the checks, the verdicts or
+# another `!!` give (_drawn11). Every other key of a `!!` with a row is
+# written but those of DRAWN11_EACH, a sentence step 11 made of values as
+# those values (locale_order.Said).
 DRAWN11 = dict({k: None for k in CHECK_KINDS}, closing=None,
                not_on_new_machine=None, measured_in_part=None,
                tables_not_compared=None, tables_disagree=None,
                version_names_no_release=('version',),
                glibc_refused=('postgres',),
-               not_measured=('postgres',),
+               not_measured=('postgres',), tables_not_used=None,
+               charmaps_machine_not_checked=('named_by_bytes',
+                                             'tables_decide'),
+               charmaps_not_checked=('named_by_bytes',),
                use_error_new=('groups',), use_error_both=('groups',),
                use_error_moved=('from', 'groups'),
-               ctype_characters_changed=('classified', 'who'),
-               ctype_bytes_changed=('bytes', 'who'),
-               euc_sequences_changed=('groups', 'who'),
-               euc_characters_changed=('groups', 'classified', 'who'),
+               use_error_one_side=('reason', 'side'),
+               use_back_not_checked=('side', 'utf8'),
+               ctype_characters_changed=('classified', 'label', 'who'),
+               ctype_bytes_changed=('bytes', 'label', 'who'),
+               euc_sequences_changed=('groups', 'label', 'who'),
+               euc_characters_changed=('groups', 'classified', 'label',
+                                       'who'),
                euc_same=('groups',), euc_ascii_same=('groups',),
                euc_not_checked=None,
-               utf8_changed=('who',), utf8_one_side=('who',))
+               utf8_changed=('label', 'locales', 'who'),
+               utf8_one_side=('label', 'locales', 'who'),
+               other_encoding=('same', 'whole'))
+# The same of the entries a kind's data lists: the key of the list, and the
+# keys of each entry drawn ('groups', locales by encoding, written as their
+# names).
+DRAWN11_EACH = {'glibc_refused': ('locales', ('side',)),
+                'use_not_checked': ('reasons', ('why',)),
+                'use_wrong_result': ('entries', ('parts',)),
+                'use_back_changed': ('entries', ('count',)),
+                'other_encoding': ('unknown', ('groups',))}
 
 
 # The kinds of step 11's `!!` that the glibc version and build of its two
@@ -897,9 +901,16 @@ def stored11(kind, data):
     drawn = DRAWN11.get(kind, ())
     if drawn is None:
         return {}
-    out = {k: v for k, v in data.items() if k not in drawn}
-    if 'groups' in drawn:
-        out['names'] = locale_order.names_of(data['groups'])
+
+    def kept(d, keys):
+        left = {k: v for k, v in d.items() if k not in keys}
+        if 'groups' in keys:
+            left['names'] = locale_order.names_of(d['groups'])
+        return left
+    out = kept(data, drawn)
+    if kind in DRAWN11_EACH:
+        key, keys = DRAWN11_EACH[kind]
+        out[key] = [kept(x, keys) for x in data[key]]
     return out
 
 
@@ -926,13 +937,54 @@ def _drawn11(kind, data, run):
     """The data of a `!!` of step 11 of KIND whole again, its keys in KINDS'
     order, from DATA, what is written of it (stored11), and RUN, what it is
     drawn from (step11_warnings): the names PostgreSQL gives the locales it
-    names and the encodings it lists them by, always the old machine's; the
-    locales not on the new machine, from the verdicts; what changes of the
+    names; the encodings it lists them by, the old machine's, or, of those
+    another encoding's `!!` says are not known, the one it lists them under;
+    the locales not on the new machine, the machines that refused one and
+    whether a sort table decides any, from the verdicts; what changes of the
     characters or bytes of a group, from the checks, the groups of one kind in
-    the order their `!!` are printed; who a change names; the glibc version of
-    a machine; and each reason made of values (_why_said)."""
+    the order their `!!` are printed, and its name, from its place among the
+    groups of every kind; who a change names; the glibc version of a machine;
+    each reason made of values (_why_said); and each other count, mark, machine
+    and reason from the rows of the checks."""
     import locale_order
     out, drawn = dict(data), DRAWN11.get(kind) or ()
+    if 'label' in drawn:
+        run.groups_said += 1
+        out['label'] = f'LC_CTYPE_group_{run.groups_said}'
+    if kind in ('utf8_changed', 'utf8_one_side'):
+        out['locales'] = len(run.checks['ctype']['utf8']['names'])
+    if kind == 'glibc_refused':
+        out['locales'] = _refused_sides(out['locales'], run.verdicts)
+    if kind == 'use_error_one_side':
+        out.update(_one_side_of(out, run))
+    if kind == 'use_not_checked':
+        out['reasons'] = [{'why': _why_of(x['groups'], run),
+                           'groups': x['groups']} for x in out['reasons']]
+    if kind == 'use_wrong_result':
+        out['entries'] = [{
+            'parts': _wrong_parts(x['names'][0], run), 'lower': x['lower'],
+            'names': x['names']} for x in out['entries']]
+    if kind == 'use_back_changed':
+        chars = {x['name']: len(x['characters'])
+                 for x in run.checks['postgres_use']['back_changed']}
+        out['entries'] = [{
+            'encoding': x['encoding'], 'count': _one(
+                {chars[n] for n in x['names']}), 'names': x['names']}
+            for x in out['entries']]
+    if kind == 'use_back_not_checked':
+        rows = run.checks['postgres_use']['back_not_checked']
+        sides = {x['side'] for x in rows}
+        out.update(side=sides.pop() if len(sides) == 1 else 'both',
+                   utf8=sum(x['utf8'] for x in rows))
+    if 'tables_decide' in drawn:
+        out['tables_decide'] = any(v == 'firm' and n not in BUILTIN
+                                   for n, (v, _) in run.verdicts.items())
+        out['named_by_bytes'] = out['side'] != 'new' and bool(run.other)
+    elif 'named_by_bytes' in drawn:
+        out['named_by_bytes'] = out['side'] == 'old' and any(
+            n in run.other for g in out['groups'] for n in g['names'])
+    if kind == 'other_encoding':
+        out.update(_other_encoding_of(out, run))
     if kind == 'not_on_new_machine':
         out['locales'] = sorted(n for n, (v, _) in run.verdicts.items()
                                 if v == 'only old')
@@ -957,21 +1009,136 @@ def _drawn11(kind, data, run):
     if kind == 'not_measured':
         out['locales'] = [dict(x, why=_why_said(
             x['why'], run.codesets.get(x['name']))) for x in out['locales']]
-    if kind == 'use_not_checked':
-        out['reasons'] = [dict(x, why=_why_said(
-            x['why'], _old_of(x['groups'], run.codesets)))
-            for x in out['reasons']]
     if kind == 'use_error_one_side':
         out['why'] = [_why_said(w, _old_of(out['groups'], run.codesets))
                       for w in out['why']]
     return {k: out[k] for k in KINDS[kind][1]}
 
 
+def _refused_sides(entries, verdicts):
+    """The ENTRIES of the `!!` of the locales glibc refuses, each with the
+    machine it is about, from VERDICTS: a locale's one entry, the machines
+    that refused it; of its two, the old machine's first, the new one's."""
+    seen = {}
+    for x in entries:
+        seen.setdefault(x['name'], []).append(x)
+    out = []
+    for x in entries:
+        own = seen[x['name']]
+        out.append({'name': x['name'], 'side': (
+            verdicts[x['name']][1] if len(own) == 1 else
+            ('old', 'new')[[y is x for y in own].index(True)]),
+            'categories': x['categories']})
+    return out
+
+
+def _one_side_of(d, run):
+    """{'side', 'reason'}: which machine gives the error of a `!!` on an
+    error of one machine alone, D, as the row of its locales says, and why
+    the other gives none: it is not known, which D says, or glibc refuses
+    the locale there, or that machine does not have it (its verdict)."""
+    import locale_order
+    names = locale_order.names_of(d['groups'])
+    return {'side': _one({run.one_error[n] for n in names}),
+            'reason': 'unknown' if d['why'] else _one({
+                'absent' if run.verdicts[n][0] == 'only new' else 'refused'
+                for n in names})}
+
+
+def _one_error(checks):
+    """{name: 'old' or 'new'}: the machine that gives the error, of each
+    locale whose row on upper(), lower() and ILIKE has one of one machine
+    alone."""
+    return {x['name']: 'old' if x['rows'][0]['before'] == 'error' else 'new'
+            for x in checks['postgres_use'].get('rows', ())
+            if x['kind'] == 'error' and [
+                (r['before'] == 'error') + (r['now'] == 'error')
+                for r in x['rows']] == [1]}
+
+
+def _why_of(groups, run):
+    """The reason the locales GROUPS name are not checked, that of the row
+    of each (postgres_use's), one for all of them."""
+    import locale_order
+    whys = {x['name']: x['why'] for x in run.checks['postgres_use']['rows']
+            if x['kind'] == 'not checked'}
+    return _one({whys[n] for n in locale_order.names_of(groups)})
+
+
+def _one(got):
+    """The one value of GOT, a set, what the locales of one entry share."""
+    if len(got) != 1:
+        raise ValueError(f'the locales of one entry have {len(got)} values')
+    return next(iter(got))
+
+
+def _wrong_parts(name, run):
+    """What the `!!` on a wrong result says each machine does not turn back
+    of the locale NAME, counted from the groups of characters that hold it
+    (postgres_use.back_groups): one part an encoding, two encodings the new
+    machine's first."""
+    parts = []
+    for g in run.checks['postgres_use']['back_groups']:
+        if name not in g['names']:
+            continue
+        got = {side: {x['char'] for x in g['characters']
+                      if x[key] == 'not turned back'}
+               for side, key in (('old', 'before'), ('new', 'now'))}
+        old, new = got['old'], got['new']
+        parts.append({
+            'encoding': g['encoding'],
+            'alike': 'one side' if not (old and new) else
+            'same' if old == new else 'as many' if len(old) == len(new) else
+            'mixed' if old - new and new - old else 'within',
+            'sides': [{'side': side, 'count': len(x)}
+                      for side, x in got.items() if x]})
+    return sorted(parts, key=lambda x: x['sides'][0]['side']) \
+        if len(parts) > 1 else parts
+
+
+def _other_encoding_of(d, run):
+    """What the rest of step 11's rows gives of the `!!` on the locales of an
+    encoding PostgreSQL does not know, D: 'same', those whose sort table
+    is the same on both machines (their verdict); 'unknown', each machine's
+    locales by the encoding D lists them under; and 'whole', the encodings
+    whose converter reads every byte, by machine: where the run measured any
+    (D's told), each one D lists no error of, on every machine that has
+    a locale of it which D does not say is not known there, nor a `!!` on an
+    error of upper(), lower() and ILIKE says does not convert there."""
+    encoding = {n: g['encoding'] for g in d['groups'] for n in g['names']}
+    both = {'both': ('old', 'new'), 'old': ('old',), 'new': ('new',)}
+    silent = {(n, side) for x in d['unknown'] for n in x['names']
+              for side in both[x['side']]} | _failing(run)
+    apart = {x['encoding'] for x in d['errors']}
+    whole = {}
+    for n, cs in encoding.items():
+        absent = {'only new': 'old', 'only old': 'new'}.get(
+            run.verdicts[n][0])
+        for side in ('old', 'new'):
+            if d['told'] and cs not in apart and side != absent \
+                    and (n, side) not in silent:
+                whole.setdefault(cs, set()).add(side)
+    by = {side: sorted(cs for cs, sides in whole.items()
+                       if tuple(x for x in ('old', 'new') if x in sides)
+                       == both[side]) for side in ('both', 'new', 'old')}
+    return {'same': sorted(n for n in encoding
+                           if run.verdicts[n][0] == 'firm'),
+            'unknown': [{'side': x['side'], 'groups': [
+                {'encoding': cs, 'names': sorted(
+                    n for n in x['names'] if encoding[n] == cs)}
+                for cs in sorted({encoding[n] for n in x['names']})]}
+                for x in d['unknown']],
+            'whole': [{'side': side, 'encodings': group}
+                      for side, group in by.items() if group]}
+
+
 def _beside_of(kind, db):
     """The data of the `!!` of KIND, one that gives in part what the run's
     database DB holds whole (run_store.step11_beside), by the function step 11
-    makes it with, or tables_disagree, its locales worked out from the groups
-    and those not compared (locale_order.tables_disagreeing)."""
+    makes it with, or one on the locales the sort tables contradict, worked out
+    from the groups and those not compared (locale_order.tables_disagreeing):
+    tables_disagree, which lists them, or tables_not_used, whose code differs
+    where there is one."""
     import locale_order
     import run_store as rs
     try:
@@ -983,8 +1150,10 @@ def _beside_of(kind, db):
         groups = rs.step11_groups(db)
     except rs.StoreError as e:
         raise ReportError(f"step 11's `!!`: {e}")
-    return locale_order.listed_data(locale_order.tables_disagreeing(
-        groups, not_compared))
+    apart = locale_order.tables_disagreeing(groups, not_compared)
+    if kind == 'tables_not_used':
+        return {'code': 'differs' if apart else 'open'}
+    return locale_order.listed_data(apart)
 
 
 def _old_of(groups, codesets):
@@ -1428,8 +1597,8 @@ def _back_side_ok(x):
 def _use_shape(where, u):
     """Every key of step 11's data on upper(), lower() and ILIKE, as its
     state picks them, and the values the run's database keeps, but its
-    state and the lines of the locales on both machines, which run_store
-    holds (write_step11)."""
+    state, drawn from its keys, and the lines of the locales on both machines,
+    which run_store holds (write_step11)."""
     import run_store as rs
     lists = {'checked': USE_LISTS + ['converts', 'one_byte', 'left_out',
                                      'elsewhere'],
@@ -2992,6 +3161,25 @@ def warning_item(where, kind, data, text):
             'text': text}
 
 
+def _failing(run):
+    """{(locale, machine)} of each locale a `!!` on an error of upper(),
+    lower() and ILIKE says a machine's glibc cannot convert the encoding of,
+    which any database can use, one machine alone says, or changed: from
+    step 11's `!!` as they are written, and _one_error."""
+    import locale_order
+    out = set()
+    for kind, d in run.rows:
+        if kind == 'use_error_one_side':
+            out |= {(n, run.one_error[n])
+                    for n in locale_order.names_of(d['groups'])}
+        elif kind in ('use_error_any_db', 'use_error_moved'):
+            names = d['names'] if 'names' in d else locale_order.names_of(
+                d['groups'])
+            out |= {(n, side) for n in names for side in ('old', 'new')
+                    if d['side'] in ('both', side)}
+    return out
+
+
 def step11_warnings(db, characters_to):
     """[{'kind', 'data', 'text'}]: step 11's `!!` as it prints them, from
     what it wrote into the run's database DB: those its machines alone decide
@@ -3001,15 +3189,15 @@ def step11_warnings(db, characters_to):
     it repeats (a check's from the checks step11_checks draws, through
     _check_bangs, in the order the checks give them; the closing from the
     verdicts, _closing_of; those on the locales measured in part, not compared
-    by their sort tables or contradicted by them, _beside_of; the others in
-    _drawn11); and its text, printed from its kind and that data by the
-    function step 11 prints it with (locale_order.bang_block), for an output of
-    the encoding step 11 wrote, CHARACTERS_TO being the path of the characters
-    file the run was given, or None. None where step 11
-    wrote nothing, [] where it wrote none of its `!!`; a ReportError where
-    run_store refuses the run, step11_checks cannot draw the checks back, a
-    `!!` holds what is drawn, or the checks print other `!!` than those
-    written."""
+    by their sort tables or contradicted by them, and on the pairs no table was
+    read for, _beside_of; the others in _drawn11); and its text, printed from
+    its kind and that data by the function step 11 prints it with
+    (locale_order.bang_block), for an output of the encoding step 11 wrote,
+    CHARACTERS_TO being the path of the characters file the run was given, or
+    None. None where step 11 wrote nothing, [] where it wrote none of its `!!`;
+    a ReportError where run_store refuses the run, step11_checks cannot draw
+    the checks back, a `!!` holds what is drawn, or the checks print other `!!`
+    than those written."""
     import types
     import locale_order
     import run_store as rs
@@ -3030,7 +3218,11 @@ def step11_warnings(db, characters_to):
     ctype = drawn_checks['ctype']
     run = types.SimpleNamespace(
         sides=sides, verdicts=verdicts, codesets=codesets, old=old, pg=pg,
-        encoding=encoding, changes={
+        encoding=encoding, checks=drawn_checks, groups_said=0,
+        # The changed locales of an encoding other than UTF-8.
+        other={n for n, (v, _) in verdicts.items()
+               if v == 'changed' and codesets[n] != 'UTF-8'},
+        rows=rows, one_error=_one_error(drawn_checks), changes={
             kind: iter([g['changes'] for g in groups]) for kind, groups in {
                 'ctype_characters_changed': ctype.get('character_groups', ()),
                 'ctype_bytes_changed': ctype.get('byte_groups', ()),
@@ -3046,7 +3238,9 @@ def step11_warnings(db, characters_to):
                                            for m in sides])]
     for i, (kind, data) in enumerate(rows):
         drawn = DRAWN11.get(kind, ())
-        held = [k for k in data if drawn is None or k in drawn]
+        key, keys = DRAWN11_EACH.get(kind, (None, ()))
+        held = [k for k in data if drawn is None or k in drawn] + [
+            f'{key}.{k}' for k in keys if any(k in x for x in data[key])]
         if held:
             raise ReportError(f'{where} {i}, {kind}, holds {held}, which '
                               'are drawn')
@@ -3058,13 +3252,17 @@ def step11_warnings(db, characters_to):
         elif kind == 'closing':
             data = {'state': _closing_of(verdicts.values())}
         elif kind in ('measured_in_part', 'tables_not_compared',
-                      'tables_disagree'):
+                      'tables_disagree', 'tables_not_used'):
             data = _beside_of(kind, db)
         elif kind == 'euc_not_checked':
             data = locale_order.euc_not_checked_data(
                 ctype['euc']['not_checked'], _euc_of(db, codesets))
         else:
-            data = _drawn11(kind, data, run)
+            try:
+                data = _drawn11(kind, data, run)
+            except (LookupError, TypeError, ValueError) as e:
+                raise ReportError(f'{where} {i}, {kind}, cannot be drawn: '
+                                  f'{e!r}')
         out.append({'kind': kind, 'data': data, 'text': str(
             locale_order.bang_block(kind, data, printing))})
     left = sorted(k for k, xs in checks.items() if xs)

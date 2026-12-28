@@ -147,32 +147,31 @@ glibc version and build and the measurement's sha256; each other locale's name
 of what changed (locale_order.stored_groups), a row for each of its locales,
 with its encoding on each machine, one for each run of strings that moved and
 one for each other finding stored_groups gives it, less the counts and marks
-that the rest gives (step11_groups); each check part less what is
-drawn (CHECK_DRAWN, a control's 'not in the file') and each locale's line of
-the character rules and of upper(), lower() and ILIKE, as
-locale_order.stored_checks gives them; what the SQL files test, as
-locale_order.SqlFacts holds it; each `!!` but those the machines' rows decide
-(report_data.ORDER_KINDS), its data as report_data.stored11 gives it; and where
-a finding, a check or a `!!` gives a sentence step 11 made of values
-(locale_order.Said), those values in its place, from which report_data makes it
-again. A changed locale's verdict is its row of change_locale (step11). The
-names PostgreSQL may know a locale of the old machine by, and where it lets it
-be used, are drawn from that machine's encoding of every one (old_codesets;
-report_data._old_names), and so are the encodings step 11 lists locales by,
-where they are that machine's in every case (locale_order.stored_checks,
-report_data.DRAWN11). The names measured on each machine, for which step 2's
-rules by name are drawn, are drawn from these (measured), each verdict's words
-from what decided it, the page's step 11 counts (each machine's label and
-how many locales fall under each verdict, report_data.step11_counts), what its
-findings hold beside the groups (report_data.step11_findings: whether each
-names a string by its bytes, the place of the heading each is printed under,
-several, and tables_only, C and POSIX from their verdict and control), what its
-checks hold beside these rows and what it says of its SQL files
-(report_data.step11_stored: the line on the character sets from its `!!` too)
-and what its `!!` hold beside them (report_data.step11_warnings) from these
-tables: none of these is a row of its own. A run has none where step 11 did not
-run (no machines' files), stopped before it wrote them, or gave up after it did
-(remove_step11).
+that the rest gives (step11_groups); each check part, and each locale's line
+of the character rules and of upper(), lower() and ILIKE, less what the rest
+gives (step11_checks), as locale_order.stored_checks gives them; what the SQL
+files test, as locale_order.SqlFacts holds it; each `!!` but those the
+machines' rows decide (report_data.ORDER_KINDS), its data as
+report_data.stored11 gives it; and where a finding, a check or a `!!` gives a
+sentence step 11 made of values (locale_order.Said), those values in its place,
+from which report_data makes it again. A changed locale's verdict is its row of
+change_locale (step11). The names PostgreSQL may know a locale of the old
+machine by, and where it lets it be used, are drawn from that machine's
+encoding of every one (old_codesets; report_data._old_names), and so are the
+encodings step 11 lists locales by, where they are that machine's in every case
+(report_data.step11_checks, report_data.DRAWN11). The names measured on each
+machine, for which step 2's rules by name are drawn, are drawn from these
+(measured), each verdict's words from what decided it, the page's step 11
+counts (each machine's label and how many locales fall under each verdict,
+report_data.step11_counts), what its findings hold beside the groups
+(report_data.step11_findings: whether each names a string by its bytes, the
+place of the heading each is printed under, several, and tables_only, C and
+POSIX from their verdict and control), what its checks hold beside these rows
+and what it says of its SQL files (report_data.step11_stored: the line on the
+character sets from its `!!` too) and what its `!!` hold beside them
+(report_data.step11_warnings) from these tables: none of these is a row of its
+own. A run has none where step 11 did not run (no machines' files), stopped
+before it wrote them, or gave up after it did (remove_step11).
 
 The functions that open the file with _open refuse one that is missing, not
 a database, with no table (the run was cut while it was put there) or that
@@ -180,8 +179,9 @@ does not carry the number of these tables (FORMAT): another version of this
 tool made it. Those that write, but write_outcome, refuse too once the folder
 of the machines' files is gone (MACHINES_ENV). Those that read it check no
 row again: a value outside the rules below was never stored, for its writer
-or the table's own CHECKs and keys refused it (step11_groups also refuses a
-group locale_order.drawn_groups cannot draw). They still refuse, never read
+or the table's own CHECKs and keys refused it (step11_groups and
+step11_checks also refuse a group and checks locale_order cannot draw,
+drawn_groups and drawn_checks). They still refuse, never read
 as a default, a database with no `run` row (read, read_run), the order words
 not written yet (unless asked for during the run, read_run) and names not
 traced where step 11 wrote no verdicts (measured); where a step wrote none of
@@ -226,8 +226,9 @@ that moved or a finding that is not of its shape, a locale in two groups or
 with a verdict too, a charmap measured in part with no locale or no
 sequence, a reason with no locale, a locale or a sequence twice there,
 checks not of the form stored_checks gives (_stored_rows: a part missing,
-added or holding what is drawn, a state outside its set, a line missing, of
-no locale on both machines or holding what is drawn), a test of an SQL file
+added or holding a key of CHECK_DRAWN, a control outside its set, a line
+missing, of no locale on both machines, stored though it is drawn or neither
+stored nor drawn), a test of an SQL file
 of no group or not of its shape (_sql_rows, the tables' CHECKs), a `!!` not
 of its shape (_bang_rows), an encoding of its output that is no name, and a
 second write.
@@ -657,38 +658,37 @@ SIGNS = ('<', '>')
 # sort table, with the number of its reason, each reason once, with whether it
 # is a check of a table whose items are the same bytes on both machines.
 
-# Step 11's checks beside the order (locale_order.compare's check_data),
-# each value once, and what its SQL files test: the checks in
-# the form locale_order.stored_checks gives them: each check part as
-# compact JSON, less what is drawn from the rows of step 11
-# (report_data.step11_stored): money's count compared, three counts of the
-# lines of upper(), lower() and ILIKE, each line of a locale, and a
-# control's 'not in the file' (the line on the character sets is drawn
-# whole, from step 11's verdicts, groups and `!!`, and is no part), and
-# postgres_use.back and ctype.euc.ascii_alone, lists of locales by the old
-# machine's encoding, as the locales' names, and each reason made of values
-# as those values (locale_order.stored_values); a row
-# for each locale on both machines with its line of each, where either
-# part has lines (NULL for the character rules of a locale glibc refuses,
-# drawn from the verdicts, and of C and POSIX, drawn from the name, for
-# the line of upper(), lower() and ILIKE of a locale of the list of those
-# left out, drawn from it, and for a part with no lines); whether the SQL
-# files were asked for; and what they test that no other table tells
+# Step 11's checks beside the order (locale_order.compare's check_data), each
+# value once, and what its SQL files test: the checks in the form
+# locale_order.stored_checks gives them: each check part as compact JSON, less
+# what the rest of step 11's rows gives, which step11_checks gives back
+# (locale_order.drawn_checks) or report_data.step11_stored draws (money's
+# count compared, three counts of the lines of upper(), lower() and ILIKE, a
+# control's 'not in the file'; the line on the character sets is drawn whole,
+# and is no part), each reason made of values as those values
+# (locale_order.stored_values); a row for each locale on both machines with
+# its line of each, where either part has lines (NULL for a line
+# locale_order.drawn_lines draws, and for a part with no lines); whether the
+# SQL files were asked for; and what they test that no other table tells
 # (locale_order.SqlFacts): each test the changed sort table of a group gives a
 # string of several characters (a against b, how a sorts on the old machine,
 # the opposite of what it does on the new one), in the order of the file; the
-# bytes of each character of a pair in an encoding other than UTF-8, on the old
-# machine; and what initcap() gives each character of a group of the character
-# rules, written twice, where the two machines differ, under the locale the
-# UTF8 file asks them of. Every file and what no file checks are
+# bytes of each character of a pair in an encoding other than UTF-8, on the
+# old machine; and what initcap() gives each character of a group of the
+# character rules, written twice, where the two machines differ, under the
+# locale the UTF8 file asks them of. Every file and what no file checks are
 # drawn from these and the other rows of step 11 (locale_order.sql_drawn),
 # never written.
-# locale_order.compare's check_data keys but 'charmaps'; CHECK_DRAWN, the
-# keys of each part drawn, never written.
+# locale_order.compare's check_data keys but 'charmaps'; CHECK_DRAWN, the keys
+# of each part itself drawn, never written: a key drawn of what a part holds
+# (a row's kind, a group's label) is refused when it is drawn
+# (locale_order.with_drawn).
 CHECK_PARTS = ('control', 'money', 'postgres_libc', 'postgres_use', 'ctype')
-CHECK_DRAWN = {'money': ('compared',),
-               'postgres_use': ('lines', 'converts', 'one_byte', 'elsewhere'),
-               'ctype': ('lines',)}
+CHECK_DRAWN = {'money': ('state', 'side', 'compared'),
+               'postgres_libc': ('note',),
+               'postgres_use': ('state', 'back', 'part_unknown', 'lines',
+                                'converts', 'one_byte', 'elsewhere'),
+               'ctype': ('state', 'lines')}
 # These lists of step 11's values are written only here. locale_order
 # checks what it writes against USE_STATES, USE_LINES, CTYPE_STATES,
 # CTYPE_LINES and CONTROL_STATES (use_held, ctype_held, control_data)
@@ -715,14 +715,14 @@ CTYPE_STATES = ('compared', 'earlier format')
 # ('other encoding', or 'euc' where an EUC database can, which the line
 # on EUC says); C and POSIX, not compared ('built in'); one glibc refuses
 # on either side, named among those ('refused'); one whose rules either
-# side could not measure ('not checked'). A row holds the line less
-# 'built in' and 'refused', drawn from the name and from the verdicts.
+# side could not measure ('not checked'). A row holds the lines
+# locale_order.drawn_lines does not draw: CTYPE_STORED of these, USE_STORED
+# of the others.
 CTYPE_LINES = ('utf8', 'other encoding', 'euc', 'built in', 'refused',
                'not checked')
 CTYPE_STORED = tuple(x for x in CTYPE_LINES
-                     if x not in ('built in', 'refused'))
-# The states of locale_order.money_data.
-MONEY_STATES = ('compared', 'earlier format')
+                     if x not in ('built in', 'refused', 'not checked'))
+USE_STORED = ('one byte', 'left out', 'converts')
 # What C or POSIX measured on one machine against
 # locale_order.control_fingerprint(): byte order, something else, not in
 # its file, or not measured there (with the error the machine recorded).
@@ -850,7 +850,7 @@ CREATE TABLE check_line (
                                         AND length(name) > 0),
   ctype_line TEXT CHECK (ctype_line IS NULL OR
                          {_in('ctype_line', CTYPE_STORED)}),
-  use_line TEXT CHECK (use_line IS NULL OR {_in('use_line', USE_LINES)})
+  use_line TEXT CHECK (use_line IS NULL OR {_in('use_line', USE_STORED)})
 )""", f"""
 CREATE TABLE step11_output (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -2197,8 +2197,7 @@ def _not_compared_rows(not_compared):
 def _part_rows(parts):
     """PARTS, {part: object}, each check part as the table holds it:
     every part of CHECK_PARTS, each an object less its keys drawn
-    (CHECK_DRAWN), with the state each draw is told by, and a control
-    whose 'not in the file' is drawn."""
+    (CHECK_DRAWN), and a control whose 'not in the file' is drawn."""
     if not (isinstance(parts, dict) and sorted(parts) == sorted(CHECK_PARTS)):
         gave = sorted(parts) if isinstance(parts, dict) else parts
         raise StoreError(f'step 11 gave the check parts {gave!r}')
@@ -2211,11 +2210,6 @@ def _part_rows(parts):
             raise StoreError(f'the check part {part} holds {drawn}, '
                              'which are drawn')
         rows.append((part, data))
-    for part, states in (('money', MONEY_STATES),
-                         ('postgres_use', USE_STATES),
-                         ('ctype', CTYPE_STATES)):
-        _one_of(f'the state of {part}', parts[part].get('state'),
-                states)
     c = parts['control']
     if not (isinstance(c, dict) and sorted(c) == sorted(SIDES)):
         raise StoreError(f'the control is {c!r}')
@@ -2232,29 +2226,26 @@ def _part_rows(parts):
     return rows
 
 
-def _line_rows(lines, parts, verdicts):
+def _line_rows(lines, parts, bangs, verdicts):
     """LINES, {name: (its line of the character rules, its line of
     upper(), lower() and ILIKE)}, as the table holds them: where either
-    part has lines (PARTS' states), a row for each locale on both machines
+    part has lines (PARTS), a row for each locale on both machines
     (VERDICTS, {name: (verdict, basis)}, the changed ones CHANGED), none
-    otherwise; a part with no lines NULL in each; the character rules of
-    a locale glibc refuses, and of C and POSIX where glibc does not, NULL
-    (drawn), and of every other locale one of CTYPE_STORED; upper(),
-    lower() and ILIKE one of USE_LINES, but NULL (drawn) for each locale of
-    the list of those left out, where they are checked wholly, and never
-    'left out' there otherwise."""
-    has_ctype = parts['ctype']['state'] != 'earlier format'
-    has_use = parts['postgres_use']['state'] != 'not checked'
-    left_out = _left_out(parts['postgres_use'])
+    otherwise; each line one the table takes, NULL exactly where
+    locale_order.drawn_lines draws it from the rest, step 11's `!!` (BANGS)
+    among it, or its part has none."""
+    import locale_order
     both = sorted(n for n, (v, _) in verdicts.items()
                   if v not in ('only old', 'only new'))
     if not isinstance(lines, dict):
         raise StoreError(f'step 11 gave the lines {lines!r}')
-    want = both if has_ctype or has_use else []
+    want = both if ('character_groups' in parts['ctype']
+                    or 'rows' in parts['postgres_use']) else []
     if sorted(lines) != want:
         raise StoreError(f'step 11 gave a line to '
                          f'{len(lines)} locale(s), not to the {len(want)} '
                          'on both machines')
+    left_out = _left_out(parts['postgres_use'])
     if not left_out <= set(want):
         raise StoreError(f'step 11 left out '
                          f'{sorted(left_out - set(want))[:5]}, of no line')
@@ -2263,29 +2254,20 @@ def _line_rows(lines, parts, verdicts):
         got = lines[name]
         if not (isinstance(got, (list, tuple)) and len(got) == 2):
             raise StoreError(f'the lines of {name!r} are {got!r}')
-        ctype, use = got
-        drawn = (verdicts[name][0] == 'refused'
-                 or name.encode('utf-8', 'surrogateescape') in BUILT_IN)
-        if not has_ctype or drawn:
-            if ctype is not None:
-                raise StoreError(f'the character rules of {name!r} '
-                                 f'are {ctype!r}, which is drawn')
-        else:
-            _one_of(f'the character rules of {name!r}', ctype,
-                    CTYPE_STORED)
-        if not has_use or name in left_out:
-            if use is not None:
-                raise StoreError(f'upper(), lower() and ILIKE of '
-                                 f'{name!r} are {use!r}, which is '
-                                 + ('drawn' if has_use else 'no line'))
-        else:
-            _one_of(f'upper(), lower() and ILIKE of {name!r}', use,
-                    USE_LINES)
-            if use == 'left out' and 'left_out' in parts['postgres_use']:
-                raise StoreError(f'upper(), lower() and ILIKE of '
-                                 f'{name!r} are left out, and the list of '
-                                 'those left out does not name it')
-        rows.append((_measured_name('line of', name), ctype, use))
+        for what, x, held in (
+                ('the character rules', got[0], CTYPE_STORED),
+                ('upper(), lower() and ILIKE', got[1], USE_STORED)):
+            if x is not None:
+                _one_of(f'{what} of {name!r}', x, held)
+        if got[1] == 'left out' and 'left_out' in parts['postgres_use']:
+            raise StoreError(f'upper(), lower() and ILIKE of '
+                             f'{name!r} are left out, and the list of '
+                             'those left out does not name it')
+        rows.append((_measured_name('line of', name), *got))
+    try:
+        locale_order.drawn_lines(parts, lines, bangs, verdicts)
+    except (LookupError, TypeError, ValueError) as e:
+        raise StoreError(f'the lines of the locales: {e}')
     return rows
 
 
@@ -2339,13 +2321,13 @@ def _sql_rows(sql, ngroups, nctype):
     return ('written',), trows, brows, irows
 
 
-def _stored_rows(stored, verdicts):
+def _stored_rows(stored, bangs, verdicts):
     """STORED, {'parts', 'lines'} (locale_order.stored_checks), as the two
     tables hold it (_part_rows, _line_rows)."""
     if not (isinstance(stored, dict) and sorted(stored) == ['lines', 'parts']):
         raise StoreError(f'step 11 gave the checks {stored!r}')
     return (_part_rows(stored['parts']),
-            _line_rows(stored['lines'], stored['parts'], verdicts))
+            _line_rows(stored['lines'], stored['parts'], bangs, verdicts))
 
 
 def _bang_rows(bangs):
@@ -2402,10 +2384,10 @@ def write_step11(path, sides, verdicts, codesets, groups, checks, bangs,
     grows, lrows, mrows, frows = _group_rows(groups, verdicts)
     every = dict(verdicts)
     every.update((name, CHANGED) for g in groups for name in g['locales'])
-    prows, crows = _stored_rows(checks, every)
+    wrows = _bang_rows(bangs)
+    prows, crows = _stored_rows(checks, bangs, every)
     qrow, ttrows, cbrows, icrows = _sql_rows(sql, len(groups), len(
         checks['parts']['ctype'].get('character_groups', ())))
-    wrows = _bang_rows(bangs)
     ilrows, iqrows = _in_part_rows(in_part)
     trows, nrows = _not_compared_rows(not_compared)
     _text("the encoding of step 11's output", encoding)
@@ -2608,20 +2590,32 @@ def step11_beside(path):
 def step11_checks(path):
     """Step 11's checks beside the order as it wrote them into the run PATH
     holds (write_step11), in the form it gave them (_stored_rows: {'parts',
-    'lines'}). None where step 11 wrote no machines (step11); a StoreError
-    where step11 refuses the run or the tables cannot be read."""
-    if step11(path) is None:
+    'lines'}), with what locale_order.drawn_checks gives back of the rest,
+    which every reader takes from here. None where step 11 wrote no machines
+    (step11); a StoreError where step11 refuses the run, the tables cannot be
+    read or the checks cannot be drawn."""
+    import locale_order
+    s11 = step11(path)
+    if s11 is None:
         return None
     with contextlib.closing(_open(path, 'ro')) as c:
         try:
             prows = c.execute('SELECT part, data FROM check_part').fetchall()
             lrows = c.execute('SELECT name, ctype_line, use_line FROM '
                               'check_line ORDER BY name').fetchall()
+            wrows = c.execute('SELECT kind, data FROM warning WHERE '
+                              'step = 11 ORDER BY pos').fetchall()
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
-    return {'parts': {p: json.loads(d) for p, d in prows},
-            'lines': {b.decode('utf-8', 'surrogateescape'): (ctype, use)
-                      for b, ctype, use in lrows}}
+    try:
+        return locale_order.drawn_checks(
+            {p: json.loads(d) for p, d in prows},
+            {b.decode('utf-8', 'surrogateescape'): (ctype, use)
+             for b, ctype, use in lrows},
+            [(kind, json.loads(d)) for kind, d in wrows], s11[1])
+    except (LookupError, TypeError, ValueError) as e:
+        raise StoreError(f'{path}: the checks cannot be drawn from the rows '
+                         f'of step 11: {e!r}')
 
 
 def step11_sql(path):
