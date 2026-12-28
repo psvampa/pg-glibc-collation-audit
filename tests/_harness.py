@@ -81,7 +81,7 @@ tempfile.mkdtemp = _mkdtemp_kept
 # passes out_dir= still gets the folder it names; one that forgets, or that
 # launches a step through a helper of its own, lands here. In the default
 # folder it would overwrite the step 2 list that a real audit.sh running at
-# the same time reads back between its steps (backlog 13.37).
+# the same time writes for its user (backlog 13.37).
 SUITE_OUT_DIR = tempfile.mkdtemp(prefix='pg-glibc-audit-suite-')
 os.environ['PG_GLIBC_AUDIT_OUT'] = SUITE_OUT_DIR
 atexit.register(shutil.rmtree, SUITE_OUT_DIR, True)

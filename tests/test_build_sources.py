@@ -4940,7 +4940,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
             "these machines', below)."), body)
         self.assertNotIn('checked one by one', body)
         self.assertIn('en_US@ampm (deleted)', body)
-        self.assertNotIn('NOT REPORTED', summary)
+        self.assertIn('Between the builds, gone at ', body)
         self.assertNotIn('-- Distro patches', summary)
         self.assertNotIn('-- Node-to-node', summary)
 
@@ -5022,7 +5022,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         self.assertIn("!! The %s machine's file names %s, which this run "
                       "cannot read: %s." % (u['side'],
                                              u['build'], u['why']), warned)
-        self.assertNotIn('NOT REPORTED', summary)
+        self.assertIn('Between the tags', summary)
 
     def test_two_machines_without_their_sources(self):
         out = self.run_of('bare')

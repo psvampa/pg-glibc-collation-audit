@@ -200,8 +200,9 @@ what it printed may not be the whole answer. The reason is on its error
 output, unless it was cut from outside (a kill, Ctrl-C).
 
 The run's database says it too, for whoever opens the folder later. It is
-`run.<old>..<new>.sqlite`, named after what the run compared, which with the
-machines' files is each machine's build, not the tag you typed. The folder is
+`run.<old>..<new>.sqlite`, named after what the run compared. With the
+machines' files that is each machine's build, even if you typed its tag,
+unless the run said that both sides read their tags. The folder is
 `/tmp/pg-glibc-collation-audit`, or the one `PG_GLIBC_AUDIT_OUT` names. With
 the `sqlite3` program, which the run itself does not need:
 

@@ -39,7 +39,7 @@ what it writes into the run's database, each side's locale.alias
 (run_store.write_rules_notes), which say it got to the end of its rules,
 and from what the sides and step 1 wrote there; by hand, from what it
 computed, by the same function (rules_drawn). audit.sh's summary draws
-what is gone with it too (removed_from_db). Its list, the
+what is gone with it too (removed_from_db). Step 2's list, the
 "Listed in the summary" line and the list file, is drawn the same way,
 by one function (listed_drawn), which audit.sh's summary
 (summary_from_db) and report_data draw it with too; so are, for step 11
@@ -1787,7 +1787,7 @@ def _main(opts):
     repo = g.find_repo(opts.repo)
     # Each side a tag or a build (step_sides): from here on git reads a
     # build by its commit, and every line printed names it by its name.
-    # The names are kept for the lists audit.sh reads by name.
+    # The names are kept for the lists, which audit.sh's summary points to.
     (old_side, new_side), commits = g.step_sides(repo, opts.old_tag,
                                                  opts.new_tag)
     old_name, new_name = opts.old_tag, opts.new_tag

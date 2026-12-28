@@ -3775,8 +3775,10 @@ def _main(argv):
             'step2-list': (flc.summary_from_db, "step 2's list"),
             'step2-removed': (flc.removed_from_db, "what step 2 found gone"),
         }[argv[0]]
+        # The bytes of the path, whatever encoding the locale gave them.
+        listed = os.fsencode(argv[2]).decode('utf-8', 'surrogateescape')
         try:
-            lines = draw(argv[1], argv[2])
+            lines = draw(argv[1], listed)
         except (rs.StoreError, ValueError) as e:
             die(f"cannot draw {what} from the run's database: {e}")
         sys.stdout.flush()

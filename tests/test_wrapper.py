@@ -2474,7 +2474,7 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, names)
         # Step 2's own list of what is gone, which the summary's Removed
-        # prints: no link is in it, nor among the files added.
+        # points to: no link is in it, nor among the files added.
         out_dir = self.runs['link'][0]
         lists = glob.glob(os.path.join(out_dir, 'step2_removed_locales.*.txt'))
         self.assertEqual(len(lists), 1, lists)

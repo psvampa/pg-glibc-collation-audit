@@ -14946,6 +14946,32 @@ class StepTwosNamesStored(unittest.TestCase):
                 self.assertEqual(cm.exception.code, 2)
                 self.assertRegex(' '.join(err.getvalue().split()), message)
 
+    def test_the_list_files_path_under_a_latin_1_locale(self):
+        """Python decodes an argument with the locale's encoding: under
+        en_US.ISO-8859-1 (RHEL 8 and 9) the folder caf\\xc3\\xa9 arrives as
+        two characters, and is printed as the two bytes it was given, by
+        step2-list and by step2-removed."""
+        import contextlib
+        import io
+        import signal
+        import glibc_locale_data as g
+        self.addCleanup(signal.signal, signal.SIGINT,
+                        signal.default_int_handler)
+        db = self.compared(rules={'en_US@ampm': rule('old', 'not compared'),
+                                  'th_TH': rule('both', 'differs',
+                                                chars=[65])})
+        given = b'/caf\xc3\xa9/l'
+        for command in ('step2-list', 'step2-removed'):
+            with self.subTest(command=command):
+                buf = io.BytesIO()
+                out = io.TextIOWrapper(buf, encoding='latin-1')
+                with contextlib.redirect_stdout(out), mock.patch.object(
+                        os, 'fsencode', lambda s: s.encode('latin-1')):
+                    self.assertEqual(g._main(
+                        [command, db, given.decode('latin-1')]), 0)
+                out.flush()
+                self.assertIn(b'full list: ' + given + b')', buf.getvalue())
+
     def test_the_rules_by_name_from_the_run(self):
         """by_name_from_db: none before the notes, or, where step 2
         compared nothing, before its check; refused where it compared and
