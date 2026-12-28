@@ -5955,12 +5955,10 @@ def table_alone_group(names):
     """A group of what changed (locale_order.stored_groups) of NAMES that
     its sort table alone found: no finding of step 11, its table changed
     with no levels on one machine; each locale's encodings not known."""
-    return {'findings': [], 'found_by': 'its sort table alone',
+    return {'findings': [],
             'locales': {n: {'codeset': {'new': 'unknown', 'old': 'unknown'}}
                         for n in sorted(names)},
-            'moved': [], 'pairs_by': 'none',
-            'sort_table': {'reason': 'no levels on one machine',
-                           'state': 'changed', 'step11': 'same'}}
+            'moved': [], 'sort_table': {'step11': 'same'}}
 
 
 def bare_checks(verdicts):
@@ -7303,8 +7301,8 @@ def _table_said(t):
 
 
 def step11_table_held(r, s, findings, db, where, files=None):
-    """Each group's sort_table, as step 11 wrote it into the run's
-    database DB (change_groups), against the line the readers take from
+    """Each group's sort_table, as drawn from what step 11 wrote into the
+    run's database DB (change_groups), against the line the readers take from
     the report
     (parse_details), the summary (parse_brief) and the characters file's
     row of it (parse_characters): no line where the data says none, else

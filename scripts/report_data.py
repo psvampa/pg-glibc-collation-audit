@@ -705,8 +705,9 @@ def step11_answer(db):
     drawn from what it wrote into the run's database DB (run_store.
     step11_groups, step11, step11_checks, old_codesets, step11_beside,
     step11_sql and step11_warnings, for the encoding of its output): 'groups',
-    its groups of what changed (locale_order.named_groups) as it wrote them,
-    but for what moved, made again of its runs (locale_order.moved_data), and
+    its groups of what changed (locale_order.named_groups), whole
+    (run_store.step11_groups), what moved made of its runs
+    (locale_order.moved_data), and
     why the sort tables of one were not read, of the values it kept
     (locale_order.table_unfit_said) or, where it kept no such finding, of the
     reasons its locales were not compared by them
@@ -4407,7 +4408,7 @@ def _compared(r):
 
 
 # What step 11 finds in a changed locale, in the order it finds it
-# (locale_order.LOCALE_KINDS), each written as data; the levels a pair is
+# (locale_order.LOCALE_KINDS), each as data; the levels a pair is
 # told apart at (locale_order.LEVEL_NAMES); the machine a chain of
 # neighbours is measured on (locale_order.MEASURED).
 FINDING_KINDS = ('moved', 'reversed', 'not from tables', 'probes changed',
