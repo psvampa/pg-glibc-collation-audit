@@ -311,7 +311,7 @@ MACHINES = dict(
 
 
 def nothing_files(d, nothing='commit'):
-    """What step 2 stores when it compares nothing: no rules, and why,
+    """What step 2 stores when it compares nothing: no rules. Returns why,
     in its words for two tags (filter_lc_collate_changes.nothing_what)."""
     what = ('the two tags are one commit' if nothing == 'commit' else
             'the two tags are two commits of one source tree')

@@ -102,10 +102,11 @@ BUILD_EMAIL = 'pg-glibc-audit@invalid'
 # Fewer files than this under localedata/locales/ is not a glibc locale corpus.
 # The five pinned tags carry 286 (2.12), 312 (2.17), 353 (2.28), 355 (2.34) and
 # 366 (2.39). Read by below_floor alone, for every side that holds files, a
-# tag's, a build's or a machine's (a side step 11 knows by its measurement
-# only holds none). The tag modes once did not check at all, so a tag whose
-# tree lacks localedata/locales/ or holds too few files -- a restructured
-# checkout, a tag of an old glibc -- produced "0 files changed" and exit 0.
+# tag's, a build's or a machine's (a side step 11 knows only by its
+# measurement holds none). The tag modes once did not check at all, so a tag
+# whose tree lacks localedata/locales/ or holds too few files -- a
+# restructured checkout, a tag of an old glibc -- read as no file changed, at
+# exit 0.
 MIN_LOCALE_FILES = 200
 
 
