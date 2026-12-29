@@ -1508,8 +1508,8 @@ class WrapperRefusesBadInput(unittest.TestCase):
         # writes now: only audit.sh's removal up front clears it.
         verdicts = os.path.join(self.out_dir, 'measured_order_verdicts.'
                                 + pair_slug(NEW, NEW) + '.json')
-        # And the lists and the characters file a run killed outright left half
-        # written.
+        # And the lists, the characters file and the page a run killed outright
+        # left half written.
         half = [os.path.join(self.out_dir, name + '.partial') for name in (
             f'step2_changed_collate.{pair_slug(NEW, NEW)}.txt',
             f'step2_removed_locales.{pair_slug(NEW, NEW)}.txt',
@@ -3558,8 +3558,8 @@ class WrapperStoresHowItEnds(HeldRun, unittest.TestCase):
 
     def test_cut_while_its_database_is_put_in_the_folder(self):
         """Copied there and not yet removed from TMPDIR: the copy goes, and
-        the run is left as any other that stopped before its pair was
-        named."""
+        the run's database is left as run.stopped, as that of any other run
+        cut before then."""
         hook = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-h-')
         self.addCleanup(shutil.rmtree, hook, ignore_errors=True)
         with open(os.path.join(hook, 'sitecustomize.py'), 'w',
@@ -3748,9 +3748,9 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
     def cut(self, sig, planted=(), late=(), sides=(NEW, NEW), **start):
         """A run held, given the files PLANTED before it began and those LATE
         once held, then cut by SIG to its group: what is in its folder. Its
-        database says that it stopped, and with the code it ended with: none
-        where SIG ended bash, 128 and SIG where bash saw first that the
-        program held had ended by it."""
+        database says that it stopped, and holds the code it ended with. Where
+        SIG ended bash there is none, or 128 and SIG: bash had seen by then
+        that the program held had ended by it."""
         folder = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-o-')
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         self.plant(folder, planted)
@@ -3764,9 +3764,10 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
         names = set(os.listdir(out)) - {'left-by-an-earlier-run.txt'}
         db = [n for n in names if re.fullmatch(r'run\..*\.sqlite', n)]
         self.assertEqual(len(db), 1, sorted(names))
-        self.assertEqual(
-            self.ended(os.path.join(out, db[0]))[:2],
-            ('stopped', None if p.returncode == -sig else p.returncode), got)
+        state, code, _ = self.ended(os.path.join(out, db[0]))
+        self.assertEqual(state, 'stopped', got)
+        self.assertIn(code, (None, 128 + sig) if p.returncode == -sig
+                      else (p.returncode,), got)
         return out, names, flat(got)
 
     def test_once_its_database_is_in_the_folder(self):
@@ -3777,7 +3778,7 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
     def test_before_its_database_is_there(self):
         """The earlier run's database, which says that it ended, goes first
         and its files with it; its SQL files, which a program of their own
-        removes, next. The run says that it left its database alone."""
+        removes, next. The run says that its database is all it left."""
         stopped = f'run.stopped.{self.PAIR}.sqlite'
         for hold, left in ((r'run_store\.py place ', []),
                            (r'locale_order\.py --remove-sql ',
@@ -3805,6 +3806,43 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
                 self.assertEqual(
                     names, {f'run.{self.PAIR}.sqlite', *self.LISTS[:3],
                             *others})
+
+    def test_the_page_half_written_when_audit_sh_alone_is_killed(self):
+        """The page's program goes on once its .partial is gone, and cannot
+        write the page: the database holds no word of that, which is the
+        clean-up's doing."""
+        p, work, out, _ = self.start(
+            (NEW, NEW), env_extra={'PYTHONPATH': self.hook(self.HALF)})
+        self.wait_held(p, work)
+        partial = os.path.join(out, f'report.{self.PAIR}.html.partial')
+        self.assertTrue(os.path.exists(partial))
+        os.kill(p.pid, signal.SIGTERM)
+        deadline = time.monotonic() + 60
+        while os.path.exists(partial):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.002)
+        self.go(work)
+        got = p.communicate(timeout=60)[0].decode('utf-8', 'replace')
+        self.assertEqual(p.returncode, -signal.SIGTERM, got)
+        state, code, why = self.ended(
+            os.path.join(out, f'run.{self.PAIR}.sqlite'))
+        self.assertEqual((state, code), ('stopped', None))
+        self.assertTrue(why.endswith('and printed no reason'), why)
+        self.assertEqual([n for n in os.listdir(out) if 'report.' in n], [])
+
+    def test_the_folder_is_a_file(self):
+        """The run says so, and nothing of files it never wrote."""
+        out = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-f-')
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        path = os.path.join(out, 'file')
+        self.plant(out, ['file'])
+        p = subprocess.run(
+            [os.path.join(REPO_ROOT, 'audit.sh'), NEW, NEW], cwd=REPO_ROOT,
+            env=dict(os.environ, PG_GLIBC_AUDIT_OUT=path), timeout=120,
+            capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn('File exists', p.stderr)
+        self.assertNotIn('.partial', p.stderr)
 
     # What `latest` writes for audit.sh, without a mirror.
     LATEST = ('import os, sys\n'

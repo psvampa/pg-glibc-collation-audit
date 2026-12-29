@@ -154,15 +154,15 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # and nothing here asks the network what it is: that is done once, below,
 # after the machines' files are checked.
 # What a run leaves when it ends, however it ends (but where bash ends without
-# running this function: by SIGKILL, by a second signal right after the first,
-# or, while latest-elN waits on the mirror, by SIGQUIT, Ctrl-\): how it ended,
-# in its database (below), its temporary files and any file a step was cut
-# writing (WRITING, below) gone, and, where step 11 had compared the two
-# measurements and a later step stopped the run before step 11's report was
-# printed, the command that prints it (16.144): it is worked out first
-# (below), and printed only after 'What was compared' and step 2. One
-# function, set once, so that no trap replaces another; it changes no exit
-# code.
+# running this function: by SIGKILL, by a signal that comes as bash is already
+# ending, or, on macOS's bash 3.2, by SIGQUIT, Ctrl-\, while latest-elN waits
+# on the mirror): how it ended, in its database (below), its temporary files
+# and any file a step was cut writing (WRITING, below) gone, and, where step
+# 11 had compared the two measurements and a later step stopped the run
+# before step 11's report was printed, the command that prints it (16.144):
+# it is worked out first (below), and printed only after 'What was compared'
+# and step 2. One function, set once, so that no trap replaces another; it
+# changes no exit code.
 #
 # A run that stops before its pair is named -- refused for a machine's file
 # cut short, the two files the other way round, a side that is not the
@@ -234,11 +234,7 @@ on_exit() {
     rm -rf "$NODE_TMP" "$NODE_TMP.gone" || true
   fi
   [ -z "$RESOLVED" ] || rm -f "$RESOLVED" || true
-  if [ -z "$ENDED" ] && [ -n "$ORDER_SQL" ]; then
-    rm -f "${WRITING[@]/%/.partial}" "$ORDER_SQL".[[:upper:]]*.sql.partial ||
-      true
-  fi
-  # Before the pair is named, the database is still under TMPDIR: it goes
+  # Until `place` has moved it, the database is still under TMPDIR: it goes
   # into the folder under the sides as typed. `stopped` removes SAID once
   # read. Off the terminal: Python does not start on one that has closed.
   if [ -n "$ENDED" ] || [ -z "$BEGAN" ]; then
@@ -252,6 +248,12 @@ on_exit() {
     unstored=$(python3 "$SCRIPTS/run_store.py" stopped --db="$RUN_DB" \
       --began="$BEGAN" ${CODE:+"--code=$CODE"} \
       --said="$SAID" 2>&1 < /dev/null) || true
+  fi
+  # After `stopped` has read SAID: a step this script alone was killed under
+  # goes on, and says that it cannot write a file whose .partial is gone.
+  if [ -z "$ENDED" ] && [ -n "$ORDER_SQL" ]; then
+    rm -f "${WRITING[@]/%/.partial}" "$ORDER_SQL".[[:upper:]]*.sql.partial ||
+      true
   fi
   [ -z "$SAID" ] || rm -f "$SAID" || true
   [ -z "$RUN_TMP" ] || rm -rf "$RUN_TMP" || true
@@ -578,6 +580,7 @@ UNTOUCHED_OUT=""
 # The sides write the order check's words into it last, read back below;
 # before them, each side's class and every `!!` of step 1.
 RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
+mkdir -p "$OUT_DIR"
 # The files the steps write in $OUT_DIR beside the run's database, with step
 # 11's SQL files (ORDER_SQL): each under its name and .partial until it is
 # whole. on_exit removes the .partial of a run cut short; what a run it did
@@ -588,7 +591,6 @@ WRITING=("$STEP2_LIST" "$STEP2_REMOVED" "$STEP2_CHARACTERS" \
 # tests step 11 wrote; its report names each one and how to read the
 # two servers' outputs.
 ORDER_SQL="$OUT_DIR/measured_order_confirm.$PAIR"
-mkdir -p "$OUT_DIR"
 # What an earlier run of the pair left goes before this run's database is
 # there, the earlier run's own first: a run cut short never leaves $RUN_DB
 # beside a page or a list of another run (29.37), nor the earlier run's,
