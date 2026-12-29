@@ -153,10 +153,11 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # of a build, whose own sources the steps read. latest-elN is a build too,
 # and nothing here asks the network what it is: that is done once, below,
 # after the machines' files are checked.
-# What a run leaves when it ends, however it ends (but by SIGKILL, or, where
-# no machine's file is being laid out nor was, by SIGQUIT, Ctrl-\, which can
-# end bash without running this function): how it ended, in its database
-# (below), its temporary files gone, and, where step 11 had compared the two
+# What a run leaves when it ends, however it ends (but where bash ends without
+# running this function: by SIGKILL, by a second signal right after the first,
+# or, while latest-elN waits on the mirror, by SIGQUIT, Ctrl-\): how it ended,
+# in its database (below), its temporary files and any file a step was cut
+# writing (WRITING, below) gone, and, where step 11 had compared the two
 # measurements and a later step stopped the run before step 11's report was
 # printed, the command that prints it (16.144): it is worked out first
 # (below), and printed only after 'What was compared' and step 2. One
@@ -201,6 +202,7 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 UNTOUCHED_OUT=1
 RESOLVED=""; NODE_TMP=""; ORDER_UNPRINTED=""; RUN_TMP=""
 SAID=""; SAYING=""; RUN_DB=""; STOPPED_DB=""; ENDED=""; BEGAN=""
+WRITING=(); ORDER_SQL=""
 # The exit code of a run that stops: the one of the command that failed, or
 # the one `stop` is given, which every refusal below uses. With none, the
 # run was ended from outside (a signal, or no process to be had): $? after
@@ -232,6 +234,10 @@ on_exit() {
     rm -rf "$NODE_TMP" "$NODE_TMP.gone" || true
   fi
   [ -z "$RESOLVED" ] || rm -f "$RESOLVED" || true
+  if [ -z "$ENDED" ] && [ -n "$ORDER_SQL" ]; then
+    rm -f "${WRITING[@]/%/.partial}" "$ORDER_SQL".[[:upper:]]*.sql.partial ||
+      true
+  fi
   # Before the pair is named, the database is still under TMPDIR: it goes
   # into the folder under the sides as typed. `stopped` removes SAID once
   # read. Off the terminal: Python does not start on one that has closed.
@@ -277,6 +283,9 @@ set -E
 trap 'CODE=$?' ERR
 trap 'trap - TERM; kill -TERM $$' TERM
 trap 'trap - HUP; kill -HUP $$' HUP
+# macOS's bash 3.2 does not run on_exit after a SIGQUIT (Ctrl-\) it has no
+# trap for; 131, as bash 5 ends by one.
+trap 'stop 131' QUIT
 # The sides as the user typed them, into the run's facts when one is
 # latest-elN (run_store.py's --old-asked and --new-asked; LATEST_ASKED,
 # below).
@@ -356,9 +365,7 @@ fi
 # as long as the run lasts.
 OLD_TAG=$OLD; NEW_TAG=$NEW; NODE_NOTE=""
 if [ -n "$OLD_NODE" ]; then
-  # Removed by on_exit, above, which macOS's bash 3.2 does not run after a
-  # SIGQUIT (Ctrl-\) it has no trap for; 131, as bash 5 ends by one.
-  trap 'stop 131' QUIT
+  # Removed by on_exit, above.
   NODE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-nodes.XXXXXX")
   for side in old new; do
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
@@ -424,7 +431,8 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   LATEST=""
   trap 'trap - TERM; kill -TERM $$' TERM
   trap 'trap - HUP; kill -HUP $$' HUP
-  trap - INT QUIT
+  trap - INT
+  trap 'stop 131' QUIT
   OLD=$(sed -n 1p "$RESOLVED"); NEW=$(sed -n 2p "$RESOLVED")
   if [ -z "$OLD" ] || [ -z "$NEW" ]; then
     echo "error: latest-elN came back as no build name. Not continuing." >&2
@@ -522,6 +530,16 @@ OLD_STEP4_BYTE_ORDER="$OUT_DIR/step4_byte_order_locales.txt"
 # that carries no pair. Nothing reads it; removed below, so that a list an
 # earlier version left there is never taken for this run's.
 OLD_STEP1_LIST="$OUT_DIR/changed_locales.txt"
+# Every string of the changed rules, by file, which step 2 writes.
+STEP2_CHARACTERS="$OUT_DIR/step2_rules_characters.$PAIR.tsv"
+# The data file an earlier version wrote beside the page: never this run's.
+REPORT_DATA="$OUT_DIR/report.$PAIR.json"
+# The summary page (scripts/report_html.py), written at the end from the run's
+# database: one left by an earlier run is never this run's.
+REPORT_HTML="$OUT_DIR/report.$PAIR.html"
+# Every character, other string and pair step 11 found, and every sequence
+# a changed sort table names; its report and summary name it.
+ORDER_CHARACTERS="$OUT_DIR/measured_order_characters.$PAIR.tsv"
 
 # What the run reads of the node files, laid out above (locale_order.py
 # --unpack checks each one whole): the measurement always, which step 11
@@ -560,8 +578,50 @@ UNTOUCHED_OUT=""
 # The sides write the order check's words into it last, read back below;
 # before them, each side's class and every `!!` of step 1.
 RUN_DB="$OUT_DIR/run.$PAIR.sqlite"
+# The files the steps write in $OUT_DIR beside the run's database, with step
+# 11's SQL files (ORDER_SQL): each under its name and .partial until it is
+# whole. on_exit removes the .partial of a run cut short; what a run it did
+# not see end left, the next run of the pair removes, below.
+WRITING=("$STEP2_LIST" "$STEP2_REMOVED" "$STEP2_CHARACTERS" \
+         "$ORDER_CHARACTERS" "$REPORT_HTML")
+# One SQL file per database encoding, $ORDER_SQL.<ENCODING>.sql, with the
+# tests step 11 wrote; its report names each one and how to read the
+# two servers' outputs.
+ORDER_SQL="$OUT_DIR/measured_order_confirm.$PAIR"
 mkdir -p "$OUT_DIR"
-rm -f "$RUN_DB" "$RUN_DB-journal" "$STOPPED_DB" "$STOPPED_DB-journal"
+# What an earlier run of the pair left goes before this run's database is
+# there, the earlier run's own first: a run cut short never leaves $RUN_DB
+# beside a page or a list of another run (29.37), nor the earlier run's,
+# which says that it ended, without its files.
+#
+# The lists the summary names must be this run's, because who reads it opens
+# them. A name that carries no pair (step 4's, until step 9.3) let a leftover
+# from a different pair be summarised as if it were this pair's answer.
+# Targeted removal only: $OUT_DIR is user-supplied and is not ours to wipe.
+#
+# The step logs an earlier version left (steps 0 to 10; none is written since
+# 29.8) go too, so that none is taken for this run's.
+rm -f "$RUN_DB" "$RUN_DB-journal" "$STOPPED_DB" "$STOPPED_DB-journal" \
+      "${WRITING[@]}" "${WRITING[@]/%/.partial}" \
+      "$OLD_STEP2_NOT_COMPARED" "$OLD_STEP2_KEYED" "$OLD_STEP3_LIST" \
+      "$OLD_STEP4_LIST" "$OLD_STEP4_BYTE_ORDER" "$OLD_STEP1_LIST" \
+      "$OLD_SIDES_FILE" "$OLD_MACHINES_FILE" "$OLD_RULES_FILE" \
+      "$OLD_STEP2_RULES" "$OLD_STEP2_CHARACTER_SETS" \
+      "$OLD_STEP2_TRANSLITERATION" \
+      "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE" \
+      "$OLD_VERDICTS" "$OLD_STEP11_DATA" "$OLD_STEP11_DATA.partial" \
+      "$OLD_ORDER_LOG" "$OLD_ORDER_SUMMARY" "$OLD_CROSS" "$OLD_CROSS_LOG" \
+      "$REPORT_DATA" "$REPORT_DATA.partial" \
+      "$OUT_DIR"/step[0-9]*."$PAIR".log \
+      "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
+# The folders each machine's file was laid out in, left there until 29.10b
+# by a run given the two files: never this run's, which uses NODE_TMP.
+rm -rf "$OUT_DIR/node_file.$PAIR.old" "$OUT_DIR/node_file.$PAIR.new"
+# This pair's SQL files, by the rule step 11 writes them with: not
+# "$ORDER_SQL".*.sql, which also took those of another pair of the same old
+# side whose new side is this one's with ".N" after it, as builds are named
+# (16.109).
+python3 "$SCRIPTS/locale_order.py" --remove-sql "$ORDER_SQL"
 python3 "$SCRIPTS/run_store.py" place --db="$RUN_TMP/run.sqlite" \
   --to="$RUN_DB" --old="$OLD" --new="$NEW" --out-dir="$OUT_DIR" \
   ${OLD_NODE:+"--old-node=$OLD_NODE" "--new-node=$NEW_NODE"} \
@@ -620,37 +680,6 @@ if [ -n "$OLD_NODE" ]; then
   done
 fi
 
-# The lists the summary names must be this run's, because who reads it opens
-# them. A name that carries no pair (step 4's, until step 9.3) let a leftover
-# from a different pair be summarised as if it were this pair's answer.
-# Targeted removal only: $OUT_DIR is user-supplied and is not ours to wipe.
-#
-# The step logs an earlier version left (steps 0 to 10; none is written since
-# 29.8) go too, so that none is taken for this run's.
-rm -f "$STEP2_LIST" "$OLD_STEP2_NOT_COMPARED" "$STEP2_REMOVED" \
-      "$OLD_STEP2_KEYED" \
-      "$OLD_STEP3_LIST" \
-      "$OLD_STEP4_LIST" "$OLD_STEP4_BYTE_ORDER" "$OLD_STEP1_LIST" \
-      "$OLD_SIDES_FILE" "$OLD_MACHINES_FILE" "$OLD_RULES_FILE" \
-      "$OUT_DIR/step2_rules_characters.$PAIR.tsv" \
-      "$OLD_STEP2_RULES" "$OLD_STEP2_CHARACTER_SETS" \
-      "$OLD_STEP2_TRANSLITERATION" \
-      "$OLD_STEP0_NOTE" "$OLD_COMPARED_FILE" "$OLD_LATEST_NOTE" \
-      "$OLD_VERDICTS" "$OLD_STEP11_DATA" "$OLD_STEP11_DATA.partial" \
-      "$OLD_ORDER_LOG" "$OLD_ORDER_SUMMARY" "$OLD_CROSS" "$OLD_CROSS_LOG"
-rm -f "$OUT_DIR"/step[0-9]*."$PAIR".log \
-      "$OUT_DIR"/step[0-9]*."$PAIR".warnings.jsonl
-# The folders each machine's file was laid out in, left there until 29.10b
-# by a run given the two files: never this run's, which uses NODE_TMP.
-rm -rf "$OUT_DIR/node_file.$PAIR.old" "$OUT_DIR/node_file.$PAIR.new"
-# The data file an earlier version wrote beside the page: never this run's.
-REPORT_DATA="$OUT_DIR/report.$PAIR.json"
-rm -f "$REPORT_DATA" "$REPORT_DATA.partial"
-# The summary page (scripts/report_html.py), written at the end from the run's
-# database: one left by an earlier run is never this run's.
-REPORT_HTML="$OUT_DIR/report.$PAIR.html"
-rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
-
 # Step 11 is worked out before the sides are read, so that a measurement the
 # comparison refuses -- measured by another copy of locale_order.py over other
 # strings, say; --unpack has already refused one cut short or damaged --
@@ -662,19 +691,6 @@ rm -f "$REPORT_HTML" "$REPORT_HTML.partial"
 # real error output (fd 3) open: either would leave whoever reads this run
 # through a pipe waiting for step 11 to end when this script alone is
 # killed.
-# Every character, other string and pair step 11 found, and every sequence
-# a changed sort table names; its report and summary name it.
-ORDER_CHARACTERS="$OUT_DIR/measured_order_characters.$PAIR.tsv"
-# One SQL file per database encoding, $ORDER_SQL.<ENCODING>.sql, with the
-# tests step 11 wrote; its report names each one and how to read the
-# two servers' outputs.
-ORDER_SQL="$OUT_DIR/measured_order_confirm.$PAIR"
-rm -f "$ORDER_CHARACTERS"
-# This pair's SQL files, by the rule step 11 writes them with: not
-# "$ORDER_SQL".*.sql, which also took those of another pair of the same old
-# side whose new side is this one's with ".N" after it, as builds are named
-# (16.109).
-python3 "$SCRIPTS/locale_order.py" --remove-sql "$ORDER_SQL"
 if [ -n "$OLD_ORDER" ]; then
   if ! python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
        --tags "$OLD_TAG" "$NEW_TAG" --files "$OLD_NODE" "$NEW_NODE" \

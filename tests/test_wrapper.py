@@ -28,6 +28,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 from _harness import (COMPARED_BANNER, DEFAULT_OUT_DIR, STEP2_LISTED,
                       SUMMARY_STEP2, EXPECTED_SHA, MID, NEW, OLD,
@@ -1507,7 +1508,15 @@ class WrapperRefusesBadInput(unittest.TestCase):
         # writes now: only audit.sh's removal up front clears it.
         verdicts = os.path.join(self.out_dir, 'measured_order_verdicts.'
                                 + pair_slug(NEW, NEW) + '.json')
-        for path in (listed, data, data + '.partial', verdicts):
+        # And the lists and the characters file a run killed outright left half
+        # written.
+        half = [os.path.join(self.out_dir, name + '.partial') for name in (
+            f'step2_changed_collate.{pair_slug(NEW, NEW)}.txt',
+            f'step2_removed_locales.{pair_slug(NEW, NEW)}.txt',
+            f'step2_rules_characters.{pair_slug(NEW, NEW)}.tsv',
+            f'measured_order_characters.{pair_slug(NEW, NEW)}.tsv',
+            f'report.{pair_slug(NEW, NEW)}.html')]
+        for path in (listed, data, data + '.partial', verdicts, *half):
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write('left by an earlier run\n')
         # And its SQL files, one per database encoding, and one a run cut
@@ -1540,7 +1549,7 @@ class WrapperRefusesBadInput(unittest.TestCase):
         self.assertFalse(os.path.exists(data))
         self.assertFalse(os.path.exists(data + '.partial'))
         self.assertFalse(os.path.exists(verdicts))
-        self.assertEqual([x for x in sql if os.path.exists(x)], [])
+        self.assertEqual([x for x in sql + half if os.path.exists(x)], [])
         self.assertEqual([x for x in other if os.path.exists(x)], other)
 
 
@@ -3666,6 +3675,168 @@ class WrapperStoresHowItEnds(HeldRun, unittest.TestCase):
         self.assertNotIn('printed no reason', got)
         self.assertEqual(got.count(LEFT_NOTHING.format(out)), 1, got)
         self.assertEqual(os.listdir(out), [])
+
+
+@needs_clone
+class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
+    """What a run cut short leaves in the folder where an earlier run of its
+    pair left its own files: run.<pair>.sqlite never sits beside a page or a
+    list of another run (29.37), and no file is left half written
+    (29.40)."""
+
+    # One commit twice, the shortest run there is.
+    PAIR = f'{NEW}..{NEW}'
+    LISTS = [f'step2_changed_collate.{PAIR}.txt',
+             f'step2_removed_locales.{PAIR}.txt',
+             f'step2_rules_characters.{PAIR}.tsv',
+             f'measured_order_characters.{PAIR}.tsv',
+             f'measured_order_confirm.{PAIR}.UTF8.sql',
+             f'report.{PAIR}.html']
+    # The one before 29.9 too, and its own database.
+    EARLIER = LISTS + [f'report.{PAIR}.json', f'run.{PAIR}.sqlite']
+    # Another pair of the same old side, whose name goes on after this one's
+    # (16.109).
+    OTHER = [f'measured_order_confirm.{PAIR}.4.UTF8.sql',
+             f'report.{PAIR}.4.html']
+
+    # One sleep, not a loop of them, which a Ctrl-C between two leaves going.
+    HOLD = ('#!/bin/sh\n'
+            'if printf \'%s\\n\' "$*" | grep -qE -- "$HOLD_WHAT"; then\n'
+            '  : > "$HOLD_DIR/held"\n'
+            '  exec sleep 60\n'
+            'fi\n'
+            'exec "$REAL_PYTHON3" "$@"\n')
+    # Holds the run once `place` has ended: the rmdir after it.
+    RMDIR = ('#!/bin/sh\n'
+             '/bin/rmdir "$@"\n'
+             ': > "$HOLD_DIR/held"\n'
+             'exec sleep 60\n')
+    # Holds the page's program with half of the page on the disk.
+    HALF = ('import builtins, os, sys, time\n'
+            'if sys.argv[0].endswith("report_html.py"):\n'
+            '    real = builtins.open\n'
+            '    def opened(path, mode="r", **k):\n'
+            '        f = real(path, mode, **k)\n'
+            '        if mode == "w":\n'
+            '            write = f.write\n'
+            '            def half(text):\n'
+            '                write(text[:len(text) // 2])\n'
+            '                f.flush()\n'
+            '                d = os.environ["HOLD_DIR"]\n'
+            '                real(d + "/held", "w").close()\n'
+            '                while not os.path.exists(d + "/go"):\n'
+            '                    time.sleep(0.02)\n'
+            '                write(text[len(text) // 2:])\n'
+            '            f.write = half\n'
+            '        return f\n'
+            '    builtins.open = opened\n')
+
+    def hook(self, text):
+        """A folder for PYTHONPATH whose sitecustomize is TEXT."""
+        d = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-h-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        with open(os.path.join(d, 'sitecustomize.py'), 'w',
+                  encoding='utf-8') as f:
+            f.write(text)
+        return d
+
+    def plant(self, out, names):
+        for name in names:
+            with open(os.path.join(out, name), 'w', encoding='utf-8') as f:
+                f.write('left by an earlier run\n')
+
+    def cut(self, sig, planted=(), late=(), sides=(NEW, NEW), **start):
+        """A run held, given the files PLANTED before it began and those LATE
+        once held, then cut by SIG to its group: what is in its folder."""
+        folder = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-o-')
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        self.plant(folder, planted)
+        p, work, out, tmp = self.start(sides, folder=folder, **start)
+        self.wait_held(p, work)
+        self.plant(out, late)
+        os.killpg(p.pid, sig)
+        got = p.communicate(timeout=60)[0].decode('utf-8', 'replace')
+        self.assertIn(p.returncode, (-sig, 128 + sig), got)
+        self.assertEqual(os.listdir(tmp), [], got)
+        names = set(os.listdir(out)) - {'left-by-an-earlier-run.txt'}
+        return out, names, flat(got)
+
+    def test_once_its_database_is_in_the_folder(self):
+        out, names, _ = self.cut(signal.SIGINT, self.EARLIER + self.OTHER,
+                                 programs={'rmdir': self.RMDIR})
+        db = f'run.{self.PAIR}.sqlite'
+        self.assertEqual(names, {db, *self.OTHER})
+        self.assertEqual(self.ended(os.path.join(out, db))[:2],
+                         ('stopped', None))
+
+    def test_before_its_database_is_there(self):
+        """The earlier run's database, which says that it ended, goes first
+        and its files with it; its SQL files, which a program of their own
+        removes, next. The run says that it left its database alone."""
+        stopped = f'run.stopped.{self.PAIR}.sqlite'
+        for hold, left in ((r'run_store\.py place ', []),
+                           (r'locale_order\.py --remove-sql ',
+                            [f'measured_order_confirm.{self.PAIR}.UTF8.sql'])):
+            with self.subTest(hold):
+                out, names, got = self.cut(
+                    signal.SIGINT, self.EARLIER + self.OTHER, hold=hold)
+                self.assertEqual(names, {stopped, *left, *self.OTHER})
+                self.assertEqual(self.ended(os.path.join(out, stopped))[:2],
+                                 ('stopped', None))
+                self.assertEqual(got.count(LEFT_ONLY.format(out, self.PAIR)),
+                                 1, got)
+
+    def test_no_file_is_left_half_written(self):
+        """Ctrl-C with the page half written, and Ctrl-\\, which macOS's
+        bash 3.2 does not run on_exit for by itself, as the page's program
+        starts; beside it what a step cut in each other file leaves, put
+        there by the test."""
+        others = [n + '.partial' for n in self.OTHER]
+        for sig, half, start in (
+                (signal.SIGINT, self.LISTS[:-1],
+                 {'env_extra': {'PYTHONPATH': self.hook(self.HALF)}}),
+                (signal.SIGQUIT, self.LISTS, {'hold': r'report_html\.py '})):
+            with self.subTest(sig.name):
+                _, names, _ = self.cut(
+                    sig, late=[n + '.partial' for n in half] + others, **start)
+                self.assertEqual(
+                    names, {f'run.{self.PAIR}.sqlite', *self.LISTS[:3],
+                            *others})
+
+    # What `latest` writes for audit.sh, without a mirror.
+    LATEST = ('import os, sys\n'
+              'if sys.argv[1:2] == ["latest"]:\n'
+              '    with open(sys.argv[3], "w") as f:\n'
+              '        f.write("glibc-2.39\\nglibc-2.34-275.el9_8\\n")\n'
+              '    os._exit(0)\n')
+
+    def test_ctrl_backslash_once_latest_is_resolved(self):
+        """latest-elN takes the signals for as long as it waits on the
+        mirror; Ctrl-\\ ends the run through on_exit again after it, on
+        macOS's bash 3.2 too, which needs a trap for that."""
+        out, names, _ = self.cut(
+            signal.SIGQUIT, sides=(NEW, 'latest-el9'),
+            env_extra={'PYTHONPATH': self.hook(self.LATEST)},
+            programs={'rmdir': self.RMDIR})
+        [db] = names
+        self.assertEqual(self.ended(os.path.join(out, db))[:2],
+                         ('stopped', 131))
+
+    def test_a_list_takes_its_name_whole(self):
+        """write_list cut half way: nothing under the list's own name."""
+        def items():
+            yield 'aa_DJ'
+            raise KeyboardInterrupt
+        out = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-l-')
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        with unittest.mock.patch.object(g, 'OUT_DIR', out):
+            with self.assertRaises(KeyboardInterrupt):
+                g.write_list('list.txt', items())
+            self.assertEqual(os.listdir(out), ['list.txt.partial'])
+            g.write_list('list.txt', ['aa_DJ', 'af_ZA'])
+        self.assertEqual(os.listdir(out), ['list.txt'])
+        with open(os.path.join(out, 'list.txt'), encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'aa_DJ\naf_ZA\n')
 
 
 @needs_clone

@@ -2725,13 +2725,16 @@ def write_list(name, items):
     """Write a long result list to OUT_DIR and return the path.
 
     Keeps terminal output scannable: the scripts print counts and a sample,
-    and park the full several-hundred-entry lists here.
+    and park the full several-hundred-entry lists here. Written under
+    .partial and given its name once whole: a run cut short leaves no list
+    that reads as all of it (audit.sh's on_exit removes the .partial).
     """
     os.makedirs(OUT_DIR, exist_ok=True)
     path = os.path.join(OUT_DIR, name)
-    with open(path, 'w', encoding='utf-8') as fh:
+    with open(path + '.partial', 'w', encoding='utf-8') as fh:
         for item in items:
             fh.write(f"{item}\n")
+    os.replace(path + '.partial', path)
     return path
 
 
