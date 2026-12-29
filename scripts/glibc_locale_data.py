@@ -101,11 +101,9 @@ BUILD_EMAIL = 'pg-glibc-audit@invalid'
 
 # Fewer files than this under localedata/locales/ is not a glibc locale corpus.
 # The five pinned tags carry 286 (2.12), 312 (2.17), 353 (2.28), 355 (2.34) and
-# 366 (2.39). Read by below_floor alone, which side() applies to every side,
-# a tag's or a machine's. The tag modes once did not check at all, so a tag
-# whose tree lacks localedata/locales/ or holds too few files -- a
-# restructured checkout, a tag of an old glibc -- produced "0 files
-# changed", "No locale uses ellipsis ranges here" and exit 0.
+# 366 (2.39). Read by below_floor alone, for every side that holds files, a
+# tag's, a build's or a machine's (a side step 11 knows only by its
+# measurement holds none).
 MIN_LOCALE_FILES = 200
 
 
@@ -1433,8 +1431,8 @@ def require_absent(repo, tag, path, what):
 
 def list_locale_files(repo, tag):
     """Every file under localedata/locales/ at `tag`, as repo-relative paths:
-    side(repo, tag).paths, so the floor is applied where every side is
-    built. Kept under this name for the callers that only need the list."""
+    side(repo, tag).paths, which applies the floor. Kept under this name
+    for the callers that only need the list."""
     return side(repo, tag).paths
 
 
@@ -1455,8 +1453,8 @@ def _require_corpus(paths, tag, kind='tag', repo=None):
                if kind in ('tag', 'commit')
                else "corpus. ")
             + f"Refusing to report: an empty corpus reads "
-            f"as 'nothing changed' and 'no locale uses ellipsis ranges', "
-            f"which is indistinguishable from a clean run.")
+            f"as 'nothing changed', which is indistinguishable from a "
+            f"clean run.")
 
 
 def list_tree_ids(repo, tag, extra):
@@ -2820,9 +2818,8 @@ def compared_sides(here, old, new):
             'ask': 'build'})
     # A hand run's step 11 did not compare (STEP11_MEASURES' comment).
     step1_warn('code_not_compared', {'step11': False})
-    # The corpus floor: both tags must hold a real locale corpus, or the
-    # diff is empty for a reason that has nothing to do with collation and
-    # reads as "nothing changed". A build was held to it by build_side.
+    # The corpus floor: each tag must hold a real locale corpus
+    # (_require_corpus says why). A build was held to it by build_side.
     for n in tags:
         side(repo, n)
     write_order_words(repo, sides, status, nothing)

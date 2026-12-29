@@ -2128,7 +2128,7 @@ class FetchesFromAMirror(unittest.TestCase):
         self.mirror.files[url] = data
         tree = 'vault/rocky/10.0'
         repo, row = self.placed['glibc-common']
-        base = self.mirror.repo(tree, repo, [dict(
+        self.mirror.repo(tree, repo, [dict(
             row, sourcerpm='glibc-2.39-2.el10.src.rpm')])
         self.refused(lambda: self.where('glibc-2.39-1.el10'),
                      "is built from 'glibc-2.39-2.el10.src.rpm'")

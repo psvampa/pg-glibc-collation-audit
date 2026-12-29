@@ -1336,11 +1336,10 @@ class TheSidesRefuseAReversedPairBeforeReportingAnything(unittest.TestCase):
 @needs_clone
 class TagModeCorpusFloor(unittest.TestCase):
     """"No corpus floor in tag mode": a tag whose tree holds a handful of
-    locale files -- or none -- made step 2 print "0 changed", step 4 print
-    "No locale uses ellipsis ranges here", and both exit 0. The node modes had
-    refused such a directory from the start. The repository is fabricated,
-    because no pinned tag is small enough to show it, and sits on a real tag
-    (glibc_shaped), so the clone is needed."""
+    locale files -- or none -- was compared like any other. The node modes
+    had refused such a directory from the start. The repositories are
+    fabricated, because no pinned tag is small enough to show it; the
+    control's sits on a real tag (glibc_shaped), so the clone is needed."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-tiny-repo-')
@@ -3348,11 +3347,10 @@ class OneFloorForEverySide(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix='pg-glibc-one-floor-')
         cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.dirs = {}
-        for name, start, count in (('ok', 0, 300), ('okb', 0, 300),
-                                   ('ok2', 150, 300), ('short', 0, 299)):
+        for name, count in (('ok', 300), ('short', 299)):
             root = os.path.join(cls.tmp, name)
             os.mkdir(root)
-            for i in range(start, start + count):
+            for i in range(count):
                 with open(os.path.join(root, f'loc_{i:03d}'), 'w') as fh:
                     fh.write('LC_CTYPE\nEND LC_CTYPE\n')
             cls.dirs[name] = root
@@ -3390,6 +3388,10 @@ class OneFloorForEverySide(unittest.TestCase):
                               'sources were fewer, or not there yet.',
                               flat(said))
                 self.assertNotIn('before the directory existed', flat(said))
+                self.assertIn("Refusing to report: an empty corpus reads as "
+                              "'nothing changed', which is "
+                              'indistinguishable from a clean run.',
+                              flat(said))
 
     def test_a_commit_side_is_named_a_commit(self):
         """16.183: the same refusal of the same tree, given by its commit

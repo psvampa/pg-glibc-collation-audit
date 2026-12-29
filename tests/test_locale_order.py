@@ -15553,11 +15553,11 @@ class ConverterCompared(PostgresUseCompared):
             old_converter=self.tis(0x80), new_converter=self.tis(0x80)))
 
     def test_two_encodings_refused_and_converted_otherwise(self):
-        """Two encodings whose converters refuse bytes and convert one to
-        another character: each counted with its own numbers, in the order
-        of the encodings (two entries, which no other run of the suite
-        prints: a count moved from one to the other is caught by the data
-        held to the text)."""
+        """Two encodings whose converters refuse bytes and convert one
+        (TIS-620) or two (ARMSCII-8) to another character: each counted
+        with its own numbers, in the order of the encodings (two entries,
+        which no other run of the suite prints: a count moved from one to
+        the other is caught by the data held to the text)."""
         def arm(*drop, other=()):
             return self.entry('ARMSCII-8', 'hy_AM.armscii8',
                               tuple(bytes([b]) for b in drop),
