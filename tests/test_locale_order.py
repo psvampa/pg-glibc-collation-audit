@@ -289,8 +289,6 @@ CLASSIFIED_8_TO_9 = {
 CLASSIFIED_9_TO_10 = {0xC04, 0xF82, 0xF83, 0x10FC, 0xAB69, 0x11080, 0x11081}
 # A name a sort table gives a sequence of several code points.
 SEVERAL = r'U\+[0-9A-F]{4,6}(?: U\+[0-9A-F]{4,6})+'
-# glibc-2.28's commit, a ref that names no release (tests/_harness.py).
-EXPECTED_2_28 = _harness.EXPECTED_SHA['glibc-2.28']
 # Python has no converter for their encodings (ARMSCII-8, GEORGIAN-PS,
 # EUC-TW); their strings are measured as bytes.
 NO_PYTHON_CODEC = {'hy_AM.armscii8', 'ka_GE', 'ka_GE.georgianps', 'zh_TW.euctw'}
@@ -5110,8 +5108,8 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
                                         'glibc-2.28', 'glibc-2.39')
 
     def test_a_tag_that_names_no_release_is_said_to_be_unchecked(self):
-        for tags, side, tag in (((EXPECTED_2_28, 'glibc-2.34'), 'old',
-                                 EXPECTED_2_28),
+        for tags, side, tag in ((('glibc-2.28.9000', 'glibc-2.34'), 'old',
+                                 'glibc-2.28.9000'),
                                 (('glibc-2.28', 'glibc-2.34.9000'), 'new',
                                  'glibc-2.34.9000')):
             with self.subTest(tags=tags):
@@ -5539,6 +5537,24 @@ class CountsHeldToTheVerdicts(unittest.TestCase):
         err = self.stopped(unittest.mock.patch.object(rd, 'step11_stored',
                                                       refused))
         self.assertIn("cannot read back step 11's checks: planted", err)
+
+    def test_a_bang_forgotten_stops_the_run(self):
+        """A `!!` step 11 does not write though what it writes beside it
+        calls for one (run_store.bangs_held): the comparison stops before it
+        prints anything, naming it; one written twice, too."""
+        import run_store as rs
+        write = rs.write_step11
+        for what, change, said in (
+                ('forgotten', lambda bangs: bangs[:-1],
+                 'gave no `!!` closing, and what the run holds calls for one'),
+                ('twice', lambda bangs: bangs + bangs[-1:],
+                 'gave a `!!` closing that what the run holds does not call '
+                 'for')):
+            with self.subTest(what=what):
+                err = self.stopped(unittest.mock.patch.object(
+                    rs, 'write_step11', lambda *a: write(
+                        *a[:6], change(list(a[6])), *a[7:])))
+                self.assertIn('step 11 ' + said, err)
 
     def test_bangs_read_back_otherwise_stop_the_run(self):
         """Its `!!` as compare gives them held to what report_data draws back
@@ -6263,19 +6279,21 @@ class Reports(Variants):
         new = self.variant(edit, reseal=True)
         summary_path = os.path.join(self.tmp, 'run-kinds.txt')
         file_path = os.path.join(self.tmp, 'run-kinds.tsv')
-        # Both tags commit ids: two warnings more, one per side.
+        # Both tags of a development glibc: two warnings more, one per side.
         kept = {}
         rc, out, err = run_compare(RHEL9_V1, new, '--summary-to', summary_path,
                                    '--characters-to', file_path,
-                                   '--tags', '3c03baca37fd', '1a2b3c4d5e6f',
+                                   '--tags', 'glibc-2.33.9000',
+                                   'glibc-2.34.9000',
                                    kept=kept)
         self.assertEqual((rc, err), (0, ''))
         # What the run wrote of each kind.
         self.assertEqual(step11_head(kept), [
             ('same_build', {}),
-            ('tag_names_no_release', {'side': 'old', 'tag': '3c03baca37fd'}),
+            ('tag_names_no_release', {'side': 'old',
+                                      'tag': 'glibc-2.33.9000'}),
             ('tag_names_no_release', {'side': 'new',
-                                      'tag': '1a2b3c4d5e6f'})])
+                                      'tag': 'glibc-2.34.9000'})])
         self.assertIn({'name': 'en_US', 'count': 5},
                       step11_warning(kept, 'partly_measured')['locales'])
         self.assertEqual(

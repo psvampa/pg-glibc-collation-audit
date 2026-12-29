@@ -1435,6 +1435,76 @@ class TagModeCorpusFloor(unittest.TestCase):
 
 
 @needs_clone
+class AStepThatForgetsABangStops(unittest.TestCase):
+    """Under audit.sh, steps 1 and 2 hold their `!!` to the rest of what they
+    wrote when they end (compared_sides, filter_lc_collate_changes.main): one
+    that printed and wrote no `!!` its data calls for stops the run there, exit
+    2, naming it, and step 2 leaves no list; with nothing forgotten, both
+    end."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='pg-glibc-forgets-')
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.repo = make_glibc_shaped_repo(
+            self.tmp, n_files=g.MIN_LOCALE_FILES, rename=True)
+        self.here = os.path.join(self.tmp, 'here')
+        os.mkdir(self.here)
+        os.symlink(self.repo, os.path.join(self.here, 'glibc'))
+        self.lists = os.path.join(self.tmp, 'lists')
+
+    def ran(self, forget=None):
+        """(which of the two steps stopped or None, what it said), the `!!`
+        FORGET, (step's module, its function, kind), left out."""
+        import filter_lc_collate_changes as flc
+        import run_store as rs
+        db = os.path.join(self.tmp, 'run.t1..t2.sqlite')
+        if os.path.exists(db):
+            os.remove(db)
+        rs.create(db)
+        rs.write_run(db, 't1', 't2', os.fsencode(self.tmp))
+        err, step = io.StringIO(), None
+        with contextlib.ExitStack() as stack:
+            if forget:
+                module, name, kind = forget
+                real = getattr(module, name)
+                stack.enter_context(mock.patch.object(
+                    module, name, lambda k, *a, **kw: None if k == kind
+                    else real(k, *a, **kw)))
+            stack.enter_context(mock.patch.dict(os.environ, {
+                g.RUN_DB_ENV: db}))
+            stack.enter_context(mock.patch.object(g, 'OUT_DIR', self.lists))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stderr(err))
+            try:
+                step = 'the sides'
+                g.compared_sides(self.here, 't1', 't2')
+                step = 'step 2'
+                flc.main(['t1', 't2', '--repo', self.repo])
+                step = None
+            except SystemExit as e:
+                self.assertEqual(e.code, 2)
+        return step, flat(err.getvalue())
+
+    def test_stops_naming_it(self):
+        import filter_lc_collate_changes as flc
+        self.assertEqual(self.ran(), (None, ''))
+        shutil.rmtree(self.lists)
+        for forget, stopped, said in (
+                ((g, 'step1_warn', 'code_not_compared'), 'the sides',
+                 'step 1 gave no `!!` code_not_compared, and what the run '
+                 'holds calls for one'),
+                ((flc, 'step2_warn', 'c_utf8_no_source'), 'step 2',
+                 'step 2 gave no `!!` c_utf8_no_source, and what the run '
+                 'holds calls for one')):
+            with self.subTest(forget=forget[2]):
+                step, err = self.ran(forget)
+                self.assertEqual(step, stopped, err)
+                self.assertIn(said, err)
+                self.assertFalse(os.path.exists(os.path.join(
+                    self.lists, 'step2_changed_collate.t1..t2.txt')))
+
+
+@needs_clone
 class StepOneByHandSaysNoStep11(unittest.TestCase):
     """A hand run of step 1 (the sides, compared_sides) has no run's
     database, so no machine's side and no step 11: its code_not_compared,

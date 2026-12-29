@@ -2,10 +2,10 @@ Old machine: glibc-2.34-275.el9_8.x86_64, 869 locale(s)
 New machine: glibc-2.34-275.el9_8.x86_64, 868 locale(s)
 !! Both machines run the same glibc build. This compares two machines, not an
    upgrade.
-!! The OLD tag, 3c03baca37fd, names no glibc release, so nothing checked that
-   the OLD file was measured on that glibc.
-!! The NEW tag, 1a2b3c4d5e6f, names no glibc release, so nothing checked that
-   the NEW file was measured on that glibc.
+!! The OLD tag, glibc-2.33.9000, names no glibc release, so nothing checked
+   that the OLD file was measured on that glibc.
+!! The NEW tag, glibc-2.34.9000, names no glibc release, so nothing checked
+   that the NEW file was measured on that glibc.
 Control: C and POSIX measured as byte order on both machines, which is how
    glibc sorts them in every version.
 

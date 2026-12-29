@@ -1105,7 +1105,8 @@ class WrapperDirectionUndetermined(unittest.TestCase):
     written over the ones the sides wrote into the run's database, as the
     sides would have written them; answers no run's database can hold
     (a word outside its set, or a pair's word missing, extra or not the
-    one class_word draws) are given for its reader (order-words).
+    one class_word draws) are given for its reader (order-words); or git's
+    answer about the pair, to the sides and to step 2 alike (git_says).
     Silence here would read as "the direction was checked and is
     fine"."""
 
@@ -1148,6 +1149,39 @@ class WrapperDirectionUndetermined(unittest.TestCase):
                      f'exec "{sys.executable}" "$@"\n')
         os.chmod(shim, 0o755)
         return {'PATH': shim_dir + os.pathsep + os.environ.get('PATH', '')}
+
+    DETAIL = (f'the new commit {NEW} does not descend from the old one '
+              f'{OLD}, nor the other way round')
+
+    def git_says(self, order, nothing):
+        """PATH with a python3 that runs the sides and step 2 with ORDER and
+        NOTHING as what git answers of the pair (glibc_locale_data.
+        pair_order, nothing_compared), whatever it is."""
+        import sys
+        d = tempfile.mkdtemp(prefix='pg-glibc-wrapper-gitsays-')
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        with open(os.path.join(d, 'says.py'), 'w', encoding='utf-8') as fh:
+            fh.write(f'''import os, sys
+sys.argv = sys.argv[1:]
+sys.path[0] = os.path.dirname(sys.argv[0])
+import glibc_locale_data as g
+g.pair_order = lambda *a: ({order!r}, {self.DETAIL!r})
+g.nothing_compared = lambda *a: {nothing!r}
+if sys.argv[0].endswith('glibc_locale_data.py'):
+    sys.exit(g._main(sys.argv[1:]))
+import filter_lc_collate_changes as f
+sys.exit(f.main(sys.argv[1:]))
+''')
+        shim = os.path.join(d, 'python3')
+        with open(shim, 'w', encoding='utf-8') as fh:
+            fh.write('#!/bin/sh\n'
+                     'case "$1" in\n'
+                     '  *glibc_locale_data.py|*filter_lc_collate_changes.py)\n'
+                     f'    exec "{sys.executable}" "{d}/says.py" "$@" ;;\n'
+                     'esac\n'
+                     f'exec "{sys.executable}" "$@"\n')
+        os.chmod(shim, 0o755)
+        return {'PATH': d + os.pathsep + os.environ.get('PATH', '')}
 
     def test_step_2_and_the_run_apart_stop_it(self):
         """What the run holds of whether anything is compared is the sides'
@@ -1202,16 +1236,19 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         summary's step 2 list must not call the empty list a real result
         (false-negative-reviewer, round 1 of 7.1, of step 3's notice then).
         """
-        rc, out = run_wrapper(NEW, NEW, out_dir=self.out_dir,
-                              env_extra=self.shim(
-                                  "'undetermined tree tag tag tags'",
-                                  stored=True))
+        rc, out = run_wrapper(OLD, NEW, out_dir=self.out_dir,
+                              env_extra=self.git_says('undetermined', 'tree'))
         self.assertEqual(rc, 0, out)
         # audit.sh's own decision: the line never calls the empty list a
         # result. What the pair is, and that its direction is not known,
-        # the steps' `!!` say, which this shim cannot make them print
-        # (test_git_helpers and AuditShOnATagAndABuild hold them).
+        # the steps' `!!` say.
         r = run_report(self.out_dir)
+        for step in ('step1', 'step2'):
+            self.assertEqual([(i['kind'], i['data']) for i in
+                              r['warnings'][step]['items'][:2]], [
+                ('same_tree', {'old': OLD, 'new': NEW}),
+                ('direction_undetermined', {'old': OLD, 'new': NEW,
+                                            'detail': self.DETAIL})])
         self.assertEqual((r['run']['nothing_compared'],
                           r['step2']['listed']['state'], r['run']['word']),
                          ('tree', 'not compared', 'tags'))
@@ -1219,7 +1256,7 @@ class WrapperDirectionUndetermined(unittest.TestCase):
         # (scripts/run_store.py), and the order as its report reads it.
         import run_store
         f = run_store.read(os.path.join(
-            self.out_dir, f'run.{pair_slug(NEW, NEW)}.sqlite'))
+            self.out_dir, f'run.{pair_slug(OLD, NEW)}.sqlite'))
         self.assertEqual((f.order, f.nothing_compared, f.old_class,
                           f.new_class), ('undetermined', 'tree', 'tag', 'tag'))
         self.assertEqual(r['run']['order'], 'undetermined')
