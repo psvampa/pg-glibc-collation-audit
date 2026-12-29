@@ -3747,7 +3747,10 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
 
     def cut(self, sig, planted=(), late=(), sides=(NEW, NEW), **start):
         """A run held, given the files PLANTED before it began and those LATE
-        once held, then cut by SIG to its group: what is in its folder."""
+        once held, then cut by SIG to its group: what is in its folder. Its
+        database says that it stopped, and with the code it ended with: none
+        where SIG ended bash, 128 and SIG where bash saw first that the
+        program held had ended by it."""
         folder = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-o-')
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         self.plant(folder, planted)
@@ -3759,15 +3762,17 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
         self.assertIn(p.returncode, (-sig, 128 + sig), got)
         self.assertEqual(os.listdir(tmp), [], got)
         names = set(os.listdir(out)) - {'left-by-an-earlier-run.txt'}
+        db = [n for n in names if re.fullmatch(r'run\..*\.sqlite', n)]
+        self.assertEqual(len(db), 1, sorted(names))
+        self.assertEqual(
+            self.ended(os.path.join(out, db[0]))[:2],
+            ('stopped', None if p.returncode == -sig else p.returncode), got)
         return out, names, flat(got)
 
     def test_once_its_database_is_in_the_folder(self):
-        out, names, _ = self.cut(signal.SIGINT, self.EARLIER + self.OTHER,
-                                 programs={'rmdir': self.RMDIR})
-        db = f'run.{self.PAIR}.sqlite'
-        self.assertEqual(names, {db, *self.OTHER})
-        self.assertEqual(self.ended(os.path.join(out, db))[:2],
-                         ('stopped', None))
+        _, names, _ = self.cut(signal.SIGINT, self.EARLIER + self.OTHER,
+                               programs={'rmdir': self.RMDIR})
+        self.assertEqual(names, {f'run.{self.PAIR}.sqlite', *self.OTHER})
 
     def test_before_its_database_is_there(self):
         """The earlier run's database, which says that it ended, goes first
@@ -3781,8 +3786,6 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
                 out, names, got = self.cut(
                     signal.SIGINT, self.EARLIER + self.OTHER, hold=hold)
                 self.assertEqual(names, {stopped, *left, *self.OTHER})
-                self.assertEqual(self.ended(os.path.join(out, stopped))[:2],
-                                 ('stopped', None))
                 self.assertEqual(got.count(LEFT_ONLY.format(out, self.PAIR)),
                                  1, got)
 
