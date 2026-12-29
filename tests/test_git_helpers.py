@@ -3338,8 +3338,8 @@ class OneFloorForEverySide(unittest.TestCase):
     """Every side that holds files is refused below one floor
     (glibc_locale_data.below_floor), on the tag side and on the machine
     side. With the floor moved to 300, glibc-2.12 (286 locale files) is
-    below it and glibc-2.17 (312) above, and a machine's file of 299
-    locale files is below it and one of 300 above."""
+    below it and glibc-2.17 (312) is not, and a machine's file of 299
+    locale files is below it and one of 300 is not."""
 
     FLOOR = 300
 

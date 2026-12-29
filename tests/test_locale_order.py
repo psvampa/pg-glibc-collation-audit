@@ -16865,8 +16865,9 @@ class FakeRoundTrip(FakeConverter):
     wcrtomb writes for it (b'' for none, without an error); any other is
     refused (-1), and leaves the state not clear, as POSIX allows after an
     error; a call that finds the state not clear refuses too, so that a
-    state not cleared before each call shows. It is recorded as mbrtowc
-    is."""
+    state not cleared before each call shows. A code point of long gives
+    more bytes than a character can have, whatever the state. Every
+    wcrtomb is recorded with the LC_CTYPE then held, as mbrtowc is."""
 
     def __init__(self, chars, opens=0, ctype=lambda: None, back=None,
                  opens_back=0, long=()):
