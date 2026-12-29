@@ -766,7 +766,7 @@ def nothing_laid_out(out_dir, tmp=None, pair=None):
     was given (TMP; the suite's by default), nor in OUT_DIR a folder a
     machine's file was laid out in: one of its own, or, where the run named
     its PAIR, one a version before 29.10b left for that pair."""
-    left = [p for n in ('nodes', 'run', 'said', 'resolve')
+    left = [p for n in ('nodes', 'run', 'said', 'resolve', 'steps')
             for p in glob.glob(os.path.join(glob.escape(tmp or SUITE_TMP),
                                             f'pg-glibc-{n}.*'))]
     left += glob.glob(os.path.join(glob.escape(out_dir), 'node_files.*'))

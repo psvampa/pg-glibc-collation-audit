@@ -57,6 +57,8 @@
 #   ./audit.sh glibc-2.28-251.el8_10.40 glibc-2.34-275.el9_8
 #   ./audit.sh glibc-2.34-275.el9_8 latest-el10
 set -euo pipefail
+# Started as sh (macOS), bash would not take the process substitution below.
+set +o posix
 
 usage() {
   echo "usage: $0 <old> <new>" >&2
@@ -154,15 +156,16 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # and nothing here asks the network what it is: that is done once, below,
 # after the machines' files are checked.
 # What a run leaves when it ends, however it ends (but where bash ends without
-# running this function: by SIGKILL, by a signal that comes as bash is already
-# ending, or, on macOS's bash 3.2, by SIGQUIT, Ctrl-\, while latest-elN waits
-# on the mirror): how it ended, in its database (below), its temporary files
-# and any file a step was cut writing (WRITING, below) gone, and, where step
-# 11 had compared the two measurements and a later step stopped the run
-# before step 11's report was printed, the command that prints it (16.144):
-# it is worked out first (below), and printed only after 'What was compared'
-# and step 2. One function, set once, so that no trap replaces another; it
-# changes no exit code.
+# running this function whole: by SIGKILL, or by a second signal that comes as
+# the first is ending it; its temporary files go then too, removed by the
+# process started below, MARK): how it ended, in its database (below), its
+# temporary files (the steps' own once no step is left) and any file a step
+# was cut writing (WRITING, below) gone, and, where step 11 had compared the
+# two measurements and a later step stopped the run before step 11's report
+# was printed, the command that prints it (16.144): it is worked out first
+# (below), and printed only after 'What was compared' and step 2. One
+# function, set once, so that no trap replaces another; it changes no exit
+# code.
 #
 # A run that stops before its pair is named -- refused for a machine's file
 # cut short, the two files the other way round, a side that is not the
@@ -172,7 +175,7 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # an earlier run's files, of whichever pair, or the user's own; and, when
 # this function runs, it says that none of it is this run's (16.211). The
 # machines' files are laid out under TMPDIR (NODE_TMP, below), and this
-# function removes them.
+# function removes them, or that process where this one does not run whole.
 # UNTOUCHED_OUT is cleared at the first file it removes or writes there,
 # under the pair's name, and no run ends well before that. The exit code is
 # not asked: bash 3.2 hands this function 0 after a SIGTERM or a SIGHUP.
@@ -187,7 +190,9 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # --unpack), and ends by the same signal. latest-elN, which waits on the
 # mirror, is stopped instead, below.
 # A signal to the whole group (Ctrl-C, a closed terminal) ends the step too,
-# as before; one ignored when the run started (nohup) stays ignored.
+# as before, and the run ends by that signal or, where bash sees the step
+# ended before its own signal comes, with the step's code, 128 and the
+# signal's number; one ignored when the run started (nohup) stays ignored.
 #
 # How the run ended goes into its database (run_store.py, outcome) from
 # two places alone: the script's last line writes that it ended, and this
@@ -196,20 +201,27 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # script's own and every step's, goes to one file (SAID), which this
 # function also prints, before any line of its own, on the real one
 # (fd 3): nothing but an error is written there, so nothing waits for it.
-# A run this function never sees end (SIGKILL, a power cut, a signal that
-# ends bash before its first line) leaves its database as it was made:
-# not ended.
+# A run this function never sees end (SIGKILL, a power cut, a second signal
+# that ends bash before its first line) leaves its database as it was made,
+# not ended, if it was in $OUT_DIR by then, and none there if it was not.
 UNTOUCHED_OUT=1
 RESOLVED=""; NODE_TMP=""; ORDER_UNPRINTED=""; RUN_TMP=""
-SAID=""; SAYING=""; RUN_DB=""; STOPPED_DB=""; ENDED=""; BEGAN=""
+STEP_TMP=""; SAID=""; SAYING=""; RUN_DB=""; STOPPED_DB=""; ENDED=""; BEGAN=""
 WRITING=(); ORDER_SQL=""
 # The exit code of a run that stops: the one of the command that failed, or
 # the one `stop` is given, which every refusal below uses. With none, the
 # run was ended from outside (a signal, or no process to be had): $? after
 # a signal is whatever the command before it left (measured on bash 3.2,
-# 4.4, 5.1 and 5.2).
+# 4.4, 5.1 and 5.2). From the moment a run begins to end (here, at the
+# command that failed, or after the script's last line) its signals are
+# ignored: one that came before on_exit's first line would end bash there,
+# and on_exit would not run.
 CODE=""
-stop() { CODE=$1; exit "$1"; }
+stop() { trap '' INT TERM HUP QUIT PIPE; CODE=$1; exit "$1"; }
+# A step that failed, by its exit code: one that a signal ended (128 and its
+# number) refused nothing, and the run stops with that code.
+FAILED=0
+not_cut() { [ "$1" -le 128 ] || stop "$1"; FAILED=$1; }
 on_exit() {
   # A second signal (Ctrl-C twice, a terminal that closes, `timeout`), or a
   # reader that is gone, does not cut what is below, tenths of a second; the
@@ -257,6 +269,13 @@ on_exit() {
   fi
   [ -z "$SAID" ] || rm -f "$SAID" || true
   [ -z "$RUN_TMP" ] || rm -rf "$RUN_TMP" || true
+  # With neither the run's end nor a code, it was ended from outside and a
+  # step may be going on: without its TMPDIR git checks no tag's signature,
+  # and the step would store a good one as not checked. The folder goes once
+  # the step ends (MARK, below).
+  if [ -n "$ENDED$CODE" ] && [ -n "$STEP_TMP" ]; then
+    rm -rf "$STEP_TMP" 2>/dev/null || true
+  fi
   # Printed last, and a line that cannot be printed changes nothing.
   exit_lines >&2 || true
 }
@@ -282,7 +301,7 @@ exit_lines() {
 }
 trap on_exit EXIT
 set -E
-trap 'CODE=$?' ERR
+trap 'CODE=$?; trap "" INT TERM HUP QUIT PIPE' ERR
 trap 'trap - TERM; kill -TERM $$' TERM
 trap 'trap - HUP; kill -HUP $$' HUP
 # macOS's bash 3.2 does not run on_exit after a SIGQUIT (Ctrl-\) it has no
@@ -295,7 +314,23 @@ ASKED_OLD=$OLD; ASKED_NEW=$NEW; LATEST_ASKED=""
 # A run started with its error output closed goes on, as it always did.
 [ -e /dev/fd/2 ] || exec 2>/dev/null
 exec 3>&2
-SAID=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-said.XXXXXX")
+# The temporary files on_exit does not get to remove (a second signal,
+# SIGKILL), or leaves to a step that goes on, go all the same: a process of a
+# session of its own, which no signal to this script's group reaches, waits
+# until neither this script nor a step of it is left to hold the pipe, and
+# removes the files under TMPDIR that carry this run's mark. Its output is
+# turned away in an exec of its own: in one with python3, macOS's bash 3.2
+# leaves it a copy of the run's output open, and who reads the run through a
+# pipe would wait for it too.
+MARK=$$.$RANDOM$RANDOM
+exec 4> >(trap '' INT TERM HUP QUIT; exec > /dev/null 2>&1 3>&-
+          exec python3 -c 'import glob, os, sys
+os.setsid()
+sys.stdin.buffer.read()
+left = glob.glob(glob.escape(sys.argv[1]) + "/pg-glibc-*." + sys.argv[2] + ".*")
+os.execvp("rm", ["rm", "-rf", "--", *left])' \
+  "${TMPDIR:-/tmp}" "$MARK")
+SAID=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-said.$MARK.XXXXXX")
 # 64 kB of it taken now: with the disk full when the run stops, what it
 # says is written over them, and is not lost.
 head -c 65536 /dev/zero > "$SAID"
@@ -309,9 +344,14 @@ STOPPED_DB="$OUT_DIR/run.stopped.$(slug "$OLD" "$NEW").sqlite"
 # latest-elN what it resolved of each N (below); its run is written once
 # the pair is named, and it is moved into $OUT_DIR then (RUN_DB, below). A
 # run that stops before that leaves it as STOPPED_DB.
-RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-run.XXXXXX")
+RUN_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-run.$MARK.XXXXXX")
 BEGAN=$(python3 "$SCRIPTS/run_store.py" create --db="$RUN_TMP/run.sqlite")
-RESOLVED=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-resolve.XXXXXX")
+RESOLVED=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-resolve.$MARK.XXXXXX")
+# TMPDIR of the steps, and of the git they run: a step cut short leaves there
+# what it was writing (a machine's charmaps, 18 MB).
+OWN_TMP=${TMPDIR:-/tmp}
+STEP_TMP=$(mktemp -d "$OWN_TMP/pg-glibc-steps.$MARK.XXXXXX")
+export TMPDIR=$STEP_TMP
 python3 "$SCRIPTS/glibc_locale_data.py" resolve --to "$RESOLVED" "$OLD" "$NEW"
 # A build typed as `rpm -q glibc` prints it, with the architecture, is read
 # without it (glibc_locale_data.without_arch).
@@ -363,15 +403,17 @@ fi
 # names a build that is not of RHEL 8, 9 or 10, makes both sides read their
 # tags when that side was given as its tag (given as the build itself, the
 # run is refused), and NODE_NOTE says so; the warnings block repeats it
-# from what step 0 wrote into the run's database. Laid out under TMPDIR, for
-# as long as the run lasts.
+# from what step 0 wrote into the run's database. Laid out in OWN_TMP,
+# above, for as long as the run lasts.
 OLD_TAG=$OLD; NEW_TAG=$NEW; NODE_NOTE=""
 if [ -n "$OLD_NODE" ]; then
   # Removed by on_exit, above.
-  NODE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pg-glibc-nodes.XXXXXX")
+  NODE_TMP=$(mktemp -d "$OWN_TMP/pg-glibc-nodes.$MARK.XXXXXX")
   for side in old new; do
     if [ "$side" = old ]; then file=$OLD_NODE; else file=$NEW_NODE; fi
-    if ! python3 "$SCRIPTS/locale_order.py" --unpack "$file" "$NODE_TMP/$side"; then
+    python3 "$SCRIPTS/locale_order.py" --unpack "$file" "$NODE_TMP/$side" ||
+      not_cut $?
+    if [ "$FAILED" != 0 ]; then
       echo "error: the $side node's file could not be used (above). Not continuing." >&2
       stop 2
     fi
@@ -398,13 +440,14 @@ fi
 #
 # The mirror can take as long as it likes to answer, and a kill must not wait
 # for it: latest runs in the background, and a signal stops it, waits for it
-# and ends the run by that signal. A step in the background ignores SIGINT
-# and SIGQUIT (Ctrl-C, Ctrl-\), so those are taken here too. The traps are
-# set before the step starts, and stop_latest takes the step from `jobs -p`
-# when LATEST is not set yet: it lists the step from the moment bash starts
-# it, and nothing before (this is the only step run in the background). Not
-# $!: under set -u it is an error until a step has run in the background,
-# and so is ${!:-} (measured on bash 3.2), and the run would end with 0.
+# and ends the run by that signal (Ctrl-\, with 131, as everywhere: its trap
+# above says why). A step in the background ignores SIGINT and SIGQUIT
+# (Ctrl-C, Ctrl-\), so those are taken here too. The traps are set before
+# the step starts, and stop_latest takes the step from `jobs -p` when LATEST
+# is not set yet: it lists the step from the moment bash starts it, and
+# nothing before (this is the only step run in the background). Not
+# $!: until the step starts it is the process that removes what on_exit does
+# not (MARK, above), which jobs -p does not list (measured on bash 3.2).
 if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   LATEST=""
   stop_latest() {
@@ -414,6 +457,7 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
       kill -TERM "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
     fi
+    [ "$1" != QUIT ] || stop 131
     kill -"$1" $$
   }
   trap 'stop_latest TERM' TERM
@@ -556,7 +600,7 @@ ORDER_CHARACTERS="$OUT_DIR/measured_order_characters.$PAIR.tsv"
 ORDER_CM=()
 # From here the run removes and writes in $OUT_DIR under the pair's name
 # (on_exit, above), and a SIGTERM or a SIGHUP ends it at once again once the
-# run's database is there (below).
+# run's database is there (below), unless it is ending already.
 UNTOUCHED_OUT=""
 # The run's database (scripts/run_store.py): what only this script knows of
 # the run, each build's commit and what 'What was compared' says but each
@@ -694,11 +738,12 @@ fi
 # through a pipe waiting for step 11 to end when this script alone is
 # killed.
 if [ -n "$OLD_ORDER" ]; then
-  if ! python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
+  python3 "$SCRIPTS/locale_order.py" --compare "$OLD_ORDER" "$NEW_ORDER" \
        --tags "$OLD_TAG" "$NEW_TAG" --files "$OLD_NODE" "$NEW_NODE" \
        --characters-to "$ORDER_CHARACTERS" --sql-to "$ORDER_SQL" \
        ${ORDER_CM[@]+"${ORDER_CM[@]}"} \
-       > /dev/null 3>&-; then
+       > /dev/null 3>&- || not_cut $?
+  if [ "$FAILED" != 0 ]; then
     # What is wrong in a measurement is said above of the file it was given
     # in (--files).
     echo "error: step 11 could not compare the measurements in $OLD_NODE" >&2
@@ -1013,4 +1058,5 @@ echo
 # The last line: the only one that says the run ended.
 python3 "$SCRIPTS/run_store.py" ended --db="$RUN_DB" \
   --began="$BEGAN"
+trap '' INT TERM HUP QUIT PIPE
 ENDED=1

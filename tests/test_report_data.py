@@ -12286,6 +12286,7 @@ class HowTheRunEnded(unittest.TestCase):
                 (_harness.SUITE_TMP, 'pg-glibc-run.x'),
                 (_harness.SUITE_TMP, 'pg-glibc-said.x'),
                 (_harness.SUITE_TMP, 'pg-glibc-resolve.x'),
+                (_harness.SUITE_TMP, 'pg-glibc-steps.x'),
                 (self.d, 'node_files.x'), (self.d, f'node_file.{name}.old'),
                 (self.d, f'node_file.{name}.new')):
             os.mkdir(os.path.join(folder, left))
