@@ -5979,6 +5979,91 @@ def bare_checks(verdicts):
         'lines': {}}
 
 
+# Step 11's `!!` in the order it prints them; libc_stale's place is the old
+# machine's, the new one's comes after libc_earlier_format.
+STEP11_PRINTS = (
+    'tag_names_no_release', 'version_names_no_release', 'tables_disagree',
+    'tables_not_used', 'control_failed', 'control_not_checked',
+    'glibc_replaced', 'libc_stale', 'libc_other', 'tables_not_compared',
+    'partly_measured', 'measured_in_part', 'charmaps_machine_not_checked',
+    'charmaps_not_checked', 'glibc_refused', 'not_measured',
+    'not_on_new_machine', 'money_earlier_format', 'money_changed',
+    'money_not_checked', 'libc_earlier_format', 'libc_not_checked',
+    'libc_no_process', 'use_earlier_format', 'use_error_new',
+    'use_error_both', 'use_error_moved', 'use_error_any_db',
+    'use_error_one_side', 'use_error_partial', 'use_wrong_result',
+    'use_back_changed', 'use_partial_unknown', 'use_not_checked',
+    'use_back_not_checked', 'ctype_earlier_format',
+    'ctype_characters_changed', 'ctype_bytes_changed',
+    'euc_sequences_changed', 'euc_characters_changed', 'utf8_changed',
+    'utf8_one_side', 'ctype_not_checked', 'euc_same', 'euc_ascii_same',
+    'euc_not_checked', 'other_encoding', 'closing')
+
+
+def step11_whole(bangs, verdicts, parts, codesets=(), in_part=(),
+                 not_compared=()):
+    """BANGS, the `!!` a test gives step 11, [(kind, data)], with those a run
+    of VERDICTS, {name: (verdict, basis)}, of the checks PARTS
+    (locale_order.stored_checks' parts), of IN_PART and of NOT_COMPARED gives
+    besides and BANGS leaves out, in the order step 11 prints them, each as
+    report_data.stored11 keeps it (CODESETS, {name: encoding}, lists the
+    locales of one by encoding). In words of the tests' own: what the tool
+    refuses a run without (report_data._called11) is not asked here. A run
+    that calls for another kind, whose data a test must give, is refused by
+    the tool."""
+    out, codesets = list(bangs), dict(codesets)
+    have = {k for k, _ in out}
+
+    def add(there, kind, data=None):
+        if there and kind not in have:
+            out.extend([(kind, data or {})] * int(there))
+    states = {s: {parts['control'][s].get(n, {}).get('state', 'absent')
+                  for n in ('C', 'POSIX')} for s in ('old', 'new')}
+    add(sum('not byte order' in x for x in states.values()),
+        'control_failed')
+    add(bool({'absent', 'not measured'} & (states['old'] | states['new'])),
+        'control_not_checked')
+    add(bool(not_compared), 'tables_not_compared')
+    add(bool(in_part), 'measured_in_part')
+    refused = sorted(n for n, (v, _) in verdicts.items() if v == 'refused')
+    add(bool(refused), 'glibc_refused', {'locales': [
+        {'name': n, 'categories': ['LC_COLLATE']} for n in refused]})
+    add(any(v == 'only old' for v, _ in verdicts.values()),
+        'not_on_new_machine')
+    old_file = not parts['money']
+    add(old_file, 'money_earlier_format')
+    add(old_file, 'libc_earlier_format')
+    use, ctype = parts['postgres_use'], parts['ctype']
+    add('rows' not in use, 'use_earlier_format')
+    said = {n for k, d in out if k in (
+        'use_error_moved', 'use_error_any_db', 'use_error_one_side')
+        for n in d.get('names') or [
+            n for g in d.get('groups', ()) for n in g['names']]}
+    errors = [(x['rows'][0]['before'], x['rows'][0]['now'])
+              for x in use.get('rows', ()) if 'rows' in x
+              and x['name'] not in said]
+    add(('converts', 'error') in errors, 'use_error_new')
+    add(('error', 'error') in errors, 'use_error_both')
+    why = {}
+    for x in use.get('rows', ()):
+        if 'why' in x:
+            why.setdefault(str(x['why']), {}).setdefault(
+                codesets.get(x['name'], 'unknown'), []).append(x['name'])
+    add(bool(why), 'use_not_checked', {'reasons': [{'groups': [
+        {'encoding': cs, 'names': sorted(names)}
+        for cs, names in sorted(by.items())]} for _, by in sorted(
+            why.items())]})
+    add('character_groups' not in ctype, 'ctype_earlier_format',
+        {'side': 'both'})
+    add(len(ctype.get('character_groups', ())), 'ctype_characters_changed')
+    add(len(ctype.get('byte_groups', ())), 'ctype_bytes_changed')
+    euc = ctype.get('euc', {})
+    add(len(euc.get('character_groups', ())), 'euc_characters_changed')
+    add(bool(euc.get('not_checked')), 'euc_not_checked')
+    add(True, 'closing')
+    return sorted(out, key=lambda b: STEP11_PRINTS.index(b[0]))
+
+
 def codesets_of(verdicts, over=()):
     """The old machine's encoding of each locale of VERDICTS it holds, the
     changed ones aside (their groups give theirs), as run_store.write_step11
@@ -6000,8 +6085,8 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
     run_store's writer refuses); CHECKS, its checks as
     locale_order.stored_checks gives them, or, where None, those of a run
     whose verdicts are all a test writes (bare_checks); BANGS, its `!!` as
-    run_store.write_step11 takes them, none by default (step 11's warnings
-    are then not reported); CODESETS, codesets_of's OVER; ENCODING, its
+    run_store.write_step11 takes them, with those such a run always gives
+    (step11_whole); CODESETS, codesets_of's OVER; ENCODING, its
     output's; what two `!!` give in part, whole (IN_PART,
     NOT_COMPARED), none by default; and SQL, what its SQL files test
     (locale_order.SqlFacts), None, by default, where not asked for them."""
@@ -6011,21 +6096,30 @@ def write_step11(db, sides, verdicts, groups=(), checks=None, bangs=(),
     out = [g for g in groups if set(g['locales']) & set(changed)]
     held = {n for g in out for n in g['locales']}
     out += [table_alone_group([n]) for n in changed if n not in held]
+    checks = bare_checks(verdicts) if checks is None else checks
     rs.write_step11(db, sides, {n: x for n, x in verdicts.items()
                                 if n not in changed},
-                    codesets_of(verdicts, codesets), out,
-                    bare_checks(verdicts) if checks is None else checks,
-                    list(bangs), encoding, list(in_part),
+                    codesets_of(verdicts, codesets), out, checks,
+                    step11_whole(bangs, verdicts, checks['parts'],
+                                 codesets_of(verdicts, codesets), in_part,
+                                 not_compared), encoding, list(in_part),
                     list(not_compared), sql)
 
 
-def _with_db(tmp):
-    """A run's database of its own in TMP (run_store.create), which a
-    comparison writes what it writes of step 11 into as under audit.sh
-    (glibc_locale_data.RUN_DB_ENV), so that every comparison's is read."""
+def _with_db(tmp, argv):
+    """A run's database of its own in TMP (run_store.create), which the
+    comparison ARGV writes what it writes of step 11 into as under audit.sh
+    (glibc_locale_data.RUN_DB_ENV), so that every comparison's is read; with
+    what step 0 wrote of two builds of its --tags, where it has them: audit.sh
+    makes each tag of the build of its machine's file."""
     import run_store as rs
     db = os.path.join(tmp, 'run.sqlite')
     rs.create(db)
+    argv = [str(x) for x in argv]
+    if '--tags' in argv:
+        i = argv.index('--tags')
+        rs.write_step0(db, [(t, t + '-1.el9', None)
+                            for t in argv[i + 1:i + 3]])
     return db
 
 
@@ -7717,7 +7811,7 @@ def held_main(main, stdout, kept=None):
     start = len(stdout.getvalue())
     with tempfile.TemporaryDirectory() as tmp:
         argv = [str(a) for a in sys.argv]
-        db = _with_db(tmp)
+        db = _with_db(tmp, argv)
         path = os.path.join(tmp, 'w.jsonl')
         with mock.patch.dict(os.environ, {g.WARNINGS_ENV: path,
                                           g.RUN_DB_ENV: db}), \
@@ -7775,7 +7869,7 @@ def held_compare(argv, *, counts_unread=None, data_to=None, kept=None,
     env = dict(kw.pop('env', None) or os.environ)
     with tempfile.TemporaryDirectory() as tmp:
         argv = [str(a) for a in argv]
-        db = _with_db(tmp)
+        db = _with_db(tmp, argv)
         path = os.path.join(tmp, 'w.jsonl')
         env[g.WARNINGS_ENV] = path
         env[g.RUN_DB_ENV] = db

@@ -1751,6 +1751,53 @@ def _bang_drawn(kind, stored, held):
                            facts.new)
 
 
+def step2_called(path, rows):
+    """[(kind, what its row keeps)] of the `!!` of step 2 that the rest of the
+    run PATH holds calls for, in the order step 2 prints them, once it ended
+    (step2_ended): worked out from its rows, never by a function that decides
+    one where it is printed (added_bang, listed_bang, c_utf8_bang,
+    charmap_bang, sort_out). Where it compared nothing, the order check's
+    alone. Of ROWS, step 2's `!!`, it takes added_rules_unknown, one at most,
+    whose reasons nothing else tells of."""
+    import run_store as rs
+    run = rs.read(path)
+    out = [(k, {}) for k in g.order_called(run, rs.compared(path).machines)]
+    if run.nothing_compared != 'none':
+        return out
+    rules, _ = rs.rules(path)
+    if run.old_class != 'build' and any(
+            r.trees == 'new' for n, r in rules.items() if n != 'C'):
+        out.append(('added_not_at_old', {}))
+    out += [(k, d) for k, d in rows if k == 'added_rules_unknown'][:1]
+    if any(r.state == glibc_tree.NOT_COMPARED
+           and r.trees in ('both', 'neither') for r in rules.values()):
+        out.append(('rules_not_compared', {}))
+    c = rules.get('C')
+    if any(cls != 'build' and (c is None or c.trees not in ('both', side))
+           for side, cls in (('old', run.old_class), ('new', run.new_class))):
+        out.append(('c_utf8_no_source', {}))
+    elif c is not None and c.state == glibc_tree.DIFFERS:
+        out.append(('c_utf8_differs', {}))
+    traced = rs.measured(path)
+    if traced is not None:
+        out += [('names_untraced', {'machine': name}) for name, untraced in
+                zip((run.old, run.new), traced[1]) if untraced]
+    cm = rs.charmaps(path)
+    if cm is None:
+        raise rs.StoreError(f'{path}: step 2 compared, and holds no '
+                            f'character set check')
+    for kind, there in (
+            ('charmaps_not_run', cm.check['state'] == 'not run'),
+            ('charmap_builds_unsettled', cm.builds['unsettled']),
+            ('charmap_distro_buildable', cm.builds['distro']),
+            ('charmap_search_not_run', cm.unsearched),
+            ('translit_unsettled', cm.builds['translit unsettled']),
+            ('charmap_sources_missing', cm.check['not_compared'])):
+        if there:
+            out.append((kind, {}))
+    return out
+
+
 def step2_items(path, during=False):
     """[(kind, data, block)] of step 2's `!!` in the run's database PATH,
     in order: each drawn from its row and what the database holds by the
@@ -1759,14 +1806,19 @@ def step2_items(path, during=False):
     (step2_said names it); None where step 2
     did not get to the end of its `!!` (step2_ended), unless DURING
     (step 2 drawing what it prints). A run_store.StoreError or a
-    ValueError when a row is not one step 2 writes, or what the database
-    holds calls for no such `!!`."""
+    ValueError when a row is not one step 2 writes, what the database
+    holds calls for no such `!!`, or, once step 2 ended, its rows are not
+    those the rest of the run calls for (step2_called,
+    run_store.bangs_held)."""
     import run_store as rs
     if not during and not step2_ended(path):
         return None
     held = _Held(path)
     out = []
-    for i, (kind, stored) in enumerate(rs.warnings(path, 2)):
+    rows = rs.warnings(path, 2)
+    if step2_ended(path):
+        rs.bangs_held(path, 2, rows, step2_called(path, rows))
+    for i, (kind, stored) in enumerate(rows):
         if kind not in STEP2_KINDS:
             raise rs.StoreError(f'{path}: `!!` {i} of step 2 is of kind '
                                 f'{kind!r}, which step 2 does not give')
@@ -2112,6 +2164,12 @@ def _main(opts):
                         "collation: " + ', '.join(drawn.record['not_ascii']),
                         '  '))
 
+    # Its `!!`, held to what it wrote of the rest (step2_items).
+    if db:
+        try:
+            step2_items(db)
+        except (rs.StoreError, ValueError) as e:
+            g.die(f"step 2's `!!`: {e}", 2)
     # Written whether or not it is empty, and named after the pair: an
     # empty file for THIS pair is a different fact from a leftover one.
     g.write_list(f"step2_changed_collate.{slug}.txt", names)

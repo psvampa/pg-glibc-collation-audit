@@ -35,8 +35,9 @@ the project's CI uses provenance:
       the machines (but their measurements, which step 11 wrote), the
       rebuilt builds and the glibc versions, each
       side's class and each of its `!!` into the run's database and
-      prints them from there (compared_record, step1_items), and, last,
-      writes the order check's words (write_order_words)
+      prints them from there (compared_record, step1_items), then writes
+      the order check's words (write_order_words) and, last, holds its `!!`
+      to the rest of what it wrote (step1_items)
   python3 glibc_locale_data.py resolve --to F <old> <new>
       for audit.sh, before anything runs: writes to F `<side>\t<kind>` a
       line each, the side without the architecture `rpm -q` prints
@@ -72,7 +73,8 @@ the project's CI uses provenance:
   python3 glibc_locale_data.py warnings <run database>
       for audit.sh's summary: the `!!` of steps 0, 1 and 2, drawn from the
       run's database, each block once (warning_blocks); refused where a
-      step left none of what it always leaves
+      step left none of what it always leaves, or other `!!` than the rest
+      of the run calls for
 """
 import collections
 import contextlib
@@ -2749,9 +2751,10 @@ def compared_sides(here, old, new):
     their measurements, which step 11 wrote before), the
     rebuilt builds and the glibc versions is written into the run's
     database first and printed from what the database holds (_stored),
-    and so is each `!!`, after each side's class (step1_warn); and,
-    last, under audit.sh, the order check's words
-    (write_order_words), so that a run cut before them has none.
+    and so is each `!!`, after each side's class (step1_warn); then,
+    under audit.sh, the order check's words (write_order_words), so that
+    a run cut before them has none; and last its `!!` are held to the
+    rest of what it wrote (step1_items).
     A build name (is_build_name) is never asked of git: build_side
     fetches it and makes its commit again, or makes it from a machine's own
     file under audit.sh (machine_side). latest-elN is refused
@@ -2820,6 +2823,15 @@ def compared_sides(here, old, new):
     for n in tags:
         side(repo, n)
     write_order_words(repo, sides, status, nothing)
+    # Its `!!`, held to what it wrote of the rest (step1_items), before
+    # anything else is read.
+    path = os.environ.get(RUN_DB_ENV)
+    if path:
+        import run_store as rs
+        try:
+            step1_items(path)
+        except rs.StoreError as e:
+            die(f"step 1's `!!`: {e}", 2)
     return repo, sides[0], sides[1]
 
 
@@ -3059,19 +3071,85 @@ def _drawn_charmaps(path, run):
     return all(rows[n].charmaps is not None for n in (run.old, run.new))
 
 
+def order_called(run, machines):
+    """The kinds of the order check's `!!` the RUN row calls for, MACHINES
+    the builds that have a machine's row, in the order it gives them
+    (pair_given, which this is worked out apart from)."""
+    out = []
+    if run.nothing_compared == 'commit':
+        out.append('same_commit')
+    elif run.nothing_compared == 'tree':
+        out.append('same_tree_machines' if {run.old, run.new} <= set(machines)
+                   else 'same_tree')
+    if run.order == 'undetermined':
+        out.append('direction_undetermined')
+    return out
+
+
+def step1_called(path, run, rows):
+    """[(kind, what its row keeps)] of the `!!` of step 1 that the rest of the
+    run PATH holds calls for, in the order step 1 prints them, once it ended
+    (RUN's order words): worked out from the rows of what was compared, never
+    by a function that decides one where it is printed. Of ROWS, step 1's
+    `!!`, it takes what no other row holds: the entries skipped of a machine,
+    which nothing else tells of, one a side at most and the old one's first,
+    and the direction's detail. A StoreError where a side that is no build has
+    no row of its version."""
+    import run_store as rs
+    got = rs.compared(path)
+    versions = {n: parsed[0] for n in (run.old, run.new)
+                for parsed in [build_name(n)] if parsed}
+    for n in (run.old, run.new):
+        if n not in versions and n not in got.versions:
+            raise rs.StoreError(f'{path}: step 1 ended, and wrote no glibc '
+                                f'version of {n!r}')
+    skipped, kept = [x for x in rows if x[0] == 'machine_entries_skipped'], []
+    for n in (run.old, run.new):
+        mine = next((x for x in skipped if x[1].get('machine') == n), None)
+        if mine:
+            skipped.remove(mine)
+            kept.append(mine)
+    own = {k: d for k, d in rows if k == 'direction_undetermined'}
+    out = [(k, own.get(k, {})) for k in order_called(run, got.machines)]
+    if any(status != 'good' for _, status, _ in got.tags):
+        out.append(('signatures_unchecked', {}))
+    if got.machines:
+        out += kept + [('machine_not_checked', {})]
+    if got.rebuilt:
+        # A build given as both sides is printed as each (drawn_rebuilt).
+        for name in (run.old, run.new):
+            if name in got.rebuilt:
+                out += [('build_charmaps_unchecked', {'build': name})
+                        for line in got.rebuilt[name].lines
+                        if line.startswith('!!')]
+        out.append(('build_not_checked', {}))
+    old, new = ({**got.versions, **versions}[n] for n in (run.old, run.new))
+    if None in (old, new):
+        out.append(('collation_version_unknown', {}))
+    elif old == new:
+        out.append(('collation_version_same', {}))
+    if (run.old_class, run.new_class) != ('build', 'build'):
+        out.append(('sides_read_as_tags', {}))
+    return out + [('code_not_compared', {})]
+
+
 def step1_items(path):
     """[(kind, data, block)] of step 1's `!!` in the run's database
     PATH, in order: each one's data drawn whole from its row and what the
     database holds (step1_data), its block from them (warning_text, as
-    warn prints it); a StoreError when a row is not one step 1 writes."""
+    warn prints it); a StoreError when a row is not one step 1 writes, or
+    when step 1 ended and its rows are not those the rest of the run calls
+    for (step1_called, run_store.bangs_held)."""
     import run_store as rs
     rows = rs.warnings(path, 1)
-    if not rows:
-        return []
     run = rs.read_run(path)
+    if not rows and run.order is None:
+        return []
     if run.old_class is None:
         raise rs.StoreError(f'{path}: step 1 wrote its `!!` before each '
                             f'side\'s class')
+    if run.order is not None:
+        rs.bangs_held(path, 1, rows, step1_called(path, run, rows))
     facts = (class_route(run.old_class, run.new_class),
              class_word(run.old_class, run.new_class),
              run.machine_old is not None, _drawn_charmaps(path, run))
@@ -3097,9 +3175,10 @@ def warning_blocks(path):
     sides and step 2 each give the order check's, and printing it twice
     trains the reader to skip the section; two that differ by one word are
     two. A StoreError or a ValueError where a step that ran left none of what
-    it always leaves (step 0 its rows, with the machines' files; step 1 a
-    `!!`; step 2 the end of its own), or a row cannot be drawn: never a
-    summary with fewer warnings than the run gave."""
+    it always leaves (step 0 its rows, with the machines' files; step 1 a `!!`;
+    step 2 the end of its own), or a row cannot be drawn, or the `!!` of step 1
+    or 2 are not those the rest of the run calls for: never a summary with
+    fewer warnings than the run gave."""
     import filter_lc_collate_changes as flc
     import run_store as rs
     step0 = step0_drawn(path)

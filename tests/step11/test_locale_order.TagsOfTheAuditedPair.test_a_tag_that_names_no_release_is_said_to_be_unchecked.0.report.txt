@@ -1,7 +1,7 @@
 Old machine: glibc-2.28-251.el8_10.40.x86_64, 10 locale(s)
 New machine: glibc-2.34-275.el9_8.x86_64, 10 locale(s)
-!! The OLD tag, 3c03baca37fdcb52c3881e653ca392bba7a99c2b, names no glibc
-   release, so nothing checked that the OLD file was measured on that glibc.
+!! The OLD tag, glibc-2.28.9000, names no glibc release, so nothing checked
+   that the OLD file was measured on that glibc.
 Control: C and POSIX measured as byte order on both machines, which is how
    glibc sorts them in every version.
 

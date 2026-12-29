@@ -152,10 +152,11 @@ of the character rules and of upper(), lower() and ILIKE, less what the rest
 gives (step11_checks), as locale_order.stored_checks gives them; what the SQL
 files test, as locale_order.SqlFacts holds it; each `!!` but those the
 machines' rows decide (report_data.ORDER_KINDS), its data as
-report_data.stored11 gives it; and where a finding, a check or a `!!` gives a
-sentence step 11 made of values (locale_order.Said), those values in its place,
-from which report_data makes it again. A changed locale's verdict is its row of
-change_locale (step11). The names PostgreSQL may know a locale of the old
+report_data.stored11 gives it, none for a kind of CALLED11; and where a
+finding, a check or a `!!` gives a sentence step 11 made of values
+(locale_order.Said), those values in its place, from which report_data makes it
+again. A changed locale's verdict is its row of change_locale (step11). The
+names PostgreSQL may know a locale of the old
 machine by, and where it lets it be used, are drawn from that machine's
 encoding of every one (old_codesets; report_data._old_names), and so are the
 encodings step 11 lists locales by, where they are that machine's in every case
@@ -185,7 +186,10 @@ drawn_groups and drawn_checks). They still refuse, never read
 as a default, a database with no `run` row (read, read_run), the order words
 not written yet (unless asked for during the run, read_run) and names not
 traced where step 11 wrote no verdicts (measured); where a step wrote none of
-its rows they give none.
+its rows they give none. The rows of `warning` are held to the rest of the
+run's each time a step's `!!` are drawn, once that step ended: they must be
+those the rest calls for, in that order (bangs_held); a kind that nothing else
+tells of is taken from its own rows.
 
 The writer of `outcome` refuses a database that is another run's (began) and
 a second end, but for a run that ended and is then stopped, which stays
@@ -389,6 +393,18 @@ CREATE TABLE tag_version (
 # report_data.ORDER_KINDS, with its verdicts (write_step11); step 0's are drawn
 # from `step0` (glibc_locale_data.step0_draw).
 WARNING_STEPS = (1, 2, 11)
+# The kinds of step 11's `!!` the rest of the run calls for, data and all
+# (report_data._called11): a row of one holds nothing.
+CALLED11 = (
+    'control_failed', 'control_not_checked', 'money_earlier_format',
+    'money_changed', 'money_not_checked', 'libc_earlier_format',
+    'glibc_replaced', 'libc_stale', 'libc_other', 'libc_not_checked',
+    'libc_no_process', 'use_earlier_format', 'use_error_new',
+    'use_error_both', 'ctype_characters_changed', 'ctype_bytes_changed',
+    'euc_characters_changed', 'euc_same', 'euc_ascii_same', 'euc_not_checked',
+    'closing', 'not_on_new_machine', 'tables_not_compared',
+    'measured_in_part', 'tables_disagree', 'tag_names_no_release',
+    'version_names_no_release')
 
 WARNING_SCHEMA = f"""
 CREATE TABLE warning (
@@ -397,6 +413,7 @@ CREATE TABLE warning (
   pos INTEGER NOT NULL CHECK ({_count('pos')}),
   kind TEXT NOT NULL CHECK ({_name('kind')}),
   data TEXT NOT NULL CHECK (typeof(data) = 'text' AND data GLOB '{{*}}'),
+  CHECK (step <> 11 OR data = '{{}}' OR NOT {_in('kind', CALLED11)}),
   PRIMARY KEY (step, pos)
 )"""
 
@@ -2721,6 +2738,32 @@ def warnings(path, step):
         except sqlite3.Error as e:
             raise StoreError(f'{path}: cannot read: {e}')
     return [(kind, json.loads(data)) for _, kind, data in rows]
+
+
+def bangs_held(path, step, rows, called):
+    """The `!!` of STEP the run PATH holds, ROWS [(kind, data)], are those the
+    rest of the run calls for, CALLED [(kind, data)], worked out from its
+    other rows but for what a `!!`'s own row alone holds: the same kinds in
+    the same order, each with the same data. A StoreError that names those
+    missing and those not called for, or those whose data is other, or both
+    orders where only that differs."""
+    texts = [[(kind, json.dumps(data, sort_keys=True)) for kind, data in given]
+             for given in (rows, called)]
+    if texts[0] == texts[1]:
+        return
+    got, want = map(collections.Counter, texts)
+    lost, more = (sorted(k for k, _ in x.elements())
+                  for x in (want - got, got - want))
+    if lost and lost == more:
+        raise StoreError(f'{path}: step {step} gave its `!!` {lost} with '
+                         f'other data than what the run holds gives')
+    raise StoreError(f'{path}: step {step} ' + '; '.join(
+        [f'gave no `!!` {k}, and what the run holds calls for one'
+         for k in lost]
+        + [f'gave a `!!` {k} that what the run holds does not call for'
+           for k in more]
+        or [f'gave its `!!` in the order {[k for k, _ in rows]}, and what '
+            f'the run holds calls for {[k for k, _ in called]}']))
 
 
 def compared(path):
