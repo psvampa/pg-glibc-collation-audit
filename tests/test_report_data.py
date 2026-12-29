@@ -15264,6 +15264,35 @@ class TheBangsTheRestCallsFor(unittest.TestCase):
             'use_error_partial', 'use_wrong_result', 'utf8_changed',
             'utf8_one_side')}
 
+    # The others, whose presence the check takes from their own row. One of
+    # these forgotten can go unseen:
+    UNSEEN = {
+        1: ('machine_entries_skipped',),
+        2: ('added_rules_unknown',),
+        11: ('charmaps_machine_not_checked', 'charmaps_not_checked',
+             'other_encoding', 'partly_measured')}
+    # and one of these stops the run, by what else is drawn from it (measured
+    # on made-up pairs of machines, 29.10f).
+    MISSED = {1: (), 2: (), 11: (
+        'ctype_not_checked', 'euc_sequences_changed', 'tables_not_used',
+        'use_error_any_db', 'use_error_moved', 'use_error_one_side',
+        'use_partial_unknown')}
+
+    def test_every_kind_has_its_condition_or_is_known_to_have_none(self):
+        """Each kind of `!!` that is a row of `warning` is in CALLED, whose
+        runs hold it, or in UNSEEN or MISSED, once: a new kind is red here
+        until what calls for it is written (step1_called, step2_called,
+        _called11), or that none is."""
+        import filter_lc_collate_changes as flc
+        import glibc_locale_data as g
+        import locale_order as lo
+        for step, given in ((1, g.STEP1_KINDS), (2, flc.STEP2_KINDS),
+                            (11, set(lo.SAID) - set(rd.ORDER_KINDS))):
+            with self.subTest(step=step):
+                self.assertEqual(sorted(given), sorted(
+                    self.CALLED[step] + self.UNSEEN[step]
+                    + self.MISSED[step]))
+
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix='bangs-called-')
         self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
