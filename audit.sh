@@ -302,11 +302,6 @@ exit_lines() {
 trap on_exit EXIT
 set -E
 trap 'CODE=$?; trap "" INT TERM HUP QUIT PIPE' ERR
-trap 'trap - TERM; kill -TERM $$' TERM
-trap 'trap - HUP; kill -HUP $$' HUP
-# macOS's bash 3.2 does not run on_exit after a SIGQUIT (Ctrl-\) it has no
-# trap for; 131, as bash 5 ends by one.
-trap 'stop 131' QUIT
 # The sides as the user typed them, into the run's facts when one is
 # latest-elN (run_store.py's --old-asked and --new-asked; LATEST_ASKED,
 # below).
@@ -322,14 +317,25 @@ exec 3>&2
 # turned away in an exec of its own: in one with python3, macOS's bash 3.2
 # leaves it a copy of the run's output open, and who reads the run through a
 # pipe would wait for it too.
+#
+# The signals are ignored while it is started, about a millisecond, so that it
+# ignores them from its first instant: one to the group would end it, and the
+# temporary file being made as the run is cut would stay.
 MARK=$$.$RANDOM$RANDOM
-exec 4> >(trap '' INT TERM HUP QUIT; exec > /dev/null 2>&1 3>&-
+trap '' INT TERM HUP QUIT
+exec 4> >(exec > /dev/null 2>&1 3>&-
           exec python3 -c 'import glob, os, sys
 os.setsid()
 sys.stdin.buffer.read()
 left = glob.glob(glob.escape(sys.argv[1]) + "/pg-glibc-*." + sys.argv[2] + ".*")
 os.execvp("rm", ["rm", "-rf", "--", *left])' \
   "${TMPDIR:-/tmp}" "$MARK")
+trap - INT
+trap 'trap - TERM; kill -TERM $$' TERM
+trap 'trap - HUP; kill -HUP $$' HUP
+# macOS's bash 3.2 does not run on_exit after a SIGQUIT (Ctrl-\) it has no
+# trap for; 131, as bash 5 ends by one.
+trap 'stop 131' QUIT
 SAID=$(mktemp "${TMPDIR:-/tmp}/pg-glibc-said.$MARK.XXXXXX")
 # 64 kB of it taken now: with the disk full when the run stops, what it
 # says is written over them, and is not lost.

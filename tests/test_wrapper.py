@@ -4021,22 +4021,45 @@ class WrapperCutAsItEnds(HeldRun, unittest.TestCase):
                 p.communicate(timeout=60)
                 self.emptied(tmp)
 
+    # Read by bash before audit.sh: holds the process that removes what on_exit
+    # does not before its first command, the one after `exec 4>` that is not
+    # audit.sh's own next (bash 3.2 gives both the same BASH_SUBSHELL).
+    AS_THE_CLEANER_STARTS = (
+        'set -T\n'
+        "trap 'case ${forked:-}$BASH_COMMAND in "
+        '"exec 4"*) forked=1 ;; '
+        '"1trap - INT"|1SAID=*) forked= ;; '
+        '1*) forked=; : > "$HOLD_DIR/held"; '
+        'while [ ! -e "$HOLD_DIR/go" ]; do sleep 0.02; done ;; '
+        "esac' DEBUG\n")
+
     def test_cut_before_the_cleaner_is_on_its_own(self):
         """The process that removes what on_exit does not is still in the
-        run's group when its terminal closes, as audit.sh starts."""
+        run's group when a signal comes to it, as audit.sh starts: before its
+        first command, and before its session."""
         self.HOLD = HeldRun.HOLD
-        p, work, _, tmp = self.start(
-            (NEW, NEW), hold=r'os\.setsid', env_extra={'NTH': '1'},
-            programs={'mktemp': self.MKTEMP.replace('/held', '/named')})
-        self.wait_held(p, work)
-        deadline = time.monotonic() + 60
-        while not os.listdir(tmp) and time.monotonic() < deadline:
-            time.sleep(0.02)
-        self.assertTrue(os.listdir(tmp))
-        os.killpg(p.pid, signal.SIGHUP)
-        p.communicate(timeout=60)
-        self.go(work)
-        self.emptied(tmp)
+        env = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-e-')
+        self.addCleanup(shutil.rmtree, env, ignore_errors=True)
+        path = os.path.join(env, 'bash-env')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(self.AS_THE_CLEANER_STARTS)
+        for sig, hold, extra in (
+                (signal.SIGHUP, r'os\.setsid', {}),
+                *((s, '^$', {'BASH_ENV': path}) for s in self.SIGNALS)):
+            with self.subTest(signal=sig.name, hold=hold):
+                p, work, _, tmp = self.start(
+                    (NEW, NEW), hold=hold, env_extra={'NTH': '1', **extra},
+                    programs={'mktemp': self.MKTEMP.replace('/held',
+                                                            '/named')})
+                self.wait_held(p, work)
+                deadline = time.monotonic() + 60
+                while not os.listdir(tmp) and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(os.listdir(tmp))
+                os.killpg(p.pid, sig)
+                p.wait(timeout=60)
+                self.go(work)
+                self.emptied(tmp)
 
     def test_started_as_sh(self):
         """macOS's bash 3.2 started as sh takes no process substitution
