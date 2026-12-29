@@ -1336,11 +1336,10 @@ class TheSidesRefuseAReversedPairBeforeReportingAnything(unittest.TestCase):
 @needs_clone
 class TagModeCorpusFloor(unittest.TestCase):
     """"No corpus floor in tag mode": a tag whose tree holds a handful of
-    locale files -- or none -- read as no file changed in step 2, at exit 0.
-    The node modes had refused such a directory from the start. The
-    repositories are fabricated, because no pinned tag is small enough to
-    show it; the control's sits on a real tag (glibc_shaped), so the clone is
-    needed."""
+    locale files -- or none -- was compared like any other. The node modes
+    had refused such a directory from the start. The repositories are
+    fabricated, because no pinned tag is small enough to show it; the
+    control's sits on a real tag (glibc_shaped), so the clone is needed."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-tiny-repo-')
