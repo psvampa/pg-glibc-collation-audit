@@ -98,9 +98,9 @@ class WhatTheWarningsAreTold(unittest.TestCase):
 
 
 class CorpusFloorIsShared(unittest.TestCase):
-    """Every side refuses the same size of corpus, and the number is read in
-    one place: glibc_locale_data.below_floor. That
-    every step's sides follow it is test_git_helpers.OneFloorForEverySide,
+    """Every side that holds files refuses the same size of corpus, and the
+    number is read in one place: glibc_locale_data.below_floor. That a tag's
+    side and a machine's follow it is test_git_helpers.OneFloorForEverySide,
     on the clone; this class needs none."""
 
     def test_the_floor_is_read_in_one_place(self):

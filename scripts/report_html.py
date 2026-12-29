@@ -618,14 +618,13 @@ def tiles(r):
     s11, c = r['step11'], r['step11'].get('counts')
     if s11['state'] != 'reported':
         block, path = s11, 'step11'
-        w = block.get('why')
-        why = ('' if w is None else ' ' + mark(f'{path}/why', w)
-               if not isinstance(w, list) else why_of(path, block))
+        w = block['why']
+        why = (why_of(path, block) if isinstance(w, list) else
+               ' ' + mark(f'{path}/why', w))
         t = [
             part('tile:not measured', label(
                 'not measured',
-                'how many locales sort differently, are gone or new'
-                + (':' if w is not None else ''),
+                'how many locales sort differently, are gone or new:',
                 f'<b><span data-p="{esc(path)}/state">'
                 f'{esc(block["state"].upper())}</span></b>',
                 cls='tile yellow',
@@ -1335,7 +1334,6 @@ def group_html(r, i, g):
     for it (unsettled: then "NOT SETTLED in part" on its closed line
     too) and whether an SQL file checks its order."""
     f = {x['kind']: x for x in g['findings']}
-    s11 = r['step11']
     unchecked_here = sql_of(r, g)
     head = []
     if g['found_by'] != 'step 11':

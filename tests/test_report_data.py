@@ -58,29 +58,23 @@ def write(d, name, text):
 
 
 def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
-                **by_name):
+                machines=False, nothing=None, measurements=None,
+                charmaps=None, locales=None):
     """Step 2's rows of the run's database (step2_rows, charmap_rows,
-    step2_names); by_name replaces fields of what its rules by name say
-    (by_name_drawn: tags, something compared, check compared), and the
-    rows follow them: compared nothing where by_name says so, else ten
-    names the same, or_IN's rules differing (two characters, every rule
-    can change) and REMOVED, the files only the old side has ((name, renamed
-    to or None)), and no SUPPORTED on two machines. With LOCALES, its
+    step2_names): no rules where it compared NOTHING, else ten names the
+    same, or_IN's rules differing (two characters, every rule can change)
+    and REMOVED, the files only the old side has ((name, renamed to or
+    None)), and no SUPPORTED on two MACHINES; its check of the character
+    sets in the state CHARMAPS gives, else compared. With LOCALES, its
     rules for the names measured on two machines ({name: [key, rules,
     why, charmap, source]}), each key's rule, each name measured on both
     machines with step 11's verdict of it (step11_stored; C and POSIX
     built in), the alias of a name built from another file, a name whose
     charmap is not compared untraced, and, with MEASUREMENTS, each
     machine's row and its measurement's sha256."""
-    data = {
-        'compared': 'tags', 'names': ['glibc-2.28', 'glibc-2.34'],
-        'machines': False, 'nothing': None, 'what': None,
-        'measurements': None, 'charmaps': {'state': 'compared', 'why': None},
-        'locales': None}
-    data.update(by_name)
-    if data['nothing']:
+    if nothing:
         step2_rows(d, {}, (None,))
-        step2_names(d, None, measurements=data['measurements'])
+        step2_names(d, None, measurements=measurements)
     else:
         rules = {f'same{i}': rule('both') for i in range(10)}
         rules['or_IN'] = rule('both', 'differs', chars=[0, 1], every=True)
@@ -88,7 +82,6 @@ def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
             rules[name] = rule('old', 'not compared', renamed_to=to)
         # An alias of a file neither side holds: compare_rules answers none.
         aliases = {'dutch': 'nl_NL.ISO-8859-1'}
-        locales = data['locales']
         if locales is not None:
             for name, (key, state, why, charmap, source) in locales.items():
                 if key is None:
@@ -101,10 +94,9 @@ def step2_files(d, removed=(('en_US@ampm', None), ('xx', 'yy')),
                                   every=plain)
                 if source != _source(name):
                     aliases[name] = source + '.UTF-8'
-        step2_rows(d, rules, (None if data['machines'] else [],))
-        step2_names(d, (dict(aliases), dict(aliases)), locales,
-                    data['measurements'])
-    cm = data['charmaps']
+        step2_rows(d, rules, (None if machines else [],))
+        step2_names(d, (dict(aliases), dict(aliases)), locales, measurements)
+    cm = charmaps or {'state': 'compared'}
     charmap_rows(d, {'state': 'compared', 'builds': 1,
                      'charmaps': ['UTF-8'], 'changed': [], 'listed': [],
                      'anyway': [], 'unsettled': [], 'distro': [],
@@ -312,7 +304,7 @@ def charmap_rows(d, cs, tr=None):
 
 
 MACHINES = dict(
-    compared='builds', machines=True, measurements=['a' * 64, 'b' * 64],
+    machines=True, measurements=['a' * 64, 'b' * 64],
     locales={'C': [None, 'built in', 'built into glibc, no locale file', '-',
                    None],
              'sv_SE': ['sv_SE', 'differs', '', '-', 'sv_SE']})
@@ -323,7 +315,7 @@ def nothing_files(d, nothing='commit'):
     in its words for two tags (filter_lc_collate_changes.nothing_what)."""
     what = ('the two tags are one commit' if nothing == 'commit' else
             'the two tags are two commits of one source tree')
-    step2_files(d, removed=(), nothing=nothing, what=what,
+    step2_files(d, removed=(), nothing=nothing,
                 charmaps={'state': 'one ' + nothing, 'why': None})
     return what
 
@@ -15600,7 +15592,6 @@ class TheBangsTheRestCallsFor(unittest.TestCase):
 
     def runs11(self):
         """[(name, what run11 takes)]."""
-        one = [{'encoding': 'EUC-JP', 'names': ['e_same']}]
         entry = {'names': ['e_same'], 'parts': [
             {'encoding': 'EUC-JP', 'alike': 'one side', 'sides': [
                 {'side': 'old', 'count': 1}]}], 'unknown_on': []}
