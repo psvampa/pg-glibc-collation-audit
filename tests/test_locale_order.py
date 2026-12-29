@@ -623,7 +623,7 @@ EARLIER_FILES = (r'(?:the OLD and NEW files were|the (OLD|NEW) file was) '
 
 def earlier_sides(mt, one, where, again):
     """The sides a not-checked-for-an-earlier-version line names, refused
-    unless its three mentions of them agree."""
+    unless its mentions of them agree."""
     sides = [mt[one]] if mt[one] else ['OLD', 'NEW']
     named = ([mt[again]] if mt[again] else ['OLD', 'NEW'])
     if where is not None:
@@ -4256,10 +4256,9 @@ class SummaryForTheAudit(unittest.TestCase):
     the file is where every character is, so a file that held fewer than the
     comparison found would read as the whole answer. Each list is checked
     against the comparison's own functions run on the measurements, not
-    against the report's counts. Both pairs are compared once, for every
-    test here. The fixed answers of the two pairs are read from what each
-    comparison wrote of step 11 (_harness._keep), which
-    _harness.held_compare holds what it printed to.
+    against the report's counts. The fixed answers of the two pairs are
+    read from what each comparison wrote of step 11 (_harness._keep),
+    which _harness.held_compare holds what it printed to.
     """
 
     @classmethod
@@ -9789,7 +9788,7 @@ class ProgressOnTheScreen(unittest.TestCase):
 class UnpackRefusesWhatItCannotTrust(unittest.TestCase):
     """--unpack, the way audit.sh reads a node file. A whole file is laid out;
     anything else stops with the reason and lays out nothing, because a file
-    read in part would reach steps 6 to 11 as a machine that has less."""
+    read in part would pass for a machine that has less."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-unpack-')
@@ -10130,9 +10129,8 @@ class UnpackRefusesWhatItCannotTrust(unittest.TestCase):
 
 class UnpackLaysOutTheCharmaps(unittest.TestCase):
     """--unpack and the charmaps --extract packs since 13.7 PR D: laid out
-    and read back like the sources, or the reason they are missing, written
-    for steps 6 to 8 and 11 to print. A file written before they were packed
-    is read, never refused, and says so."""
+    and read back like the sources, or the reason they are missing. A file
+    written before they were packed is read, never refused, and says so."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-unpack-cm-')
@@ -15328,7 +15326,7 @@ class CtypeComparedInEuc(Checks):
 
 
 class ConverterCompared(PostgresUseCompared):
-    """Step 3 read from the converter part, on RHEL8 and RHEL9 cut to
+    """The converter part compared, on RHEL8 and RHEL9 cut to
     EUC_NAMES: EUC-TW measured (16.11, 16.13); a converter not measured,
     or whose two answers disagree, NOT checked with why, for every locale
     of its encoding; a file of the format before read as before beside one
@@ -15545,7 +15543,7 @@ class ConverterCompared(PostgresUseCompared):
                 self.assertNotIn('other character', line)
 
     def test_a_byte_that_converts_to_another_character(self):
-        """The same bytes refused on both, one converted to another
+        """The same byte refused on both, two converted to another
         character on the new machine: named, beside the count."""
         line = self.lacking(old_converter=self.tis(0x80),
                             new_converter=self.tis(0x80, other=(0xC0, 0xC1)))
@@ -16267,8 +16265,8 @@ class FakeConverter:
     for the start of a longer character and keeps the bytes, and -1 for
     anything else, leaving them in the state too, which POSIX allows: the
     state is undefined after an error. opens is the errno iconv_open fails
-    with, or 0 when it opens. Every call is recorded with the LC_CTYPE then
-    held."""
+    with, or 0 when it opens. Every call is recorded, and mbrtowc's with the
+    LC_CTYPE then held."""
 
     def __init__(self, chars, opens=0, ctype=lambda: None):
         self.chars, self.opens, self.ctype, self.calls = chars, opens, ctype, []
@@ -16867,8 +16865,8 @@ class FakeRoundTrip(FakeConverter):
     wcrtomb writes for it (b'' for none, without an error); any other is
     refused (-1), and leaves the state not clear, as POSIX allows after an
     error; a call that finds the state not clear refuses too, so that a
-    state not cleared before each call shows. Every call is recorded with
-    the LC_CTYPE then held."""
+    state not cleared before each call shows. It is recorded as mbrtowc
+    is."""
 
     def __init__(self, chars, opens=0, ctype=lambda: None, back=None,
                  opens_back=0, long=()):
@@ -20859,6 +20857,14 @@ class RulesBesideTheVerdicts(unittest.TestCase):
         self.refused({'x': ['changed', 'the order changes']},
                      {'x': ['x', 'same', '', 'maybe', 'x']},
                      "the charmap state 'maybe'")
+        # A verdict rule_line does not know, asked of it alone, since the
+        # run's database refuses one before.
+        with self.assertRaises(SystemExit) as cm, \
+                unittest.mock.patch('sys.stderr') as err:
+            m.rule_line('moved', 'moved', 'same', '', '-')
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("step 11 gave the verdict 'moved'", flat(''.join(
+            c.args[0] for c in err.write.call_args_list)))
 
     def test_what_the_run_does_not_hold_is_refused(self):
         """Step 11's verdicts or step 2's answers drawn from a file that is
@@ -25008,6 +25014,11 @@ class Step11NamesHeldByName(Checks):
                 change(r, s, k)
                 with self.assertRaisesRegex(AssertionError, re.escape(msg)):
                     self.held(r, s, k)
+                if name.endswith('another name in the report'):
+                    # With no summary written, the report is held alike.
+                    with self.assertRaisesRegex(AssertionError,
+                                                re.escape(msg)):
+                        self.held(r, None, k)
         # And from the text: an "also" line the run printed under one
         # refused locale moved to the other, read through the holder
         # (step11_counts_held) as audit.sh's runs and every comparison

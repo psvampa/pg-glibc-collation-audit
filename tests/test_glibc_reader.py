@@ -3118,11 +3118,10 @@ _UNSURE = (b'LC_CTYPE\ntranslit_start\nEND LC_CTYPE\n'
 
 @needs_clone
 class CompareRules(unittest.TestCase):
-    """glibc_tree.compare_rules, the one comparison of each locale's
-    effective rules on two sides that steps 2 and 3 become (branch 9): a
-    side it cannot read, or read in doubt, is NOT_COMPARED and names the
-    side; never SAME. Each guard has a case that reaches it with the other
-    side readable."""
+    """glibc_tree.compare_rules, step 2's one comparison of each locale's
+    effective rules on two sides: a side it cannot read, or read in doubt,
+    is NOT_COMPARED and names the side; never SAME. Each guard has a case
+    that reaches it with the other side readable."""
 
     @classmethod
     def setUpClass(cls):

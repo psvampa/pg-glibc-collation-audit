@@ -1566,10 +1566,10 @@ class Warnings(_Folder):
 
     def test_every_kind_written_is_a_kind_read(self):
         """The kinds the calls that print a `!!` write are KINDS:
-        glibc_locale_data's warn() outside step1_warn, which prints the
-        kinds of STEP1_KINDS (each a literal; none today), its step1_warn
-        calls (each a literal, once, which with the order check's step 1
-        gives are every kind of STEP1_KINDS), step 0's (STEP0_KINDS),
+        glibc_locale_data's step1_warn calls (each kind a literal once, but
+        the order check's, passed on from pair_given; together, every kind
+        of STEP1_KINDS), and no warn() outside step1_warn, since warn()
+        writes nothing into the run's database; step 0's (STEP0_KINDS),
         step 2's step2_warn, bang and warned calls (node_charmaps,
         filter_lc_collate_changes), each a literal, and step 11's
         (step11_kinds, which names those that are not a literal); a call
@@ -1602,8 +1602,8 @@ class Warnings(_Folder):
                     self.assertTrue(len(n.args) > i and isinstance(
                         n.args[i], ast.Constant), f'{name}:{n.lineno}')
                     kinds.append((name, n.args[i].value))
-        gld = [k for f, k in kinds if f == 'glibc_locale_data.py']
-        self.assertEqual(len(gld), len(set(gld)))
+        self.assertEqual([k for f, k in kinds
+                          if f == 'glibc_locale_data.py'], [])
         step2 = {k for f, k in kinds if f != 'glibc_locale_data.py'}
         self.assertEqual(sorted(step2 | set(flc.ORDER_KINDS)),
                          sorted(flc.STEP2_KINDS))
@@ -16296,6 +16296,9 @@ class StepTwosNamesStored(unittest.TestCase):
                 (lambda: rs.write_traced(db, (['a'], ['b']),
                                          ({'a': ''}, {})),
                  'why untraced .* is not a name'),
+                (lambda: rs.write_traced(db, (['a'], ['b']),
+                                         ({'a': odd}, {})),
+                 'why untraced .* is not UTF-8'),
                 (lambda: rs.write_traced(db, ([''], ['b']), ({}, {})),
                  'old measured .* is not a name'),
                 (lambda: rs.write_traced(db, ([odd], ['b']), ({}, {})),
