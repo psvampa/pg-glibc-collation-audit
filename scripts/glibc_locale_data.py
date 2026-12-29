@@ -2818,9 +2818,8 @@ def compared_sides(here, old, new):
             'ask': 'build'})
     # A hand run's step 11 did not compare (STEP11_MEASURES' comment).
     step1_warn('code_not_compared', {'step11': False})
-    # The corpus floor: both tags must hold a real locale corpus, or the
-    # diff is empty for a reason that has nothing to do with collation and
-    # reads as "nothing changed". A build was held to it by build_side.
+    # The corpus floor: each tag must hold a real locale corpus
+    # (_require_corpus says why). A build was held to it by build_side.
     for n in tags:
         side(repo, n)
     write_order_words(repo, sides, status, nothing)
