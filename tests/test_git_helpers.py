@@ -1948,9 +1948,8 @@ class ALineAboveLcCollateThatStopsGlibc(unittest.TestCase):
     def test_a_tag_git_cannot_place_is_refused(self):
         """Before the reader, a history that does not hold LR_GETC_FIX
         counted "cannot tell" as "predates" and went on. glibc_reader
-        needs the answer to read 0x1A and 0xFF at all, and steps 1, 3 and
-        4 refused such a tag already: so does step 2, before it judges
-        anything."""
+        needs the answer to read 0x1A and 0xFF at all: step 2 refuses such
+        a tag before it judges anything."""
         tmp = tempfile.mkdtemp(dir=self.tmp)
         repo = make_glibc_shaped_repo(tmp, n_files=g.MIN_LOCALE_FILES,
                                       rename=True, base=None)
@@ -3336,14 +3335,11 @@ class Step2AsksWhetherAnythingIsCompared(unittest.TestCase):
 
 @needs_floor_pair
 class OneFloorForEverySide(unittest.TestCase):
-    """Every side of every step is refused below one floor
-    (glibc_locale_data.below_floor, applied by side() and machine_side()),
-    on the tag side and on the machine side. With the floor moved to 300,
-    glibc-2.12 (286 locale files) is below it and glibc-2.17 (312) above,
-    and a machine's file of 299 locale files is below it and one of 300
-    above: each step is driven so that exactly one side is short, and must
-    refuse that side. A step that kept a floor of its own on one side stays
-    at 200 and runs on."""
+    """Every side that holds files is refused below one floor
+    (glibc_locale_data.below_floor), on the tag side and on the machine
+    side. With the floor moved to 300, glibc-2.12 (286 locale files) is
+    below it and glibc-2.17 (312) is not, and a machine's file of 299
+    locale files is below it and one of 300 is not."""
 
     FLOOR = 300
 

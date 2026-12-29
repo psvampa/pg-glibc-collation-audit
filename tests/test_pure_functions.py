@@ -2721,7 +2721,7 @@ class TranslitCompare(unittest.TestCase):
         elements, so they are not compared, and the line said "no compared
         locale build builds a collating element out of a transliteration".
         Now each such build is listed with that reason: counted as listed
-        anyway when step 3 lists it, a `!!` when it does not."""
+        anyway when step 2's list has it, a `!!` when it does not."""
         new = dict(self.BASE, D=ctype_text(
             'copy "i18n"', ELEMENT.replace(
                 'order_start', 'collating-element <y> from "h<U02BB>"\n'

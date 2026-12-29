@@ -3460,9 +3460,7 @@ class ResolvesTheLatestBuild(unittest.TestCase):
     the test makes (FakeMirror, in place of build_sources._get), and the
     refusal of latest-elN by every step run on its own; `latest` as
     audit.sh runs it, on a run's database run_store made, whose rows the
-    tests read back, and once by hand, without one. In one process: no
-    git and no network is reached, and a mutant that reaches either fails
-    on the stand-in that raises."""
+    tests read back, and once by hand, without one."""
 
     EL8 = ('251.el8_10.2', '251.el8_10.40', '251.el8_10.5')
 
@@ -4797,7 +4795,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         from test_locale_order import RHEL8, RHEL9
         cls.made = []
         # The old machine's de_DE and sv_SE carry a change inside
-        # LC_COLLATE (INSIDE), so that step 6's block names them; the other
+        # LC_COLLATE (INSIDE), so that step 2 lists them; the other
         # locales are the build's, C among them.
         # The old machine's el_CY is measured in an encoding no charmap on
         # that machine declares, as a locale built with a charmap of the

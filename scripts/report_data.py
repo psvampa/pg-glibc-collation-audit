@@ -229,14 +229,13 @@ def rules_by_name(a, data):
 
 
 def tsv_rows(path, columns):
-    """(header comment lines, rows, trailer comment lines) of a TSV a step
-    wrote: comments, then the column line, then rows of exactly that many
-    cells, then comments."""
+    """(rows, trailer comment lines) of a TSV a step wrote: comments, then
+    the column line, then rows of exactly that many cells, then
+    comments."""
     lines = _lines(path)
-    head, at = [], 0
+    at = 0
     while at < len(lines) and lines[at].startswith('# ') and \
             lines[at] != '\t'.join(columns):
-        head.append(lines[at][2:])
         at += 1
     if at >= len(lines) or lines[at] != '\t'.join(columns):
         raise ReportError(f'{path} has no column line {columns!r}')
@@ -254,7 +253,7 @@ def tsv_rows(path, columns):
         if not line.startswith('# '):
             raise ReportError(f'{path}: a row after the notes: {line!r}')
         tail.append(line[2:])
-    return head, rows, tail
+    return rows, tail
 
 
 # What step2.rules says (filter_lc_collate_changes.rules_drawn): of the
@@ -440,7 +439,7 @@ def step11_section(a, drawn_by_name):
     checks = {'state': 'reported', **stored['checks']}
     cpath = characters_file(a)
     if os.path.isfile(cpath):
-        head, rows, tail = tsv_rows(cpath, CHARACTER_COLUMNS)
+        rows, tail = tsv_rows(cpath, CHARACTER_COLUMNS)
         m = END.fullmatch(tail[-1]) if tail else None
         if not m or int(m[2]) != len(rows) or \
                 int(m[1]) != len({r[0] for r in rows}):
@@ -4203,16 +4202,7 @@ def _character_sets(where, s2, some, w):
 
 def _transliteration(where, s2, w):
     """step2.transliteration: its shape, then each fact tied to the others
-    of the same run: where the character set check compared no build, the
-    same state and reason as step2.character_sets; 'no change' only where
-    no charmap changed; the line it opens with is the one its counts and
-    lists give; the elements it counts are no fewer than the builds and
-    than those built differently, which are those its list counts where
-    it leaves none to step 2's list; each build is of the charmaps the
-    check read, not one the character set check lists, in step 2's list
-    and not among the names whose rules differ or were not compared, and
-    on two machines a measured name whose rules by name carry it; the
-    builds it could not compare are its `!!`."""
+    of the same run."""
     import glibc_locale_data as g
     o, cs = s2['transliteration'], s2['character_sets']
     if (o['state'] == 'not reported') != (cs['state'] == 'not reported'):
@@ -4354,15 +4344,16 @@ def _transliteration(where, s2, w):
         if unsettled_w != want:
             raise ReportError(f'{where}.unsettled {unsettled!r}, the `!!` '
                               f'{unsettled_w!r}')
-    # Not a build the character set check lists (collation_keys.left_out).
+    # But for a build left to step 2's list, not one the character set
+    # check lists (collation_keys.left_out).
     theirs = {x['entry'] for k in ('listed', 'unsettled', 'distro')
               for x in cs[k] if x['entry'] != '-'}
     for part, x in rows:
         if part != 'skipped' and x['entry'] in theirs:
             raise ReportError(f'{where}.{part}: {x["entry"]}, which the '
                               f'character set check lists')
-    # Against step 2's list: not among the names whose rules differ or
-    # were not compared, and in the list.
+    # Against step 2's list: each in it, and but for a build left to it not
+    # among the names whose rules differ or were not compared.
     shown = lambda n: 'C.UTF-8' if n == 'C' else g.shown(n)
     ru, ls = s2['rules'], s2['listed']
     if ru['state'] == 'reported':

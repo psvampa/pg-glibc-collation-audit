@@ -715,10 +715,9 @@ def run_step(script, *args, out_dir=None):
     """Run one audit script as a subprocess. Returns (exit_code, stdout+stderr).
 
     Memoised per (script, args, out_dir): the same step is asserted on from
-    several tests, and a step can take seconds a call. Caching turns the suite
-    from ~40s into ~10s without any test losing its independence -- these
-    scripts are read-only against a fixed tag, so a second run cannot print
-    anything different.
+    several tests, and a step can take seconds a call. No test loses its
+    independence: these scripts are read-only against a fixed tag, so a second
+    run cannot print anything different.
 
     Note that a cached call does NOT repeat the step's side effects. Step 2
     writes its locale list to out_dir (for audit.sh to read), so a test that
@@ -2729,10 +2728,6 @@ _BLOCK_WORDS = {'step0': "the machines' files", 'step1': 'the two sides',
                 'step2': 'step 2', 'step11': 'step 11'}
 
 
-def _p(place):
-    return '{' + place + '}'
-
-
 # 24.4-3a-2: each part of the summary page as a tree, its
 # elements, their classes, its values marked and its words in it, in
 # order: (tag, classes sorted, data-p, data-d, [children]), a child a
@@ -3074,7 +3069,6 @@ def parts_called_for(r):
     measured."""
     import filter_lc_collate_changes as flc
     out = []
-    P = _p
 
     def add(pid, sec, tree):
         if isinstance(tree, str) or len(tree) != 5:
@@ -3085,7 +3079,7 @@ def parts_called_for(r):
                 'nv:none', 'how:machines none'):
             _empty_sources_done(r, pid)
         out.append((pid, sec, tree))
-    pair, run, s11 = r['pair'], r['run'], r['step11']
+    run, s11 = r['run'], r['step11']
     counts = s11.get('counts', {})
     measured = s11['state'] == 'reported'
     w_home = want_w_of(r)
@@ -3152,8 +3146,8 @@ def parts_called_for(r):
             kids = kids[1:]
         add('tile:not measured', None, _e(
             'div', _e('b', _e('span', p=place + '/state')),
-            _e('span', 'how many locales sort differently, are gone or new'
-               + (':' if why is not None else '')),
+            _e('span', 'how many locales sort differently, are gone or '
+               'new:'),
             *kids, c='tile yellow'))
     else:
         c = 'step11/counts/'
@@ -3696,11 +3690,9 @@ def report_page_held(path, r):
       "(none)" only where every block was reported and none is there.
     - Each tag, build and latest-elN is shown once, in the data's order.
     - Every other word of the page outside marks, labels' words, data-e,
-      data-f, data-part, <title> and <style> is one of this
-      check's own
-      list, so a sentence the data does not call for is refused; a label
-      whose words are its first value says that value and this check's
-      word after it."""
+      data-f, data-part, <title> and <style> is in a section's heading, so a
+      sentence the data does not call for is refused; a label whose words
+      are its first value says that value and this check's word after it."""
     import html.parser
     if not os.path.exists(path):
         raise AssertionError(f'{path}: no page')
@@ -4073,35 +4065,12 @@ def report_page_held(path, r):
     if p.styles[0][0] or p.styles[0][1] != PAGE_STYLE:
         fail('the <style> is not the one reviewed (PAGE_STYLE), or has '
              f'attributes: {p.styles[0][0]}')
-    # The page's own words outside marks, labels and fixed sentences: each
-    # one of these, so that no sentence the data does not call for (a
+    # The page's only words in no part, mark, title or style are its
+    # sections' headings, so that no sentence the data does not call for (a
     # count, "none", "sorts as before") reaches the page unseen.
-    loose_words = {
-        ',', '.', ';', '\u2014', 'as', 'to', 'of its', ', as commit',
-        ', by its metadata of', ', the newest glibc build in',
-        ': the two sides are one', 'Builds rebuilt from their packages',
-        'Collation version PostgreSQL records', 'Confirm in PostgreSQL',
-        'How each machine sorts every locale (the measured order)',
-        'How this was compared', 'Locale source files between the',
-        'Locales added and removed', 'Machines', 'Not verified',
-        'On the machines (what each machine measured)',
-        'Run each file unchanged on both servers, in a database of its '
-        'encoding, then compare the two outputs:',
-        "The SQL files that confirm a change are written from the "
-        "machines' measurements.",
-        'Upstream tags', 'its locale sources on',
-        'its locale sources and charmaps on', 'latest-elN',
-        'patches change them), as commit', 'renamed from',
-        'with localedata/ and locale/ from its source RPM (',
-        '\u2014 no glibc version for', 'The warnings of',
-        'Whatever that step warned about is not on this page.',
-        "\u2014 a machine's file made both sides read their upstream tags; "
-        'why is under Not verified', ', and its metadata gives',
-        'this reads', 'test(s)', 'also, in PostgreSQL:',
-        _CHANGED, _CTYPE, STEP2_SECTION, _OTHER}
     for d in p.loose:
         d = re.sub(r'\s+', ' ', d).strip()
-        if d and d not in loose_words:
+        if d and d not in order:
             fail(f'words outside any mark this check does not know: {d!r}')
 
     def text(node):
@@ -4228,10 +4197,7 @@ def report_page_held(path, r):
     words = {
         'generated': ('Generated:', r'd:generated$'),
         'not measured': ('how many locales sort differently, are gone or '
-                         'new' + (':' if _place_value(
-                             r, 'step11').get('why') is not None
-                             else ''),
-                         r'step11/(state|why.*)$'),
+                         'new:', r'step11/(state|why.*)$'),
         'changed': ('locales sort differently', r'step11/counts/changed$'),
         'tile only old': ('locales gone on the new machine',
                           r'step11/counts/only_old$'),
@@ -4836,10 +4802,6 @@ def report_page_held(path, r):
            != [x for x, s in want_w if s == sec]
            for sec in {s for _, s in want_w + got_w}):
         fail(f'warnings placed {got_w}, the data gives {want_w}')
-    if not measured and [m for m in p.marks if m['a'].get('data-p', '')
-                         .startswith('step11/counts/')]:
-        fail('a count of step 11 shown where step 11 is not run or not '
-             'reported')
     # 24.4-3a-2: the page's parts are the ones the data calls for, each
     # once, in order, in its section, each saying exactly its words.
     if p.outside:
@@ -6166,7 +6128,7 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
         if printed:
             raise AssertionError(f'{where} printed a report and wrote no '
                                  'verdicts')
-        return None
+        return
     path = db
     c = counts
     checks = data['checks']
@@ -6208,7 +6170,7 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
     if unread is not None:
         if not (isinstance(unread, str) and unread):
             raise AssertionError(f'no reason why {where} is not read')
-        return c
+        return
     import test_locale_order as t
     m = c['machines']
     totals = {'old': m['old']['locales'], 'changed': c['changed'],
@@ -6269,7 +6231,6 @@ def step11_counts_held(report, summary, data, where, *, warnings, verdicts,
     step11_sql_held(r, sql, sql_to, path, where)
     if summary is not None:
         step11_summary_bangs_held(r, s, warnings, path, where)
-    return c
 
 
 # What test_locale_order.warning_kind reads of each `!!` of the run's
@@ -8017,18 +7978,18 @@ _EARLY_KINDS = {}
 
 
 def early_kinds(step):
-    """The kinds of `!!` STEP ('step0', 'step1' or 'step2') can write,
-    read from the calls that print them, each in the function it is
-    written in: glibc_locale_data.py's warn() by EARLY_FUNCTIONS (a call
-    in a function it does not name raises), every step2_warn(), bang()
-    and warned() of filter_lc_collate_changes.py and node_charmaps.py for
-    step 2. A kind that is not a literal raises, but in warned and
-    step1_warn."""
+    """The kinds of `!!` STEP ('step0', 'step1' or 'step2') can write: the
+    ones in the table of each function EARLY_FUNCTIONS gives it, and the ones
+    read from the calls that print one, every step2_warn(), bang() and
+    warned() of filter_lc_collate_changes.py and node_charmaps.py for step 2
+    and a warn() of glibc_locale_data.py for its function's step (in a
+    function EARLY_FUNCTIONS does not name it raises). A kind that is not a
+    literal raises, but in warned and step1_warn."""
     if not _EARLY_KINDS:
         import ast
         import glibc_locale_data as g
-        # The two that take the kind from their caller, and step0_draw,
-        # name their kinds in a table each.
+        # Each of these has its kinds in a table, read here instead of its
+        # calls.
         tables = {'step0_draw': g.STEP0_KINDS, 'step1_warn': g.STEP1_KINDS,
                   'pair_check': g.ORDER_SPLIT}
         found = {'step0': set(), 'step1': set(), 'step2': set()}
