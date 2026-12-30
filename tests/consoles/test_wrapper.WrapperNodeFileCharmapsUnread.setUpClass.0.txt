@@ -25,18 +25,14 @@ downloaded):
     rpm -q glibc   glibc-2.28-251.el8_10.40.x86_64
     measurement    sha256 17699a600bec926961c9b92fedceba034b934012b4772a9bba70cc51699c462f
     locale sources 353 file(s)
-    charmaps       none, because
-                   /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.old/charmaps
-                   holds what this does not read as a charmap: LINKED.gz is
-                   not a file
+    charmaps       none, because its /usr/share/i18n/charmaps holds what this
+                   does not read as a charmap: LINKED.gz is not a file
   glibc-2.34-275.el9_8 = 1abe0d153cc5, one parent: glibc-2.34
     rpm -q glibc   glibc-2.34-275.el9_8.x86_64
     measurement    sha256 34b8e3ddc6768fcd30e6c61fa54827e555b74d0fbf2718950264e092ad8d76ec
     locale sources 355 file(s)
-    charmaps       none, because
-                   /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.new/charmaps
-                   holds what this does not read as a charmap: LINKED.gz is
-                   not a file
+    charmaps       none, because its /usr/share/i18n/charmaps holds what this
+                   does not read as a charmap: LINKED.gz is not a file
 !! Not checked for these machines: their locale sources and charmaps are read
    as each machine's file holds them, with no check against the
    glibc-locale-source package they came from; localedata/SUPPORTED and
@@ -92,12 +88,11 @@ Not compared, no file at glibc-2.28-251.el8_10.40 (2):
 
 !! NOT RUN: the comparison of the character sets locales are built with
    (localedata/charmaps/). The file of the machine that runs
-   glibc-2.28-251.el8_10.40 holds no charmaps this reads, because
-   /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-
-   2.28-251.el8_10.40..glibc-2.34-275.el9_8.old/charmaps holds what this does
-   not read as a charmap: LINKED.gz is not a file. A rule that names a
-   character whose bytes changed in its charmap, and a collating element built
-   out of a transliteration, are not covered by this result.
+   glibc-2.28-251.el8_10.40 holds no charmaps this reads, because its
+   /usr/share/i18n/charmaps holds what this does not read as a charmap:
+   LINKED.gz is not a file. A rule that names a character whose bytes changed
+   in its charmap, and a collating element built out of a transliteration, are
+   not covered by this result.
 
 Listed in the summary (5): or_IN, sv_FI, sv_FI@euro, sv_SE, swedish
 
@@ -144,18 +139,16 @@ Not checked in PostgreSQL by these files: en_US.utf8@ampm, en_US@ampm: it is
 Unchanged: 6 locale(s).
 !! NOT checked whether the character sets of the old machine give a character
    to byte sequences that are not among the strings measured, because its
-   charmaps cannot be read:
-   /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.old/charmaps
-   holds what this does not read as a charmap: LINKED.gz is not a file. Where
-   one does, a locale of that encoding is unchanged only as far as measured,
-   unless its sort table found it unchanged.
+   charmaps cannot be read: its /usr/share/i18n/charmaps holds what this does
+   not read as a charmap: LINKED.gz is not a file. Where one does, a locale of
+   that encoding is unchanged only as far as measured, unless its sort table
+   found it unchanged.
 !! NOT checked whether the character sets of the new machine give a character
    to byte sequences that are not among the strings measured, because its
-   charmaps cannot be read:
-   /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.new/charmaps
-   holds what this does not read as a charmap: LINKED.gz is not a file. Where
-   one does, a locale of that encoding is unchanged only as far as measured,
-   unless its sort table found it unchanged.
+   charmaps cannot be read: its /usr/share/i18n/charmaps holds what this does
+   not read as a charmap: LINKED.gz is not a file. Where one does, a locale of
+   that encoding is unchanged only as far as measured, unless its sort table
+   found it unchanged.
 !! Not on the new machine, so NOT known to be unchanged: 2 locale(s). Either
    the upgrade removes them or their language pack is not installed there; a
    database or collation that uses one cannot use it on the new machine. If a
@@ -248,10 +241,9 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
          not compared, no locale file of that name; this does not show the
          order
      Character sets (step 2): not compared. The file of the machine that runs
-       glibc-2.28-251.el8_10.40 holds no charmaps this reads, because /tmp/pgc
-       onsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251
-       .el8_10.40..glibc-2.34-275.el9_8.old/charmaps holds what this does not
-       read as a charmap: LINKED.gz is not a file.
+       glibc-2.28-251.el8_10.40 holds no charmaps this reads, because its
+       /usr/share/i18n/charmaps holds what this does not read as a charmap:
+       LINKED.gz is not a file.
 
 ================================================================
 == AUDIT SUMMARY  glibc-2.28-251.el8_10.40 -> glibc-2.34-275.el9_8
@@ -306,15 +298,13 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
          also, in PostgreSQL: database locale en_US.UTF-8@ampm
      !! NOT checked whether the character sets of the old machine give a
         character to byte sequences that are not among the strings measured,
-        because its charmaps cannot be read:
-        /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.old/charmaps
+        because its charmaps cannot be read: its /usr/share/i18n/charmaps
         holds what this does not read as a charmap: LINKED.gz is not a file.
         Where one does, a locale of that encoding is unchanged only as far as
         measured, unless its sort table found it unchanged.
      !! NOT checked whether the character sets of the new machine give a
         character to byte sequences that are not among the strings measured,
-        because its charmaps cannot be read:
-        /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251.el8_10.40..glibc-2.34-275.el9_8.new/charmaps
+        because its charmaps cannot be read: its /usr/share/i18n/charmaps
         holds what this does not read as a charmap: LINKED.gz is not a file.
         Where one does, a locale of that encoding is unchanged only as far as
         measured, unless its sort table found it unchanged.
@@ -405,10 +395,9 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
          not compared, no locale file of that name; this does not show the
          order
      Character sets (step 2): not compared. The file of the machine that runs
-       glibc-2.28-251.el8_10.40 holds no charmaps this reads, because /tmp/pgc
-       onsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-2.28-251
-       .el8_10.40..glibc-2.34-275.el9_8.old/charmaps holds what this does not
-       read as a charmap: LINKED.gz is not a file.
+       glibc-2.28-251.el8_10.40 holds no charmaps this reads, because its
+       /usr/share/i18n/charmaps holds what this does not read as a charmap:
+       LINKED.gz is not a file.
 
 -- Warnings the clean results above do NOT cover
 !! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
@@ -432,11 +421,10 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    calls glibc's locale functions itself.
 !! NOT RUN: the comparison of the character sets locales are built with
    (localedata/charmaps/). The file of the machine that runs
-   glibc-2.28-251.el8_10.40 holds no charmaps this reads, because
-   /tmp/pgconsXXXXXXXX/pg-glibc-wrapper-charmaps-00000002/node_file.glibc-
-   2.28-251.el8_10.40..glibc-2.34-275.el9_8.old/charmaps holds what this does
-   not read as a charmap: LINKED.gz is not a file. A rule that names a
-   character whose bytes changed in its charmap, and a collating element built
-   out of a transliteration, are not covered by this result.
+   glibc-2.28-251.el8_10.40 holds no charmaps this reads, because its
+   /usr/share/i18n/charmaps holds what this does not read as a charmap:
+   LINKED.gz is not a file. A rule that names a character whose bytes changed
+   in its charmap, and a collating element built out of a transliteration, are
+   not covered by this result.
 (see docs/limitations.md)
 

@@ -1,0 +1,77 @@
+Old machine: glibc-2.34-275.el9_8.x86_64, 3 locale(s)
+New machine: glibc-2.39-128.el10_2.x86_64, 3 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 1 locale(s):
+
+  th_TH (TIS-620)
+    also, in PostgreSQL: this name in a database of any encoding, as its
+      locale or in CREATE COLLATION
+    88 other string(s) moved: bytes 02..20, bytes 23..27, bytes 2C..2F,
+      bytes 3A..3B, bytes 3F..60, bytes 7B, bytes 7D..7F, bytes CF, bytes DA,
+      bytes DF, bytes E6, bytes EC, bytes EF, bytes FA..FB
+    254 other string(s) sort differently against at least one other
+    pairs compared by the measured test pairs, not by the sort tables: the OLD
+      file was written by an earlier version of locale_order.py, which did not
+      read the sort tables (locale_order/1); run --extract again on the old
+      machine
+    the pairs that tell letters, accents and case apart here are told apart
+      differently themselves:
+      before: letters bytes 61/bytes 62, accent bytes FF/bytes 5F, case bytes
+        41/bytes 61
+      now:    letters bytes 61/bytes 62, accent bytes EE/bytes E7, case bytes
+        61/bytes 41
+      so pairs are compared only by letters
+    31 pairs told apart differently, too many to list here
+      among them 1 other string(s) that did not move: bytes 30
+    60 more pair(s) may be told apart differently; what was measured cannot
+      decide
+
+Every character, other string and pair found, by locale:
+  /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_said_where_one_is_named.tsv
+In the sort orders, a string that this comparison cannot name as a character
+of the locale's encoding is named by its bytes in hexadecimal: bytes 80 is the
+single byte 80, and bytes F0 AB A0 C0 the single string of those four bytes. A
+range, such as bytes 80..FF or bytes F0 AB A0 C0..F0 AB A0 DF, is every string
+of that length from the first to the last.
+
+Unchanged: 2 locale(s).
+!! Not compared by their sort tables: 1 locale(s). Each keeps step 11's
+   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+  the OLD file was written by an earlier version of locale_order.py, which did
+    not read the sort tables (locale_order/1); run --extract again on the old
+    machine: 1: th_TH
+!! NOT checked whether the character sets of either machine give a character
+   to byte sequences that are not among the strings measured, because neither
+   measurement came with its machine's charmaps; only the file
+   scripts/locale_order.py --extract writes holds them. Where one does, a
+   locale of that encoding is unchanged only as far as measured. Without them,
+   the strings of the old machine's locales of an encoding other than UTF-8
+   are named by their bytes.
+Only on the new machine: 0 locale(s).
+
+Of the 3 locale(s) on the old machine: 1 changed, 2 unchanged, 0 not measured,
+   0 not on the new machine.
+!! Decimals of money NOT checked: the OLD and NEW files were written by an
+   earlier version of locale_order.py, which did not measure this; run it
+   again on both machines.
+!! PostgreSQL processes NOT checked on both machines: the OLD and NEW files
+   were written by an earlier version of locale_order.py, which did not
+   measure this; run it again on both machines.
+!! upper(), lower() and ILIKE NOT checked: the OLD and NEW files were written
+   by an earlier version of locale_order.py, which did not measure this; run
+   it again on both machines.
+!! Character rules (LC_CTYPE) NOT checked: the OLD and NEW files were written
+   by an earlier version of locale_order.py, which did not measure this; run
+   it again on both machines.
+!! Not measured in a database of another encoding: 1 locale(s) whose encoding
+   PostgreSQL does not know, so that CREATE DATABASE and CREATE COLLATION let
+   a database of any encoding use one, with only a WARNING ("could not
+   determine encoding for locale"). In such a database, a UTF8 one say,
+   PostgreSQL hands the locale the database's bytes, not the ones measured
+   here, so neither its order nor whether upper(), lower() and ILIKE give an
+   error there is known. TIS-620: th_TH.
+!! Not measured: whether the two machines compare strings with the same glibc
+   code. Every locale found unchanged either has the same sort table on both,
+   which is what glibc's comparison code reads, or compares bytes on both.

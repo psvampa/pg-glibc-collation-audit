@@ -2669,7 +2669,8 @@ whose blobs differ; sizes: {pair: (size of K, added, removed), or None when
 the pair could not be compared}; found: [Found] listed in the summary;
 skipped: [Found] whose source step 2 lists anyway; not_compared: the
 SUPPORTED entries at both tags whose source is not at both; unsearched:
-[(charmap, reason)] changed charmaps where point 5 could not run;
+[charmap] changed charmaps where point 5 could not run, each for the
+reason its builds in found or skipped give;
 translit: the TranslitReport of point 6, None when no charmap changed, no
 LC_CTYPE is read differently (ctype_moved) and both tags read bytes alike
 (_readers_differ), its found without the builds step 2 lists
@@ -2843,7 +2844,7 @@ def compare(old, new, builds_old, builds_new, already_listed,
             except Unsettled:
                 cs = None
             if cs not in CLIENT_ONLY_CODESETS:
-                unsearched.append((p[1], bad[p]))
+                unsearched.append(p[1])
             continue
         # With K empty only a `...` range can still move (file_result checks
         # it first), and evaluate() finds that too.
@@ -2902,28 +2903,46 @@ def left_out(found, translit_found, listed):
 # What the check settled of a source it lists, strongest first: a charmap
 # that changed a character its rules name, a collating element built
 # differently out of a transliteration, and each of the two it could not
-# settle (16.147, 16.316). A source the report lists more than once (two
+# settle (16.147, 16.316). A source the check lists more than once (two
 # charmaps, or both points) takes the strongest.
 LISTED_STATES = ('changed', 'transliteration', 'not compared',
                  'transliteration not compared')
+# Each list of the check's facts (node_charmaps.charmap_facts) and what it
+# says of a source: (part, without a reason, with one), a row with a reason
+# being one the check could not settle.
+LISTED_PARTS = (('listed', 'changed', 'changed'),
+                ('distro', 'changed', 'changed'),
+                ('unsettled', 'not compared', 'not compared'),
+                ('translit listed', 'transliteration', 'transliteration'),
+                ('translit unsettled', 'transliteration not compared',
+                 'transliteration not compared'))
+LEFT_OUT_PARTS = (('anyway', 'changed', 'not compared'),
+                  ('translit skipped', 'transliteration',
+                   'transliteration not compared'))
 
 
-def listed_sources(report, skipped=False):
-    """{source name: one of LISTED_STATES}, every source the report lists
-    for the summary, with what the check settled of it; with SKIPPED, also
-    what it left out because step 2 lists the source already or, for a
-    transliteration, because the report lists its build already
-    (left_out), each source taking its strongest state."""
-    got = [(f.source, 'not compared' if f.reason else 'changed')
-           for f in report.found + (report.skipped if skipped else [])]
-    got += [(f.source, 'transliteration not compared' if f.reason
-             else 'transliteration')
-            for f in ((report.translit.found if report.translit else [])
-                      + (list(report.translit_skipped) if skipped else []))]
+def listed_sources(facts, skipped=False):
+    """{source name: one of LISTED_STATES}, every source the check lists
+    for the summary, with what it settled of it, from FACTS, what it found
+    as the run's database keeps it (run_store.Charmaps: node_charmaps.
+    charmap_facts, or filter_lc_collate_changes.charmap_check where it
+    stopped before compare or step 2 compared nothing); with SKIPPED,
+    also what it left out because step 2 lists the source already or,
+    for a transliteration, because it lists the build already (left_out:
+    its anyway and skipped rows), each source taking its strongest state.
+    Empty where the check did not run or step 2 compared nothing: its
+    facts hold no build then (run_store refuses one). No facts at all
+    (None) is a ValueError, never an empty answer: no check is not a
+    check that listed nothing."""
+    if facts is None:
+        raise ValueError('no character set check to list the sources of')
     out = {}
-    for source, state in got:
-        if (source not in out
-                or LISTED_STATES.index(state) < LISTED_STATES.index(
-                    out[source])):
-            out[source] = state
+    for part, plain, unsure in LISTED_PARTS + (LEFT_OUT_PARTS if skipped
+                                               else ()):
+        for b in facts.builds[part]:
+            state = plain if b['why'] is None else unsure
+            if (b['source'] not in out
+                    or LISTED_STATES.index(state) < LISTED_STATES.index(
+                        out[b['source']])):
+                out[b['source']] = state
     return out

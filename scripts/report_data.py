@@ -1,72 +1,90 @@
-#!/usr/bin/env python3
-"""The run's data file, report.<pair>.json, assembled at the end of audit.sh
-from the files the steps already wrote, beside the text, which it does not
-change.
+"""The data the summary page (scripts/report_html.py) is drawn from: read().
+It is made from what the steps wrote (run.<pair>.sqlite, and the files of
+the run's folder), and nothing is written. The page does not show all of it.
+While the run lasts, each machine's measurement is also held to its file
+(compared_section).
 
 Every section is always there. What a run did not do is a state with its
 reason, never an absent key or a null, so that a reader cannot take "this
-was not looked at" for "nothing was found". What 'What was compared'
+was not looked at" for "nothing was found". Whether the run ended is not
+here: run.<pair>.sqlite says it (run_store.outcome). What 'What was compared'
 says of the tags, the machines, the builds rebuilt from their packages
 and the glibc versions, and what is printed above it (step 0's note, or
-the line of each latest-elN), is data: step1_compared.<pair>.json and,
-when the machines' files are given, step0.<pair>.json, or, when a side
-was typed as latest-elN, latest.<pair>.json, read into compared and tied
-to other facts of the run (_compared, _latest). What step 2 prints of its
-rules is data:
-step2_rules.<pair>.json, read into step2.rules and tied to the other
-facts of the run (_rules); and so is what it prints of its character
-set check: step2_character_sets.<pair>.json, read into
-step2.character_sets (_character_sets), and of the collating elements
-built out of transliterations: step2_transliteration.<pair>.json, read
-into step2.transliteration (_transliteration).
-The `!!` notices of steps 0, 1, 2 and 11
-are data: a file beside each step's log holds them (step 0's copied
-there by audit.sh, step 11's step11.<pair>.warnings.jsonl), and KINDS
-gives each kind its list and its short title. Step 11's counts are
-data too, and so is each group of locales it found changed, with what
-moved in it and its sort table, each check beside the order, and what
-it prints of the SQL files it wrote, each file's number of tests and
-each entry no file checks, with its reason and what it is about:
-step11.<pair>.data.json,
-beside the `!!` of its warnings file.
+the line of each latest-elN), is data: what the sides, and step 11 of each
+machine's measurement, wrote of it into
+run.<pair>.sqlite (glibc_locale_data.compared_record) and, when the
+machines' files are given, what step 0 wrote there (glibc_locale_data.
+step0_draw), or, when a side was typed as latest-elN, what latest wrote
+there (glibc_locale_data.latest_draw), drawn into compared and tied to
+other facts of the run (_compared, _latest). What step 2 prints of its
+rules is data: what it wrote of them into run.<pair>.sqlite, drawn into
+step2.rules, step2.rules_characters and step2.removed by the function
+step 2 prints them with (filter_lc_collate_changes.rules_from_db), and
+tied to the other facts of the run (_rules); and so is what it prints of
+its character set check and of the collating elements built out of
+transliterations: what it wrote of that check into run.<pair>.sqlite,
+drawn into step2.character_sets and step2.transliteration by the
+function step 2 prints them with (filter_lc_collate_changes.
+charmaps_from_db), and tied to the other facts of the run
+(_character_sets, _transliteration). So are step 2's list, drawn into
+step2.listed by the function its "Listed in the summary" line, its list
+file and audit.sh's summary are drawn with (filter_lc_collate_changes.
+listed_from_db), and what it compared, with its rules for every name
+measured on two machines, drawn into step2.rules_by_name by the
+function step 11's cross reads them with (filter_lc_collate_changes.
+by_name_from_db).
+The `!!` notices are data: those of steps 0, 1, 2 and 11 are drawn from
+the run's database as they printed them (step0_warnings, step1_warnings,
+step2_warnings, step11_warnings_of); and KINDS gives each kind its list
+and its short title. Step 11's
+verdicts and each machine's glibc version and build are rows of the
+run's database (run_store.step11), from which its counts are drawn
+(step11_counts), and so is each group of locales it found changed, with
+what moved in it and its sort table (run_store.step11_groups), from which, with
+why their sort tables were not compared (run_store.step11_beside), its findings
+are drawn (step11_findings), and so are its checks beside the order but the
+line on the character sets (run_store.step11_checks: rows, and what the rest of
+step 11's rows gives of them), and what its SQL files test that nothing else
+tells (run_store.step11_sql); that line and what it prints of the SQL files,
+each one's number of tests and each entry no file checks, are drawn from these,
+its verdicts, its groups, its `!!` and the old machine's encodings
+(step11_stored; run_store.old_codesets).
 
-load() is the strict reader: a key missing or added, or a state outside
-its list, is an error, never a default.
+held() is strict: a key missing or added, or a state outside its list, is
+an error, never a default.
 
-usage: report_data.py --out-dir DIR --pair SLUG --old OLD --new NEW
-         --route tags|builds|sides --order-words "ORDER NOTHING OLD NEW WORD"
-         [--old-node FILE --new-node FILE] [--tag-side old|new]
-         [--old-asked SIDE --new-asked SIDE] [--step11]
+The run's facts (the sides, the machines' files, the output folder and
+the sides as typed for latest-elN, which audit.sh writes; the order
+check's words and each side's class, which the sides write) are read
+from run.<pair>.sqlite through run_store, and the rest is drawn from
+them (run_args): the route and the pair's word by pair_noun's and
+pair_word's rules over the classes, the side that is a tag on the sides
+route, whether step 11 ran (audit.sh runs it exactly when the machines'
+files are given), the pair's name.
 """
-import argparse
 import glob
 import json
 import os
 import re
-import sys
-
-FORMAT = 'pg-glibc-audit-report/1'
 
 ROUTES = ('tags', 'builds', 'sides')
 ORDERS = ('same', 'forward', 'undetermined')
 NOTHING = ('commit', 'tree', 'none')
 CLASSES = ('tag', 'commit', 'build')
 WORDS = ('tags', 'builds', 'sides')
-# Where the locale files Removed compares come from, and whether what the
-# distros add or drop is checked (audit.sh, the Removed block).
-REMOVED_SOURCES = {
-    'machine sources': 'checked against no package',
-    'build packages': 'checked',
-    'old side is a tag': 'not checked',
-    'new side is a tag': 'not checked',
-    'tags': 'not checked',
-    "tags, because of a machine's file": 'not checked',
-}
-DISTRO_FILES = ('checked', 'checked against no package', 'not checked')
-# Step 2's character set check, as step 2 writes it (locale_order).
+# Where the locale files Removed compares come from (audit.sh, the Removed
+# block, says for each whether what the distros add or drop is checked).
+REMOVED_SOURCES = ('machine sources', 'build packages', 'old side is a tag',
+                   'new side is a tag', 'tags',
+                   "tags, because of a machine's file")
+# What became of step 2's character set check, as step 2's rules by name
+# give it (filter_lc_collate_changes.charmaps_drawn, by_name_drawn): the
+# check ran, it did not run (why), or there was nothing to compare, one
+# commit or one tree, whose charmaps one tree holds once, or one tree of
+# two machines' files that hold none this reads (why: each file's reason).
 CHARMAPS_STATES = ('compared', 'not run', 'one commit', 'one tree',
                    'not read')
-# The states step 2 writes with no reason (write_rules_by_name).
+# The states drawn with no reason.
 NO_WHY = ('compared', 'one commit', 'one tree')
 VERDICTS = ('changed', 'firm', 'far', 'unmeasured', 'refused', 'only old',
             'only new')
@@ -103,6 +121,13 @@ def _file(out_dir, name):
     return os.path.join(out_dir, name)
 
 
+def characters_file(a):
+    """The characters file of step 11 as audit.sh gives it to step 11, which
+    names it in its `!!`: in the run's folder, by the pair's name. Joined as
+    audit.sh joins it, whatever the folder ends with."""
+    return f'{a.out_dir}/measured_order_characters.{a.pair}.tsv'
+
+
 def not_reported(path):
     return {'state': 'not reported',
             'why': f'the step wrote no {os.path.basename(path)}'}
@@ -117,16 +142,11 @@ def shown_path(path):
 
 
 def run_section(a):
-    words = a.order_words.split()
-    if len(words) != 5:
-        raise ReportError(f'--order-words {a.order_words!r} is not five words')
-    order, nothing, old_class, new_class, word = words
+    order, nothing, old_class, new_class, word = a.order_words.split()
     for value, allowed, what in ((order, ORDERS, 'order'),
                                  (nothing, NOTHING, 'nothing compared'),
                                  (old_class, CLASSES, 'old class'),
-                                 (new_class, CLASSES, 'new class'),
-                                 (word, WORDS, 'word'),
-                                 (a.route, ROUTES, 'route')):
+                                 (new_class, CLASSES, 'new class')):
         if value not in allowed:
             raise ReportError(f'{what} {value!r} is none of {allowed}')
     if bool(a.old_node) != bool(a.new_node):
@@ -142,66 +162,55 @@ def run_section(a):
 
 # ---------------------------------------------------------------- step 2
 
-def removed_source(a, run):
+def removed_source(a):
     if a.route == 'builds':
         return 'machine sources' if a.old_node else 'build packages'
     if a.route == 'sides':
-        if a.tag_side not in ('old', 'new'):
-            raise ReportError(f'--tag-side {a.tag_side!r} on the sides route')
         return f'{a.tag_side} side is a tag'
     return "tags, because of a machine's file" if a.old_node else 'tags'
 
 
-REMOVED_ROW = re.compile(r'(.+) \((deleted|renamed to (.+))\)')
-
-
-def removed_section(a, run, path):
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if not lines or not lines[0].startswith('# '):
-        raise ReportError(f'{path} has no "# " header line')
-    rows = []
-    for line in lines[1:]:
-        if not line:
-            raise ReportError(f'{path} has an empty line')
-        m = REMOVED_ROW.fullmatch(line)
-        if not m:
-            raise ReportError(f'{path}: a line of no known shape: {line!r}')
-        rows.append({'name': m[1],
-                     'how': 'deleted' if m[2] == 'deleted' else 'renamed',
-                     'to': m[3] if m[3] is not None else '-'})
-    source = removed_source(a, run)
+def removed_section(a, run, drawn):
+    """Removed, as step 2 lists it (DRAWN, filter_lc_collate_changes.
+    rules_drawn: its rows, each file as it is named), and where the files
+    it compares come from."""
+    source = removed_source(a)
     return {'state': 'reported', 'between': run['word'], 'source': source,
-            'distro_files': REMOVED_SOURCES[source], 'rows': rows}
+            'rows': [{'name': n, 'how': 'deleted' if to is None
+                      else 'renamed', 'to': '-' if to is None else to}
+                     for n, to in drawn.removed_rows]}
 
 
-def rules_by_name(path):
-    if not os.path.isfile(path):
-        return not_reported(path)
-    data = json.loads(_read(path))
-    keys = {'charmaps', 'compared', 'locales', 'machines', 'measurements',
-            'names', 'nothing', 'step', 'what'}
-    if not isinstance(data, dict) or set(data) != keys or data['step'] != 2:
-        raise ReportError(f'{path} is not what step 2 writes')
+def by_name_drawn(a):
+    """What step 2 compared and, for two machines' files, its rules for
+    every measured name, drawn from the run's database by the function
+    step 11's cross reads them with (filter_lc_collate_changes.
+    by_name_from_db); None where step 2 did not get to the end of its
+    rules."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    try:
+        return flc.by_name_from_db(_file(a.out_dir, f'run.{a.pair}.sqlite'))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's rules by name: {e}")
+
+
+def rules_by_name(a, data):
+    """step2.rules_by_name of DATA (by_name_drawn); 'not reported' where
+    step 2 did not get to the end of its rules."""
+    if data is None:
+        return {'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules in '
+                       f'run.{a.pair}.sqlite'}
     cm = data['charmaps']
-    # The check's state and reason alone (write_rules_by_name): the line
-    # step 2 printed of it is kept once, in step2_character_sets.
-    if not isinstance(cm, dict) or cm.get('state') not in CHARMAPS_STATES \
-            or set(cm) != {'state', 'why'}:
-        raise ReportError(f'{path}: charmaps {cm!r} is none of '
-                          f'{CHARMAPS_STATES} with its reason alone')
     locales = data['locales']
     if locales is None:
         locales = {'state': 'not applicable',
                    'why': "step 2 names them only for two machines' own "
                           'locale sources'}
     else:
-        # step 2 writes no key and no source (None) for a locale built
+        # step 2 gives no key and no source (None) for a locale built
         # into glibc.
-        for name, v in locales.items():
-            if not (isinstance(v, list) and len(v) == 5):
-                raise ReportError(f'{path}: the rules of {name!r} are {v!r}')
         locales = {'state': 'reported', 'by_name': {
             name: dict(zip(('key', 'rules', 'why', 'charmap', 'source'),
                            ['none' if x is None else x for x in v]))
@@ -213,26 +222,22 @@ def rules_by_name(path):
         'machines': bool(data['machines']),
         'nothing': ({'state': 'something compared'} if data['nothing'] is None
                     else {'state': data['nothing'], 'what': data['what']}),
-        'measurements': (data['measurements'] if data['measurements']
-                         else {'state': 'not applicable',
-                               'why': 'no machine measurement'}),
         'charmaps': ({'state': cm['state']} if cm['state'] in NO_WHY
                      else {'state': cm['state'], 'why': cm['why']}),
         'locales': locales,
     }
 
 
-def tsv_rows(path, columns, header_prefix=''):
-    """(header comment lines, rows, trailer comment lines) of a TSV a step
-    wrote: comments, then the column line, then rows of exactly that many
-    cells, then comments."""
+def tsv_rows(path, columns):
+    """(rows, trailer comment lines) of a TSV a step wrote: comments, then
+    the column line, then rows of exactly that many cells, then
+    comments."""
     lines = _lines(path)
-    head, at = [], 0
+    at = 0
     while at < len(lines) and lines[at].startswith('# ') and \
-            lines[at] != header_prefix + '\t'.join(columns):
-        head.append(lines[at][2:])
+            lines[at] != '\t'.join(columns):
         at += 1
-    if at >= len(lines) or lines[at] != header_prefix + '\t'.join(columns):
+    if at >= len(lines) or lines[at] != '\t'.join(columns):
         raise ReportError(f'{path} has no column line {columns!r}')
     at += 1
     rows = []
@@ -248,78 +253,54 @@ def tsv_rows(path, columns, header_prefix=''):
         if not line.startswith('# '):
             raise ReportError(f'{path}: a row after the notes: {line!r}')
         tail.append(line[2:])
-    return head, rows, tail
+    return rows, tail
 
 
-def nothing_compared(run, by_name):
-    """None when step 2 compared something; else why it compared nothing,
-    in step 2's own words (step2_rules_by_name), which are what its lists
-    were written from; the order check's answer only where step 2 wrote
-    none."""
-    if by_name['state'] == 'reported':
-        if by_name['nothing']['state'] == 'something compared':
-            return None
-        return by_name['nothing']['what']
-    if run['nothing_compared'] == 'none':
-        return None
-    return (f"the two {run['word']} are one commit"
-            if run['nothing_compared'] == 'commit' else
-            f"the two {run['word']} are two commits of one source tree")
-
-
-# What step2_rules says (filter_lc_collate_changes.write_rules).
-RULES_STATES = ('compared', 'not compared')
+# What step2.rules says (filter_lc_collate_changes.rules_drawn): of the
+# characters of a group whose rules differ (differ_groups); of the files only
+# the new side has: none, a plain block (the old side is a build), or a `!!`
+# (the old side is a tag or a commit); and why one is in no list of the
+# builds, or that its line is the C.UTF-8 `!!`'s.
 CHARACTER_STATES = ('listed', 'counted', 'none named', 'not known')
 ADDED_STATES = ('none', 'plain', 'notice')
 MISSING_STATES = ('not in SUPPORTED', 'not measured on that machine',
                   'in the C.UTF-8 notice')
-RULES_KEYS = ['added', 'differ', 'not_ascii', 'removed', 'state', 'step',
-              'totals', 'unbuilt', 'unread']
 TOTALS_KEYS = ['names', 'same', 'differ', 'not_compared']
 
 
-def step2_rules(path, nothing):
-    """Step 2's record of what it prints of its rules, read as written,
-    its state 'compared' given as 'reported';
-    load() checks it. 'not compared' only where step 2 compared nothing,
-    with the same reason."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != 2 or \
-            data.get('state') not in RULES_STATES:
-        raise ReportError(f'{path} is not what step 2 writes')
-    if data['state'] == 'not compared':
-        if set(data) != {'step', 'state', 'why'}:
-            raise ReportError(f'{path} has the keys {sorted(data)}')
-        if nothing is None or data['why'] != nothing:
-            raise ReportError(f'{path}: not compared, {data["why"]!r}, '
-                              f'where step 2 says {nothing!r}')
-        return {'state': 'not compared', 'why': data['why']}
-    if sorted(data) != RULES_KEYS:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
-    if nothing is not None:
-        raise ReportError(f'{path}: compared, yet step 2 compared nothing: '
-                          f'{nothing}')
-    out = {k: v for k, v in data.items() if k != 'step'}
-    out['state'] = 'reported'
+def rules_drawn(a):
+    """What step 2 wrote of its rules into the run's database, drawn by
+    the function its text and its two files are drawn with
+    (filter_lc_collate_changes.rules_drawn); None where step 2 did not get
+    to its notes."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    try:
+        return flc.rules_from_db(_file(a.out_dir, f'run.{a.pair}.sqlite'))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's rules: {e}")
+
+
+def step2_rules(drawn):
+    """Step 2's record of what it prints of its rules (DRAWN's), its state
+    'compared' given as 'reported'. held() (_rules) holds it to the order
+    check's word: 'not compared' only where nothing was compared, with the
+    reason step2.rules_by_name gives, where that is reported."""
+    out = _sorted(drawn.record)
+    if out['state'] == 'compared':
+        out['state'] = 'reported'
     return out
 
 
-# What step2_character_sets says (in node_charmaps.charmap_record's shape
-# where the check ran or stopped, else what became of it:
-# write_character_sets), its 'compared' given as 'reported'.
+# What step 2's character set check is in step2.character_sets
+# (filter_lc_collate_changes.charmaps_drawn), its 'compared' given as
+# 'reported'.
 CS_STATES = ('reported', 'not run', 'one commit', 'one tree', 'not read')
-CS_KEYS = {'compared': ['anyway', 'basis', 'builds', 'changed', 'charmaps',
-                        'distro', 'listed', 'not_compared', 'state', 'step',
-                        'text', 'unsearched', 'unsettled'],
-           'not run': ['not_compared', 'state', 'step', 'why'],
-           'one commit': ['state', 'step', 'text'],
-           'one tree': ['state', 'step', 'text'],
-           'not read': ['state', 'step', 'text', 'why']}
+# The keys of each state charmap_drawn draws of the check.
+CS_KEYS = {'reported': ['anyway', 'basis', 'builds', 'changed', 'charmaps',
+                        'distro', 'listed', 'not_compared', 'state', 'text',
+                        'unsearched', 'unsettled'],
+           'not run': ['not_compared', 'state', 'why']}
 CS_BASES = ('SUPPORTED', 'measured')
 CS_PAIR_STATES = ('compared', 'not compared')
 CS_ANYWAY_STATES = ('named', 'not compared')
@@ -330,36 +311,15 @@ LISTED_STATES = ('changed', 'transliteration', 'not compared',
                  'transliteration not compared')
 
 
-def step2_character_sets(path):
-    """Step 2's record of its character set check, read as written, its
-    state 'compared' given as 'reported'; load() checks it."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != 2 or \
-            data.get('state') not in CS_KEYS:
-        raise ReportError(f'{path} is not what step 2 writes')
-    if sorted(data) != CS_KEYS[data['state']]:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
-    out = {k: v for k, v in data.items() if k != 'step'}
-    if out['state'] == 'compared':
-        out['state'] = 'reported'
-    return out
-
-
-# What step2_transliteration says (node_charmaps.translit_record where the
-# character set check compared builds, else what became of that check:
-# write_transliteration), its 'compared' given as 'reported'; the line it
-# opens with (node_charmaps.TRANSLIT_LINES) and the counts each line says.
-TR_KEYS = {'compared': ['line', 'listed', 'skipped', 'state', 'step',
-                        'text', 'unsettled'],
-           'no change': ['state', 'step', 'text'],
-           'not run': ['state', 'step', 'why'],
-           'one commit': ['state', 'step'], 'one tree': ['state', 'step'],
-           'not read': ['state', 'step', 'why']}
+# What step 2's transliterations are in step2.transliteration
+# (filter_lc_collate_changes.charmaps_drawn), its 'compared' given as
+# 'reported'; the line it opens with (node_charmaps.print_translit_report),
+# by what point 6 found: some elements compared ('elements'), builds not
+# compared because nothing they read changed ('unmoved'), no build that
+# builds one ('none'), every such build listed already ('listed already'),
+# and none ('no line'), where it compared no build and could not compare
+# some: their `!!` says it, under the line on those listed already where
+# there are any; and the counts each line says.
 TR_STATES = ('reported', 'no change', 'not run', 'one commit', 'one tree',
              'not read')
 TR_SKIPPED_STATES = ('built differently', 'not compared')
@@ -368,84 +328,84 @@ TR_LINES = {'elements': ['elements', 'builds', 'changed'],
             'no line': []}
 
 
-def step2_transliteration(path):
-    """Step 2's record of its transliterations, read as written, its state
-    'compared' given as 'reported'; load() checks it."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != 2 or \
-            data.get('state') not in TR_KEYS:
-        raise ReportError(f'{path} is not what step 2 writes')
-    keys = TR_KEYS[data['state']]
-    if data['state'] == 'compared':
-        if data.get('line') not in TR_LINES:
-            raise ReportError(f'{path} has the line {data.get("line")!r}')
-        keys = sorted(keys + TR_LINES[data['line']])
-    if sorted(data) != keys:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
-    out = {k: v for k, v in data.items() if k != 'step'}
-    if out['state'] == 'compared':
-        out['state'] = 'reported'
-    return out
+def charmaps_drawn(a):
+    """(step2.character_sets, step2.transliteration): what step 2 wrote of
+    its character set check and its transliterations into the run's
+    database, drawn by the function its text is drawn with
+    (filter_lc_collate_changes.charmaps_from_db), each state 'compared'
+    given as 'reported'; both 'not reported' where step 2 did not get to
+    the check. held() checks them."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    db = f'run.{a.pair}.sqlite'
+    try:
+        got = flc.charmaps_from_db(_file(a.out_dir, db))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's character set check: {e}")
+    if got is None:
+        none = {'state': 'not reported',
+                'why': f'step 2 did not get to its character set check in '
+                       f'{db}'}
+        return none, dict(none)
+    out = []
+    for rec in got:
+        rec = _sorted(rec)
+        if rec['state'] == 'compared':
+            rec['state'] = 'reported'
+        out.append(rec)
+    return tuple(out)
 
 
-def step2_section(a, run):
-    d = a.out_dir
-    by_name = rules_by_name(_file(d, f'step2_rules_by_name.{a.pair}.json'))
-    nothing = nothing_compared(run, by_name)
-    listed = _file(d, f'step2_changed_collate.{a.pair}.txt')
-    uncompared = _file(d, f'step2_not_compared.{a.pair}.txt')
-    if os.path.isfile(listed) and os.path.isfile(uncompared):
-        names, skipped = _lines(listed), _lines(uncompared)
-        missing = [n for n in skipped if n not in names]
-        if missing:
-            raise ReportError(f'{uncompared} names {missing!r}, which '
-                              f'{listed} does not list')
-        if nothing is not None:
-            # Nothing compared: the lists are empty because nothing was
-            # looked at, never because nothing differs.
-            if names:
-                raise ReportError(f'{listed} names {names!r}, yet step 2 '
-                                  f'compared nothing: {nothing}')
-            listed_s = {'state': 'not compared', 'why': nothing}
-        else:
-            listed_s = {'state': 'reported',
-                        'compared': [n for n in names if n not in skipped],
-                        'not_compared': skipped}
+def listed_drawn(a):
+    """step2.listed: step 2's list and its part not compared, drawn from
+    the run's database by the function step 2's line, its list file and
+    audit.sh's summary are drawn with (filter_lc_collate_changes.
+    listed_from_db); 'not compared' where step 2 compared nothing, 'not
+    reported' where it did not get to the end of its rules."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    db = f'run.{a.pair}.sqlite'
+    try:
+        got = flc.listed_from_db(_file(a.out_dir, db))
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's list: {e}")
+    if got is None:
+        return {'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules in {db}'}
+    return got.record
+
+
+def step2_section(a, run, drawn_by_name):
+    by_name = rules_by_name(a, drawn_by_name)
+    listed_s = listed_drawn(a)
+    # The rules, their characters and Removed: one drawing of step 2's
+    # rows, 'not reported' all three where step 2 did not get to its notes.
+    drawn = rules_drawn(a)
+    if drawn is None:
+        none = {'state': 'not reported',
+                'why': f'step 2 did not get to the end of its rules in '
+                       f'run.{a.pair}.sqlite'}
+        rules_s, chars_s, removed_s = none, dict(none), dict(none)
     else:
-        listed_s = not_reported(listed if not os.path.isfile(listed)
-                                else uncompared)
-    chars = _file(d, f'step2_rules_characters.{a.pair}.tsv')
-    if os.path.isfile(chars):
-        _, rows, tail = tsv_rows(chars, RULES_CHARACTER_COLUMNS, '# ')
-        if tail:
-            raise ReportError(f'{chars}: notes after the rows')
-        if nothing is not None:
-            if rows:
-                raise ReportError(f'{chars} has rows, yet step 2 compared '
-                                  f'nothing: {nothing}')
-            chars_s = {'state': 'not compared', 'why': nothing}
+        rules_s = step2_rules(drawn)
+        removed_s = removed_section(a, run, drawn)
+        if rules_s['state'] == 'not compared':
+            chars_s = {'state': 'not compared', 'why': rules_s['why']}
         else:
+            # Its rows held by held (_rules).
             chars_s = {'state': 'reported',
-                       'columns': RULES_CHARACTER_COLUMNS, 'rows': rows}
-    else:
-        chars_s = not_reported(chars)
+                       'columns': RULES_CHARACTER_COLUMNS,
+                       'rows': [line.split('\t')
+                                for line in drawn.characters[1:]]}
+    cs_s, tr_s = charmaps_drawn(a)
     return {
         'listed': listed_s,
-        'removed': removed_section(
-            a, run, _file(d, f'step2_removed_locales.{a.pair}.txt')),
+        'removed': removed_s,
         'rules_by_name': by_name,
         'rules_characters': chars_s,
-        'rules': step2_rules(_file(d, f'step2_rules.{a.pair}.json'),
-                             nothing),
-        'character_sets': step2_character_sets(
-            _file(d, f'step2_character_sets.{a.pair}.json')),
-        'transliteration': step2_transliteration(
-            _file(d, f'step2_transliteration.{a.pair}.json')),
+        'rules': rules_s,
+        'character_sets': cs_s,
+        'transliteration': tr_s,
     }
 
 
@@ -454,37 +414,32 @@ def step2_section(a, run):
 END = re.compile(r'end: (\d+) locale group\(s\), (\d+) row\(s\)')
 
 
-def step11_section(a, by_name):
+def step11_section(a, drawn_by_name):
     d = a.out_dir
     if not a.step11:
         return {'state': 'not run', 'why': "no machines' files",
                 'not_done': list(STEP11_NOT_DONE)}
-    summary = _file(d, f'measured_order_summary.{a.pair}.txt')
-    if not os.path.isfile(summary) or not os.path.getsize(summary):
-        return not_reported(summary)
-    vpath = _file(d, f'measured_order_verdicts.{a.pair}.json')
-    if not os.path.isfile(vpath):
-        return not_reported(vpath)
-    v = json.loads(_read(vpath))
-    if not isinstance(v, dict) or set(v) != {'locales', 'measurements',
-                                             'step'} or v['step'] != 11:
-        raise ReportError(f'{vpath} is not what step 11 writes')
-    verdicts = {}
-    for name, got in sorted(v['locales'].items()):
-        if not (isinstance(got, list) and len(got) == 2
-                and got[0] in VERDICTS):
-            raise ReportError(f'{vpath}: {name} has the verdict {got!r}')
-        verdicts[name] = {'verdict': got[0], 'words': got[1]}
-    dpath = _file(d, f'step11.{a.pair}.data.json')
-    counts = (step11_counts(dpath) if os.path.isfile(dpath)
-              else not_reported(dpath))
-    findings = (step11_findings(dpath) if os.path.isfile(dpath)
-                else not_reported(dpath))
-    checks = (step11_checks(dpath) if os.path.isfile(dpath)
-              else not_reported(dpath))
-    cpath = _file(d, f'measured_order_characters.{a.pair}.tsv')
+    # Step 11's machines and verdicts, from the run's database (run_store.
+    # step11): none there, step 11 never got to its report.
+    import run_store as rs
+    db = _file(d, f'run.{a.pair}.sqlite')
+    try:
+        s11 = rs.step11(db)
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's verdicts: {e}")
+    if s11 is None:
+        return {'state': 'not reported',
+                'why': f'step 11 wrote nothing in {os.path.basename(db)}'}
+    sides, got = s11
+    verdicts = {name: {'verdict': v, 'words': VERDICT_WORDS[v, basis]}
+                for name, (v, basis) in sorted(got.items())}
+    counts = step11_counts(sides, got)
+    findings = step11_findings(db)
+    stored = step11_stored(db)
+    checks = {'state': 'reported', **stored['checks']}
+    cpath = characters_file(a)
     if os.path.isfile(cpath):
-        head, rows, tail = tsv_rows(cpath, CHARACTER_COLUMNS)
+        rows, tail = tsv_rows(cpath, CHARACTER_COLUMNS)
         m = END.fullmatch(tail[-1]) if tail else None
         if not m or int(m[2]) != len(rows) or \
                 int(m[1]) != len({r[0] for r in rows}):
@@ -502,35 +457,23 @@ def step11_section(a, by_name):
         if not re.fullmatch(r'[A-Z0-9_]+', enc):
             continue        # another pair's, whose name extends this one
         sql_files.append({'encoding': enc, 'file': os.path.basename(p)})
-    sql = (step11_sql(dpath, sql_files) if os.path.isfile(dpath)
-           else not_reported(dpath))
-    cross = _file(d, f'measured_order_rules.{a.pair}.txt')
-    cross_log = _file(d, f'measured_order_rules.{a.pair}.log')
-    written = os.path.isfile(cross) and os.path.getsize(cross)
-    # Where step 2 compared nothing, or not the machines' own sources,
-    # locale_order.rules_beside says so in its file (exit 0): the file is
-    # there, and no rule is beside any verdict.
-    not_beside = None
-    if by_name['state'] == 'reported':
-        if by_name['nothing']['state'] != 'something compared':
-            not_beside = ('step 2 compared nothing, '
-                          + by_name['nothing']['what'])
-        elif not by_name['machines']:
-            a_, b_ = by_name['names']
-            not_beside = (f"step 2 compared the {by_name['compared']} {a_} "
-                          f"and {b_}, not the machines' own locale sources")
-    if written and not_beside:
-        beside = {'state': 'not set beside', 'why': not_beside,
-                  'file': os.path.basename(cross)}
-    elif written:
-        beside = {'state': 'set beside', 'file': os.path.basename(cross)}
-    else:
-        why = (_lines(cross_log) if os.path.isfile(cross_log) else [])
+    sql = step11_sql(f"{os.path.basename(db)}: step 11's sql",
+                     stored['sql'], sql_files)
+    # Whether step 2's rules are set beside step 11's verdicts
+    # (locale_order.rules_beside), and why not, the one sentence it prints
+    # then (not_beside).
+    import filter_lc_collate_changes as flc
+    if drawn_by_name is None:
         beside = {'state': 'not reported',
-                  'why': why or [f'no {os.path.basename(cross_log)}']}
+                  'why': f'step 2 did not get to the end of its rules in '
+                         f'{os.path.basename(db)}'}
+    else:
+        why = flc.not_beside(drawn_by_name)
+        beside = ({'state': 'not set beside', 'why': why} if why
+                  else {'state': 'set beside'})
     return {
         'state': 'reported',
-        'measurements': v['measurements'],
+        'measurements': [m.measurement_sha256 for m in sides],
         'verdicts': verdicts,
         'characters': characters,
         'sql': sql,
@@ -541,90 +484,338 @@ def step11_section(a, by_name):
     }
 
 
-# The counts step 11 writes (locale_order.step11_counts), beside the state.
+# Step 11's counts (locale_order.step11_counts), beside the state.
 COUNT_KEYS = ['changed', 'unchanged', 'unchanged_as_far_as_measured',
               'not_measured', 'refused', 'only_old', 'only_new']
 
 
-def step11_data(path):
-    """The file step 11 wrote to PATH (locale_order.write_counts): its
-    counts, its findings, its checks and what it says of the SQL files."""
+def step11_stored(db):
+    """{'checks', 'sql', 'files'}: step 11's checks beside the order
+    (step11_checks), what it says of its SQL files and the files themselves
+    (locale_order.sql_drawn), as compare works them out, from what it wrote
+    into the run's database DB: the files from what step 11 found
+    (step11_answer), those checks and its `!!`. Where it was not asked for the
+    files, it says so and there are none. Each entry no SQL file checks with
+    its keys sorted (_sorted). None where step 11 wrote nothing;
+    a ReportError where what is written cannot be drawn back."""
+    import types
+    import locale_order
+    import run_store as rs
+    checks = step11_checks(db)
+    if checks is None:
+        return None
+    found = step11_answer(db)
+    sql, files = {'state': 'not asked'}, []
+    if found['sql_facts'] is not None:
+        try:
+            _, bangs = rs.step11_warnings(db)
+            files, sql = locale_order.sql_drawn(
+                types.SimpleNamespace(**found, checks=checks, bangs=bangs),
+                locale_order.SqlKept(found['sql_facts']))
+        except (rs.StoreError, LookupError, ValueError) as e:
+            raise ReportError(f"{os.path.basename(db)}: step 11's SQL files: "
+                              f'{e}')
+        sql = dict(sql, not_checked=_sorted(sql['not_checked']))
+    return {'checks': checks, 'sql': sql, 'files': files}
+
+
+def step11_checks(db):
+    """Step 11's checks beside the order
+    (locale_order.compare's check_data), as compare works them out, from what
+    it wrote into the run's database DB (run_store.step11_checks, step11,
+    step11_groups and step11_warnings), each value written drawn back: a
+    control's 'not in the file', on a machine that does not hold C or POSIX;
+    money's count compared, the locales on both machines less those whose
+    decimals were not read; the line on the character sets, from step 11's
+    `!!`, its verdicts and its groups, as _charmaps_drawn draws it; the lines
+    of upper(), lower() and ILIKE and the three counts drawn from them
+    (_use_drawn); the lines of the character rules; the encodings
+    postgres_use.back and ctype.euc.ascii_alone list their locales by, the old
+    machine's; the reasons of ctype.euc.not_checked and postgres_use.rows made
+    of values (_why_said); their keys sorted (_sorted). None where step 11
+    wrote nothing; a ReportError where what is written cannot be drawn back."""
+    import locale_order
+    import run_store as rs
     try:
-        got = json.loads(_read(path))
-    except ValueError as e:
-        raise ReportError(f'{path} is not what step 11 writes: {e}')
-    if not (isinstance(got, dict)
-            and set(got) == {'step', 'counts', 'findings', 'checks', 'sql'}
-            and got['step'] == 11 and isinstance(got['counts'], dict)
-            and 'state' not in got['counts']
-            and isinstance(got['findings'], dict)
-            and got['findings'].get('state') == 'reported'
-            and isinstance(got['checks'], dict)
-            and 'state' not in got['checks']
-            and isinstance(got['sql'], dict)):
-        raise ReportError(f'{path} is not what step 11 writes')
-    return got
+        got = rs.step11_checks(db)
+        if got is None:
+            return None
+        verdicts = rs.step11(db)[1]
+        groups = rs.step11_groups(db)
+        _, bangs = rs.step11_warnings(db)
+        codesets = rs.old_codesets(db)
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's checks: {e}")
+    where = f"{os.path.basename(db)}: step 11's checks"
+    parts = got['parts']
+    on = {'old': {n for n, (v, _) in verdicts.items() if v != 'only new'},
+          'new': {n for n, (v, _) in verdicts.items() if v != 'only old'}}
+    both = sorted(on['old'] & on['new'])
+    for side in ('old', 'new'):
+        c = parts['control'][side]
+        for name in BUILTIN:
+            if (name in c) != (name in on[side]):
+                raise ReportError(
+                    f'{where}: the control of {name} on the {side} machine '
+                    f'is {c.get(name)!r}, and that machine '
+                    f'{"holds" if name in on[side] else "does not hold"} it')
+        parts['control'][side] = {
+            name: c.get(name, {'state': 'not in the file'})
+            for name in BUILTIN}
+    m = parts['money']
+    if m['state'] == 'compared':
+        if not _maybe(_objects(name=_is_str, side=_SIDE, why=_is_str))(
+                m.get('not_checked')):
+            raise ReportError(f'{where}: money is {m!r}')
+        m['compared'] = len(both) - len({x['name']
+                                         for x in m['not_checked']})
+    parts['charmaps'] = _charmaps_drawn(
+        any(kind in CHARMAPS_BANGS for kind, _ in bangs), groups, verdicts)
+    if 'back' in parts['postgres_use']:
+        parts['postgres_use']['back'] = locale_order.by_codeset_data(
+            parts['postgres_use']['back'], codesets)
+    for x in parts['ctype'].get('euc', {}).get('ascii_alone', ()):
+        x['groups'] = locale_order.by_codeset_data(x.pop('names'), codesets)
+    for x in (*parts['ctype'].get('euc', {}).get('not_checked', ()),
+              *parts['postgres_use'].get('rows', ())):
+        if 'why' in x:
+            x['why'] = _why_said(x['why'], codesets.get(x['name']))
+    if parts['postgres_use']['state'] != 'not checked':
+        parts['postgres_use'] = _use_drawn(
+            where, parts['postgres_use'],
+            {n: got['lines'][n][1] for n in both})
+    if parts['ctype']['state'] != 'earlier format':
+        parts['ctype']['lines'] = {n: got['lines'][n][0] for n in both}
+    return _sorted(parts)
 
 
-def step11_counts(path):
-    """The counts step 11 wrote to PATH, as a block of the report: load()
-    checks every one of them."""
-    return {'state': 'reported', **step11_data(path)['counts']}
+def _old_names(codesets):
+    """(LOCALES, NAMES) as locale_order.postgres_data takes them: the old
+    machine's locales with its encoding of each, from CODESETS
+    (run_store.old_codesets), and the names PostgreSQL may know them by
+    (locale_order.postgres_names)."""
+    import locale_order
+    old = {n: {'codeset': None if c == 'unknown' else c}
+           for n, c in codesets.items()}
+    return old, locale_order.postgres_names(old)
 
 
-def step11_findings(path):
-    """The findings step 11 wrote to PATH (locale_order.change_groups,
-    and compare()'s tables_only), as a block of the report: load() checks
-    every one of them."""
-    return step11_data(path)['findings']
+def _charmaps_drawn(bang, groups, verdicts):
+    """The line on the character sets (locale_order.charmaps_data), drawn
+    from the same run: 'not checked' where step 11 printed a `!!` on the
+    character sets instead (BANG: whether one of CHARMAPS_BANGS is among
+    its `!!`);
+    else its counts from its verdicts (VERDICTS, {name: (verdict,
+    basis)}) and its groups: the locales its sort table decided, C and
+    POSIX aside, the firm ones; the locales checked, the changed and
+    unchanged ones step 11 measured that no table decided (a changed one
+    step 11 could not measure, found by its table alone, is not checked);
+    C and POSIX said aside where either is firm or checked; 'not needed'
+    exactly where none was checked and the tables decided some, else
+    'checked'."""
+    if bang:
+        return {'state': 'not checked'}
+    firm = {n for n, (v, b) in verdicts.items() if v == 'firm'}
+    unseen = {x for g in groups for x in g['locales']
+              if g['sort_table'].get('step11') == 'unmeasured'}
+    compared = {n for n, (v, b) in verdicts.items()
+                if v == 'far' or (v == 'changed' and n not in unseen)}
+    other = len(firm - set(BUILTIN))
+    state = 'not needed' if not compared and other else 'checked'
+    out = {'state': state, 'by_table': other,
+           'builtin': [x for x in BUILTIN if x in firm or x in compared]}
+    if state == 'checked':
+        out['checked'] = len(compared - set(BUILTIN))
+    return out
 
 
-def step11_sql(path, on_disk):
-    """What step 11 wrote to PATH of its SQL files (locale_order.sql_data),
-    as a block of the report: each file it printed, with its number of
-    tests and its name in the run's folder, and each entry no file
-    checks, with its reason, what it is about (SQL_ABOUT) and, where the
-    report prints it, what else PostgreSQL calls those locales.
+def _use_drawn(where, u, lines):
+    """The data on upper(), lower() and ILIKE (locale_order.use_texts), U,
+    given its LINES, {locale on both machines: its line}, and, where step
+    11 checked them wholly, the counts of the line on
+    what converts drawn from them: those of each line, less, for what
+    converts, the locales another line names in their place (the groups,
+    what converts back otherwise, what changed on the way back, what is
+    not known in part)."""
+    out = dict(u, lines=lines)
+    if u['state'] != 'checked':
+        return out
+    every = {**lines, **u['added']}
+
+    def of(line):
+        return {n for n, v in every.items() if v == line}
+    try:
+        apart = ({n for g in u['groups'] for n in g['names']}
+                 | {n for g in u['back_groups'] for n in g['names']}
+                 | {x['name'] for x in u['back_changed']}
+                 | {x['name'] for x in u['part_unknown']})
+    except (KeyError, TypeError) as e:
+        raise ReportError(f'{where}: postgres_use is {u!r}: {e!r}')
+    out.update(converts=len(of('converts') - apart),
+               one_byte=len(of('one byte')), elsewhere=len(of('elsewhere')))
+    return out
+
+
+def step11_counts(sides, verdicts):
+    """Step 11's counts, as a block of the report, drawn from what it
+    wrote into the run's database (run_store.step11, SIDES and VERDICTS):
+    each machine as its measurement names it (locale_order.machine_label) and
+    how many locales it holds (all but those only on the other machine), and
+    how many fall under each verdict, as the report counts them (locale_order.
+    step11_counts): unchanged is firm and far alike. held() checks every
+    one of them."""
+    import locale_order
+    tally = {v: 0 for v in VERDICTS}
+    for v, _ in verdicts.values():
+        tally[v] += 1
+    every = len(verdicts)
+    old, new = (locale_order.machine_label(m.version, m.build) for m in sides)
+    # 'state' first, then each key in the order of its name.
+    return {'state': 'reported',
+            'changed': tally['changed'],
+            'machines': {
+                'new': {'label': new,
+                        'locales': every - tally['only old']},
+                'old': {'label': old,
+                        'locales': every - tally['only new']}},
+            'not_measured': tally['unmeasured'],
+            'only_new': tally['only new'], 'only_old': tally['only old'],
+            'refused': tally['refused'],
+            'unchanged': tally['firm'] + tally['far'],
+            'unchanged_as_far_as_measured': tally['far']}
+
+
+def step11_answer(db):
+    """What step 11 found, as locale_order.compare holds it in its Answer,
+    drawn from what it wrote into the run's database DB (run_store.
+    step11_groups, step11, step11_checks, old_codesets, step11_beside,
+    step11_sql and step11_warnings, for the encoding of its output): 'groups',
+    its groups of what changed (locale_order.named_groups), whole
+    (run_store.step11_groups), what moved made of its runs
+    (locale_order.moved_data), and
+    why the sort tables of one were not read, of the values it kept
+    (locale_order.table_unfit_said) or, where it kept no such finding, of the
+    reasons its locales were not compared by them
+    (locale_order.reasons_joined), each locale with the names PostgreSQL may
+    know it by; 'tables_only', the locales whose sort table alone found them
+    unchanged, step 11 not measuring them, in the order of their names: the
+    firm ones whose words say so, and C or POSIX, built in, where its control
+    says a machine could not measure it (locale_order.table_verdicts puts there
+    a built-in locale step 11 could not measure, and only one a machine could
+    not measure: glibc's C and POSIX are one byte a character from the inside
+    of the library, so both machines measure the same strings); 'in_part' and
+    'not_compared', as it wrote them; 'disagree', the locales the sort tables
+    contradict (locale_order.tables_disagreeing); 'postgres', the names
+    PostgreSQL may know each locale of the old machine by; 'machines', each
+    one's glibc version and build; 'unknown', the locales not known to be
+    unchanged, by their verdict; and 'sql_facts', what its SQL files test that
+    nothing else tells (locale_order.SqlFacts), None where it was not asked for
+    them."""
+    import locale_order
+    import run_store as rs
+    try:
+        groups = rs.step11_groups(db)
+        s11 = rs.step11(db)
+        control = rs.step11_checks(db)['parts']['control']
+        old, pg = _old_names(rs.old_codesets(db))
+        encoding, _ = rs.step11_warnings(db)
+        in_part, not_compared = rs.step11_beside(db)
+        state, *facts = rs.step11_sql(db)
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's findings: {e}")
+    for g in groups:
+        for x in g['findings']:
+            if x['kind'] == 'not from tables' and isinstance(x['text'], dict):
+                x['text'] = locale_order.Said(locale_order.table_unfit_said(
+                    x['why'], x['text'], encoding), x['text'])
+        kinds = [x['kind'] for x in g['findings']]
+        if g['pairs_by'] == 'measured' and 'not from tables' not in kinds:
+            # Compared by the measured test pairs, and no reason of its own
+            # written: its locales'.
+            g['findings'].insert(kinds.count('reversed'), {
+                'kind': 'not from tables', 'text': locale_order.reasons_joined(
+                    g['locales'], not_compared), 'why': 'not compared'})
+        moved = g.pop('moved')
+        if g['found_by'] == 'step 11':
+            g['findings'].insert(0, locale_order.moved_data(moved))
+    built_in = [x for x in BUILTIN
+                if s11[1].get(x) == ('firm', 'built in')
+                and any(control[s].get(x, {}).get('state') == 'not measured'
+                        for s in ('old', 'new'))]
+    only = {n for n, (v, b) in s11[1].items()
+            if b.endswith(', not measured')}
+    postgres = locale_order.postgres_data(old, pg, old)
+    return {'groups': locale_order.named_groups(groups, postgres),
+            'tables_only': sorted(only | set(built_in)),
+            'in_part': in_part, 'not_compared': not_compared,
+            'disagree': locale_order.tables_disagreeing(groups, not_compared),
+            'postgres': postgres,
+            'machines': tuple((m.version, m.build) for m in s11[0]),
+            'unknown': {v: sorted(n for n, (x, _) in s11[1].items() if x == v)
+                        for v in rs.UNKNOWN_VERDICTS.values()},
+            'sql_facts': (locale_order.SqlFacts(*facts)
+                          if state == 'written' else None)}
+
+
+def step11_findings(db):
+    """Step 11's findings, as a block of the report (step11_answer): its
+    groups of what changed, each with whether it names a string by its bytes
+    (names_bytes, locale_order.names_bytes) and the place of the heading the
+    report prints it under (printed_under, from locale_order.
+    changes_printed), and what moved less the strings it is tested against,
+    which the page's data does not hold; several, whether a name of several
+    code points is named (locale_order.several_named); and tables_only."""
+    import locale_order
+    import run_store as rs
+    got = step11_answer(db)
+    groups = got['groups']
+    encoding, _ = rs.step11_warnings(db)
+    # The heading each is printed under: groups that read alike share one.
+    under = {k: i for i, (_, _, _, of) in enumerate(
+        locale_order.changes_printed(
+            groups, locale_order.Printing(encoding, None))) for k in of}
+    # 'groups', 'several', 'state', 'tables_only', and the keys of each
+    # group and finding: in the order of their names.
+    return {'groups': [dict(sorted(dict(
+                g, printed_under=under[k],
+                names_bytes=locale_order.names_bytes(g['findings']),
+                findings=[{a: x[a] for a in sorted(x) if a != 'against'}
+                          for x in g['findings']]).items()))
+                       for k, g in enumerate(groups)],
+            'several': locale_order.several_named(groups),
+            'state': 'reported',
+            'tables_only': got['tables_only']}
+
+
+def step11_sql(path, sql, on_disk):
+    """SQL, what step 11 says of its SQL files (locale_order.sql_data,
+    drawn from the run's database by step11_stored), as a block of the
+    report: each file it printed, with its number of tests and its name
+    in the run's folder, and each entry no file checks, with its reason,
+    what it is about and, where the report prints it, what else
+    PostgreSQL calls those locales. PATH names it in a refusal.
     ON_DISK is [{'encoding', 'file'}], the files the folder holds by
     encoding. audit.sh always asks for the files, so a record of a run not
     asked for them is refused, and so are files printed that the folder
     does not hold, or held and not printed, or in another order than the
-    folder's, and each entry not whole
-    (_sql, which load() runs too)."""
-    sql = step11_data(path)['sql']
-    if sql.get('state') != 'written':
+    folder's."""
+    if sql['state'] != 'written':
         raise ReportError(f'{path}: step 11 says the SQL files are '
-                          f'{sql.get("state")!r}, but audit.sh asks for them')
-    if not isinstance(sql.get('files'), list) or not all(
-            isinstance(f, dict) for f in sql['files']):
-        raise ReportError(f'{path}: sql.files is {sql.get("files")!r}')
-    printed = [f.get('encoding') for f in sql['files']]
+                          f'{sql["state"]!r}, but audit.sh asks for them')
+    printed = [f['encoding'] for f in sql['files']]
     held = [f['encoding'] for f in on_disk]
     if printed != held:
         raise ReportError(f'{path}: step 11 printed the SQL files of '
                           f'{printed}, the folder holds those of {held}')
-    if set(sql) != {'state', 'files', 'not_checked'} or any(
-            set(f) != {'encoding', 'tests'} for f in sql['files']):
-        raise ReportError(f'{path}: sql is {sql!r}')
     out = {'state': 'reported',
            'files': [{'encoding': d['encoding'], 'file': d['file'],
                       'tests': f['tests']}
                      for f, d in zip(sql['files'], on_disk)],
            'not_checked': sql['not_checked']}
-    _sql(f'{path}: sql', out)
     return out
 
 
-def step11_checks(path):
-    """The checks step 11 wrote to PATH (locale_order.write_counts), as a
-    block of the report: load() checks every one of them."""
-    return {'state': 'reported', **step11_data(path)['checks']}
-
-
-# What C or POSIX measured on a machine (locale_order.CONTROL_STATES) and
-# what a machine's PostgreSQL processes come to (locale_order.LIBC_RESULTS).
-CONTROL_STATES = ('byte order', 'not byte order', 'not in the file',
-                  'not measured')
+# What a machine's PostgreSQL processes come to (locale_order.LIBC_RESULTS).
 LIBC_RESULTS = ('clean', 'no process found', 'flagged')
 # What each result's line says beside it (locale_order.libc_data), and
 # the reasons a process found by its name was not checked
@@ -633,48 +824,380 @@ LIBC_BESIDE = {'clean': ('processes', 'looked_for'),
                'no process found': ('looked_for',), 'flagged': ()}
 LIBC_NAMED_REASONS = ('could not be read', 'show no C library')
 # The kinds of `!!` the three checks print (locale_order.control_texts,
-# money_texts, libc_texts), which _checks holds to them.
+# money_texts, libc_texts), which _checks holds to them and whose data
+# step11_warnings draws whole from the checks (DRAWN11).
 CHECK_KINDS = ('control_failed', 'control_not_checked', 'money_earlier_format',
                'money_changed', 'money_not_checked', 'libc_earlier_format',
                'glibc_replaced', 'libc_stale', 'libc_other',
                'libc_not_checked', 'libc_no_process')
+# The keys of step 11's `!!` other rows of the run's database determine
+# (None: the whole of a kind's data), drawn by step11_warnings and never
+# written (stored11, run_store.write_step11): each check's (_check_bangs,
+# from the checks step11_checks draws), the closing's (_closing_of, from
+# the verdicts), that of the locales of EUC not checked (_euc_of, from the
+# checks too), the locales a `!!` says are not on the new machine (their
+# verdicts), those measured in part or not compared by their sort tables
+# (_beside_of, from the tables that hold them whole), those the tables
+# contradict (_beside_of, from the groups and the locales not compared), the
+# names PostgreSQL gives the locales a `!!` names, and the locales a `!!` lists
+# by encoding, with what it says from that list, where in every case the
+# encoding is the old machine's (locale_order.use_texts and euc_texts; the
+# other `!!` that list them so can name the new one's): written as their names,
+# or not at all (run_store.CALLED11);
+# what changes in the characters the old machine classified, or in the bytes,
+# of a group of the character rules, from the group the checks hold; who a head
+# names (locale_order.WHO), from the rest of its data; the glibc version a
+# machine was measured on, from its row; and each other key named here, from
+# the rest of the run's rows (_drawn11, _beside_of). Of a kind of
+# run_store.CALLED11 no key is written, those not named here being worked out
+# with whether the `!!` must be there (_called11). Every other key of a `!!`
+# with a row is written but those of DRAWN11_EACH, a sentence step 11 made of
+# values as those values (locale_order.Said).
+DRAWN11 = dict({k: None for k in CHECK_KINDS}, closing=None,
+               not_on_new_machine=None, measured_in_part=None,
+               tables_not_compared=None, tables_disagree=None,
+               version_names_no_release=('version',),
+               glibc_refused=('postgres',),
+               not_measured=('postgres',), tables_not_used=None,
+               charmaps_machine_not_checked=('named_by_bytes',
+                                             'tables_decide'),
+               charmaps_not_checked=('named_by_bytes',),
+               use_error_new=('groups',), use_error_both=('groups',),
+               use_error_moved=('from', 'groups'),
+               use_error_one_side=('reason', 'side'),
+               use_back_not_checked=('side', 'utf8'),
+               ctype_characters_changed=('classified', 'label', 'who'),
+               ctype_bytes_changed=('bytes', 'label', 'who'),
+               euc_sequences_changed=('groups', 'label', 'who'),
+               euc_characters_changed=('groups', 'classified', 'label',
+                                       'who'),
+               euc_same=('groups',), euc_ascii_same=('groups',),
+               euc_not_checked=None,
+               utf8_changed=('label', 'locales', 'who'),
+               utf8_one_side=('label', 'locales', 'who'),
+               other_encoding=('same', 'whole'))
+# The same of the entries a kind's data lists: the key of the list, and the
+# keys of each entry drawn ('groups', locales by encoding, written as their
+# names).
+DRAWN11_EACH = {'glibc_refused': ('locales', ('side',)),
+                'use_not_checked': ('reasons', ('why',)),
+                'use_wrong_result': ('entries', ('parts',)),
+                'use_back_changed': ('entries', ('count',)),
+                'other_encoding': ('unknown', ('groups',))}
 
 
-# What an entry no SQL file checks is about (locale_order.confirm_groups):
-# the order of one group of step 11's findings, the character rules
-# (LC_CTYPE) of some locales or of every one, or locales step 11 could
-# not measure, glibc refuses or the new machine lacks.
-SQL_ABOUT = ('order', 'ctype', 'unknown')
+# The kinds of step 11's `!!` that the glibc version and build of its two
+# machines alone decide, the first it prints: no row of `warning`, drawn whole
+# (locale_order.order_bangs).
+ORDER_KINDS = ('same_build', 'machines_order_undetermined')
 
 
-def _sql_also_held(where, entries, groups, warned):
-    """The "also" of each entry no SQL file checks that is about a
-    group's order or about locales not known to be unchanged is what
-    locale_order.also_from says of its names, from the data's PostgreSQL
-    names: a group's locales (groups[].locales[].postgres, the old
-    machine's encoding) and the `!!` of the locales glibc refuses, that
-    could not be measured or are not on the new machine (WARNED, step
-    11's warnings); none where it says nothing. An entry about the
-    character rules names locales the data gives no names of, and is
-    not held here; nor is one about locales not known to be unchanged
-    where the warnings were not reported, which the page says (as
-    _warned_held)."""
+def stored11(kind, data):
+    """What run_store.write_step11 writes of DATA, the data of a `!!` of step
+    11 of KIND (of ORDER_KINDS, no row): nothing of a kind of
+    run_store.CALLED11, which the rest of the run's database gives whole; of
+    another, all but the keys DRAWN11 and DRAWN11_EACH name, which it gives
+    too, once locale_order.stored_values puts in place of its sentences the
+    values they are made of; where its locales by encoding are drawn, their
+    names."""
+    import locale_order
+    import run_store as rs
+    drawn = DRAWN11.get(kind, ())
+    if drawn is None or kind in rs.CALLED11:
+        return {}
+
+    def kept(d, keys):
+        left = {k: v for k, v in d.items() if k not in keys}
+        if 'groups' in keys:
+            left['names'] = locale_order.names_of(d['groups'])
+        return left
+    out = kept(data, drawn)
+    if kind in DRAWN11_EACH:
+        key, keys = DRAWN11_EACH[kind]
+        out[key] = [kept(x, keys) for x in data[key]]
+    return out
+
+
+def _why_said(why, old):
+    """A reason of step 11 as it gives it, from WHY, what the run's database
+    keeps of it: a text, or the values of the sentences it is made of
+    (locale_order.Said), of a locale whose encoding on the old machine is
+    OLD."""
+    import locale_order
+    if isinstance(why, str):
+        return why
+    if 'strings' in why:
+        a, b = why['strings']
+        return str(locale_order.different_strings(
+            (a, old), (b, why['encoding_now'])))
+    if 'reasons' in why:
+        # Each with its machine already said in it.
+        return str(locale_order.reasons_said(
+            [(_why_said(w, old), None) for w in why['reasons']]))
+    return str(locale_order.encoding_changed(old, why['encoding_now']))
+
+
+def _drawn11(kind, data, run):
+    """The data of a `!!` of step 11 of KIND whole again, its keys in KINDS'
+    order, from DATA, what is written of it (stored11) or, of a kind of
+    run_store.CALLED11, what _called11 works out, and RUN, what it is
+    drawn from (step11_warnings): the names PostgreSQL gives the locales it
+    names; the encodings it lists them by, the old machine's, or, of those
+    another encoding's `!!` says are not known, the one it lists them under;
+    the locales not on the new machine, the machines that refused one and
+    whether a sort table decides any, from the verdicts; what changes of the
+    characters or bytes of a group, from the checks, the groups of one kind in
+    the order their `!!` are printed, and its name, from its place among the
+    groups of every kind; who a change names; the glibc version of a machine;
+    each reason made of values (_why_said); and each other value from the rest
+    of the run's rows."""
+    import locale_order
+    out, drawn = dict(data), DRAWN11.get(kind) or ()
+    if 'label' in drawn:
+        run.groups_said += 1
+        out['label'] = f'LC_CTYPE_group_{run.groups_said}'
+    if kind in ('utf8_changed', 'utf8_one_side'):
+        out['locales'] = len(run.checks['ctype']['utf8']['names'])
+    if kind == 'glibc_refused':
+        out['locales'] = _refused_sides(out['locales'], run.verdicts)
+    if kind == 'use_error_one_side':
+        out.update(_one_side_of(out, run))
+    if kind == 'use_not_checked':
+        out['reasons'] = [{'why': _why_of(x['groups'], run),
+                           'groups': x['groups']} for x in out['reasons']]
+    if kind == 'use_wrong_result':
+        out['entries'] = [{
+            'parts': _wrong_parts(x['names'][0], run), 'lower': x['lower'],
+            'names': x['names']} for x in out['entries']]
+    if kind == 'use_back_changed':
+        chars = {x['name']: len(x['characters'])
+                 for x in run.checks['postgres_use']['back_changed']}
+        out['entries'] = [{
+            'encoding': x['encoding'], 'count': _one(
+                {chars[n] for n in x['names']}), 'names': x['names']}
+            for x in out['entries']]
+    if kind == 'use_back_not_checked':
+        rows = run.checks['postgres_use']['back_not_checked']
+        sides = {x['side'] for x in rows}
+        out.update(side=sides.pop() if len(sides) == 1 else 'both',
+                   utf8=sum(x['utf8'] for x in rows))
+    if 'tables_decide' in drawn:
+        out['tables_decide'] = any(v == 'firm' and n not in BUILTIN
+                                   for n, (v, _) in run.verdicts.items())
+        out['named_by_bytes'] = out['side'] != 'new' and bool(run.other)
+    elif 'named_by_bytes' in drawn:
+        out['named_by_bytes'] = out['side'] == 'old' and any(
+            n in run.other for g in out['groups'] for n in g['names'])
+    if kind == 'other_encoding':
+        out.update(_other_encoding_of(out, run))
+    if kind == 'not_on_new_machine':
+        out['locales'] = sorted(n for n, (v, _) in run.verdicts.items()
+                                if v == 'only old')
+    if 'postgres' in KINDS[kind][1]:
+        out['postgres'] = locale_order.postgres_data(
+            dict.fromkeys(x if isinstance(x, str) else x['name']
+                          for x in out['locales']), run.pg, run.old)
+    if 'groups' in drawn:
+        names = out.pop('names')
+        out['groups'] = locale_order.by_codeset_data(names, run.codesets)
+        if 'from' in drawn:
+            out['from'] = out['groups'][0]['encoding']
+    if 'classified' in drawn:
+        out['classified'] = locale_order.classified_of(
+            next(run.changes[kind]), run.encoding)
+    if 'bytes' in drawn:
+        out['bytes'] = locale_order.bytes_of(next(run.changes[kind]))
+    if 'who' in drawn:
+        out['who'] = locale_order.WHO[kind](out)
+    if 'version' in drawn:
+        out['version'] = run.sides[out['side'] == 'new'].version
+    if kind == 'not_measured':
+        out['locales'] = [dict(x, why=_why_said(
+            x['why'], run.codesets.get(x['name']))) for x in out['locales']]
+    if kind == 'use_error_one_side':
+        out['why'] = [_why_said(w, _old_of(out['groups'], run.codesets))
+                      for w in out['why']]
+    return {k: out[k] for k in KINDS[kind][1]}
+
+
+def _refused_sides(entries, verdicts):
+    """The ENTRIES of the `!!` of the locales glibc refuses, each with the
+    machine it is about, from VERDICTS: a locale's one entry, the machines
+    that refused it; of its two, the old machine's first, the new one's."""
+    seen = {}
+    for x in entries:
+        seen.setdefault(x['name'], []).append(x)
+    out = []
+    for x in entries:
+        own = seen[x['name']]
+        out.append({'name': x['name'], 'side': (
+            verdicts[x['name']][1] if len(own) == 1 else
+            ('old', 'new')[[y is x for y in own].index(True)]),
+            'categories': x['categories']})
+    return out
+
+
+def _one_side_of(d, run):
+    """{'side', 'reason'}: which machine gives the error of a `!!` on an
+    error of one machine alone, D, as the row of its locales says, and why
+    the other gives none: it is not known, which D says, or glibc refuses
+    the locale there, or that machine does not have it (its verdict)."""
+    import locale_order
+    names = locale_order.names_of(d['groups'])
+    return {'side': _one({run.one_error[n] for n in names}),
+            'reason': 'unknown' if d['why'] else _one({
+                'absent' if run.verdicts[n][0] == 'only new' else 'refused'
+                for n in names})}
+
+
+def _one_error(checks):
+    """{name: 'old' or 'new'}: the machine that gives the error, of each
+    locale whose row on upper(), lower() and ILIKE has one of one machine
+    alone."""
+    return {x['name']: 'old' if x['rows'][0]['before'] == 'error' else 'new'
+            for x in checks['postgres_use'].get('rows', ())
+            if x['kind'] == 'error' and [
+                (r['before'] == 'error') + (r['now'] == 'error')
+                for r in x['rows']] == [1]}
+
+
+def _why_of(groups, run):
+    """The reason the locales GROUPS name are not checked, that of the row
+    of each (postgres_use's), one for all of them."""
+    import locale_order
+    whys = {x['name']: x['why'] for x in run.checks['postgres_use']['rows']
+            if x['kind'] == 'not checked'}
+    return _one({whys[n] for n in locale_order.names_of(groups)})
+
+
+def _one(got):
+    """The one value of GOT, a set, what the locales of one entry share."""
+    if len(got) != 1:
+        raise ValueError(f'the locales of one entry have {len(got)} values')
+    return next(iter(got))
+
+
+def _wrong_parts(name, run):
+    """What the `!!` on a wrong result says each machine does not turn back
+    of the locale NAME, counted from the groups of characters that hold it
+    (postgres_use.back_groups): one part an encoding, two encodings the new
+    machine's first."""
+    parts = []
+    for g in run.checks['postgres_use']['back_groups']:
+        if name not in g['names']:
+            continue
+        got = {side: {x['char'] for x in g['characters']
+                      if x[key] == 'not turned back'}
+               for side, key in (('old', 'before'), ('new', 'now'))}
+        old, new = got['old'], got['new']
+        parts.append({
+            'encoding': g['encoding'],
+            'alike': 'one side' if not (old and new) else
+            'same' if old == new else 'as many' if len(old) == len(new) else
+            'mixed' if old - new and new - old else 'within',
+            'sides': [{'side': side, 'count': len(x)}
+                      for side, x in got.items() if x]})
+    return sorted(parts, key=lambda x: x['sides'][0]['side']) \
+        if len(parts) > 1 else parts
+
+
+def _other_encoding_of(d, run):
+    """What the rest of step 11's rows gives of the `!!` on the locales of an
+    encoding PostgreSQL does not know, D: 'same', those whose sort table
+    is the same on both machines (their verdict); 'unknown', each machine's
+    locales by the encoding D lists them under; and 'whole', the encodings
+    whose converter reads every byte, by machine: where the run measured any
+    (D's told), each one D lists no error of, on every machine that has
+    a locale of it which D does not say is not known there, nor a `!!` on an
+    error of upper(), lower() and ILIKE says does not convert there."""
+    encoding = {n: g['encoding'] for g in d['groups'] for n in g['names']}
+    both = {'both': ('old', 'new'), 'old': ('old',), 'new': ('new',)}
+    silent = {(n, side) for x in d['unknown'] for n in x['names']
+              for side in both[x['side']]} | _failing(run)
+    apart = {x['encoding'] for x in d['errors']}
+    whole = {}
+    for n, cs in encoding.items():
+        absent = {'only new': 'old', 'only old': 'new'}.get(
+            run.verdicts[n][0])
+        for side in ('old', 'new'):
+            if d['told'] and cs not in apart and side != absent \
+                    and (n, side) not in silent:
+                whole.setdefault(cs, set()).add(side)
+    by = {side: sorted(cs for cs, sides in whole.items()
+                       if tuple(x for x in ('old', 'new') if x in sides)
+                       == both[side]) for side in ('both', 'new', 'old')}
+    return {'same': sorted(n for n in encoding
+                           if run.verdicts[n][0] == 'firm'),
+            'unknown': [{'side': x['side'], 'groups': [
+                {'encoding': cs, 'names': sorted(
+                    n for n in x['names'] if encoding[n] == cs)}
+                for cs in sorted({encoding[n] for n in x['names']})]}
+                for x in d['unknown']],
+            'whole': [{'side': side, 'encodings': group}
+                      for side, group in by.items() if group]}
+
+
+def _beside_of(kind, beside, apart):
+    """The data of the `!!` of KIND, one that gives in part what the run's
+    database holds whole (BESIDE, run_store.step11_beside), by the function
+    step 11 makes it with, or one on the locales the sort tables contradict
+    (APART, locale_order.tables_disagreeing): tables_disagree, which lists
+    them, or tables_not_used, whose code differs where there is one."""
+    import locale_order
+    in_part, not_compared = beside
+    if kind == 'measured_in_part':
+        return locale_order.in_part_data(in_part)
+    if kind == 'tables_not_compared':
+        return locale_order.not_compared_data(not_compared)
+    if kind == 'tables_not_used':
+        return {'code': 'differs' if apart else 'open'}
+    return locale_order.listed_data(apart)
+
+
+def _old_of(groups, codesets):
+    """The old machine's encoding of the first locale GROUPS name, that of
+    all of them where a reason they share says it changed; None where that
+    machine does not hold it."""
+    import locale_order
+    return codesets.get(locale_order.names_of(groups)[0])
+
+
+def _euc_of(db, codesets):
+    """{name: encoding} of each locale of EUC step 11 did not check
+    (locale_order.euc_texts), as it groups them: the old machine's encoding,
+    from CODESETS, or the new one's where only that is of EUC, which its
+    reason keeps, the encoding having changed."""
+    import locale_order
+    import run_store as rs
+    return {x['name']: (
+        codesets[x['name']] if codesets[x['name']] in locale_order.CTYPE_EUC
+        else x['why']['encoding_now'])
+        for x in rs.step11_checks(db)['parts']['ctype']['euc']['not_checked']}
+
+
+def _sql_also_held(where, entries, warned):
+    """The "also" of each entry no SQL file checks that is about locales not
+    known to be unchanged is what locale_order.also_from says of its names,
+    from the PostgreSQL names the `!!` of the locales glibc refuses, that
+    could not be measured or are not on the new machine give them (WARNED,
+    step 11's warnings); none where it says nothing. The also of an entry
+    about a group's order is not held here, nor that of one about the
+    character rules, whose locales the data gives no names of; nor is one
+    about locales not known to be unchanged where the warnings were not
+    reported, which the page says (as _warned_held).
+    The also it holds is drawn (locale_order.sql_drawn) from the encodings
+    those names are drawn from (_old_names)."""
     import locale_order
     known = {}
-    for g in groups:
-        for x, e in g['locales'].items():
-            p = e['postgres']
-            known[x] = {'codeset': e['codeset']['old'], **p}
-    about = ('order',)
-    if warned['state'] == 'reported':
-        about += ('unknown',)
-        for it in warned['items']:
-            if it['kind'] in ('glibc_refused', 'not_measured',
-                              'not_on_new_machine'):
-                known.update(it['data']['postgres'])
+    if warned['state'] != 'reported':
+        return
+    for it in warned['items']:
+        if it['kind'] in ('glibc_refused', 'not_measured',
+                          'not_on_new_machine'):
+            known.update(it['data']['postgres'])
     written = {locale_order.ascii_name(x): x for x in known}
     for i, x in enumerate(entries):
-        if x['about'] not in about:
+        if x['about'] != 'unknown':
             continue
         missing = [n for n in x['names'] if n not in written]
         if missing:
@@ -691,9 +1214,9 @@ def _sql_also_held(where, entries, groups, warned):
 
 
 def _sql_groups_held(where, entries, groups):
-    """Each entry no SQL file checks that is about a group's order names
-    one group of step 11's findings, as the SQL files write its names
-    (locale_order.ascii_name), and no group has two."""
+    """No group of step 11's findings has two entries no SQL file checks
+    about its order (each one's names drawn from its group by
+    step11_stored, as the SQL files write them, locale_order.ascii_name)."""
     import locale_order
     named = [[locale_order.ascii_name(x) for x in g['locales']]
              for g in groups]
@@ -701,57 +1224,20 @@ def _sql_groups_held(where, entries, groups):
     for i, x in enumerate(entries):
         if x['about'] != 'order':
             continue
-        if x['names'] not in named:
-            raise ReportError(f'{where}[{i}] is about the order of '
-                              f'{x["names"]!r}, which is no group of '
-                              'step 11')
         k = named.index(x['names'])
         if k in seen:
             raise ReportError(f'{where}[{i}] is a second entry of group {k}')
         seen.add(k)
 
 
-def _sql(where, s):
-    """step 11's SQL files (step11_sql): each file's encoding, its name in
-    the run's folder, which is that encoding's, and its number of tests,
-    one or more (a file is written only with a test); and each entry no
-    file checks, its names, one or more, none empty, its reason, what it
-    is about (SQL_ABOUT) and what else PostgreSQL calls those locales,
-    words, where it says (the key left out where not: a report holds no
-    null)."""
-    _keys(where, s, ['state', 'files', 'not_checked'])
-    if not isinstance(s['files'], list):
-        raise ReportError(f'{where}.files is {s["files"]!r}')
-    for i, f in enumerate(s['files']):
-        w = f'{where}.files[{i}]'
-        _keys(w, f, ['encoding', 'file', 'tests'])
-        if not (_is_str(f['encoding'])
-                and re.fullmatch(r'[A-Z0-9_]+', f['encoding'])):
-            raise ReportError(f'{w}.encoding is {f["encoding"]!r}')
-        if not (_is_str(f['file'])
-                and f['file'].endswith(f'.{f["encoding"]}.sql')):
-            raise ReportError(f'{w}.file is {f["file"]!r}')
-        if not _is_positive(f['tests']):
-            raise ReportError(f'{w}.tests is {f["tests"]!r}')
-    if not isinstance(s['not_checked'], list):
-        raise ReportError(f'{where}.not_checked is {s["not_checked"]!r}')
-    for i, g in enumerate(s['not_checked']):
-        w = f'{where}.not_checked[{i}]'
-        _keys(w, g, ['names', 'why', 'about']
-              + (['also'] if 'also' in g else []))
-        if g['about'] not in SQL_ABOUT:
-            raise ReportError(f'{w}.about is {g["about"]!r}')
-        if not _is_strs(g['names']):
-            raise ReportError(f'{w}.names is {g["names"]!r}')
-        if not _is_str(g['why']):
-            raise ReportError(f'{w}.why is {g["why"]!r}')
-        if 'also' in g and not _is_str(g['also']):
-            raise ReportError(f'{w}.also is {g["also"]!r}')
-
-
 def _check_bangs(c):
     """[(kind, data)]: the `!!` the checks C print, as their text prints
-    them from the same data, in no particular order."""
+    them from the same data, those of one kind in the order step 11
+    prints them, which step11_warnings pairs with those _called11 works
+    out, held to the rows, the kinds in no particular order; each one's keys in
+    the order step 11 gives them (locale_order.money_data's locales changed,
+    libc_why_data's reasons named), which the page's data keeps: the checks
+    drawn from the run's database (step11_stored) have their keys sorted."""
     out = []
     ctl = c['control']
     for side in ('old', 'new'):
@@ -773,7 +1259,9 @@ def _check_bangs(c):
         out.append(('money_earlier_format', {'side': m['side']}))
     else:
         if m['changed']:
-            out.append(('money_changed', {'locales': m['changed']}))
+            out.append(('money_changed', {'locales': [
+                {'name': x['name'], 'old': x['old'], 'new': x['new']}
+                for x in m['changed']]}))
         if m['not_checked']:
             out.append(('money_not_checked', {'locales': m['not_checked']}))
     lc = c['postgres_libc']
@@ -793,7 +1281,10 @@ def _check_bangs(c):
             out.append(('libc_other', {'side': s, 'processes': p['other']}))
         w = p['not_checked']
         if w['machine'] or w['named'] or w['unnamed']:
-            out.append(('libc_not_checked', dict(w, side=s)))
+            out.append(('libc_not_checked', dict(w, named=[
+                {k: x[k] for k in ('reason', 'count', 'processes',
+                                   'looked_for')} for x in w['named']],
+                side=s)))
         if p['result'] == 'no process found':
             out.append(('libc_no_process',
                         {'side': s, 'looked_for': p['looked_for']}))
@@ -802,44 +1293,29 @@ def _check_bangs(c):
 
 def _checks(where, c, counts, warned):
     """step 11's checks beside the order (locale_order.control_data,
-    money_data, libc_data): every key and state; the decimals of money
-    compared, the locales on both machines less those not checked, as
-    the counts of the same run count them; each machine's keys as its
-    result picks them (LIBC_BESIDE), the processes found no fewer than
-    those its reasons and its lines name; each result and the note as the
-    data decide them; and the `!!` of step 11's warnings of the three
-    checks exactly those the data print (_check_bangs), where step 11
-    reported its warnings, and the money compared only where it reported
-    its counts; upper(), lower() and ILIKE (use_texts), held by _use;
-    the character rules (ctype_texts, euc_texts, utf8_texts), held by
-    _ctype, of the locales _use gives a line; and, where step 11
-    compared the character rules, reported its warnings and checked
-    upper(), lower() and ILIKE, wholly or in part, the machine whose
-    converter of EUC does not open, held by _euc_ascii_sides; and the
-    line on the character sets, its state and keys (_charmaps_shape),
-    which load() holds to the verdicts, the groups and the `!!` of the
-    same run (_charmaps_held)."""
-    _keys(where, c, ['state', 'control', 'money', 'postgres_libc',
-                     'postgres_use', 'ctype', 'charmaps'])
-    _charmaps_shape(f'{where}.charmaps', c['charmaps'])
+    money_data, libc_data), as step11_stored draws them from the run's
+    database: the keys of a control and its error where it was not measured;
+    the decimals of money compared not below none, each change a change and
+    no locale named twice; each machine's keys as its result picks them
+    (LIBC_BESIDE), the processes found no fewer than those its reasons and
+    its lines name; each result and the note as the data decide them; and
+    the `!!` of step 11's warnings of the three checks exactly those the
+    data print (_check_bangs), where step 11 reported its warnings; upper(),
+    lower() and ILIKE (use_texts), held by _use; the character rules
+    (ctype_texts, euc_texts, utf8_texts), held by _ctype; and, where step 11
+    compared the character rules, reported its warnings and checked upper(),
+    lower() and ILIKE, wholly or in part, the machine whose converter of EUC
+    does not open, held by _euc_ascii_sides. The line on the character sets
+    held() holds to the verdicts, the groups and the `!!` of the same run
+    (_charmaps_held)."""
     _use(f'{where}.postgres_use', c['postgres_use'], counts, warned)
-    _ctype(f'{where}.ctype', c['ctype'], counts, warned)
+    _ctype(f'{where}.ctype', c['ctype'], warned)
     _euc_ascii_sides(where, c, warned)
-    # The same locales, those on both machines, given a line by each.
-    u, t = c['postgres_use'], c['ctype']
-    if 'lines' in u and 'lines' in t and set(u['lines']) != set(t['lines']):
-        raise ReportError(f'{where}.ctype.lines and postgres_use.lines name '
-                          'other locales')
     w = f'{where}.control'
-    _keys(w, c['control'], ['old', 'new'])
     for side in ('old', 'new'):
-        _keys(f'{w}.{side}', c['control'][side], ['C', 'POSIX'])
         for name in ('C', 'POSIX'):
             x = c['control'][side][name]
             at = f'{w}.{side}.{name}'
-            if not isinstance(x, dict):
-                raise ReportError(f'{at} is {x!r}')
-            _one_of(f'{at}.state', x.get('state'), CONTROL_STATES)
             if x['state'] == 'not measured':
                 _keys(at, x, ['state', 'error'])
                 if not _is_str(x['error']):
@@ -849,34 +1325,23 @@ def _checks(where, c, counts, warned):
 
     def money(w, m):
         _keys(w, m, ['state', 'compared', 'changed', 'not_checked'])
-        if not _is_count(m['compared']):
+        if m['compared'] < 0:
             raise ReportError(f'{w}.compared is {m["compared"]!r}')
         if not _maybe(_objects(name=_is_str, old=_SCALE, new=_SCALE))(
                 m['changed']) or any(x['old'] == x['new']
                                      for x in m['changed']):
             raise ReportError(f'{w}.changed is {m["changed"]!r}')
-        if not _maybe(_objects(name=_is_str, side=_SIDE, why=_is_str))(
-                m['not_checked']):
-            raise ReportError(f'{w}.not_checked is {m["not_checked"]!r}')
         names = [x['name'] for x in m['changed']]
         pairs = [(x['name'], x['side']) for x in m['not_checked']]
         unread = {x['name'] for x in m['not_checked']}
         if len(set(names)) != len(names) or len(set(pairs)) != len(pairs) \
                 or unread & set(names):
             raise ReportError(f'{w} names a locale twice')
-        if counts['state'] == 'reported':
-            both = (counts['machines']['old']['locales']
-                    - counts['only_old'])
-            if m['compared'] != both - len(unread):
-                raise ReportError(
-                    f'{w}.compared is {m["compared"]}, not the {both} '
-                    f'locale(s) on both machines less the {len(unread)} not '
-                    'checked')
-    _stated(f'{where}.money', c['money'], ('compared', 'earlier format'),
-            {'compared': money,
-             'earlier format': lambda w, m: (
-                 _keys(w, m, ['state', 'side']),
-                 _one_of(f'{w}.side', m['side'], SIDES))})
+    {'compared': money,
+     'earlier format': lambda w, m: (
+         _keys(w, m, ['state', 'side']),
+         _one_of(f'{w}.side', m['side'], SIDES))}[c['money']['state']](
+             f'{where}.money', c['money'])
     w = f'{where}.postgres_libc'
     lc = c['postgres_libc']
     _keys(w, lc, ['old', 'new', 'note'])
@@ -932,11 +1397,9 @@ def _checks(where, c, counts, warned):
                               f'wrote: {want!r}, not {got!r}')
 
 
-# What the line without `!!` on the character sets says
-# (locale_order.CHARMAPS_LINE), the `!!` printed instead of it
+# The `!!` printed instead of the line on the character sets
 # (charmap_findings), and glibc's built-in locales, which neither of its
 # counts holds.
-CHARMAPS_LINE = ('checked', 'not needed', 'not checked')
 CHARMAPS_BANGS = ('charmaps_not_checked', 'charmaps_machine_not_checked',
                   'measured_in_part')
 BUILTIN = ('C', 'POSIX')
@@ -964,25 +1427,6 @@ VERDICT_WORDS = {
     ('only new', '-'): 'only on the new machine',
 }
 _WORDS = {w: k for k, w in VERDICT_WORDS.items()}
-
-
-def _charmaps_shape(where, cm):
-    """The line on the character sets (locale_order.charmaps_data): its
-    state, and the keys and counts of each."""
-    if not isinstance(cm, dict):
-        raise ReportError(f'{where} is {cm!r}')
-    _one_of(f'{where}.state', cm.get('state'), CHARMAPS_LINE)
-    _keys(where, cm, {'checked': ['state', 'checked', 'by_table', 'builtin'],
-                      'not needed': ['state', 'by_table', 'builtin'],
-                      'not checked': ['state']}[cm['state']])
-    if cm['state'] == 'not checked':
-        return
-    if not (_is_count(cm.get('checked', 0)) and _is_count(cm['by_table'])
-            and cm['builtin'] in ([], ['C'], ['POSIX'], ['C', 'POSIX'])):
-        raise ReportError(f'{where} is {cm!r}')
-    if cm['state'] == 'not needed' and not cm['by_table']:
-        raise ReportError(f'{where} is not needed with no locale its sort '
-                          'table decided')
 
 
 def _verdict_basis(where, verdicts):
@@ -1026,63 +1470,43 @@ def _verdicts_held(where, verdicts, warned):
     return basis
 
 
-def _tables_only_held(where, only, basis, control):
-    """The locales step 11 could not measure that their sort table alone
-    found unchanged (locale_order.table_verdicts' 'tables only'): each one
-    firm, and, C and POSIX aside, exactly the firm ones whose words say
-    step 11 could not measure them."""
-    firm = {n for n, (v, b) in basis.items() if v == 'firm'}
-    unread = {n for n, (v, b) in basis.items()
-              if b.endswith(', not measured')}
-    if not set(only) <= firm or set(only) - set(BUILTIN) != unread:
-        raise ReportError(f'{where} names {sorted(only)[:5]}, the verdicts '
-                          f'say step 11 could not measure '
-                          f'{sorted(unread)[:5]}')
-    # C and POSIX are built in, measured or not: their control says
-    # whether step 11 measured them (control_data). One a machine could
-    # not measure is not measured; one measured as byte order on both is.
-    for name in BUILTIN:
-        states = {control[s][name]['state'] for s in ('old', 'new')}
-        if name in firm and 'not measured' in states and name not in only:
-            raise ReportError(f'{where} leaves out {name}, which a machine '
-                              'could not measure')
-        if name in only and states == {'byte order'}:
-            raise ReportError(f'{where} names {name}, measured as byte '
-                              'order on both machines')
+def _closing_of(verdicts):
+    """The closing step 11 prints for VERDICTS, [(verdict, what decided
+    it)] (locale_order.closing_state): 'tables' where there is a locale
+    unchanged and every one is firm, else 'mixed' where one is firm by its
+    sort table, else 'plain'."""
+    verdicts = list(verdicts)
+    firm = [b for v, b in verdicts if v == 'firm']
+    far = any(v == 'far' for v, b in verdicts)
+    return ('tables' if firm and not far else
+            'mixed' if any(b.startswith('sort table') for b in firm)
+            else 'plain')
 
 
 def _closing_held(where, basis, warned):
-    """The closing step 11 printed, as the verdicts decide it
-    (locale_order.closing_state): 'tables' where there is a locale
-    unchanged and every one is firm, else 'mixed' where one is firm by its
-    sort table, else 'plain'."""
+    """The closing step 11 printed: one, its state as the verdicts
+    decide it (_closing_of)."""
     if warned['state'] != 'reported':
         return
     got = [i['data']['state'] for i in warned['items']
            if i['kind'] == 'closing']
-    firm = [b for v, b in basis.values() if v == 'firm']
-    far = any(v == 'far' for v, b in basis.values())
-    want = ('tables' if firm and not far else
-            'mixed' if any(b.startswith('sort table') for b in firm)
-            else 'plain')
+    want = _closing_of(basis.values())
     if got != [want]:
         raise ReportError(f'{where}: step 11 closes {got!r}, its verdicts '
                           f'{want!r}')
 
 
 def _charmaps_held(where, cm, groups, basis, warned):
-    """The line on the character sets, against the verdicts of the same
-    run (BASIS, _verdict_basis), its groups and its `!!`: not printed
-    exactly where a `!!` on the character sets is; the locales its sort
-    table decided, C and POSIX aside, those the firm verdicts count; the
-    locales checked, the changed and unchanged ones step 11 measured that
-    no table decided, those the verdicts and the groups count (a changed
-    one step 11 could not measure, found by its table alone, is not
-    checked); C and POSIX said aside where either is firm or checked; and
-    'not needed' exactly where none was checked and the tables decided
-    some, and no `!!` named a locale by its bytes; and a `!!` on a
-    machine's character sets says a sort table decides some locales
-    exactly where the firm verdicts count one, C and POSIX aside."""
+    """The line on the character sets (drawn by step11_stored: 'not
+    checked' where one of step 11's `!!` rows is on the character sets,
+    its counts from the verdicts and groups), against the verdicts of
+    the same run
+    (BASIS, _verdict_basis), its groups and its `!!`: not printed exactly
+    where a `!!` on the character sets is; never 'not checked' (a `!!`
+    printed instead) where it was not needed (none to check, the tables
+    decided some, and no `!!` named a locale by its bytes); and a `!!` on a
+    machine's character sets says a sort table decides some locales exactly
+    where the firm verdicts count one, C and POSIX aside."""
     bangs = [i for i in warned['items'] if i['kind'] in CHARMAPS_BANGS] \
         if warned['state'] == 'reported' else None
     if bangs is not None and bool(bangs) != (cm['state'] == 'not checked'):
@@ -1094,7 +1518,6 @@ def _charmaps_held(where, cm, groups, basis, warned):
     compared = {n for n, (v, b) in basis.items()
                 if v == 'far' or (v == 'changed' and n not in unseen)}
     other = len(firm - set(BUILTIN))
-    aside = [x for x in BUILTIN if x in firm or x in compared]
     named = bangs is not None and any(i['data'].get('named_by_bytes')
                                       for i in bangs)
     due = 'not needed' if not compared and other and not named else None
@@ -1110,25 +1533,15 @@ def _charmaps_held(where, cm, groups, basis, warned):
                     f"{i['data']['side']} says a sort table decides: "
                     f"{i['data']['tables_decide']}, the verdicts count "
                     f'{other} locale(s) unchanged by theirs')
-        return
-    want = {'state': due or 'checked', 'by_table': other, 'builtin': aside}
-    if not due:
-        want['checked'] = len(compared - set(BUILTIN))
-    if cm != want:
-        raise ReportError(f'{where} is {cm!r}, the verdicts and groups of '
-                          f'the same run say {want!r}')
 
 
-# What step 11 could check of upper(), lower() and ILIKE, what a row of a
-# locale is, the line each locale goes to, and what each machine does with a
-# byte sequence and with a character on the way back
-# (locale_order.USE_STATES, USE_LOCALE_KINDS, USE_LINES, SEQUENCE_STATES,
-# BACK_STATES); the states of a sequence a row can print, one machine at
-# least refusing it (an error row in parse_characters).
-USE_STATES = ('checked', 'partly', 'not checked')
+# What a row of a locale is, and what each machine does with a byte
+# sequence and with a character on the way back
+# (locale_order.USE_LOCALE_KINDS, SEQUENCE_STATES, BACK_STATES; the line
+# each locale goes to is run_store.USE_LINES); the states of a sequence a
+# row can print, one machine at least refusing it (an error row in
+# parse_characters).
 USE_LOCALE_KINDS = ('error', 'not checked')
-USE_LINES = ('one byte', 'left out', 'error', 'unknown', 'elsewhere',
-             'converts', 'back unknown', 'none')
 SEQUENCE_STATES = ('converts', 'error', 'not measured')
 BACK_STATES = ('not turned back', 'turned back', 'not read', 'not measured')
 USE_PAIRS = (('converts', 'error'), ('error', 'converts'), ('error', 'error'),
@@ -1180,33 +1593,29 @@ def _back_side_ok(x):
 
 
 def _use_shape(where, u):
-    """Every key and state of step 11's data on upper(), lower() and
-    ILIKE, as its state picks them."""
+    """Every key of step 11's data on upper(), lower() and ILIKE, as its state
+    picks them, and the values the run's database keeps, but its state and the
+    lines of the locales on both machines, which run_store.step11_checks
+    gives."""
+    import run_store as rs
     lists = {'checked': USE_LISTS + ['converts', 'one_byte', 'left_out',
                                      'elsewhere'],
              'partly': USE_LISTS + ['earlier'], 'not checked': []}
-    if not isinstance(u, dict):
-        raise ReportError(f'{where} is {u!r}')
-    _one_of(f'{where}.state', u.get('state'), USE_STATES)
     _keys(where, u, ['state', *lists[u['state']]])
     if u['state'] == 'not checked':
         return
     if u['state'] == 'checked':
-        for k in ('converts', 'one_byte', 'elsewhere'):
-            if not _is_count(u[k]):
-                raise ReportError(f'{where}.{k} is {u[k]!r}')
         _sorted_groups(f'{where}.left_out', u['left_out'])
     else:
         _one_of(f'{where}.earlier', u['earlier'], ('old', 'new'))
     _sorted_groups(f'{where}.back', u['back'])
-    for k in ('lines', 'added'):
-        if not (isinstance(u[k], dict) and all(
-                _is_str(n) and v in USE_LINES for n, v in u[k].items())):
-            raise ReportError(f'{where}.{k} is {u[k]!r}')
+    if not all(_is_str(n) and v in rs.USE_LINES
+               for n, v in u['added'].items()):
+        raise ReportError(f'{where}.added is {u["added"]!r}')
     if set(u['lines']) & set(u['added']):
         raise ReportError(f'{where} gives a locale a line twice')
-    for k in USE_LISTS:
-        if not isinstance(u[k], (dict if k in ('lines', 'added') else list)):
+    for k in ('rows', 'back_not_checked'):
+        if not isinstance(u[k], list):
             raise ReportError(f'{where}.{k} is {u[k]!r}')
     seen = set()
     for i, x in enumerate(u['rows']):
@@ -1272,13 +1681,12 @@ def _use_shape(where, u):
 
 
 def _use_lines(where, u, counts):
-    """The line each locale goes to, against the comparison and the rest
-    of the data: one line for each locale on both machines (the counts of
-    the same run), and no more only on the new one than it counts; the
-    counts of the line on what converts those of their lines, less, for
-    what converts, the locales another line names in its place; the
-    locales left out, with an error and not checked those of their lines;
-    each of a file before the back part named by that line."""
+    """The line each locale goes to, against the comparison and the rest of
+    the data: no more locales only on the new machine than the counts of the
+    same run give; the locales with an error and not checked those of their
+    lines; each of a file before the back part named by that line. The lines
+    of the locales on both machines and the counts of the line on what
+    converts are drawn by step11_stored."""
     def tie(what, got, want):
         if got != want:
             raise ReportError(f'{where}.{what} is {got!r}, the lines say '
@@ -1287,13 +1695,11 @@ def _use_lines(where, u, counts):
 
     def of(line):
         return sorted(n for n, v in every.items() if v == line)
-    if counts['state'] == 'reported':
-        both = counts['machines']['old']['locales'] - counts['only_old']
-        if len(u['lines']) != both or len(u['added']) > counts['only_new']:
-            raise ReportError(
-                f'{where} gives {len(u["lines"])} locale(s) on both machines '
-                f'and {len(u["added"])} only on the new one a line, not the '
-                f'{both} and at most {counts["only_new"]} the counts give')
+    if len(u['added']) > counts['only_new']:
+        raise ReportError(
+            f'{where} gives {len(u["added"])} locale(s) only on the new '
+            f'machine a line, not at most the {counts["only_new"]} the '
+            'counts give')
     rows = [x['name'] for x in u['rows'] if x['kind'] == 'error']
     tie('rows (errors)', sorted(rows), of('error'))
     unread = {x['name'] for x in u['rows'] if x['kind'] == 'not checked'}
@@ -1307,24 +1713,12 @@ def _use_lines(where, u, counts):
     if not {n for g in u['back'] for n in g['names']} <= set(of('error')):
         raise ReportError(f'{where}.back names a locale whose line is not '
                           'an error')
-    if u['state'] == 'checked':
-        apart = ({n for g in u['groups'] for n in g['names']}
-                 | {n for g in u['back_groups'] for n in g['names']}
-                 | {x['name'] for x in u['back_changed']}
-                 | {x['name'] for x in u['part_unknown']})
-        tie('converts', u['converts'],
-            len(set(of('converts')) - apart))
-        tie('one_byte', u['one_byte'], len(of('one byte')))
-        tie('elsewhere', u['elsewhere'], len(of('elsewhere')))
-        tie('left_out', sorted(n for g in u['left_out'] for n in g['names']),
-            of('left out'))
 
 
 def _use(where, u, counts, warned):
     """step 11's data on upper(), lower() and ILIKE (locale_order.use_texts):
-    its state, the keys it picks, every row's states (_use_shape); the
-    line of each locale held to the comparison's locales and the counts
-    of the line on what converts to those lines (_use_lines); and, where
+    the keys its state picks, every row's states (_use_shape); the line
+    of each locale held to the comparison's locales (_use_lines); and, where
     step 11 reported its warnings, each row tied to the `!!` printed from
     the same run: the locales of an error row exactly those of the error
     lines and of the line on what converts back, each row's states as
@@ -1478,10 +1872,9 @@ def _use(where, u, counts, warned):
 
 # ---------------------------------------------------------------- warnings
 
-# The two lists a `!!` goes to: what changed between the two sides or
-# what PostgreSQL will not report between them, and what this run could
-# not check.
-WARNING_CLASSES = ('change', 'not checked')
+# A `!!` as the page's data holds it. Its class is the list it goes to:
+# 'change', what changed between the two sides or what PostgreSQL will not
+# report between them; 'not checked', what this run could not check.
 WARNING_KEYS = ['kind', 'class', 'title', 'data', 'text']
 
 
@@ -1734,12 +2127,7 @@ _CLASSIFIED = _maybe(_objects(character=_is_cp, change=_is_str))
 _SEQUENCES = _objects(bytes=_is_bytes, old=_is_cp, new=_is_cp)
 
 
-# What step 11 could compare of the character rules, the line each
-# locale goes to, and the classes a character or byte is in
-# (locale_order.CTYPE_DATA_STATES, CTYPE_LINES, CTYPE_CLASSES, in that order).
-CTYPE_DATA_STATES = ('compared', 'earlier format')
-CTYPE_LINES = ('utf8', 'other encoding', 'euc', 'built in', 'refused',
-               'not checked')
+# The classes a character or byte is in (locale_order.CTYPE_CLASSES).
 CTYPE_CLASSES = ('alpha', 'upper', 'lower', 'digit', 'space', 'punct',
                  'alnum', 'print', 'graph', 'xdigit')
 # The lines each kind of group compares (locale_order.CTYPE_COMPARED): the
@@ -1777,15 +2165,12 @@ def _ctype_change(at, x, unit, value):
             raise ReportError(f'{at}.{k} is {v!r}')
 
 
-def _ctype(where, c, counts, warned):
+def _ctype(where, c, warned):
     """step 11's data on the character rules (locale_order.ctype_texts):
-    its state; where compared, the line of
-    each locale on both machines (where step 11 reported its counts, as
-    many as they give, those glibc refuses as many as they count; C and
-    POSIX built in where glibc does not refuse them and no other), each
-    group's locales
-    once, in order, of the lines its kind compares, the groups in the
-    order printed and each change as _ctype_change reads it; in an EUC
+    the keys its state picks; where compared, each group's locales once,
+    in order, of the lines its kind compares (the lines step11_stored
+    draws), the groups in the order printed and each change as
+    _ctype_change reads it; in an EUC
     database, as _ctype_euc reads them; the locales of UTF-8 under the
     rows of the line on UTF-8's converter, as _ctype_utf8 reads them;
     and, where step 11 reported its warnings, the earlier format exactly
@@ -1807,37 +2192,17 @@ def _ctype(where, c, counts, warned):
     of characters names them all, their number is held only as part of
     those compared; nor which are of UTF-8 on both machines: held only
     by their number and their line."""
-    if not isinstance(c, dict):
-        raise ReportError(f'{where} is {c!r}')
-    _one_of(f'{where}.state', c.get('state'), CTYPE_DATA_STATES)
     if c['state'] == 'earlier format':
         _keys(where, c, ['state', 'utf8'])
     else:
         _keys(where, c, ['state', 'lines', 'character_groups',
                          'byte_groups', 'euc', 'utf8'])
         lines = c['lines']
-        if not (isinstance(lines, dict) and all(
-                _is_str(n) and v in CTYPE_LINES for n, v in lines.items())):
-            raise ReportError(f'{where}.lines is {lines!r}')
         for key, unit, value in (('character_groups', 'char', _is_cp),
                                  ('byte_groups', 'byte', _is_byte)):
             _ctype_groups(f'{where}.{key}', c[key], lines,
                           CTYPE_COMPARED[key], unit, value)
         _ctype_euc(f'{where}.euc', c['euc'], lines)
-        builtin = {n for n, v in lines.items() if v == 'built in'}
-        if builtin != {n for n in ('C', 'POSIX')
-                       if lines.get(n, 'refused') != 'refused'}:
-            raise ReportError(f'{where}.lines give {sorted(builtin)} built '
-                              'in, which are C and POSIX where glibc does '
-                              'not refuse them')
-        if counts['state'] == 'reported':
-            both = counts['machines']['old']['locales'] - counts['only_old']
-            refused = sum(1 for v in lines.values() if v == 'refused')
-            if len(lines) != both or refused != counts['refused']:
-                raise ReportError(
-                    f'{where} gives {len(lines)} locale(s) a line, '
-                    f'{refused} refused, not the {both} on both machines '
-                    f'and the {counts["refused"]} refused the counts give')
     _ctype_utf8(f'{where}.utf8', c['utf8'], c.get('lines'))
     if warned['state'] != 'reported':
         return
@@ -2284,11 +2649,12 @@ CLOSING_TITLES = {
     'mixed': "Whether the two machines compare strings with the same glibc "
              "code, and rules of several letters",
 }
-# Why a locale was not measured (locale_order.UNMEASURED_REASONS).
+# Why a locale was not measured (locale_order.unmeasured_data).
 UNMEASURED_REASONS = ('different strings', 'error', 'levels')
-# Every kind of `!!` the steps write as data: its list, the exact keys of
-# its data with a check for each value, and its short title, made from the
-# data alone. A kind not here, or data of another shape, is refused.
+# Every kind of `!!` the report holds of the steps, each drawn from the run's
+# database: its list, the exact keys of its data with a check for each
+# value, and its short title, made from the data alone. A kind not here, or
+# data of another shape, is refused.
 KINDS = {
     'same_commit': (
         'not checked', _PAIR,
@@ -2302,9 +2668,6 @@ KINDS = {
         'not checked', _PAIR,
         lambda d: f"Nothing compared: {d['old']} and {d['new']} are one "
                   f"source tree"),
-    'reversed_allowed': (
-        'not checked', {**_PAIR, 'detail': _is_str},
-        lambda d: "Old and new run the other way round, on request"),
     'direction_undetermined': (
         'not checked', {**_PAIR, 'detail': _is_str},
         lambda d: f"Which of {d['old']} and {d['new']} is the older one"),
@@ -2647,16 +3010,16 @@ KINDS = {
     'ctype_characters_changed': (
         'change',
         {'locales': _is_positive, 'names': _maybe(_is_strs),
-         'count': _is_positive, 'classified': _CLASSIFIED,
-         'label': _is_str, 'who': _is_str},
+         'label': _is_str, 'count': _is_positive,
+         'classified': _CLASSIFIED, 'who': _is_str},
         lambda d: f"{_C} change for "
                   f"{_n(d['count'], 'character', 'characters')} in "
                   f"{_locales_n(d['locales'])} that a UTF8 database can use"),
     'ctype_bytes_changed': (
         'change',
         {'locales': _is_positive, 'names': _maybe(_is_strs),
-         'bytes': _objects(byte=_is_byte, change=_is_str),
-         'label': _is_str, 'who': _is_str},
+         'label': _is_str, 'bytes': _objects(byte=_is_byte, change=_is_str),
+         'who': _is_str},
         lambda d: f"{_C} change for {_n(len(d['bytes']), 'byte', 'bytes')} "
                   f"in {_locales_n(d['locales'])}"),
     'ctype_not_checked': (
@@ -2777,7 +3140,7 @@ WHOLE = {
 
 
 def warning_item(where, kind, data, text):
-    """The item of a `!!` written as (kind, data, text): checked against
+    """The item of a `!!` given as (kind, data, text): checked against
     KINDS, with its list and its title."""
     if kind not in KINDS:
         raise ReportError(f'{where}: a warning of unknown kind {kind!r}')
@@ -2796,129 +3159,437 @@ def warning_item(where, kind, data, text):
             'text': text}
 
 
-def step_warnings(path):
-    """The `!!` a step wrote beside its log (glibc_locale_data.
-    record_warning), one JSON object a line; no file is 'not reported'."""
-    if not os.path.isfile(path):
-        return not_reported(path)
-    items = []
-    for i, line in enumerate(_lines(path), 1):
-        where = f'{path}:{i}'
-        try:
-            w = json.loads(line)
-        except ValueError as e:
-            raise ReportError(f'{where}: not JSON: {e}')
-        if not isinstance(w, dict) or set(w) != {'kind', 'data', 'text'}:
-            raise ReportError(f'{where}: not a warning: {line!r}')
-        items.append(warning_item(where, w['kind'], w['data'], w['text']))
-    return {'state': 'reported', 'items': items}
+def _failing(run):
+    """{(locale, machine)} of each locale a `!!` on an error of upper(),
+    lower() and ILIKE says a machine's glibc cannot convert the encoding of,
+    which any database can use, one machine alone says, or changed: from
+    step 11's `!!` as they are written, and _one_error."""
+    import locale_order
+    out = set()
+    for kind, d in run.rows:
+        if kind == 'use_error_one_side':
+            out |= {(n, run.one_error[n])
+                    for n in locale_order.names_of(d['groups'])}
+        elif kind in ('use_error_any_db', 'use_error_moved'):
+            names = d['names'] if 'names' in d else locale_order.names_of(
+                d['groups'])
+            out |= {(n, side) for n in names for side in ('old', 'new')
+                    if d['side'] in ('both', side)}
+    return out
+
+
+def _called11(rows, run, beside, step0, apart):
+    """[(kind, data)] of the `!!` of step 11 that the rest of the run calls
+    for, in the order step 11 prints them: those of run_store.CALLED11, each
+    with what step11_warnings needs besides the run's rows to draw its data, if
+    anything, worked out from the checks (RUN's), the verdicts, BESIDE
+    (run_store.step11_beside), STEP0 (run_store.step0; [] in a run without it,
+    whose builds give neither `!!` on their names) and APART, whether the sort
+    tables contradict a locale; and among them the others, as ROWS, step 11's
+    own, hold them, each where the rest says it must be, if the rest says so,
+    and none that has no place there. Never by a function that makes one where
+    step 11 compares."""
+    import re
+    import locale_order
+    kept, out = {}, []
+    for kind, data in rows:
+        kept.setdefault(kind, []).append((kind, data))
+
+    def own(*kinds):
+        # As many as their rows say, none of them twice over.
+        rows = [x for kind in kinds for x in kept.pop(kind, ())]
+        return [x for i, x in enumerate(rows) if x not in rows[:i]]
+
+    def say(kind, **data):
+        out.append((kind, data))
+
+    def once(kind, *there):
+        # One at most, whose data its own row alone holds: exactly where THERE
+        # says so, else, where it is not given, wherever it has a row.
+        mine = kept.pop(kind, [])
+        if there[0] if there else mine:
+            out.append(mine[0] if mine else (kind, {}))
+    for side, given, m in zip(('old', 'new'), step0, run.sides):
+        tag = 'glibc-' + given.build.split('-', 2)[1]
+        if not re.fullmatch(r'glibc-\d+\.\d+', tag):
+            say('tag_names_no_release', side=side, tag=tag)
+        elif not re.fullmatch(r'glibc \d+\.\d+', m.version):
+            say('version_names_no_release', side=side, tag=tag)
+    if apart:
+        say('tables_disagree')
+    once('tables_not_used')
+    c = run.checks
+    states = {s: [x['state'] for x in c['control'][s].values()]
+              for s in ('old', 'new')}
+    for s in ('old', 'new'):
+        if 'not byte order' in states[s]:
+            say('control_failed')
+    if {'not in the file', 'not measured'} & {*states['old'], *states['new']}:
+        say('control_not_checked')
+    libc, above, below = c['postgres_libc'], [], []
+    early = [s for s in ('old', 'new') if libc[s]['state'] != 'checked']
+    if early:
+        below.append('libc_earlier_format')
+    for s in ('old', 'new'):
+        if s in early:
+            continue
+        p = libc[s]
+        above += ['glibc_replaced'] * bool(p['replaced'])
+        (above if s == 'old' else below).extend(
+            ['libc_stale'] * bool(p['stale']))
+        above += ['libc_other'] * bool(p['other'])
+        below += ['libc_not_checked'] * any(map(
+            bool, p['not_checked'].values()))
+        below += ['libc_no_process'] * (p['result'] == 'no process found')
+    for kind in above:
+        say(kind)
+    in_part, not_compared = beside
+    if not_compared:
+        say('tables_not_compared')
+    once('partly_measured')
+    if in_part:
+        say('measured_in_part')
+    out += own('charmaps_machine_not_checked', 'charmaps_not_checked')
+    found = {v for v, _ in run.verdicts.values()}
+    once('glibc_refused', 'refused' in found)
+    once('not_measured', 'unmeasured' in found)
+    if 'only old' in found:
+        say('not_on_new_machine')
+    m = c['money']
+    if m['state'] == 'earlier format':
+        say('money_earlier_format')
+    else:
+        for key, kind in (('changed', 'money_changed'),
+                          ('not_checked', 'money_not_checked')):
+            if m[key]:
+                say(kind)
+    for kind in below:
+        say(kind)
+    u, sides = c['postgres_use'], {}
+    if u['state'] != 'checked':
+        say('use_earlier_format', side=u.get('earlier', 'both'))
+    if u['state'] != 'not checked':
+        sides = locale_order.error_sides(u['rows'], rows)
+        for kind, side in (('use_error_new', 'new'),
+                           ('use_error_both', 'both')):
+            names = [n for n in sides if sides[n] == side]
+            if names:
+                say(kind, names=names)
+    out += own('use_error_moved', 'use_error_any_db', 'use_error_one_side')
+    once('use_error_partial', u.get('groups'))
+    once('use_wrong_result', u.get('back_groups'))
+    once('use_back_changed', u.get('back_changed'))
+    once('use_partial_unknown')
+    # Not said where one file alone holds the part.
+    once('use_not_checked', u['state'] == 'checked' and any(
+        x['kind'] == 'not checked' for x in u['rows']))
+    once('use_back_not_checked', u.get('back_not_checked'))
+    ctype = c['ctype']
+    once('ctype_earlier_format', ctype['state'] != 'compared')
+
+    def utf8():
+        # What UTF-8's converter reads otherwise: one of the two where it
+        # names a locale.
+        two = [k for k in ('utf8_changed', 'utf8_one_side') if k in kept]
+        once(two[0] if two else 'utf8_changed or utf8_one_side',
+             ctype['utf8']['names'])
+    if ctype['state'] == 'compared':
+        lines = ctype['lines']
+        count = lambda group: sum(len(x['chars']) for x in group['changes'])
+
+        def who(group, *of):
+            all_ = sum(line in of for line in lines.values())
+            n = len(group['names'])
+            return {'locales': n, 'names': [] if n == all_
+                    else group['names']}
+        for x in ctype['character_groups']:
+            say('ctype_characters_changed', **who(x, 'utf8'), count=count(x))
+        for x in ctype['byte_groups']:
+            say('ctype_bytes_changed', **who(
+                x, 'utf8', 'other encoding', 'euc'))
+        euc = ctype['euc']
+        changed = [(sorted(d['names']), 0, (k, d)) for k, d in own(
+            'euc_sequences_changed')] + [
+            (sorted(x['names']), 1, ('euc_characters_changed', {
+                'names': x['names'], 'count': count(x)}))
+            for x in euc['character_groups']]
+        out += [x for *_, x in sorted(changed, key=lambda x: x[:2])]
+        utf8()
+        once('ctype_not_checked')
+        named = {n for names, *_ in changed for n in names}
+        left = ({n for n, line in lines.items() if line == 'euc'} - named
+                - {x['name'] for x in euc['not_checked']})
+        same = [n for n in left if n not in sides]
+        if same:
+            say('euc_same', other=bool(changed), names=same)
+        for side in ('both', 'new', 'old'):
+            names = [n for n in left if sides.get(n) == side]
+            if names:
+                say('euc_ascii_same', side=side, names=names)
+        if euc['not_checked']:
+            say('euc_not_checked')
+    if ctype['state'] != 'compared':
+        utf8()
+    once('other_encoding')
+    say('closing')
+    return out
+
+
+def step11_warnings(db, characters_to):
+    """[{'kind', 'data', 'text'}]: step 11's `!!` as it prints them, from
+    what it wrote into the run's database DB: those its machines alone decide
+    (locale_order.order_bangs), then those the rest of the run calls for
+    (_called11), which must be those it wrote (run_store.step11_warnings,
+    run_store.bangs_held), each one's data with its keys in the order step 11
+    gives them: what is written of it and what DRAWN11 draws from the rows
+    it repeats (a check's from the checks step11_checks draws, through
+    _check_bangs, in the order the checks give them; the closing from the
+    verdicts, _closing_of; those on the locales measured in part, not compared
+    by their sort tables or contradicted by them, and tables_not_used's,
+    _beside_of; the others in _drawn11); and its text, printed from its kind
+    and that data by the function step 11 prints it with
+    (locale_order.bang_block), for an output of the encoding step 11 wrote,
+    CHARACTERS_TO being the path of the characters file the run was given, or
+    None. None where step 11 wrote nothing; a ReportError where run_store
+    refuses the run, step11_checks cannot draw the checks back, the `!!`
+    written are not those the rest calls for, one holds what is drawn or cannot
+    be drawn, or the checks print other `!!` than those called for."""
+    import types
+    import locale_order
+    import run_store as rs
+    try:
+        got = rs.step11_warnings(db)
+        if got is None:
+            return None
+        encoding, rows = got
+        sides, verdicts = rs.step11(db)
+        codesets = rs.old_codesets(db)
+        old, pg = _old_names(codesets)
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's `!!`: {e}")
+    where = f"{os.path.basename(db)}: step 11's `!!`"
+    drawn_checks = step11_checks(db)
+    ctype = drawn_checks['ctype']
+    run = types.SimpleNamespace(
+        sides=sides, verdicts=verdicts, codesets=codesets, old=old, pg=pg,
+        encoding=encoding, checks=drawn_checks, groups_said=0,
+        # The changed locales of an encoding other than UTF-8.
+        other={n for n, (v, _) in verdicts.items()
+               if v == 'changed' and codesets[n] != 'UTF-8'},
+        rows=rows, one_error=_one_error(drawn_checks), changes={
+            kind: iter([g['changes'] for g in groups]) for kind, groups in {
+                'ctype_characters_changed': ctype.get('character_groups', ()),
+                'ctype_bytes_changed': ctype.get('byte_groups', ()),
+                'euc_characters_changed': ctype.get('euc', {}).get(
+                    'character_groups', ())}.items()})
+    try:
+        beside = rs.step11_beside(db)
+        apart = locale_order.tables_disagreeing(rs.step11_groups(db),
+                                                beside[1])
+        called = _called11(rows, run, beside, rs.step0(db), bool(apart))
+        rs.bangs_held(db, 11, rows, [
+            (k, {} if k in rs.CALLED11 else d) for k, d in called])
+        rows = called
+    except rs.StoreError as e:
+        raise ReportError(f"step 11's `!!`: {e}")
+    except (LookupError, TypeError, ValueError) as e:
+        raise ReportError(f"step 11's `!!`: {e!r}")
+    printing = locale_order.Printing(encoding, characters_to)
+    checks = {}
+    for kind, data in _check_bangs(drawn_checks):
+        checks.setdefault(kind, []).append(data)
+    out = [{'kind': b.kind, 'data': b.data, 'text': str(
+        locale_order.bang_block(b.kind, b.data, printing))}
+        for b in locale_order.order_bangs([(m.version, m.build)
+                                           for m in sides])]
+    for i, (kind, data) in enumerate(rows):
+        drawn = DRAWN11.get(kind, ())
+        key, keys = DRAWN11_EACH.get(kind, (None, ()))
+        held = [k for k in data if drawn is None or k in drawn] + [
+            f'{key}.{k}' for k in keys if any(k in x for x in data[key])]
+        if held:
+            raise ReportError(f'{where} {i}, {kind}, holds {held}, which '
+                              'are drawn')
+        if kind in CHECK_KINDS:
+            if not checks.get(kind):
+                raise ReportError(f'{where} {i} is a {kind} the checks do '
+                                  'not print')
+            data = checks[kind].pop(0)
+        elif kind == 'closing':
+            data = {'state': _closing_of(verdicts.values())}
+        elif kind in ('measured_in_part', 'tables_not_compared',
+                      'tables_disagree', 'tables_not_used'):
+            data = _beside_of(kind, beside, apart)
+        elif kind == 'euc_not_checked':
+            data = locale_order.euc_not_checked_data(
+                ctype['euc']['not_checked'], _euc_of(db, codesets))
+        else:
+            try:
+                data = _drawn11(kind, data, run)
+            except (LookupError, TypeError, ValueError) as e:
+                raise ReportError(f'{where} {i}, {kind}, cannot be drawn: '
+                                  f'{e!r}')
+        out.append({'kind': kind, 'data': data, 'text': str(
+            locale_order.bang_block(kind, data, printing))})
+    left = sorted(k for k, xs in checks.items() if xs)
+    if left:
+        raise ReportError(f'{where}: the checks print {left}, which step 11 '
+                          'did not write')
+    return out
+
+
+def step11_warnings_of(a):
+    """Step 11's `!!`, from the run's database, drawn as
+    it printed them (step11_warnings, which refuses a run without one it calls
+    for); 'not reported' where step 11 wrote nothing."""
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    items = step11_warnings(path, characters_file(a))
+    if items is None:
+        return {'state': 'not reported',
+                'why': f'step 11 wrote nothing in {os.path.basename(path)}'}
+    return {'state': 'reported',
+            'items': [warning_item(f'{path}: `!!` {i} of step 11',
+                                   w['kind'], w['data'], w['text'])
+                      for i, w in enumerate(items)]}
 
 
 def warnings_section(a):
-    """Steps 0, 1, 2 and 11 from their files (step 0 runs only for the
-    machines' files, step 11 only with --step11)."""
-    f = lambda n: _file(a.out_dir, f'step{n}.{a.pair}.warnings.jsonl')
-    step0 = (step_warnings(f(0)) if a.old_node else
+    """The `!!` of steps 0, 1, 2 and 11, from the run's database
+    (step0_warnings, step1_warnings, step2_warnings, step11_warnings_of);
+    step 0 and step 11 run only when the machines' files are given
+    (run_args)."""
+    step0 = (step0_warnings(a) if a.old_node else
              {'state': 'not run', 'why': 'no --old-node and --new-node'})
-    step11 = (step_warnings(f(11)) if a.step11 else
+    step11 = (step11_warnings_of(a) if a.step11 else
               {'state': 'not run', 'why': "no machines' files"})
-    return {'step0': step0, 'step1': step_warnings(f(1)),
-            'step2': step_warnings(f(2)), 'step11': step11}
+    return {'step0': step0, 'step1': step1_warnings(a),
+            'step2': step2_warnings(a), 'step11': step11}
+
+
+def _step0(a):
+    """What step 0 wrote into the run's database, as it printed it
+    (glibc_locale_data.step0_drawn): (note, lines, `!!`), or None."""
+    import glibc_locale_data as g
+    return g.step0_drawn(_file(a.out_dir, f'run.{a.pair}.sqlite'))
+
+
+def _step0_none(a):
+    return {'state': 'not reported',
+            'why': f'step 0 wrote nothing in run.{a.pair}.sqlite'}
+
+
+def step0_warnings(a):
+    """Step 0's `!!` drawn from what it wrote into the run's database,
+    as it printed them; 'not reported' when it wrote nothing."""
+    drawn = _step0(a)
+    if drawn is None:
+        return _step0_none(a)
+    return {'state': 'reported',
+            'items': [warning_item(f'run.{a.pair}.sqlite: `!!` {i} of step 0',
+                                   k, d, t)
+                      for i, (k, d, t) in enumerate(drawn[2])]}
+
+
+def step1_warnings(a):
+    """Step 1's `!!` as the sides wrote them into the run's database,
+    drawn as they printed them (glibc_locale_data.step1_items, which
+    refuses a run without one it calls for, once the order words are
+    written); 'not reported' in one cut before the first."""
+    import glibc_locale_data as g
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    items = g.step1_items(path)
+    if not items:
+        return {'state': 'not reported',
+                'why': f'step 1 wrote none of its `!!` in '
+                       f'{os.path.basename(path)}'}
+    return {'state': 'reported',
+            'items': [warning_item(f'{path}: `!!` {i} of step 1', k, d, t)
+                      for i, (k, d, t) in enumerate(items)]}
+
+
+def step2_warnings(a):
+    """Step 2's `!!` as it wrote them into the run's database, drawn as
+    it printed them (filter_lc_collate_changes.step2_said); 'not
+    reported' where step 2 did not get to the end of them."""
+    import filter_lc_collate_changes as flc
+    import run_store as rs
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    try:
+        items = flc.step2_said(path)
+    except (rs.StoreError, ValueError) as e:
+        raise ReportError(f"step 2's `!!`: {e}")
+    if items is None:
+        return {'state': 'not reported',
+                'why': f'step 2 did not get to the end of its `!!` in '
+                       f'{os.path.basename(path)}'}
+    return {'state': 'reported',
+            'items': [warning_item(f'{path}: `!!` {i} of step 2', k, d, t)
+                      for i, (k, d, t) in enumerate(items)]}
 
 
 # ---------------------------------------------------------------- compared
 
-# What 'What was compared' says (glibc_locale_data.COMPARED_RECORD), and
-# step 0's note (STEP0_RECORD_ENV).
-COMPARED_KEYS = ['builds', 'collation_version', 'machines', 'step', 'tags']
+# What 'What was compared' says (glibc_locale_data.compared_record), and
+# step 0's note (glibc_locale_data.step0_draw).
 NOTE_STATES = ('printed', 'not printed', 'fallback')
 
 
-def _one_json(path, step):
-    lines = _lines(path)
-    if len(lines) != 1:
-        raise ReportError(f'{path} is not one line')
-    data = json.loads(lines[0])
-    if not isinstance(data, dict) or data.get('step') != step:
-        raise ReportError(f'{path} is not what step {step} writes')
-    return {k: v for k, v in data.items() if k != 'step'}
+def _sorted(v):
+    """V with the keys of each of its objects sorted, at every level."""
+    if isinstance(v, dict):
+        return {k: _sorted(v[k]) for k in sorted(v)}
+    if isinstance(v, list):
+        return [_sorted(x) for x in v]
+    return v
 
 
 def compared_section(a):
-    """What 'What was compared' printed, read from its record, with step
-    0's note (or 'not run' without the machines' files, 'not reported'
-    without its file); each machine's commit held to the one the sides
-    recorded for its build, and its measurement sha256 to the file this
-    run laid out for the side its build names: the old side's where both
-    sides are one build, whose file the sides read for both."""
-    import hashlib
-    path = _file(a.out_dir, f'step1_compared.{a.pair}.json')
-    if not os.path.isfile(path):
-        return not_reported(path)
-    data = _one_json(path, 1)
-    if sorted(list(data) + ['step']) != COMPARED_KEYS:
-        raise ReportError(f'{path} has the keys {sorted(data)}')
-    out = dict(data, state='reported')
+    """What 'What was compared' printed, drawn from what the sides, and
+    step 11 of each machine's measurement, wrote of it into the run's
+    database (glibc_locale_data.compared_record;
+    'not reported' when the sides wrote none of it), with step 0's note (or
+    'not run' without the machines' files, 'not reported' without its
+    rows) and what latest-elN resolved of each N (glibc_locale_data.
+    latest_drawn; 'not asked' when no side was typed as latest-elN,
+    'not reported' without its rows); while the run lasts (run_store.
+    MACHINES_ENV; its machines' files are removed when it ends), the
+    sha256 step 11 wrote of each machine's measurement held to the file laid
+    out for its side (glibc_locale_data.measurements_held)."""
+    import glibc_locale_data as g
+    import run_store as rs
+    path = _file(a.out_dir, f'run.{a.pair}.sqlite')
+    if not rs.compared(path).tags:
+        return {'state': 'not reported',
+                'why': f'the sides wrote none of it in '
+                       f'{os.path.basename(path)}'}
+    out = dict(_sorted(g.compared_record(path)), state='reported')
     if a.old_node:
-        p0 = _file(a.out_dir, f'step0.{a.pair}.json')
-        out['note'] = (_one_json(p0, 0) if os.path.isfile(p0)
-                       else not_reported(p0))
+        drawn = _step0(a)
+        out['note'] = (_step0_none(a) if drawn is None
+                       else _sorted(drawn[0]))
     else:
         out['note'] = {'state': 'not run',
                        'why': 'no --old-node and --new-node'}
     if a.old_asked:
-        pl = _file(a.out_dir, f'latest.{a.pair}.json')
-        if os.path.isfile(pl):
-            lines = _lines(pl)
-            if len(lines) != 1:
-                raise ReportError(f'{pl} is not one line')
-            got = json.loads(lines[0])
-            if not isinstance(got, dict) or got.get('step') != 'latest' or \
-                    sorted(got) != ['resolved', 'step']:
-                raise ReportError(f'{pl} is not what latest writes')
-            out['latest'] = {'state': 'reported',
-                             'asked': [a.old_asked, a.new_asked],
-                             'resolved': got['resolved']}
+        asked = [a.old_asked, a.new_asked]
+        if not rs.latest(path):
+            out['latest'] = {'state': 'not reported',
+                             'why': f'latest-elN wrote nothing in '
+                                    f'{os.path.basename(path)}'}
         else:
-            out['latest'] = not_reported(pl)
+            out['latest'] = {'state': 'reported', 'asked': asked,
+                             'resolved': _sorted(g.latest_drawn(
+                                 path, asked, [a.old, a.new]))}
     else:
         out['latest'] = {'state': 'not asked'}
     machines = out['machines'] if isinstance(out['machines'], list) else []
-    b = out['builds']
-    rebuilt = (b.get('entries') if isinstance(b, dict) and
-               isinstance(b.get('entries'), list) else [])
-    recorded = {}
-    if machines or rebuilt:
-        # The commit the sides recorded for each build, the steps after
-        # them read (glibc_locale_data.write_recorded): `<build>\t<commit>`.
-        p1 = _file(a.out_dir, f'build_sides.{a.pair}.txt')
-        for line in _lines(p1):
-            build, sep, commit = line.partition('\t')
-            if not sep or build in recorded:
-                raise ReportError(f'{p1}: a line {line!r}')
-            recorded[build] = commit
-    for e in rebuilt:
-        if not isinstance(e, dict) or \
-                e.get('commit') != recorded.get(e.get('build'), '')[:12]:
-            raise ReportError(f'{path}: a build {e!r}, the sides recorded '
-                              f'{recorded!r}')
-    for e in machines:
-        if e.get('commit') != recorded.get(e.get('build'), '')[:12]:
-            raise ReportError(f'{path}: {e.get("build")!r} commit '
-                              f'{e.get("commit")!r}, the sides recorded '
-                              f'{recorded.get(e.get("build"))!r}')
-        side = ('old' if e.get('build') == a.old else
-                'new' if e.get('build') == a.new else None)
-        if side is None:
-            raise ReportError(f'{path}: a machine {e.get("build")!r} that is '
-                              f'neither side')
-        f = _file(a.out_dir, f'node_file.{a.pair}.{side}/locale_order.out')
-        with open(f, 'rb') as fh:
-            sha = hashlib.sha256(fh.read()).hexdigest()
-        if e.get('measurement_sha256') != sha:
-            raise ReportError(f'{path}: {e.get("build")!r} measurement '
-                              f'{e.get("measurement_sha256")!r}, {f} is '
-                              f'{sha}')
+    if machines and [e.get('build') for e in machines] != [a.old, a.new]:
+        raise ReportError(f'{path}: the machines '
+                          f'{[e.get("build") for e in machines]!r}, not one '
+                          f'of each side')
+    wrong = g.measurements_held(machines)
+    if wrong:
+        raise ReportError(f'{path}: {wrong}')
     return out
 
 
@@ -2926,14 +3597,14 @@ def compared_section(a):
 
 def build(a):
     run = run_section(a)
-    step2 = step2_section(a, run)
+    drawn_by_name = by_name_drawn(a)
+    step2 = step2_section(a, run, drawn_by_name)
     return {
-        'format': FORMAT,
         'pair': {'old': a.old, 'new': a.new, 'slug': a.pair},
         'run': run,
         'compared': compared_section(a),
         'step2': step2,
-        'step11': step11_section(a, step2['rules_by_name']),
+        'step11': step11_section(a, drawn_by_name),
         'warnings': warnings_section(a),
     }
 
@@ -3003,12 +3674,14 @@ def _warnings_of(w, step, kind):
 
 def _rules(where, s2, some, run, pair, w, step11):
     """step2.rules: its shape, then each fact tied to the others of the
-    same run: the totals add up and count the groups, the characters
-    file's rows and the not-compared files and names; each group is its
-    rows; the files only the new side has are the `!!` of an old tag or
-    commit side or a plain block, their renames are the Removed rows';
-    the printed Removed is the Removed file; the entries not read are
-    step 1's `!!`; the two notes go with the list."""
+    same run: the totals add up and count the groups and the not-compared
+    files and names; step2.rules_characters' rows name each name once,
+    with its characters; the files only the new side has are the `!!` of
+    an old tag or commit side or a plain block, their renames are the
+    removed files', both ways; the entries not read only on two
+    machines; the two notes go with the list. The three parts are drawn
+    from step 2's rows by the function step 2 printed them with
+    (rules_drawn)."""
     o = s2['rules']
     _stated(where, o, ('reported', 'not compared', 'not reported'),
             {'reported': ['totals', 'differ', 'added', 'removed', 'unread',
@@ -3061,34 +3734,21 @@ def _rules(where, s2, some, run, pair, w, step11):
     if t['differ'] != len(names):
         raise ReportError(f'{where}.totals.differ {t["differ"]} and '
                           f'{len(names)} names in its groups')
+    # step2.rules_characters' rows: a name once, each of rules that
+    # differ, its characters not known (with why), none, or code points.
     rc = s2['rules_characters']
     if rc['state'] == 'reported':
-        rows = {r_[0]: r_ for r_ in rc['rows']}
-        if len(rows) != len(rc['rows']) or set(rows) != set(names):
-            raise ReportError(f'{where}.differ names {sorted(names)!r}, the '
-                              f'characters file {sorted(rows)!r}')
-        for x in o['differ']:
-            c = x['characters']
-            for n in x['names']:
-                _, state, every, chars = rows[n]
-                if state != 'differs' or every != ('yes' if x['every_rule']
-                                                   else 'no'):
-                    raise ReportError(f'{where}: {n} is {x!r}, its row '
-                                      f'{rows[n]!r}')
-                if c['state'] == 'not known':
-                    ok = chars == f'not known: {c["why"]}'
-                elif c['state'] == 'none named':
-                    ok = chars == ''
-                else:
-                    cps = chars.split(' ') if chars else []
-                    ok = all(re.fullmatch(r'U\+[0-9A-F]{4,}', v) for v in cps)
-                    ok = ok and (len(cps) == c['count']
-                                 if c['state'] == 'counted' else
-                                 [int(v[2:], 16) for v in cps]
-                                 == c['codepoints'])
-                if not ok:
-                    raise ReportError(f'{where}: {n} is {x!r}, its row '
-                                      f'{rows[n]!r}')
+        seen = set()
+        # Each a row of four strings (held, before this).
+        for i, row in enumerate(rc['rows']):
+            n, state, every, chars = row
+            if n in seen or state != 'differs' or every not in ('yes', 'no') \
+                    or not (chars.startswith('not known: ') or all(
+                        re.fullmatch(r'U\+[0-9A-F]{4,}', v)
+                        for v in chars.split(' ') if chars)):
+                raise ReportError(f'step2.rules_characters.rows[{i}] is '
+                                  f'{row!r}')
+            seen.add(n)
     # The files only the new side has.
     a = o['added']
     _keys(f'{where}.added', a, ['state', 'rows'])
@@ -3144,29 +3804,29 @@ def _rules(where, s2, some, run, pair, w, step11):
         raise ReportError(f'{where}.added.state is {a["state"]!r} with '
                           f'{len(added)} file(s) and the old side a '
                           f'{run["old_class"]}')
+    # Step 2's `!!` are reported wherever its rules are (held).
     notice = _warnings_of(w, 'step2', 'added_not_at_old')
-    if notice is not None:
-        rest = [n for n in added if n != 'C.UTF-8']
-        if a['state'] == 'notice' and rest:
-            if len(notice) != 1 or notice[0]['locales'] != rest or \
-                    notice[0]['at'] != pair['old']:
-                raise ReportError(f'{where}.added {rest!r}, the `!!` '
-                                  f'{notice!r}')
-        elif notice:
-            raise ReportError(f'{where}.added is {a["state"]!r}, yet a `!!` '
-                              f'names files not at the old side: {notice!r}')
-        if a['state'] == 'notice' and 'C.UTF-8' in added:
-            c = _warnings_of(w, 'step2', 'c_utf8_no_source')
-            if not (c and pair['old'] in c[0]['sides']):
-                raise ReportError(f'{where}: C.UTF-8 has no file at the old '
-                                  f'tag, and no `!!` says so: {c!r}')
+    rest = [n for n in added if n != 'C.UTF-8']
+    if a['state'] == 'notice' and rest:
+        if len(notice) != 1 or notice[0]['locales'] != rest or \
+                notice[0]['at'] != pair['old']:
+            raise ReportError(f'{where}.added {rest!r}, the `!!` '
+                              f'{notice!r}')
+    elif notice:
+        raise ReportError(f'{where}.added is {a["state"]!r}, yet a `!!` '
+                          f'names files not at the old side: {notice!r}')
+    if a['state'] == 'notice' and 'C.UTF-8' in added:
+        c = _warnings_of(w, 'step2', 'c_utf8_no_source')
+        if not (c and pair['old'] in c[0]['sides']):
+            raise ReportError(f'{where}: C.UTF-8 has no file at the old '
+                              f'tag, and no `!!` says so: {c!r}')
     unknown = _warnings_of(w, 'step2', 'added_rules_unknown')
-    for d in unknown or ():
+    for d in unknown:
         stray = [x['name'] for x in d['locales'] if x['name'] not in added]
         if stray:
             raise ReportError(f'{where}: the `!!` of rules not known names '
                               f'{stray!r}, no file only the new side has')
-    # The files only the old side has, as printed: the Removed file's rows.
+    # The files only the old side has, as printed.
     rm = o['removed']
     if not isinstance(rm, list):
         raise ReportError(f'{where}.removed is not a list')
@@ -3174,18 +3834,11 @@ def _rules(where, s2, some, run, pair, w, step11):
         _keys(f'{where}.removed[{i}]', x, ['name', 'renamed_to'])
         if not (_is_str(x['name']) and _is_str(x['renamed_to'])):
             raise ReportError(f'{where}.removed[{i}] is {x!r}')
-    if s2['removed']['state'] == 'reported':
-        rows = [{'name': x['name'] if x['name'] != 'C' else 'C.UTF-8',
-                 'renamed_to': x['to'] if x['to'] != 'C' else 'C.UTF-8'}
-                for x in s2['removed']['rows']]
-        if rm != rows:
-            raise ReportError(f'{where}.removed {rm!r}, the Removed file '
-                              f'{rows!r}')
     # The C.UTF-8 `!!` of one tag side without the file C: C.UTF-8 is a
     # file only the other side has, unless that side is a build, which
     # can lack it too.
     c = _warnings_of(w, 'step2', 'c_utf8_no_source')
-    for d in c or ():
+    for d in c:
         lack = d['sides']
         if pair['old'] in lack and pair['new'] not in lack and \
                 run['new_class'] != 'build' and 'C.UTF-8' not in added:
@@ -3219,40 +3872,18 @@ def _rules(where, s2, some, run, pair, w, step11):
         if x['counted'] and len(x['why']) != 1:
             raise ReportError(f'{where}.unread[{i}]: counted, yet not read '
                               f'on both machines: {x!r}')
-    skipped = _warnings_of(w, 'step1', 'machine_entries_skipped')
     if not machines and un:
         raise ReportError(f'{where}.unread {un!r} with no machines')
-    if machines and skipped is not None:
-        which = {pair['old']: 'old', pair['new']: 'new'}
-        want = {}
-        for d in sorted(skipped, key=lambda d: d['machine'] != pair['old']):
-            if d['machine'] not in which:
-                raise ReportError(f'{where}: a `!!` of skipped entries of '
-                                  f'{d["machine"]!r}')
-            for e in d['entries']:
-                if not e['entry'].startswith('charmaps/'):
-                    want.setdefault(e['entry'], []).append(
-                        f"{e['why']} on the {which[d['machine']]} machine")
-        # Without order: both steps name an entry through shown() (step
-        # 2's C as C.UTF-8, mapped below), which quotes a name it cannot
-        # print bare (de_DE~), but step 2 sorts by the entry's own name,
-        # and a quoted name sorts apart.
-        want = sorted([n if n != 'C' else 'C.UTF-8', v]
-                      for n, v in want.items())
-        if sorted([x['name'], x['why']] for x in un) != want:
-            raise ReportError(f'{where}.unread {un!r}, step 1 {want!r}')
     # The not-compared count: the files only one side has and the names
     # of the `!!` of names not compared.
     listed_w = _warnings_of(w, 'step2', 'rules_not_compared')
-    if listed_w is not None:
-        n_listed = sum(len(g_['names']) for d in listed_w
-                       for g_ in d['groups'])
-        n_unread = sum(1 for x in un if x['counted'])
-        if t['not_compared'] != len(added) + len(rm) + n_listed + n_unread:
-            raise ReportError(f'{where}.totals.not_compared '
-                              f'{t["not_compared"]}: {len(added)} added, '
-                              f'{len(rm)} removed, {n_listed} listed, '
-                              f'{n_unread} not read')
+    n_listed = sum(len(g_['names']) for d in listed_w for g_ in d['groups'])
+    n_unread = sum(1 for x in un if x['counted'])
+    if t['not_compared'] != len(added) + len(rm) + n_listed + n_unread:
+        raise ReportError(f'{where}.totals.not_compared '
+                          f'{t["not_compared"]}: {len(added)} added, '
+                          f'{len(rm)} removed, {n_listed} listed, '
+                          f'{n_unread} not read')
     # The notes under the list.
     import glibc_locale_data as g
     ub = o['unbuilt']
@@ -3285,8 +3916,8 @@ def _rules(where, s2, some, run, pair, w, step11):
 
 
 def _step2_said(where, s2):
-    """The sentences step 2 kept of its character set check and of its
-    transliterations, once each record's facts are held
+    """The sentences the page's data holds of step 2's character set check
+    and of its transliterations, once each record's facts are held
     (_character_sets, _transliteration): exactly those its state and its
     lists say it printed (_said). The character set check: compared, its
     head always; under it the line that no build names a changed
@@ -3302,8 +3933,7 @@ def _step2_said(where, s2):
     no change, their line; any other state prints nothing of them (the
     character set check's line or `!!` covers both) and keeps none. A
     text where none is kept, on a record or on a row of a `!!`, the
-    exact keys of each refuse (step2_character_sets, _character_sets,
-    _transliteration)."""
+    exact keys of each refuse (_character_sets, _transliteration)."""
     o = s2['character_sets']
     w = f'{where}.character_sets'
     if o['state'] == 'reported':
@@ -3329,12 +3959,12 @@ def _step2_said(where, s2):
 
 
 def _said(where, o, parts, rows=()):
-    """The sentences step 2 kept as it printed them (node_charmaps,
-    filter_lc_collate_changes): o['text'] holds exactly PARTS, each a
-    sentence, no part more and none less; each row of the lists ROWS its
-    own line as 'text'. Which parts a record prints its caller says from
-    the record's own state and lists; the words are step 2's, and
-    tests/_harness holds each to the text as printed."""
+    """The sentences step 2 printed, drawn by the function it prints
+    them with (node_charmaps, filter_lc_collate_changes): o['text'] holds
+    exactly PARTS, each a sentence, no part more and none less; each row
+    of the lists ROWS its own line as 'text'. Which parts a record prints
+    its caller says from the record's own state and lists; the words are
+    step 2's, and tests/_harness holds each to the text as printed."""
     t = o.get('text')
     if not (isinstance(t, dict) and sorted(t) == sorted(parts)
             and all(map(_is_str, t.values()))):
@@ -3349,7 +3979,7 @@ def _said(where, o, parts, rows=()):
 
 def _character_sets(where, s2, some, w):
     """step2.character_sets: its shape, then each fact tied to the others
-    of the same run: its state and reason are step2_rules_by_name's; NOT
+    of the same run: its state and reason are step2.rules_by_name's; NOT
     RUN is the `!!` that says so; every build it names is of a pair that
     changed, and a pair not compared names no character; the builds it
     could not settle, those a distro can build, the charmaps the search
@@ -3384,6 +4014,7 @@ def _character_sets(where, s2, some, w):
         _keys(where, o, ['state', 'why', 'text'])
         _strs(f'{where}.why', o['why'])
         return
+    _keys(where, o, CS_KEYS[o['state']])
     _strs(f'{where}.not_compared', o['not_compared'])
     not_run = _warnings_of(w, 'step2', 'charmaps_not_run')
     missing = _warnings_of(w, 'step2', 'charmap_sources_missing')
@@ -3398,7 +4029,6 @@ def _character_sets(where, s2, some, w):
             raise ReportError(f'{where}.not_compared {o["not_compared"]!r}, '
                               f'the `!!` {got!r}')
     if o['state'] == 'not run':
-        _keys(where, o, ['state', 'why', 'not_compared'])
         if not _is_str(o['why']):
             raise ReportError(f'{where}.why is {o["why"]!r}')
         return
@@ -3538,9 +4168,10 @@ def _character_sets(where, s2, some, w):
     shown = lambda n: 'C.UTF-8' if n == 'C' else g.shown(n)
     ru, ls = s2['rules'], s2['listed']
     if ru['state'] == 'reported':
+        # Step 2's `!!` are reported wherever its rules are (held).
         lw = _warnings_of(w, 'step2', 'rules_not_compared')
         already = {n for x in ru['differ'] for n in x['names']}
-        already |= {n for d in lw or () for g_ in d['groups']
+        already |= {n for d in lw for g_ in d['groups']
                     for n in g_['names']}
         for part, x in rows:
             if (shown(x['source']) in already) != (part == 'anyway'):
@@ -3571,16 +4202,7 @@ def _character_sets(where, s2, some, w):
 
 def _transliteration(where, s2, w):
     """step2.transliteration: its shape, then each fact tied to the others
-    of the same run: where the character set check compared no build, the
-    same state and reason as step2.character_sets; 'no change' only where
-    no charmap changed; the line it opens with is the one its counts and
-    lists give; the elements it counts are no fewer than the builds and
-    than those built differently, which are those its list counts where
-    it leaves none to step 2's list; each build is of the charmaps the
-    check read, not one the character set check lists, in step 2's list
-    and not among the names whose rules differ or were not compared, and
-    on two machines a measured name whose rules by name carry it; the
-    builds it could not compare are its `!!`."""
+    of the same run."""
     import glibc_locale_data as g
     o, cs = s2['transliteration'], s2['character_sets']
     if (o['state'] == 'not reported') != (cs['state'] == 'not reported'):
@@ -3722,21 +4344,23 @@ def _transliteration(where, s2, w):
         if unsettled_w != want:
             raise ReportError(f'{where}.unsettled {unsettled!r}, the `!!` '
                               f'{unsettled_w!r}')
-    # Not a build the character set check lists (collation_keys.left_out).
+    # But for a build left to step 2's list, not one the character set
+    # check lists (collation_keys.left_out).
     theirs = {x['entry'] for k in ('listed', 'unsettled', 'distro')
               for x in cs[k] if x['entry'] != '-'}
     for part, x in rows:
         if part != 'skipped' and x['entry'] in theirs:
             raise ReportError(f'{where}.{part}: {x["entry"]}, which the '
                               f'character set check lists')
-    # Against step 2's list: not among the names whose rules differ or
-    # were not compared, and in the list.
+    # Against step 2's list: each in it, and but for a build left to it not
+    # among the names whose rules differ or were not compared.
     shown = lambda n: 'C.UTF-8' if n == 'C' else g.shown(n)
     ru, ls = s2['rules'], s2['listed']
     if ru['state'] == 'reported':
+        # Step 2's `!!` are reported wherever its rules are (held).
         lw = _warnings_of(w, 'step2', 'rules_not_compared')
         already = {n for x in ru['differ'] for n in x['names']}
-        already |= {n for d in lw or () for g_ in d['groups']
+        already |= {n for d in lw for g_ in d['groups']
                     for n in g_['names']}
         for part, x in rows:
             # What it leaves to the list is a name whose rules differ or
@@ -3856,15 +4480,15 @@ def _build_tag(where, name):
 LATEST_WHEN = re.compile(r'\d{4}-\d\d-\d\d \d\d:\d\d UTC')
 
 
-def _latest(x, pair, sides, es):
+def _latest(x, sides, es):
     """compared.latest: 'not asked' when no side was typed as latest-elN
-    (audit.sh passes the sides as typed only then), else each N typed as
-    latest-elN, once, in the order of the sides, named as first typed
-    and resolved to the build of its side; a side typed otherwise is the
-    side without its architecture; each resolved build is a build of
-    that RHEL major rebuilt in this run, in a folder pub/rocky/N; the
-    date of its metadata as printed. That it is the newest build there,
-    the mirror and the date are tied here to nothing."""
+    (audit.sh stores the sides as typed only then, run_store), else each N
+    typed as latest-elN, once, in the order of the sides, named as first
+    typed and resolved to the build of its side; a side typed otherwise is
+    the side without its architecture; each resolved build is a build of
+    that RHEL major rebuilt in this run, in a folder pub/rocky/N; the date
+    of its metadata as printed. That it is the newest build there, the
+    mirror and the date are tied here to nothing."""
     import glibc_locale_data as g
     _stated('compared.latest', x, ('reported', 'not asked', 'not reported'),
             {'reported': ['asked', 'resolved'], 'not asked': [],
@@ -3928,7 +4552,8 @@ def _compared(r):
     charmaps, the architecture of `rpm -q glibc`, a build's "checked:"
     lines after the first and its counts of patches, the sha256 of each
     file and the URL of each file metadata lists are tied here to
-    nothing; _harness.compared_held holds them to the printed text."""
+    nothing: the sides print them from the run's database, which compared
+    is drawn from (glibc_locale_data.compared_record)."""
     c, run, w, pair = r['compared'], r['run'], r['warnings'], r['pair']
     _stated('compared', c, ('reported', 'not reported'),
             {'reported': ['tags', 'machines', 'builds', 'collation_version',
@@ -4129,7 +4754,7 @@ def _compared(r):
     if n['state'] in ('printed', 'not printed') and \
             builds != [pair['old'], pair['new']]:
         raise ReportError(f'compared.note {n!r} on sides {sides!r}')
-    _latest(c['latest'], pair, sides, es)
+    _latest(c['latest'], sides, es)
     if n['state'] == 'printed':
         if n['builds'] != builds or not _is_strs(n['given']) or \
                 len(n['given']) != 2 or n['given'] == n['builds'] or \
@@ -4139,7 +4764,7 @@ def _compared(r):
 
 
 # What step 11 finds in a changed locale, in the order it finds it
-# (locale_order.LOCALE_KINDS), each written as data; the levels a pair is
+# (locale_order.LOCALE_KINDS), each as data; the levels a pair is
 # told apart at (locale_order.LEVEL_NAMES); the machine a chain of
 # neighbours is measured on (locale_order.MEASURED).
 FINDING_KINDS = ('moved', 'reversed', 'not from tables', 'probes changed',
@@ -4165,7 +4790,7 @@ TABLE_STATES = ({'not at all', 'bytes', 'bytes start'}
 UNFIT_WHYS = ('not compared', 'tables', 'order', 'tie', 'unsegmented')
 UNDECIDED_WHYS = ('measured', 'tables')
 # The machine a reason of a pair not decided is given by
-# (locale_order.REASON_MACHINES); its codes are locale_order.REASON_WORDS'.
+# (locale_order.reason_data); its codes are locale_order.REASON_WORDS'.
 REASON_MACHINES = ('both', 'old', 'new', 'none')
 # How many pairs told apart differently the report lists one by one
 # (locale_order.LIST_LIMIT).
@@ -4603,8 +5228,8 @@ def _sort_table(where, t, found_by):
 
 def _label(locales):
     """The characters file's label of a group of LOCALES, as
-    locale_order.compare writes it: each name as shown() prints it, with
-    TSV_ESCAPES, in order, joined by commas."""
+    locale_order.characters_text writes it: each name as shown() prints it,
+    with TSV_ESCAPES, in order, joined by commas."""
     return ','.join(x.encode('utf-8', 'surrogateescape').decode(
         'utf-8', 'replace').translate(TSV_ESCAPES) for x in sorted(locales))
 
@@ -4849,8 +5474,8 @@ def _table_route_held(where, groups, warned):
         if used is None and 'measured' in routes and not unfit:
             raise ReportError(f'{w} compares its pairs by the measured test '
                               'pairs and says not why')
-        # How step 11 says it compared them (pairs_by): with the run's
-        # `!!` 'run', else with the group's line 'measured', else 'tables'.
+        # How its pairs were compared (pairs_by): with the run's `!!` 'run',
+        # else with the group's line 'measured', else 'tables'.
         want = ('run' if used is not None else 'measured' if unfit
                 else 'tables')
         if pb != 'none' and pb != want:
@@ -4858,47 +5483,23 @@ def _table_route_held(where, groups, warned):
                               f'the run say {want!r}')
 
 
-# A test text read from the sort tables, as locale_order's Naming.text_of
-# names it: its code points, or its bytes.
+# A test text read from the sort tables, as locale_order.text_token names it:
+# its code points, or its bytes.
 TEST_TEXT = re.compile(r'U\+[0-9A-F]{4,6}( U\+[0-9A-F]{4,6})*'
                        r'|bytes [0-9A-F]{2}( [0-9A-F]{2})*')
 
 
-def _several(tok):
-    """Whether a name is of several code points ('U+0063 U+0068')."""
-    return tok.startswith('U+') and ' ' in tok
-
-
-def _several_held(where, f):
-    """findings.several, a bool, is whether the note under the changes
-    says how a name of several code points reads (locale_order.
-    SEVERAL_CHARACTERS): exactly where a changed table's items or a test
-    text read from the sort tables name one (compare())."""
-    if not _is_bool(f.get('several')):
-        raise ReportError(f'{where}.several is {f.get("several")!r}')
-    named = False
-    for g in f['groups']:
-        nm = g['sort_table'].get('naming', {})
-        named = named or any(_several(tok) for kind, tok in
-                             nm.get('items', []))
-        for x in g['findings']:
-            if x['kind'] == 'told apart' and x['compared'] == ['table']:
-                named = named or any(
-                    _several(h) for c in x['chains']
-                    for h in c['test'].get('text', []))
-    if named != f['several']:
-        raise ReportError(f'{where}.several is {f["several"]}, and a name '
-                          f'of several code points is named: {named}')
-
-
 def _findings(where, f, verdicts):
-    """step 11's findings (locale_order.change_groups, and what
-    compare() adds to them), each part written as step 11 writes it and
-    the parts held to one another and to VERDICTS: each changed locale
-    of VERDICTS in one group and none other. Which check holds which
-    part is said by the code below, not here; tables_only is held to the
-    verdicts and the control by load() (_tables_only_held)."""
+    """step 11's findings as step11_findings draws them from what step 11
+    wrote into the run's database: its groups (locale_order.change_groups),
+    each with its locales' PostgreSQL names, whether it names a string by its
+    bytes and the place of its heading drawn, and several and tables_only drawn
+    beside them; the groups held to VERDICTS: each changed locale of VERDICTS
+    in one group and none other. Which check holds which part is said by the
+    code below, not here."""
     _keys(where, f, ['state', 'groups', 'tables_only', 'several'])
+    if not _is_bool(f['several']):
+        raise ReportError(f'{where}.several is {f["several"]!r}')
     if not (_is_strs(f['tables_only']) or f['tables_only'] == []) or \
             len(set(f['tables_only'])) != len(f['tables_only']):
         raise ReportError(f'{where}.tables_only is {f["tables_only"]!r}')
@@ -4979,7 +5580,6 @@ def _findings(where, f, verdicts):
                     _spans(w, dn['runs'] if dn else []):
                 raise ReportError(f'{w}: what did not move is not the strings '
                                   'of the chains that did not move')
-    _several_held(where, f)
     changed = {n for n, v in verdicts.items() if v['verdict'] == 'changed'}
     if seen != changed:
         raise ReportError(f'{where} groups {sorted(seen ^ changed)[:5]} '
@@ -5068,7 +5668,7 @@ def _tokens(x):
 
 
 def _counts_held(w, c, verdicts):
-    """Step 11's counts C (as report.json holds them): every count, each
+    """Step 11's counts C (as the page's data holds them): every count, each
     machine's, that they add up as the line of totals says, and that the
     VERDICTS of the same run ({locale: {'verdict', 'words'}}) count them
     so."""
@@ -5110,7 +5710,7 @@ def _counts_held(w, c, verdicts):
 def _warned_held(where, verdicts, groups, warned):
     """The `!!` of step 11 that name locales by their verdict against the
     VERDICTS of the same run ({locale: {'verdict', 'words'}}; WARNED, step
-    11's warnings as report.json holds them), each rule with its own
+    11's warnings as the page's data holds them), each rule with its own
     refusal:
     not_measured names exactly the locales not measured;
     not_on_new_machine exactly those only on the old machine, each once;
@@ -5119,15 +5719,13 @@ def _warned_held(where, verdicts, groups, warned):
     measured;
     tables_disagree only changed ones, and no more than there are;
     tables_not_compared only changed ones whose sort table printed no line
-    (GROUPS, step 11's findings' groups; None where they were not
-    reported, and then any changed one), those unchanged as far as
+    (GROUPS, step 11's findings' groups), those unchanged as far as
     measured and those not measured, and no more than those; and no more
     of those unchanged as far as measured left out of its names than its
-    cut lists count (which ones a list cuts is not written).
-    glibc_refused, which names the refused ones, is held by
-    _verdicts_held.
-    Where the warnings were not reported, which locales they name is not
-    known, and none of this is held."""
+    cut lists count (which ones a list cuts, the run's database holds and
+    the page's data does not). glibc_refused, which names the refused ones, is
+    held by _verdicts_held. Where the warnings were not reported, which locales
+    they name is not known, and none of this is held."""
     if warned['state'] != 'reported':
         return
     by = {v: set() for v in VERDICTS}
@@ -5175,9 +5773,8 @@ def _warned_held(where, verdicts, groups, warned):
     listed = {x for g in nc for x in g['names']}
     cut = sum(g['more'] for g in nc)
     total = len(listed) + cut
-    noline = by['changed'] if groups is None else {
-        n for g in groups if g['sort_table']['state'] == 'no line'
-        for n in g['locales']}
+    noline = {n for g in groups if g['sort_table']['state'] == 'no line'
+              for n in g['locales']}
     allowed = by['far'] | (noline & by['changed']) | by['unmeasured']
     if not listed <= allowed:
         refuse(f'tables_not_compared names {sorted(listed - allowed)[:5]}, '
@@ -5193,16 +5790,13 @@ def _warned_held(where, verdicts, groups, warned):
                f'{len(allowed)} it can name')
 
 
-def load(path):
-    """The report at PATH, checked whole: every key, and every state from
-    its list. Raises ReportError on anything else."""
-    with open(path, encoding='utf-8') as f:
-        r = json.load(f)
+def held(r):
+    """R, the data the page of a run is drawn from (build), checked whole:
+    every key, and every state from its list. Raises ReportError on anything
+    else."""
     _no_null('report', r)
-    _keys('report', r, ['format', 'pair', 'run', 'compared', 'step2',
-                        'step11', 'warnings'])
-    if r['format'] != FORMAT:
-        raise ReportError(f'format {r["format"]!r}, not {FORMAT!r}')
+    _keys('report', r, ['pair', 'run', 'compared', 'step2', 'step11',
+                        'warnings'])
     _keys('pair', r['pair'], ['old', 'new', 'slug'])
     run = r['run']
     _keys('run', run, ['route', 'order', 'nothing_compared', 'old_class',
@@ -5254,8 +5848,9 @@ def load(path):
     _stated('step2.listed', s2['listed'],
             ('reported', 'not compared', 'not reported'),
             {'reported': listed, 'not compared': ['why'], **nr})
-    # Nothing compared is never a list read as nothing found: step 2's
-    # own record of it decides, the order check's where step 2 wrote none.
+    # Nothing compared is never a list read as nothing found: the order
+    # check's word decides, as step2.rules_by_name draws it or, where that
+    # is not reported, as the run holds it.
     rb = s2['rules_by_name']
     some = (rb['nothing']['state'] == 'something compared'
             if rb['state'] == 'reported' else
@@ -5267,15 +5862,27 @@ def load(path):
         if s2[part]['state'] == 'not compared' and some:
             raise ReportError(f'step2.{part} is not compared, yet step 2 '
                               'compared something')
+    # The rules, their characters and Removed are one drawing of step 2's
+    # rows (rules_drawn): not reported all three, where step 2 did not get
+    # to its notes, or none.
+    unreported = [p for p in ('rules', 'rules_characters', 'removed')
+                  if s2[p].get('state') == 'not reported']
+    if unreported and len(unreported) != 3:
+        raise ReportError(f'step2: only {unreported} of the rules, their '
+                          f'characters and Removed are not reported')
+    # Step 2's `!!` are reported exactly where it got to the end of them,
+    # its notes (filter_lc_collate_changes.step2_ended), which its rules
+    # are drawn with: not reported where its rules are not.
+    ended = s2['rules'].get('state') != 'not reported'
+    if (w['step2']['state'] == 'reported') != ended:
+        raise ReportError(f"warnings.step2 is {w['step2']['state']!r}, and "
+                          f"step2.rules is "
+                          f"{s2['rules'].get('state')!r}")
 
     def removed(where, o):
-        _keys(where, o, ['state', 'between', 'source', 'distro_files',
-                         'rows'])
+        _keys(where, o, ['state', 'between', 'source', 'rows'])
         _one_of(f'{where}.between', o['between'], WORDS)
         _one_of(f'{where}.source', o['source'], REMOVED_SOURCES)
-        if o['distro_files'] != REMOVED_SOURCES[o['source']]:
-            raise ReportError(f'{where}.distro_files is {o["distro_files"]!r}'
-                              f' for the source {o["source"]!r}')
         for i, row in enumerate(o['rows']):
             _keys(f'{where}.rows[{i}]', row, ['name', 'how', 'to'])
             _one_of(f'{where}.rows[{i}].how', row['how'],
@@ -5287,7 +5894,7 @@ def load(path):
 
     def by_name(where, o):
         _keys(where, o, ['state', 'compared', 'names', 'machines', 'nothing',
-                         'measurements', 'charmaps', 'locales'])
+                         'charmaps', 'locales'])
         _one_of(f'{where}.compared', o['compared'], WORDS)
         _strs(f'{where}.names', o['names'])
         if not isinstance(o['machines'], bool):
@@ -5296,9 +5903,6 @@ def load(path):
                 ('something compared', 'commit', 'tree'),
                 {'something compared': [], 'commit': ['what'],
                  'tree': ['what']})
-        if not isinstance(o['measurements'], list):
-            _stated(f'{where}.measurements', o['measurements'],
-                    ('not applicable',), {'not applicable': ['why']})
         _stated(f'{where}.charmaps', o['charmaps'], CHARMAPS_STATES,
                 {s: [] if s in NO_WHY else ['why']
                  for s in CHARMAPS_STATES})
@@ -5323,8 +5927,9 @@ def load(path):
             ('reported', 'not compared', 'not reported'),
             {'reported': rchars, 'not compared': ['why'], **nr})
     if rb['state'] == 'reported':
-        # Step 2's own rule (write_rules_by_name, rules_beside): one commit,
-        # one tree or not read only where it compared nothing.
+        # As step 2 draws the check (filter_lc_collate_changes.
+        # charmaps_drawn): one commit, one tree or not read only where it
+        # compared nothing.
         if (rb['charmaps']['state'] in ('one commit', 'one tree',
                                         'not read')) == some:
             raise ReportError(f"step2.rules_by_name.charmaps is "
@@ -5336,9 +5941,6 @@ def load(path):
                               f"{rb['locales']['state']!r} with machines="
                               f"{rb['machines']} and something compared="
                               f'{some}')
-        if isinstance(rb['measurements'], list) != rb['machines']:
-            raise ReportError('step2.rules_by_name.measurements does not go '
-                              'with machines')
     _rules('step2.rules', s2, some, run, r['pair'], w, r['step11'])
     _character_sets('step2.character_sets', s2, some, w)
     _transliteration('step2.transliteration', s2, w)
@@ -5371,15 +5973,11 @@ def load(path):
             _rows(f'{w}.rows', c['rows'], len(CHARACTER_COLUMNS))
         _stated(f'{where}.characters', o['characters'],
                 ('reported', 'not reported'), {'reported': chars, **nr})
-        _stated(f'{where}.sql', o['sql'], ('reported', 'not reported'),
-                {'reported': _sql, **nr})
         _stated(f'{where}.rules_beside', o['rules_beside'],
                 ('set beside', 'not set beside', 'not reported'),
-                {'set beside': ['file'], 'not set beside': ['why', 'file'],
-                 **nr})
-        # Two of the things locale_order.rules_beside refuses, held here
-        # too: the rules of every locale step 11 names, of the same two
-        # measurements.
+                {'set beside': [], 'not set beside': ['why'], **nr})
+        # The rules of every locale step 11 names (run_store.write_traced
+        # refuses step 2's names other than step 11's).
         if o['rules_beside']['state'] == 'set beside':
             if rb['state'] != 'reported' or \
                     rb['locales']['state'] != 'reported':
@@ -5390,60 +5988,39 @@ def load(path):
             if gone:
                 raise ReportError(f'step 2 gives no rules for {gone[:5]}, '
                                   'which step 11 names')
-            if rb['measurements'] != o['measurements']:
-                raise ReportError('step 2 and step 11 are of different '
-                                  'measurements')
+        # Drawn from step 11's machines and verdicts (step11_counts), so
+        # reported wherever step 11 is.
         def counts(w, c):
             _counts_held(w, c, o['verdicts'])
-        _stated(f'{where}.counts', o['counts'], ('reported', 'not reported'),
-                {'reported': counts, **nr})
-        _stated(f'{where}.findings', o['findings'],
-                ('reported', 'not reported'),
-                {'reported': lambda w, f: _findings(w, f, o['verdicts']),
-                 **nr})
-        if o['findings']['state'] == 'reported' and \
-                o['characters']['state'] == 'reported':
+        _stated(f'{where}.counts', o['counts'], ('reported',),
+                {'reported': counts})
+        _stated(f'{where}.findings', o['findings'], ('reported',),
+                {'reported': lambda w, f: _findings(w, f, o['verdicts'])})
+        if o['characters']['state'] == 'reported':
             _table_rows_held(f'{where}.characters', o['findings']['groups'],
                              o['characters']['rows'])
-        if o['findings']['state'] == 'reported':
-            _tables_held(f'{where}.findings', o['findings']['groups'],
-                         r['warnings']['step11'])
-            _table_route_held(f'{where}.findings', o['findings']['groups'],
-                              r['warnings']['step11'])
-        _stated(f'{where}.checks', o['checks'],
-                ('reported', 'not reported'),
-                {'reported': lambda w, c: _checks(
-                    w, c, o['counts'], r['warnings']['step11']),
-                 **nr})
-        if o['checks']['state'] == 'reported' and \
-                o['characters']['state'] == 'reported':
+        _tables_held(f'{where}.findings', o['findings']['groups'],
+                     r['warnings']['step11'])
+        _table_route_held(f'{where}.findings', o['findings']['groups'],
+                          r['warnings']['step11'])
+        _checks(f'{where}.checks', o['checks'], o['counts'],
+                r['warnings']['step11'])
+        if o['characters']['state'] == 'reported':
             _ctype_labels_held(f'{where}.characters', o['checks'],
                                r['warnings']['step11'],
                                o['characters']['rows'])
         basis = _verdicts_held(f'{where}.verdicts', o['verdicts'],
                                r['warnings']['step11'])
         _closing_held(where, basis, r['warnings']['step11'])
-        _warned_held(where, o['verdicts'],
-                     o['findings']['groups']
-                     if o['findings']['state'] == 'reported' else None,
+        _warned_held(where, o['verdicts'], o['findings']['groups'],
                      r['warnings']['step11'])
-        if o['findings']['state'] == 'reported' and \
-                o['checks']['state'] == 'reported':
-            _tables_only_held(f'{where}.findings.tables_only',
-                              o['findings']['tables_only'], basis,
-                              o['checks']['control'])
-        if o['findings']['state'] == 'reported' and \
-                o['sql']['state'] == 'reported':
-            _sql_groups_held(f'{where}.sql.not_checked',
-                             o['sql']['not_checked'], o['findings']['groups'])
-            _sql_also_held(f'{where}.sql.not_checked',
-                           o['sql']['not_checked'], o['findings']['groups'],
-                           r['warnings']['step11'])
-        if o['findings']['state'] == 'reported' and \
-                o['checks']['state'] == 'reported':
-            _charmaps_held(f'{where}.checks.charmaps',
-                           o['checks']['charmaps'], o['findings']['groups'],
-                           basis, r['warnings']['step11'])
+        _sql_groups_held(f'{where}.sql.not_checked',
+                         o['sql']['not_checked'], o['findings']['groups'])
+        _sql_also_held(f'{where}.sql.not_checked',
+                       o['sql']['not_checked'], r['warnings']['step11'])
+        _charmaps_held(f'{where}.checks.charmaps',
+                       o['checks']['charmaps'], o['findings']['groups'],
+                       basis, r['warnings']['step11'])
     _stated('step11', r['step11'], ('not run', 'reported', 'not reported'),
             {'not run': s11_not_run, 'reported': s11, **nr})
     if ((r['warnings']['step11']['state'] == 'not run')
@@ -5453,41 +6030,45 @@ def load(path):
     return r
 
 
-# ---------------------------------------------------------------- main
+# ------------------------------------------------- a run, from its database
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('--out-dir', required=True)
-    ap.add_argument('--pair', required=True)
-    ap.add_argument('--old', required=True)
-    ap.add_argument('--new', required=True)
-    ap.add_argument('--route', required=True)
-    ap.add_argument('--order-words', required=True)
-    ap.add_argument('--old-node', default='')
-    ap.add_argument('--new-node', default='')
-    ap.add_argument('--tag-side', default='')
-    ap.add_argument('--old-asked', default='')
-    ap.add_argument('--new-asked', default='')
-    ap.add_argument('--step11', action='store_true')
-    a = ap.parse_args(argv)
-    path = _file(a.out_dir, f'report.{a.pair}.json')
-    partial = path + '.partial'
-    try:
-        report = build(a)
-        with open(partial, 'w', encoding='utf-8') as f:
-            json.dump(report, f, ensure_ascii=False, indent=1)
-            f.write('\n')
-        load(partial)
-        os.replace(partial, path)
-    except (OSError, ValueError, ReportError) as e:
-        try:
-            os.remove(partial)
-        except OSError:
-            pass
-        print(f'error: cannot write {path}: {e}', file=sys.stderr)
-        return 1
-    return 0
+def run_args(db):
+    """What the sections read of the run, from the facts run_store holds
+    in DB and what they draw: the route and the pair's word by the rules
+    of pair_noun and pair_word over the two classes (class_route,
+    class_word); on the sides route the side whose class is not a build;
+    step 11 run exactly when the machines' files are given (audit.sh
+    compares the two measurements whenever --old-node is given, and stops
+    when it cannot); the pair's name by pair_slug, the one audit.sh names
+    every file with. DB must be run.<pair>.sqlite of the folder it names:
+    another run's facts are never this folder's."""
+    import types
+    import glibc_locale_data as g
+    import run_store
+    r = run_store.read(db)
+    out_dir = os.fsdecode(r.out_dir)
+    pair = g.pair_slug(r.old, r.new)
+    want = _file(out_dir, f'run.{pair}.sqlite')
+    if not (os.path.basename(db) == os.path.basename(want) and
+            os.path.isdir(out_dir) and
+            os.path.samefile(os.path.dirname(os.path.abspath(db)), out_dir)):
+        raise ReportError(f'{db} is not {want}, the file of the run it holds')
+    route = g.class_route(r.old_class, r.new_class)
+    word = g.class_word(r.old_class, r.new_class)
+    tag_side = ('' if route != 'sides' else
+                'old' if r.old_class != 'build' else 'new')
+    given = r.machine_old is not None
+    return types.SimpleNamespace(
+        out_dir=out_dir, pair=pair, old=r.old, new=r.new, route=route,
+        order_words=' '.join((r.order, r.nothing_compared, r.old_class,
+                              r.new_class, word)),
+        old_node=os.fsdecode(r.machine_old) if given else '',
+        new_node=os.fsdecode(r.machine_new) if given else '',
+        tag_side=tag_side, old_asked=r.old_asked or '',
+        new_asked=r.new_asked or '', step11=given)
 
 
-if __name__ == '__main__':
-    sys.exit(main())
+def read(db):
+    """The data the summary page of the run in DB is drawn from (build),
+    checked (held)."""
+    return held(build(run_args(db)))

@@ -2057,6 +2057,15 @@ def where_from(name, mirror=None, cache=None):
                      if unread else ''))
 
 
+def unlisted_folder(url):
+    """The folder an SRPM no metadata lists was taken from, its mirror and
+    tree, cut from its URL as where_from makes it (the tree, _SOURCE_REPO,
+    then Packages/g/ or Packages/ and the SRPM); None for a URL of no such
+    shape."""
+    head, sep, _ = url.rpartition('/' + _SOURCE_REPO + '/')
+    return head if sep and head else None
+
+
 def _keep_download(cache, data):
     """Keep `data` in the cache's downloads, whole or not at all, under its
     sha256, which is returned."""

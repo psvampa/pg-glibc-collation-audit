@@ -55,7 +55,6 @@ A refusal is asserted by its message, and every case of a refusal is a
 real output with the one thing the case names changed.
 """
 import gzip
-import json
 import os
 import re
 import shutil
@@ -74,6 +73,23 @@ DATA = os.path.join(_harness.TESTS_DIR, 'confirm_sql')
 MEASURED = os.path.join(_harness.TESTS_DIR, 'locale_order')
 SCRIPT = os.path.join(_harness.SCRIPTS_DIR, 'confirm_sql.py')
 LOCALE_ORDER = os.path.join(_harness.SCRIPTS_DIR, 'locale_order.py')
+
+SEP = 'bytes ' + m.spaced(m.SEPARATOR)
+
+
+def chains_of(compared, chains, probes=None, first='U+0041'):
+    """A 'told apart' finding (locale_order.change_data) compared by COMPARED,
+    one of CHAINS, (where it was measured, its test), for each, each of the
+    character FIRST and the next; PROBES its probe pairs, one of letters,
+    U+0063 and U+0064, by default."""
+    probes = probes or [{'level': 'letters', 'state': 'pair', 'pair': [
+        'U+0063', 'U+0064'], 'from_the_end': False}]
+    after = f'U+{m.code_point(first) + 1:04X}'
+    return {'kind': 'told apart', 'count': len(chains), 'compared': compared,
+            'probes': probes, 'listed': 'too many', 'pairs': [],
+            'chains': [{'runs': [[first, after]], 'before': 'letters',
+                        'now': 'case', 'measured': side, 'test': test}
+                       for side, test in chains]}
 PAIRS = {'89': 'rhel8-to-rhel9', '910': 'rhel9-to-rhel10'}
 
 _TMP = tempfile.mkdtemp(prefix='confirm_sql_tests_')
@@ -199,9 +215,10 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                 [sys.executable, LOCALE_ORDER, '--compare', measurement(a),
                  measurement(b), '--sql-to', prefix, '--characters-to',
                  os.path.join(cls.dir, f'chars.{pair}.tsv')],
-                text=True, env=dict(os.environ, PYTHONIOENCODING='utf-8'),
-                data_to=os.path.join(cls.dir, f'data.{pair}.json'))
-            cls.runs[pair] = (p.returncode, p.stdout, p.stderr, prefix)
+                env=dict(os.environ, PYTHONIOENCODING='utf-8'),
+                data_to=os.path.join(cls.dir, f'run.{pair}.sqlite'))
+            cls.runs[pair] = (p.returncode, p.stdout.decode('utf-8'),
+                              p.stderr.decode('utf-8'), prefix)
 
     def written(self, pair):
         rc, stdout, stderr, prefix = self.runs[pair]
@@ -217,13 +234,14 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
         self.assertEqual(sorted(self.written('910')), ['UTF8'])
 
     def test_each_file_is_written_with_its_count(self):
-        """Each file step 11 wrote of its SQL files (its data, whose
-        lines in the report _harness.step11_sql_held holds to it) is on
-        disk, under its encoding, with that many tests."""
+        """Each SQL file drawn from the run's database (whose lines in the
+        report _harness.step11_sql_held holds to it) is on disk, under its
+        encoding, with that many tests."""
+        import report_data
         for pair in ('89', '910'):
             rc, stdout, stderr, prefix = self.runs[pair]
-            with open(os.path.join(self.dir, f'data.{pair}.json')) as f:
-                said = json.load(f)['sql']['files']
+            said = report_data.step11_stored(os.path.join(
+                self.dir, f'run.{pair}.sqlite'))['sql']['files']
             files = self.written(pair)
             self.assertEqual(sorted(x['encoding'] for x in said),
                              sorted(files))
@@ -280,40 +298,39 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
                 self.assertIn(f'not tested: {name}: {count} {why}', notes)
 
     def test_a_chain_read_from_the_tables_is_labelled_so(self):
-        """Point 2 of the 25.1 review: a chain's test read from the two
-        sort tables is labelled 'table' (from both machines' compiled sort
-        tables), never 'both' (measured on both machines); one compared by
-        the measured test pairs keeps the machine it was measured on."""
-        tb = ((b'a',), (b'b',), '<', '>')
-        for table, side, want in ((True, 'both', 'table'),
-                                  (True, 'old', 'table'),
-                                  (False, 'new', 'new'),
-                                  (False, 'both', 'both')):
-            with self.subTest(table=table, side=side):
-                d = {'chains': [(None, None, None, None, tb, side)]}
-                if table:
-                    d['table'] = True
-                self.assertEqual(m.told_apart_sql(d),
-                                 [('test',) + tb + (want,)])
+        """Point 2 of the 25.1 review: told_apart_sql gives each test the
+        label its chain has, 'table' for one read from both machines' compiled
+        sort tables and else the machine it was measured on."""
+        for compared, side, want in ((['table'], 'table', 'table'),
+                                     (['letters'], 'new', 'new'),
+                                     (['letters'], 'both', 'both')):
+            with self.subTest(compared=compared, side=side):
+                test = {'state': 'pair', 'before': '<', 'now': '>',
+                        **({'text': ['U+0061', 'U+0062']} if side == 'table'
+                           else {'level': 'letters'})}
+                self.assertEqual(m.told_apart_sql(chains_of(
+                    compared, [(side, test)])), [(
+                        'test', ('U+0061',), ('U+0062',), '<', '>', want)
+                        if side == 'table' else (
+                        'test', ('U+0041', SEP, 'U+0064'),
+                        ('U+0042', SEP, 'U+0063'), '<', '>', want)])
 
     def test_each_route_names_a_change_without_a_pair(self):
         """What the SQL files say of a chain with no test and of pairs not
         decided, on each route of a group: its pairs read from the sort
         tables, or compared by the measured test pairs, which no RHEL pair
         takes since step 11 reads the tables (25.1)."""
-        chain = (None, None, None, None, None, 'both')
-        for table, chains, pairs in (
-                (True, 'for which no test text was found', 'sort tables'),
-                (False, 'at no level a measured pair compares',
-                 'measurement')):
-            with self.subTest(table=table):
-                d = {'chains': [chain, chain], 'pairs': [('a', 'b')] * 3}
-                if table:
-                    d['table'] = True
-                self.assertEqual(m.told_apart_sql(d), [(
-                    'untested', 2, 'chain(s) of neighbours told apart '
-                    f'differently {chains}')])
-                self.assertEqual(m.undecided_sql(d), [(
+        for compared, why, chains, pairs in (
+                (['table'], 'tables', 'for which no test text was found',
+                 'sort tables'),
+                (['letters'], 'measured', 'at no level a measured pair '
+                 'compares', 'measurement')):
+            with self.subTest(compared=compared):
+                self.assertEqual(m.told_apart_sql(chains_of(
+                    compared, [('both', {'state': 'none'})] * 2)), [(
+                        'untested', 2, 'chain(s) of neighbours told apart '
+                        f'differently {chains}')])
+                self.assertEqual(m.undecided_sql({'count': 3, 'why': why}), [(
                     'untested', 3, f'pair(s) of neighbours the {pairs} '
                     'cannot decide')])
 
@@ -325,8 +342,9 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
         self.assertIn(line, self.notes('910', 'UTF8'))
         # Written as the entry of that group's order (16.413), which the
         # summary page marks on the group.
-        with open(os.path.join(self.dir, 'data.910.json')) as f:
-            sql = json.load(f)['sql']
+        import report_data
+        sql = report_data.step11_stored(os.path.join(
+            self.dir, 'run.910.sqlite'))['sql']
         self.assertEqual([(x['names'], x['about'])
                           for x in sql['not_checked']],
                          [(['aa_ER.utf8@saaho', 'aa_ER@saaho'], 'unknown'),
@@ -350,9 +368,9 @@ class WrittenFromTheRecordedMeasurements(unittest.TestCase):
         """The pairs of the UTF8 file of 8 -> 9, against the test column
         of the characters file the same comparison writes, read the other
         way: tokens to bytes, the parts joined by ' + ' as written, the
-        separator among them as its bytes (16.187), so the file's cell is
-        the bytes step 11 measured. The file is never what the SQL is made
-        from."""
+        separator among them as its bytes (16.187). The file is never what the
+        SQL is made from. That a name is of the bytes step 11 measured is
+        BytesOfAnotherEncoding's."""
         chars = os.path.join(self.dir, 'chars.89.tsv')
         self.assertEqual(self.runs['89'][0], 0)
 
@@ -612,6 +630,22 @@ class StaleFiles(unittest.TestCase):
 
 # --- what the writer refuses to write ---------------------------------------
 
+# Two machines as locale_order.confirm_groups takes them.
+MACHINES = (('glibc 2.28', 'o'), ('glibc 2.34', 'n'))
+NO_CTYPE = {'lines': {}, 'character_groups': []}
+
+
+def unknown_of(**names):
+    """An Answer's locales not known to be unchanged: NAMES by verdict."""
+    return {'refused': [], 'unmeasured': [], 'only old': [], **names}
+
+
+def kept(raw=None, initcap=None, tests=None):
+    """locale_order.SqlKept of the facts given: no test of a sort table, no
+    byte of a character and no answer of initcap() by default."""
+    return m.SqlKept(m.SqlFacts(tests or {}, raw or {}, initcap or {}))
+
+
 class Writer(unittest.TestCase):
     MACHINES = ({'label': 'old build', 'version': '2.28'},
                 {'label': 'new build', 'version': '2.34'})
@@ -627,6 +661,22 @@ class Writer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'do not answer apart'):
             c.sql_text('UTF8', *self.MACHINES,
                        [self.group(tests=[(b'a', b'b', '<', '<', 'both')])])
+
+    def test_a_file_or_a_group_of_no_test_is_a_bug(self):
+        none = self.group(locales=['zz_ZZ.utf8'], tests=[], unstorable=1)
+        for groups, said in (
+                ([], 'a SQL file of UTF8 with no test'),
+                ([none], 'no test of zz_ZZ.utf8 in a SQL file of UTF8'),
+                ([self.group(), none], 'no test of zz_ZZ.utf8 in a SQL file')):
+            with self.subTest(groups=len(groups)):
+                with self.assertRaisesRegex(ValueError, said):
+                    c.sql_text('UTF8', *self.MACHINES, groups)
+
+    def test_an_encoding_whose_file_no_run_would_remove_is_a_bug(self):
+        for encoding in ('UTF-8', 'utf8', '', 'UTF8.1'):
+            with self.subTest(encoding=encoding):
+                with self.assertRaisesRegex(ValueError, 'names no SQL file'):
+                    c.sql_text(encoding, *self.MACHINES, [self.group()])
 
     def test_a_name_that_needs_quoting_is_never_written(self):
         for name in ('x"y', "x'y", 'x\\y', 'x|y', 'x y'):
@@ -651,14 +701,12 @@ class Writer(unittest.TestCase):
 
     def test_a_group_with_no_pair_a_database_stores_gets_no_file(self):
         """confirm_groups: no file reads "0 of 0"; the group is named."""
-        old = {'glibc_version': 'glibc 2.28', 'glibc_build': 'o'}
-        new = {'glibc_version': 'glibc 2.34', 'glibc_build': 'n'}
         files, not_checked = m.confirm_groups(
             [(['C.utf8'], 'UTF-8',
-              [('test', (b'\x80',), (b'a',), '<', '>', 'both'),
+              [('test', ('bytes 80',), ('U+0061',), '<', '>', 'both'),
                ('untested', 3, 'pair(s) of neighbours the measurement cannot '
-                'decide')])], {'C.utf8': (None, 'C.UTF-8')}, old, new, [],
-            (), {'groups': [], 'why': None, 'unknown': []})
+                'decide')])], {}, MACHINES, unknown_of(), NO_CTYPE, None,
+            kept())
         self.assertEqual(files, [])
         self.assertEqual(not_checked, [(['C.utf8'], 'none of its 1 test '
                                         'pair(s) can be stored in a UTF8 '
@@ -671,16 +719,13 @@ class Writer(unittest.TestCase):
         entry about that order (16.413): its encoding not one PostgreSQL
         imports a collation of, what a database of it stores not known
         here, no name of it a SQL file can hold, no pair it can store."""
-        old = {'glibc_version': 'glibc 2.28', 'glibc_build': 'o'}
-        new = {'glibc_version': 'glibc 2.34', 'glibc_build': 'n'}
-        test = [('test', (b'a',), (b'b',), '<', '>', 'both')]
+        test = [('test', ('bytes 61',), ('bytes 62',), '<', '>', 'both')]
         files, not_checked = m.confirm_groups(
             [(['th_TH'], 'TIS-620', test), (['ja_JP.eucjp'], 'EUCJP', test),
              (['xx_YY.utf8@caf\u00e9'], 'UTF-8', test),
-             (['C.utf8'], 'UTF-8', [('test', (b'\x80',), (b'a',), '<', '>',
-                                     'both')])],
-            {'C.utf8': (None, 'C.UTF-8')}, old, new, [], (),
-            {'groups': [], 'why': None, 'unknown': []})
+             (['C.utf8'], 'UTF-8', [('test', ('bytes 80',), ('U+0061',), '<',
+                                     '>', 'both')])],
+            {}, MACHINES, unknown_of(), NO_CTYPE, None, kept())
         self.assertEqual(files, [])
         self.assertEqual(not_checked, [
             (['C.utf8'], 'none of its 1 test pair(s) can be stored in a UTF8 '
@@ -691,6 +736,25 @@ class Writer(unittest.TestCase):
              'TIS-620', 'order'),
             ([m.ascii_name('xx_YY.utf8@caf\u00e9')], 'no name of it can be '
              'written into a SQL file', 'order')])
+
+    def test_how_the_heads_name_a_machine(self):
+        """confirm_groups: each head's build, or the version where the machine
+        knows no build, and the version PostgreSQL reports, of two parts or
+        three; 'unknown' where it is none of glibc's."""
+        group = (['xx_YY.utf8'], 'UTF-8', [('test', ('U+0061',), ('U+0062',),
+                                            '<', '>', 'both')])
+        for machines, heads in (
+                ((('glibc 2.28', 'a'), ('glibc 2.34.9000', None)),
+                 ['-- old: a|2.28',
+                  '-- new: glibc 2.34.9000 (build unknown)|2.34.9000']),
+                ((('glibc x', 'a'), ('glibc 2.34', 'b')),
+                 ['-- old: a|unknown', '-- new: b|2.34'])):
+            with self.subTest(machines=machines):
+                ((_, text, _, _),), _ = m.confirm_groups(
+                    [group], {}, machines, unknown_of(), NO_CTYPE, None,
+                    kept())
+                self.assertEqual([x for x in text.split('\n') if x.startswith(
+                    ('-- old: ', '-- new: '))], heads)
 
     def ctype(self, *rows):
         return c.sql_text('UTF8', *self.MACHINES, [self.group(
@@ -748,15 +812,96 @@ class Writer(unittest.TestCase):
                 self.assertEqual(m.ctype_collation(members), want)
 
 
+class EveryLocaleIsSaid(unittest.TestCase):
+    """all_said, over what confirm_groups makes of one of each thing it is
+    given: a group of what changed in a file and one in none, a group of the
+    character rules in the file and one in none, a locale refused, one not
+    measured, one only on the old machine, and one whose character rules were
+    not compared; and with no file, why none tests any character rules. Each
+    left out of where it is said, and each entry said twice, is refused and
+    named.
+
+    Freezes: a locale no file tests, named nowhere, which reads as one with
+    nothing to test. One function draws both sides of the hold between memory
+    and the database, so that hold does not see it."""
+
+    TEST = [('test', ('U+0061',), ('U+0062',), '<', '>', 'both')]
+    GROUPS = [(['aa_DJ.utf8', 'xx_YY.utf8@caf\u00e9'], 'UTF-8', TEST),
+              (['th_TH'], 'TIS-620', TEST)]
+    UNKNOWN = unknown_of(refused=['r1', 'r2'], unmeasured=['u1'],
+                         **{'only old': ['o1', 'o2@caf\u00e9', "o'3"]})
+    CTYPE = {'lines': {'n1': 'not checked', 'n2': 'not checked',
+                       'de_DE.utf8': 'utf8'},
+             'character_groups': [
+                 {'names': ['de_DE.utf8', 'fr_FR.utf8'], 'changes': [
+                     {'chars': ['U+0282'], 'classified': False,
+                      'classes': {'old': [], 'new': ['alpha']}}]},
+                 {'names': ['C.utf8'], 'changes': []}]}
+
+    def given(self, groups=GROUPS, ctype=CTYPE, why=None):
+        """What all_said is asked over a run of these, and the files."""
+        from unittest import mock
+        asked, real = [], m.all_said
+
+        def spy(*a):
+            asked.append(a)
+            return real(*a)
+        with mock.patch.object(m, 'all_said', spy):
+            files, not_checked = m.confirm_groups(
+                groups, {}, MACHINES, self.UNKNOWN, ctype, why, kept())
+        (got,) = asked
+        return got, files, not_checked
+
+    def test_each_left_out_or_said_twice(self):
+        import copy
+        got, files, not_checked = self.given()
+        self.assertEqual([x[0] for x in files], ['UTF8'])
+        # The list of what is gone, of the names a SQL file can hold.
+        self.assertIn("JOIN (VALUES ('o1')) AS g(name)", files[0][1])
+        self.assertEqual([(names, about) for names, _, about in not_checked], [
+            (['r1', 'r2'], 'unknown'), (['u1'], 'unknown'),
+            (['o1', m.ascii_name('o2@caf\u00e9'), "o'3"], 'unknown'),
+            (['th_TH'], 'order'),
+            (['n1', 'n2'], 'ctype'), (['C.utf8'], 'ctype')])
+        for i, (names, why, about) in enumerate(not_checked):
+            for what in ('left out', 'one name less', 'twice'):
+                x = copy.deepcopy(got)
+                if what == 'twice':
+                    x[5].append(x[5][i])
+                elif what == 'left out':
+                    del x[5][i]
+                else:
+                    x[5][i][0].pop()
+                with self.subTest(entry=names, what=what), \
+                        self.assertRaisesRegex(LookupError, (
+                            r'beside what they were given \[\(' if what
+                            == 'twice' else r'leave out \[\(') + f"'{about}'"):
+                    m.all_said(*x)
+        for i, about in enumerate(('order', 'ctype')):
+            x = copy.deepcopy(got)
+            del x[4]['UTF8'][i]
+            with self.subTest(group=about), self.assertRaisesRegex(
+                    LookupError, rf"leave out \[\('{about}'"):
+                m.all_said(*x)
+
+    def test_why_none_is_tested_left_out(self):
+        import copy
+        got, files, not_checked = self.given([], NO_CTYPE, 'a reason')
+        self.assertEqual(files, [])
+        self.assertIn(([m.EVERY_CTYPE], 'a reason', 'ctype'), not_checked)
+        x = copy.deepcopy(got)
+        x[5].pop()
+        with self.assertRaisesRegex(LookupError, 'of every locale'):
+            m.all_said(*x)
+
+
 class CtypeNotes(unittest.TestCase):
-    """confirm_groups on what ctype_texts gives: each way LC_CTYPE is not
+    """confirm_groups on the character rules' groups: each way LC_CTYPE is not
     tested is said in the UTF8 file, or named among what no file checks,
     which the report prints whether or not a file is written; ctype_tests
     is replaced by the rows each case needs."""
-    OLD = {'glibc_version': 'glibc 2.28', 'glibc_build': 'o', 'ctype': None}
-    NEW = {'glibc_version': 'glibc 2.34', 'glibc_build': 'n', 'ctype': None}
     SORT = (['xx_YY.utf8'], 'UTF-8',
-            [('test', (b'a',), (b'b',), '<', '>', 'both')])
+            [('test', ('U+0061',), ('U+0062',), '<', '>', 'both')])
     ROW = (0x282, 'text', 'upper', 'ca82', 'ea9f85')
 
     def files(self, ctype, rows=(ROW,), skipped=0, sort=True):
@@ -764,8 +909,8 @@ class CtypeNotes(unittest.TestCase):
         m.ctype_tests = lambda *a: (list(rows), skipped)
         try:
             files, not_checked = m.confirm_groups(
-                [self.SORT] if sort else [], {}, self.OLD, self.NEW, [],
-                (), ctype)
+                [self.SORT] if sort else [], {}, MACHINES, unknown_of(),
+                self.data(ctype), ctype['why'], kept())
         finally:
             m.ctype_tests = saved
         notes = []
@@ -776,8 +921,15 @@ class CtypeNotes(unittest.TestCase):
             notes += c.Sql(path).notes
         return files, not_checked, notes
 
+    @staticmethod
+    def data(ctype):
+        """CTYPE {'groups', 'unknown'} as ctype_texts' data give them."""
+        return {'lines': dict.fromkeys(ctype['unknown'], 'not checked'),
+                'character_groups': [{'names': names, 'changes': changes}
+                                     for names, changes in ctype['groups']]}
+
     def group(self, *names):
-        return (list(names), {x: ('ok', 'nk') for x in names})
+        return list(names), []
 
     def test_why_none_was_compared_is_said(self):
         why = ('the OLD file was written by an earlier version of '
@@ -798,18 +950,21 @@ class CtypeNotes(unittest.TestCase):
                               f'locale: {why}', '\n'.join(
                                   ' '.join(x.split()) for x in
                                   [' '.join(m.sql_lines('p', m.sql_data(
-                                      files, not_checked)))]))
+                                      files, not_checked, lambda x: None)))]))
 
     def test_an_earlier_file_gives_its_reason(self):
         """ctype_texts on a measurement that did not measure LC_CTYPE: the
-        reason the SQL files get."""
+        reason the SQL files give, from its data and its `!!`."""
         import types
         model = types.SimpleNamespace(machines=[], views={})
-        found, rows, sql, _ = m.ctype_texts({'held': []}, {'held': ['ctype']},
-                                         [], set(), model)
-        self.assertEqual(sql['groups'], [])
-        self.assertRegex(sql['why'], r'^the OLD file was written by an '
-                                     r'earlier version of locale_order\.py')
+        for side, held in (('OLD', ([], ['ctype'])), ('NEW', (['ctype'], []))):
+            with self.subTest(side=side):
+                found, data = m.ctype_texts(*({'held': x} for x in held), [],
+                                            set(), model)
+                self.assertRegex(m.ctype_not_tested(data, [
+                    (b.kind, b.data) for b in found if isinstance(b, m.Bang)]),
+                    f'^the {side} file was written by an earlier version of '
+                    r'locale_order\.py')
 
     def model(self, rule):
         """A stand-in for TextModel with one locale, ab_CD.utf8, whose
@@ -826,19 +981,20 @@ class CtypeNotes(unittest.TestCase):
             old=types.SimpleNamespace(data={}),
             new=types.SimpleNamespace(data={}))
 
-    def test_ctype_texts_hands_on_what_it_could_not_compare(self):
-        """A locale whose rules one machine could not measure is handed to
-        the SQL files, which name it; and with no locale a UTF8 database can
-        use compared, why is said."""
+    def test_no_locale_a_utf8_database_can_use_compared(self):
+        """A locale whose rules one machine could not measure: its line says
+        so, and with no locale a UTF8 database can use compared, why no file
+        tests them is said; none where one was."""
         held = {'held': ['ctype'], 'ctype': {}}
-        found, rows, sql, _ = m.ctype_texts(
+        found, data = m.ctype_texts(
             held, held, ['ab_CD.utf8'], set(),
             self.model(lambda side: (None, 'not measured') if side == 'new'
                        else (('ok', 'ob'), None)))
-        self.assertEqual(sql['unknown'], ['ab_CD.utf8'])
-        self.assertEqual(sql['groups'], [])
-        self.assertEqual(sql['why'], 'no locale a UTF8 database can use was '
-                                     'compared')
+        self.assertEqual(data['lines'], {'ab_CD.utf8': 'not checked'})
+        self.assertEqual(m.ctype_not_tested(data, []), 'no locale a UTF8 '
+                         'database can use was compared')
+        self.assertIsNone(m.ctype_not_tested(dict(data, lines={
+            'ab_CD.utf8': 'utf8'}), []))
 
     def test_locales_not_compared_are_named(self):
         for sort in (True, False):
@@ -892,15 +1048,15 @@ class CtypeNotes(unittest.TestCase):
         names' rules may be others: the LC_CTYPE rows go under a member no
         sort group checks, and with none left the group is named."""
         sort2 = (['ww_WW.utf8', 'xx_YY.utf8'], 'UTF-8',
-                 [('test', (b'a',), (b'b',), '<', '>', 'both')])
+                 [('test', ('U+0061',), ('U+0062',), '<', '>', 'both')])
         saved = m.ctype_tests
         m.ctype_tests = lambda *a: ([self.ROW], 0)
         try:
             files, not_checked = m.confirm_groups(
-                [sort2], {}, self.OLD, self.NEW, [], (),
-                {'groups': [self.group('xx_YY.utf8', 'zz_ZZ.utf8'),
-                            self.group('ww_WW.utf8')],
-                 'why': None, 'unknown': []})
+                [sort2], {}, MACHINES, unknown_of(), self.data({
+                    'groups': [self.group('xx_YY.utf8', 'zz_ZZ.utf8'),
+                               self.group('ww_WW.utf8')], 'unknown': []}),
+                None, kept())
         finally:
             m.ctype_tests = saved
         (enc, text, ident, tests), = files
@@ -929,16 +1085,40 @@ class CtypeNotes(unittest.TestCase):
                       m.CTYPE_CLASSES, []) | {'alnum': [[0x101, 0x101]]}),
                   'n': ({0x100: 0x101}, {}, dict.fromkeys(
                       m.CTYPE_CLASSES, []))}
-        saved = m.ctype_wide_of, m.ctype_wide_changes
+        saved = m.ctype_wide_of
         m.ctype_wide_of = lambda part, key: tables[key]
-        m.ctype_wide_changes = lambda *a: [(0x100, True, '', '')]
         try:
-            rows, skipped = m.ctype_tests(None, 'o', None, 'n')
+            got = m.initcap_answers(None, 'o', None, 'n',
+                                    ['U+0100', 'U+0041'])
         finally:
-            m.ctype_wide_of, m.ctype_wide_changes = saved
-        self.assertEqual(rows, [(0x100, 'text', 'initcap',
-                                 'āĀ'.encode().hex(),
-                                 'āā'.encode().hex())])
+            m.ctype_wide_of = saved
+        self.assertEqual(got, {'U+0100': ('U+0101 U+0100', 'U+0101 U+0101')})
+        self.assertEqual(m.ctype_tests([{'chars': ['U+0100']}], got), (
+            [(0x100, 'text', 'initcap', 'āĀ'.encode().hex(),
+              'āā'.encode().hex())], 0))
+
+    def test_the_rows_of_a_change(self):
+        """ctype_tests: each character's rows, by code point, in the order
+        upper(), lower(), initcap(), then its classes in CTYPE_CLASSES'; none
+        where the two machines answer alike; NUL and a surrogate, which no
+        UTF8 text holds, counted."""
+        changes = [
+            {'chars': ['U+0282', 'U+0000', 'U+D800'],
+             'upper': {'old': 'U+0282', 'new': 'U+A7C5'},
+             'lower': {'old': 'U+0282', 'new': 'U+0283'},
+             'classes': {'old': ['punct', 'alpha'], 'new': ['upper',
+                                                            'alpha']}},
+            {'chars': ['U+0041'], 'classes': {'old': [], 'new': ['xdigit']}}]
+        rows, skipped = m.ctype_tests(changes, {'U+0282': (
+            'U+0282 U+0282', 'U+A7C5 U+0282')})
+        self.assertEqual(skipped, 2)
+        self.assertEqual(rows, [
+            (0x41, 'class', 'xdigit', 'f', 't'),
+            (0x282, 'text', 'upper', 'ca82', 'ea9f85'),
+            (0x282, 'text', 'lower', 'ca82', 'ca83'),
+            (0x282, 'text', 'initcap', 'ca82ca82', 'ea9f85ca82'),
+            (0x282, 'class', 'upper', 'f', 't'),
+            (0x282, 'class', 'punct', 't', 'f')])
 
     def test_what_a_database_stores(self):
         for piece, codeset, want in (
@@ -953,6 +1133,193 @@ class CtypeNotes(unittest.TestCase):
 
 
 # --- the reader on real outputs ---------------------------------------------
+
+def euc_answer(tests):
+    """An Answer of locale_order whose one changed group is ja_JP.eucjp's: a
+    run that moved, from hiragana A, a string in bytes, and a chain told apart
+    by accents and one by case, the first compared from the end; no `!!`, and
+    character rules where no locale serves UTF8. TESTS: more findings."""
+    J = 'ja_JP.eucjp'
+    probes = [{'level': k, 'state': 'pair', 'pair': p, 'from_the_end': end}
+              for k, p, end in (('letters', ['U+0061', 'U+0062'], False),
+                                ('accents', ['U+0061', 'U+00E1'], True),
+                                ('case', ['U+0061', 'U+0041'], False))]
+    groups = [{
+        'locales': {J: {'codeset': {'old': 'EUC-JP', 'new': 'EUC-JP'}}},
+        'found_by': 'step 11', 'pairs_by': 'measured',
+        'sort_table': {'state': 'no line'},
+        'findings': [m.moved_data([('U+3042', 'U+3043', 'U+4E9C', '<'),
+                                   ('bytes 8E', 'bytes 8E', 'U+3042', '>')])]
+        + tests + [chains_of(['letters', 'accents', 'case'], [
+            ('both', {'state': 'pair', 'level': k, 'before': '<', 'now': '>'})
+            for k in ('accents', 'case')], probes, 'U+3044')]}]
+    pg = m.postgres_data([J], {}, {J: {'codeset': 'EUC-JP'}})
+    return m.Answer(
+        None, [], [], m.named_groups(groups, pg), {'ctype': {
+            'state': 'compared', 'lines': {J: 'euc'}, 'character_groups': []}},
+        None, [], 'utf-8', [], [], [], pg, MACHINES,
+        {'refused': [], 'unmeasured': [], 'only old': []}, None)
+
+
+class BytesOfAnotherEncoding(unittest.TestCase):
+    """sql_drawn on a group of an encoding other than UTF-8, whose strings the
+    data name by their characters: the bytes of each come from the old
+    machine's charmap, several a character in EUC-JP, which no RHEL pair
+    changes a locale of.
+
+    Freezes: the bytes 01 01 of a test, or its pieces joined, read as one
+    string an EUC database cannot store, and so no test."""
+
+    RAW = {'U+3042': b'\xa4\xa2', 'U+3044': b'\xa4\xa4',
+           'U+3045': b'\xa4\xa5', 'U+4E9C': b'\xb0\xa1', 'U+0061': b'a',
+           'U+00E1': b'\x8f\xab\xa1', 'U+0041': b'A'}
+
+    def work(self):
+        """SqlWork over a charmap of RAW's characters and one more."""
+        import types
+        table = {b: m.code_point(c) for c, b in self.RAW.items()}
+        table[b'\xa1\xa1'] = 0x3000
+        return m.SqlWork(None, types.SimpleNamespace(
+            table=lambda codeset: (table, None)), None)
+
+    def test_each_character_is_its_sequence_of_the_charmap(self):
+        work = self.work()
+        files, sql = m.sql_drawn(euc_answer([]), work)
+        (encoding, text, ident, tests), = files
+        self.assertEqual((encoding, tests), ('EUC_JP', 3))
+        R = self.RAW
+        for number, a, b, signs, where in (
+                (1, R['U+3042'], R['U+4E9C'], "'<', '>'", 'both'),
+                # From the end: the probe's string first.
+                (2, R['U+00E1'] + m.SEPARATOR + R['U+3044'],
+                 b'a' + m.SEPARATOR + R['U+3045'], "'<', '>'", 'both'),
+                (3, R['U+3044'] + m.SEPARATOR + b'A',
+                 R['U+3045'] + m.SEPARATOR + b'a', "'<', '>'", 'both')):
+            with self.subTest(test=number):
+                self.assertIn(f"({number}, '{a.hex()}', '{b.hex()}', {signs}, "
+                              f"'{where}')", text)
+        # The run of a lone byte is a pair no EUC_JP database stores.
+        self.assertIn('-- not tested: ja_JP.eucjp: 1 pair(s) whose strings a '
+                      'EUC_JP database cannot store\n', text)
+        # Kept: the characters tested and no other.
+        self.assertEqual(work.facts.raw, {
+            ('EUC-JP', c): 'bytes ' + m.spaced(b) for c, b in R.items()})
+        # And drawn again from what was kept, the same.
+        self.assertEqual(m.sql_drawn(euc_answer([]), m.SqlKept(work.facts)),
+                         (files, sql))
+
+    def test_a_name_gives_back_the_bytes_measured(self):
+        """Every string step 11 measures is named by its characters or its
+        bytes (string_token, text_token, probe_token), and the SQL files take
+        its bytes back from that name: the same, for each string of the list of
+        a table of characters and for every shape of the list of UTF-8."""
+        table = {bytes([b]): m.code_point(c) for b, c in (
+            (0x41, 'U+0041'), (0xBE, 'U+0178'))}
+        table.update({b: m.code_point(c) for c, b in self.RAW.items()})
+        back = {c: b for b, c in table.items()}
+        utf8 = [chr(c).encode('utf-8') for c in (
+            0x61, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFF, 0x10000,
+            0x10FFFF)] + [b'\x80', b'\xff', b'\xc0\x80', b'\xed\xa0\x80',
+                          b'\x01\x01', b'\xf4\x90\x80\x80']
+        for codeset, strings, charmap, raw in (
+                ('UTF-8', utf8, None, None),
+                ('EUC-JP', sorted(table) + [b'\x8e', b'\xff\xff'], table,
+                 lambda c: back[m.code_point(c)])):
+            names = m.Names(strings, codeset, charmap)
+            for i, s in enumerate(strings):
+                with self.subTest(codeset=codeset, string=s):
+                    self.assertEqual({m.token_bytes(t, raw) for t in (
+                        m.string_token(names, i), m.text_token(names, s),
+                        m.probe_token(names, s))}, {s})
+            both = strings[0] + strings[1]
+            self.assertEqual(m.token_bytes(m.text_token(names, both), raw),
+                             both)
+
+    def test_a_character_not_kept_stops_it(self):
+        work = self.work()
+        m.sql_drawn(euc_answer([]), work)
+        del work.facts.raw['EUC-JP', 'U+4E9C']
+        with self.assertRaisesRegex(LookupError, r'the bytes of U\+4E9C in '
+                                    'EUC-JP are not among those kept'):
+            m.sql_drawn(euc_answer([]), m.SqlKept(work.facts))
+
+    def test_what_is_kept_draws_the_same_files(self):
+        """SqlWork asked of a sort table, whose tests it keeps in the order
+        of the file, and of initcap() under the locale the file asks it of,
+        the first no sort test of the file runs under; the files drawn from
+        what it kept are the ones it drew."""
+        import types
+        from unittest import mock
+        table = {'state': 'changed', 'step11': 'changed',
+                 'reason': 'items differ', 'naming': {
+                     'state': 'named', 'more': 0, 'others': False,
+                     'counts': {'marked': 0, 'old': 0, 'new': 2, 'flip': 0},
+                     'items': [['new', x] for x in ('U+0063 U+0068',
+                                                    'U+006C U+00B7')]}}
+        names = ['aa_DJ.utf8', 'de_DE.utf8', 'fr_FR.utf8']
+        pg = m.postgres_data(names, {}, {n: {'codeset': 'UTF-8'}
+                                         for n in names})
+        a = euc_answer([])._replace(
+            groups=m.named_groups([{
+                'locales': {names[0]: {'codeset': {'old': 'UTF-8',
+                                                   'new': 'UTF-8'}}},
+                'found_by': 'step 11', 'pairs_by': 'tables', 'findings': [],
+                'sort_table': table}], pg), postgres=pg,
+            checks={'ctype': {
+                'state': 'compared', 'lines': dict.fromkeys(names, 'utf8'),
+                'character_groups': [{'names': names, 'changes': [{
+                    'chars': ['U+0100', 'U+0282'], 'classified': False,
+                    'classes': {'old': [], 'new': ['alpha']}}]}]}})
+        asked = []
+
+        def machine(side):
+            return types.SimpleNamespace(
+                data={'ctype': None}, rule=lambda name: (
+                    asked.append(name) or ((side, None), None)))
+        classes = dict.fromkeys(m.CTYPE_CLASSES, [])
+        tables = {'old': ({0x100: 0x101}, {}, classes),
+                  'new': ({0x100: 0x102}, {}, classes)}
+        work = m.SqlWork(
+            types.SimpleNamespace(tests=lambda name: [
+                (b'l\xc2\xb7', b'L', '<', '>'),
+                (b'ch', b'ci', '>', '<')]), None,
+            types.SimpleNamespace(machines=(machine('old'), machine('new'))))
+        with mock.patch.object(m, 'ctype_wide_of',
+                               lambda part, key: tables[key]):
+            files, sql = m.sql_drawn(a, work)
+        self.assertEqual(asked, ['de_DE.utf8'] * 2)
+        self.assertEqual(work.facts, m.SqlFacts(
+            {0: [('U+006C U+00B7', 'U+004C', '<'),
+                 ('U+0063 U+0068', 'U+0063 U+0069', '>')]}, {},
+            {(0, 'U+0100'): ('U+0101 U+0101', 'U+0102 U+0102')}))
+        (encoding, text, ident, tests), = files
+        self.assertEqual((encoding, tests), ('UTF8', 5))
+        self.assertIn("(1, '6cc2b7', '4c', '<', '>', 'table'),\n"
+                      "(2, '6368', '6369', '>', '<', 'table')\n", text)
+        # Every sequence the table names tested: none counted as not.
+        self.assertNotIn('sequence(s)', text)
+        self.assertEqual(m.sql_drawn(a, m.SqlKept(work.facts)), (files, sql))
+
+    def test_a_test_both_tables_answer_alike_is_a_bug(self):
+        import types
+        work = m.SqlWork(types.SimpleNamespace(tests=lambda name: [
+            (b'l\xc2\xb7', b'L', '<', '<')]), None, None)
+        with self.assertRaisesRegex(ValueError, r'do not answer apart: '
+                                    r'U\+006C U\+00B7, U\+004C'):
+            work.tests(0, ['x'])
+
+    def test_no_byte_asked_of_an_encoding_with_no_file(self):
+        """A group no file tests, its encoding none PostgreSQL imports a
+        collation of: nothing is asked, and nothing kept."""
+        a = euc_answer([])
+        g = a.groups[0]
+        g['locales']['ja_JP.eucjp']['codeset'].update(old='BIG5')
+        work = self.work()
+        files, sql = m.sql_drawn(a, work)
+        self.assertEqual((files, work.facts.raw), ([], {}))
+        self.assertEqual([x['about'] for x in sql['not_checked']],
+                         ['order', 'ctype'])
+
 
 class ReadsRealOutputs(unittest.TestCase):
 

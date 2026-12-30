@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The summary HTML report of one run, report.<pair>.html, read from the
-run's data file alone (report.<pair>.json, through report_data.load, the
-strict reader) and written beside it. The text the run prints is not
-changed.
+"""The summary HTML report of one run, report.<pair>.html, drawn from the
+run's database (run.<pair>.sqlite, through report_data.read) and written
+beside it. The text the run prints is not changed. Drawn by hand from the
+database of a run that did not get to its end, it opens with a box that
+says so (not_ended).
 
 A summary, not a copy of the text: the counts at the top, the locales
 added and removed, the locales whose sort order changed (each group step
@@ -19,19 +20,19 @@ text is on the page once: as its card, of class "not checked" under Not
 verified, of class "change" in the section WARN_HOME gives its kind, or
 under "Other changes the run found"; or, a warning of the character
 rules the LC_CTYPE section draws (CTYPE_DRAWN), as its group there. So
-that a check can hold the page to the data file
+that a check can hold the page to its data, report_data.read()'s
 (tests/_harness.report_page_held):
   - every word of the page but a section's <h2>, the <title> and the
     <style> is in exactly one part (data-part, part() below), and the
     check holds the page's parts, their elements and their words to the
     ones the data calls for;
-  - a value of the data file shown in the body is marked with its place
+  - a value of the data shown in the body is marked with its place
     there (data-p="step11/counts/changed": '/' a key, '#' an index), but
     where a part says it in words the check rebuilds whole from the data
     (a group, step 2's parts, some entries of Not verified); a closed
-    word of the file shown in the page's own words also carries the word
+    word of the data shown in the page's own words also carries the word
     (data-v); a name a map is keyed by carries the map (data-k);
-  - a value the page works out of the file is marked data-d with its
+  - a value the page works out of the data is marked data-d with its
     rule, and so is when the page was written, and the title of the
     warning that the character rules were not compared (data-d="ctype
     earlier format"), which the check takes from the data;
@@ -51,7 +52,7 @@ that a check can hold the page to the data file
     rules changed say "(none among the locales compared)" where something
     of them was not compared (ctype_left);
   - a block the run did not do or could not know shows its state in
-    capitals, with its reason where the data file gives one, never a 0 or
+    capitals, with its reason where the data gives one, never a 0 or
     an empty list. (A locale step 2 found new and could not spell is a
     state of that locale, shown in lower case beside its name.)
   - a group of locales whose sort order changed is a part of kind
@@ -63,10 +64,12 @@ that a check can hold the page to the data file
     (a part of kind ctype#<its place among step 11's warnings>).
 The page's <title> and its <h1> are the tool's name; under them, when
 the page was written (local time, with its offset from UTC), the one
-value of the page that is not in the data file, marked
-data-d="generated".
+value of the page that is not in the data, marked
+data-d="generated". The box of a run that did not get to its end
+(not_ended) is not in the data either, and the check refuses a page that
+has it.
 
-usage: report_html.py REPORT_JSON
+usage: report_html.py OUT_DIR/run.<pair>.sqlite
 """
 
 import datetime
@@ -79,6 +82,7 @@ import unicodedata
 import filter_lc_collate_changes as flc
 import locale_order
 import report_data
+import run_store
 
 esc = html.escape
 
@@ -95,14 +99,14 @@ CTYPE_TITLE = ('Locales whose character rules changed (LC_CTYPE, measured '
 
 
 def mark(path, value, tag='span', cls=''):
-    """A value of the data file, marked with its place."""
+    """A value of the data, marked with its place."""
     c = f' class="{cls}"' if cls else ''
     shown = f'{value:,}' if isinstance(value, int) else str(value)
     return f'<{tag}{c} data-p="{esc(path)}">{esc(shown)}</{tag}>'
 
 
 def made(rule, value):
-    """A value the page works out of the file, or when the page was
+    """A value the page works out of the data, or when the page was
     written, marked with its rule."""
     shown = f'{value:,}' if isinstance(value, int) else str(value)
     return f'<span data-d="{esc(rule)}">{esc(shown)}</span>'
@@ -128,7 +132,7 @@ def fixed(key, words, tag='span', cls=''):
 
 
 def empty(place, words='(none)'):
-    """A list of the data file that holds nothing, said where it would be."""
+    """A list of the data that holds nothing, said where it would be."""
     return f'<p class="none" data-e="{esc(place)}">{esc(words)}</p>'
 
 
@@ -295,12 +299,7 @@ UNDER_STEP11 = ('run/machines', 'compared/note:not run', 'warnings/step0',
 # What each record the page reads is called in its own entry of Not
 # verified.
 RECORD_WORDS = {
-    'step11/counts': "Step 11's counts",
-    'step11/findings': 'Which locales sort differently (step 11)',
     'step11/characters': "Step 11's file of every character found",
-    'step11/sql': "Step 11's SQL files",
-    'step11/checks': "Step 11's checks of the character rules, of upper(), "
-                     'lower() and ILIKE, and of each machine',
     'step11/checks/ctype': 'Which character rules (LC_CTYPE) changed '
                            '(step 11)',
     'step2/removed': "Step 2's list of the locale files gone",
@@ -342,11 +341,9 @@ def nd_records(r):
     out = []
     s11, s2, c = r['step11'], r['step2'], r['compared']
     if s11['state'] == 'reported':
-        for k in ('counts', 'findings', 'characters', 'sql', 'checks'):
-            if s11[k]['state'] != 'reported':
-                out.append((f'step11/{k}', s11[k]['state']))
-        if s11['checks']['state'] == 'reported' and \
-                s11['checks']['ctype']['state'] != 'compared':
+        if s11['characters']['state'] != 'reported':
+            out.append(('step11/characters', s11['characters']['state']))
+        if s11['checks']['ctype']['state'] != 'compared':
             out.append(('step11/checks/ctype',
                         s11['checks']['ctype']['state']))
     if s11['state'] == 'reported':
@@ -457,15 +454,14 @@ def not_verified(r):
     for place, state in nd_records(r):
         if not covered(r, place, state, cards):
             out.append(('nd', place, state))
-    if s11['state'] == 'reported' and \
-            s11['findings']['state'] == 'reported':
+    if s11['state'] == 'reported':
         for i, g in enumerate(s11['findings']['groups']):
             if unsettled(g):
                 out.append(('settled', i, g))
     for path, w in items(r):
         if w['class'] == 'not checked':
             out.append(('card', path, w))
-    if s11['state'] == 'reported' and s11['sql']['state'] == 'reported':
+    if s11['state'] == 'reported':
         for i, g in enumerate(s11['sql']['not_checked']):
             out.append(('sql', f'step11/sql/not_checked#{i}', g))
     return out
@@ -617,20 +613,18 @@ def yellow_or_green(n):
 
 def tiles(r):
     """The boxes at the top: what step 11 counted, every count shown,
-    also at 0, or its state where its counts are not reported; then how
-    many entries Not verified has."""
+    also at 0, or its state where step 11 is not run or not reported;
+    then how many entries Not verified has."""
     s11, c = r['step11'], r['step11'].get('counts')
-    if s11['state'] != 'reported' or c['state'] != 'reported':
-        block = s11 if s11['state'] != 'reported' else c
-        path = 'step11' if s11['state'] != 'reported' else 'step11/counts'
-        w = block.get('why')
-        why = ('' if w is None else ' ' + mark(f'{path}/why', w)
-               if not isinstance(w, list) else why_of(path, block))
+    if s11['state'] != 'reported':
+        block, path = s11, 'step11'
+        w = block['why']
+        why = (why_of(path, block) if isinstance(w, list) else
+               ' ' + mark(f'{path}/why', w))
         t = [
             part('tile:not measured', label(
                 'not measured',
-                'how many locales sort differently, are gone or new'
-                + (':' if w is not None else ''),
+                'how many locales sort differently, are gone or new:',
                 f'<b><span data-p="{esc(path)}/state">'
                 f'{esc(block["state"].upper())}</span></b>',
                 cls='tile yellow',
@@ -1106,9 +1100,8 @@ def confirm(r):
     """The SQL files step 11 wrote, each with its number of tests, or
     "(no SQL file was written)" where none was; then each entry no file
     checks, NOT VERIFIED, with its reason and, where the data gives it,
-    what else PostgreSQL calls those locales. Where step 11, or what it
-    wrote of the SQL files, is not reported: its state and reason
-    instead."""
+    what else PostgreSQL calls those locales. Where step 11 did not run
+    or is not reported: its state and reason instead."""
     s11 = r['step11']
     out = [
         '<details class="sec" open><summary><h2>Confirm in PostgreSQL</h2>'
@@ -1122,10 +1115,6 @@ def confirm(r):
             'that confirm a change are '
             "written from the machines' measurements.</p>"
         )
-    elif s11['sql']['state'] != 'reported':
-        out.append(part('confirm:nd:step11/sql', not_done(
-            s11['sql']['state'], 'step11/sql',
-            why_of('step11/sql', s11['sql']))))
     elif not s11['sql']['files']:
         out.append(part('confirm:files none', empty(
             'step11/sql/files', '(no SQL file was written)')))
@@ -1155,7 +1144,7 @@ def confirm(r):
                 ))
             )
         out.append('</ul>')
-    if s11['state'] == 'reported' and s11['sql']['state'] == 'reported':
+    if s11['state'] == 'reported':
         for i, g in enumerate(s11['sql']['not_checked']):
             out.append(part(f'confirm:not checked#{i}',
                 label(
@@ -1287,8 +1276,8 @@ def all_in(r):
 def sql_of(r, g):
     """The entry no SQL file checks that is about this group's order, if
     any: the one whose names are its locales as the SQL files write them
-    (locale_order.ascii_name; report_data.load holds that each such entry
-    names one group)."""
+    (locale_order.ascii_name; report_data.step11_stored draws the names of
+    each such entry from one group)."""
     names = [locale_order.ascii_name(x) for x in g['locales']]
     return [(i, x) for i, x in enumerate(r['step11']['sql']['not_checked'])
             if x['about'] == 'order' and x['names'] == names]
@@ -1345,9 +1334,7 @@ def group_html(r, i, g):
     for it (unsettled: then "NOT SETTLED in part" on its closed line
     too) and whether an SQL file checks its order."""
     f = {x['kind']: x for x in g['findings']}
-    s11 = r['step11']
-    sql = s11['sql']
-    unchecked_here = sql_of(r, g) if sql['state'] == 'reported' else []
+    unchecked_here = sql_of(r, g)
     head = []
     if g['found_by'] != 'step 11':
         head.append('found by its compiled sort table alone')
@@ -1489,9 +1476,6 @@ def group_html(r, i, g):
         gaps.append('Which sequences its compiled sort table changed: '
                     '<b>NOT NAMED</b> (the line "Its compiled sort '
                     'table changed" says why).')
-    if sql['state'] != 'reported':
-        gaps.append('Whether an SQL file checks these locales: <b>NOT '
-                    'REPORTED</b> (see Confirm in PostgreSQL).')
     for _, x in unchecked_here:
         gaps.append('<b>NOT VERIFIED in PostgreSQL</b>: no SQL file checks '
                     'these locales &mdash; ' + esc(x['why']) + '.')
@@ -1564,8 +1548,7 @@ def changed_order(r):
     alike at a time, in step 11's order, then each locale step 11 could
     not measure (unmeasured_line), each glibc refused (refused_line) and
     each unchanged only as far as step 11 measured it (far_line); or why
-    the run does not know: step 11 not run or not reported, its findings
-    not reported."""
+    the run does not know: step 11 not run or not reported."""
     s11 = r['step11']
     out = ['<details class="sec" open><summary><h2>'
            + esc(CHANGED_TITLE) + '</h2></summary><div class="secb">']
@@ -1577,10 +1560,6 @@ def changed_order(r):
                          'two machines show which locales sort differently. '
                          "The sort rule changes in glibc's locale files are "
                          'under their own heading below.', 'p', 'hint')))
-    elif s11['findings']['state'] != 'reported':
-        fi = s11['findings']
-        out.append(part('changed:nd:step11/findings', not_done(
-            fi['state'], 'step11/findings', why_of('step11/findings', fi))))
     elif not s11['findings']['groups']:
         # A locale step 11 could not measure, glibc refused, or measured
         # unchanged only in part, is not known to be unchanged: the list is
@@ -1740,7 +1719,7 @@ def ctype_drawn(r):
     """Each warning of step 11 the LC_CTYPE section draws as a group
     (CTYPE_DRAWN), in step 11's order, as (its index among step 11's
     warnings, the warning, its data): the j-th warning of a kind goes with
-    the j-th group of that kind in step 11's data (report_data.load holds
+    the j-th group of that kind in step 11's data (report_data.held holds
     them to each other in that order); the sequences of UTF-8 with the
     locales of UTF-8 they are under."""
     c = r['step11']['checks']['ctype']
@@ -1766,7 +1745,7 @@ def ctype_drawn(r):
 
 def ctype_cards(r):
     """Where the LC_CTYPE section shows a box of a record not done (step
-    11 or its checks not reported) and step 11's warnings are there: the
+    11 not run or not reported) and step 11's warnings are there: the
     cards of upper(), lower() and ILIKE (WARN_HOME 'ctype') and of the
     warnings it draws where it can (CTYPE_DRAWN), in step 11's order, so
     that none of them is left off the page."""
@@ -1786,21 +1765,16 @@ def ctype_section(r):
     card is there, a line at its end saying so and where to look
     (ctype_left_where); where a machine's file of an earlier format
     left them not compared, NOT COMPARED and that warning's title; or why
-    the run does not know: step 11, its checks or its warnings not
-    reported, with, where step 11's warnings are there, those it would
-    draw and those of upper(), lower() and ILIKE as their cards
-    (ctype_cards)."""
+    the run does not know: step 11 not run or not reported, or its
+    warnings not reported, with, where step 11's warnings are there,
+    those it would draw and those of upper(), lower() and ILIKE as their
+    cards (ctype_cards)."""
     s11, w11 = r['step11'], r['warnings']['step11']
     out = ['<details class="sec" open><summary><h2>' + esc(CTYPE_TITLE)
            + '</h2></summary><div class="secb">']
     if s11['state'] != 'reported':
         out.append(part('ctype:nd:step11', not_done(
             s11['state'], 'step11', why_of('step11', s11))))
-        out.append(ctype_cards(r))
-    elif s11['checks']['state'] != 'reported':
-        ch = s11['checks']
-        out.append(part('ctype:nd:step11/checks', not_done(
-            ch['state'], 'step11/checks', why_of('step11/checks', ch))))
         out.append(ctype_cards(r))
     elif w11['state'] != 'reported':
         out.append(part('ctype:nd:warnings/step11', not_done(
@@ -1853,10 +1827,8 @@ def rules_row(r, i, d):
     (past SAMPLE, a sample of the first that draw, then how many more);
     their count where every rule can change; or the words for none named
     or not known, with the reason; then, where every rule can change,
-    step 2's sentence saying so. Where the characters file is not
-    reported, the row does not name it: the label above says its state."""
+    step 2's sentence saying so."""
     c = d['characters']
-    listed = r['step2']['rules_characters']['state'] == 'reported'
     if c['state'] == 'listed':
         cps = c['codepoints']
         sample = len(cps) > SAMPLE
@@ -1869,13 +1841,11 @@ def rules_row(r, i, d):
             what += (f'<p class="hint">A sample: the first {len(shown)} that '
                      'draw as a character.</p>')
         if len(cps) > len(shown):
-            what += (f'<p class="more">and {len(cps) - len(shown):,} more'
-                     + (f', all listed in <code>{esc(rules_file(r))}</code>'
-                        if listed else '') + '</p>')
+            what += (f'<p class="more">and {len(cps) - len(shown):,} more, '
+                     f'all listed in <code>{esc(rules_file(r))}</code></p>')
     elif c['state'] == 'counted':
-        what = (f'{c["count"]:,} {esc(flc.COUNTED_WORDS)}'
-                + (f'; listed in <code>{esc(rules_file(r))}</code>'
-                   if listed else ''))
+        what = (f'{c["count"]:,} {esc(flc.COUNTED_WORDS)}; listed in '
+                f'<code>{esc(rules_file(r))}</code>')
     elif c['state'] == 'none named':
         what = esc(flc.NONE_NAMED_WORDS)
     else:
@@ -1921,14 +1891,12 @@ def sources(r):
                      'only its warnings are on this page.', 'p',
                      'hint')))
     if ru['differ']:
-        rc = r['step2']['rules_characters']
+        # Reported with the rules (report_data.held: the two are one
+        # drawing of step 2's rows).
         out.append(part('s2:rules file', label(
             'rules file', 'Every character of the changed rules:',
-            ' <code>' + made('rules file', rules_file(r)) + '</code>'
-            if rc['state'] == 'reported' else ' '
-            + not_done(rc['state'], 'step2/rules_characters',
-                       why_of('step2/rules_characters', rc)),
-            tag='p' if rc['state'] == 'reported' else 'div', cls='hint')))
+            ' <code>' + made('rules file', rules_file(r)) + '</code>',
+            tag='p', cls='hint')))
         out.append('<table>'
                    + part('s2:heads', fixed(
                        'step2 heads', '<th>locales whose rules differ'
@@ -1956,9 +1924,8 @@ def not_compared_parts(r):
     files only the new side has, those only the old side has, the entries
     of a machine's sources it did not read and counted, and the rest, the
     names its warnings say it did not compare, each with its reason: a sum
-    report_data.load holds where those warnings are reported; where they
-    are not, the rest is said as named in warnings NOT REPORTED, never
-    worked out as a number of names. '' where it counts none."""
+    report_data.held holds (step 2's warnings are reported wherever its
+    rules are). '' where it counts none."""
     ru = r['step2']['rules']
     n = ru['totals']['not_compared']
     if not n:
@@ -1967,11 +1934,10 @@ def not_compared_parts(r):
     new, old = len(ru['added']['rows']), len(ru['removed'])
     unread = sum(1 for u in ru['unread'] if u['counted'])
     rest = n - new - old - unread
-    told = r['warnings']['step2']['state'] == 'reported'
-    # report_data.load refuses such a run first (its tie of the totals to
-    # step 2's warnings, where they are reported): this stop is never
-    # reached by a run load() accepts.
-    if told and rest < 0:
+    # report_data.held refuses such a run first (its tie of the totals to
+    # step 2's warnings): this stop is never reached by a run held()
+    # accepts.
+    if rest < 0:
         raise report_data.ReportError(
             f'step2.rules.totals.not_compared {n}: {new} only at the new '
             f'side, {old} only at the old, {unread} not read')
@@ -1979,9 +1945,8 @@ def not_compared_parts(r):
              f'{old:,} only at {pair["old"]}' if old else '',
              f"{unread:,} not read among a machine's sources" if unread
              else '',
-             (f'{rest:,} not compared, each with its reason under Not '
-              'verified' if told else 'any other, named in the warnings of '
-              'step 2, which are NOT REPORTED') if rest > 0 else '']
+             f'{rest:,} not compared, each with its reason under Not '
+             'verified' if rest > 0 else '']
     return f'Of the {n:,} not compared: ' + '; '.join(
         x for x in parts if x) + '.'
 
@@ -2066,9 +2031,21 @@ def generated_at(now):
             + f' (UTC{sign}{abs(off) // 60:02d}:{abs(off) % 60:02d})')
 
 
-def render(r, now=None):
+def not_ended(lines):
+    """The box at the top of a page drawn by hand from the database of a
+    run that did not get to its end: LINES, what step 11's report printed
+    by hand from it opens with (locale_order.not_ended_lines); '' where
+    there are none."""
+    said = [x[3:] for x in lines if x]
+    if not said:
+        return ''
+    return ('<div class="banner" data-part="not ended"><pre>'
+            + esc('\n'.join(said)) + '</pre></div>')
+
+
+def render(r, now=None, unended=()):
     """The page of report R, written at NOW (an aware datetime; the
-    local time of the call where None)."""
+    local time of the call where None); UNENDED, not_ended's lines."""
     if now is None:
         now = datetime.datetime.now().astimezone()
     run = r['run']
@@ -2081,11 +2058,11 @@ def render(r, now=None):
             tag='p',
             cls='gen',
         )),
+        not_ended(unended),
         '<div class="sumh" data-part="summary">Summary</div>',
     ]
-    c = r['step11'].get('counts', {})
-    if r['step11']['state'] == 'reported' and c.get('state') == 'reported':
-        m = c['machines']
+    if r['step11']['state'] == 'reported':
+        m = r['step11']['counts']['machines']
         head.append(
             '<p class="sub0" data-f="sub measured" data-part="sub">'
             + label(
@@ -2184,21 +2161,29 @@ def render(r, now=None):
 
 
 def main(argv):
-    if len(argv) != 1 or not argv[0].endswith('.json'):
-        print('usage: report_html.py REPORT_JSON', file=sys.stderr)
+    if len(argv) != 1 or not argv[0].endswith('.sqlite'):
+        print('usage: report_html.py OUT_DIR/run.<pair>.sqlite',
+              file=sys.stderr)
         return 2
-    path = argv[0]
-    out = path[: -len('.json')] + '.html'
-    part = out + '.partial'
+    db = argv[0]
+    part = None
     try:
-        page = render(report_data.load(path))
+        # A run killed inside a write leaves its journal.
+        run_store.rolled_back(db)
+        r = report_data.read(db)
+        page = render(r, unended=locale_order.not_ended_lines(db))
+        out = os.path.join(os.path.dirname(db),
+                           f'report.{r["pair"]["slug"]}.html')
+        part = out + '.partial'
         with open(part, 'w', encoding='utf-8') as f:
             f.write(page)
         os.replace(part, out)
-    except (OSError, ValueError, report_data.ReportError) as e:
-        if os.path.exists(part):
+    except (OSError, ValueError, report_data.ReportError,
+            run_store.StoreError) as e:
+        if part and os.path.exists(part):
             os.remove(part)
-        print(f'error: cannot write {out}: {e}', file=sys.stderr)
+        print(f'error: cannot write the summary page of the run in {db}: '
+              f'{e}', file=sys.stderr)
         return 1
     return 0
 

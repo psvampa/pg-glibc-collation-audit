@@ -2128,7 +2128,7 @@ class FetchesFromAMirror(unittest.TestCase):
         self.mirror.files[url] = data
         tree = 'vault/rocky/10.0'
         repo, row = self.placed['glibc-common']
-        base = self.mirror.repo(tree, repo, [dict(
+        self.mirror.repo(tree, repo, [dict(
             row, sourcerpm='glibc-2.39-2.el10.src.rpm')])
         self.refused(lambda: self.where('glibc-2.39-1.el10'),
                      "is built from 'glibc-2.39-2.el10.src.rpm'")
@@ -2790,8 +2790,8 @@ class TheProvenanceSaysWhatNoMetadataGives(unittest.TestCase):
         prov = {'tag': 'glibc-2.34', 'tarball': bs.TARBALL_IS_TAG
                 % 'glibc-2.34', 'verified': [], 'applied': [], 'patches': 0,
                 'fetched': {'note': bs.FETCHED_NOTE, 'files': files}}
-        return g.Side('build', 'c' * 40, None, name + '.src', None,
-                      None, None, None, prov)
+        return g.Side('build', 'c' * 40, name + '.src', None, None, None,
+                      prov)
 
     def report(self, listed, *names):
         out = io.StringIO()
@@ -2948,9 +2948,8 @@ class ABuildIsASide(unittest.TestCase):
         self.assertEqual(self.g.order(self.repo, b, a)[0], 'reversed')
         self.assertEqual(self.g.nothing_compared(self.repo, a, b), 'tree')
         # The same two built from el8's .40 and .48: by rpm, not "same".
-        s40 = self.g.Side('build', a.ref, None,
-                          'glibc-2.28-251.el8_10.40.src', 'glibc 2.28',
-                          a.paths, a.ids, (), a.prov)
+        s40 = self.g.Side('build', a.ref, 'glibc-2.28-251.el8_10.40.src',
+                          'glibc 2.28', a.paths, a.ids, a.prov)
         s48 = s40._replace(ref=b.ref, build='glibc-2.28-251.el8_10.48.src')
         self.assertEqual(self.g.order(self.repo, s40, s48)[0], 'forward')
         self.assertEqual(self.g.order(self.repo, s48, s40)[0], 'reversed')
@@ -3012,7 +3011,7 @@ class ABuildIsASide(unittest.TestCase):
         self.assertIn("!! Not checked for these builds:", out)
         self.assertIn("checked above against the upstream tag",
                       flat(out))
-        self.assertNotIn('DIRECTION', p.stderr.decode())
+        self.assertNotIn('DIRECTION', out + p.stderr.decode())
         # A `!!` a build's check gave reaches the run, naming the build.
         self.assertIn('!! %s: charmaps NOT checked against '
                       'glibc-locale-source: no zstd reader' % B283, flat(out))
@@ -3064,49 +3063,54 @@ class ABuildIsASide(unittest.TestCase):
                          tag)
         self.assertEqual((s.kind, s.prov['tag']), ('build', TAG))
 
-    def recorded(self, lines):
-        """PG_GLIBC_AUDIT_SIDES set to a file holding `lines`, as audit.sh
-        sets it for its steps; None leaves the file out."""
-        # A file of its own each time: subtests share self.dir.
-        path = tempfile.mktemp(prefix='build_sides_', dir=self.dir)
-        if lines is not None:
-            with open(path, 'w') as fh:
-                fh.write(''.join(ln + '\n' for ln in lines))
-        return mock.patch.dict(os.environ, {self.g.SIDES_ENV: path})
+    def recorded(self, builds):
+        """PG_GLIBC_AUDIT_RUN_DB set to a run's database holding `builds`
+        ((build, commit) pairs), as audit.sh sets it for its steps; None
+        leaves the database out."""
+        import run_store
+        # A folder of its own each time: subtests share self.dir.
+        d = tempfile.mkdtemp(prefix='run_db_', dir=self.dir)
+        path = os.path.join(d, 'run.sqlite')
+        if builds is not None:
+            run_store.create(path)
+            run_store.write_run(path, TAG, B275, os.fsencode(d))
+            run_store.write_builds(path, builds)
+        return mock.patch.dict(os.environ, {self.g.RUN_DB_ENV: path})
 
     def test_a_step_takes_the_commit_the_sides_recorded(self):
         """Under audit.sh a step after the sides reads the build's commit
-        from the file the sides wrote and does not make it again: with build_commit
-        made to fail, the side still reads, at that commit."""
+        from the run's database, where the sides wrote it, and does not
+        make it again: with build_commit made to fail, the side still
+        reads, at that commit."""
         with self.fake_fetch():
             made = self.g.side(self.repo, named=B275, make=True)
-        with self.fake_fetch(), self.recorded([B275 + '\t' + made.ref]), \
+        with self.fake_fetch(), self.recorded([(B275, made.ref)]), \
                 mock.patch.object(bs, 'build_commit',
                                   side_effect=AssertionError('made again')):
             s = self.g.side(self.repo, B275)
         self.assertEqual((s.kind, s.ref), ('build', made.ref))
-        # The sides always make it, the file there or not.
-        with self.fake_fetch(), self.recorded(None), \
+        # The sides always make it, whether the database records it or not.
+        with self.fake_fetch(), self.recorded([]), \
                 mock.patch.object(bs, 'build_commit',
                                   wraps=bs.build_commit) as bc:
             self.g.side(self.repo, B275, make=True)
         self.assertEqual(bc.call_count, 1)
 
     def test_a_recorded_commit_is_checked(self):
-        """What the file names is a commit this tool made for this build,
-        or the step dies naming the file: another build's commit (its
-        message), a tag's (its committer), no line for the build, no
-        file."""
+        """What the run's database names is a commit this tool made for
+        this build, or the step dies: another build's commit (its
+        message), a tag's (its committer), no row for the build, no
+        database."""
         with self.fake_fetch():
             other = self.g.side(self.repo, named=B283, make=True).ref
         tag = _git_out(self.repo, 'rev-parse', TAG + '^{commit}')
         for lines, said in (
-                ([B275 + '\t' + other], 'a commit this tool made for '
-                                         'another build or another SRPM'),
-                ([B275 + '\t' + tag], 'which this tool did not make for '
-                                       'a build'),
-                ([B283 + '\t' + other], 'names it 0 time(s)'),
-                (None, 'and it cannot be read')):
+                ([(B275, other)], 'a commit this tool made for '
+                                   'another build or another SRPM'),
+                ([(B275, tag)], 'which this tool did not make for '
+                                'a build'),
+                ([(B283, other)], 'does not name it'),
+                (None, 'cannot be read')):
             with self.subTest(said=said):
                 err = io.StringIO()
                 with self.fake_fetch(), self.recorded(lines), \
@@ -3119,14 +3123,16 @@ class ABuildIsASide(unittest.TestCase):
                 self.assertIn(said, flat(err.getvalue()))
 
     def test_the_sides_record_each_build_once(self):
-        """One build given as both sides is one line, which the steps after
+        """One build given as both sides is one row, which the steps after
         the sides then find once."""
+        import run_store
         with self.fake_fetch():
             s = self.g.side(self.repo, named=B275, make=True)
         with self.recorded([]):
             self.g.write_recorded([s, s])
-            with open(os.environ[self.g.SIDES_ENV]) as fh:
-                self.assertEqual(fh.read(), '%s\t%s\n' % (B275, s.ref))
+            self.assertEqual(
+                run_store.builds(os.environ[self.g.RUN_DB_ENV]),
+                {B275: s.ref})
 
 
 _HEX40 = re.compile(r'\b[0-9a-f]{40}\b')
@@ -3234,16 +3240,11 @@ class AStepReadsABuild(_StepsOnBuilds, unittest.TestCase):
         self.assertNotIn('DIRECTION', out + err)
         self.assertIn('SUPPORTED at both builds', flat(out))
         self.assertNotIn('both tags', flat(out))
-        # The lists audit.sh reads are named for the builds.
+        # The lists step 2 writes are named for the builds.
         self.assertEqual(sorted(os.listdir(d)), sorted(
             ['%s.%s..%s.txt' % (k, B275, B283) for k in (
-                'step2_changed_collate',
-                'step2_not_compared', 'step2_removed_locales')]
-            + ['step2_rules_characters.%s..%s.tsv' % (B275, B283),
-               'step2_rules_by_name.%s..%s.json' % (B275, B283),
-               'step2_rules.%s..%s.json' % (B275, B283),
-               'step2_character_sets.%s..%s.json' % (B275, B283),
-               'step2_transliteration.%s..%s.json' % (B275, B283)]))
+                'step2_changed_collate', 'step2_removed_locales')]
+            + ['step2_rules_characters.%s..%s.tsv' % (B275, B283)]))
         # An added file: the old build's own sources are the answer.
         self.assertIn("%s's own locale sources do not have these files, so "
                       "that build ships none of these locales." % B275,
@@ -3457,9 +3458,9 @@ MEASURED = '-- Measured order: NOT RUN'
 class ResolvesTheLatestBuild(unittest.TestCase):
     """glibc_locale_data's `resolve` and `latest` subcommands on a mirror
     the test makes (FakeMirror, in place of build_sources._get), and the
-    refusal of latest-elN by every step run on its own. In one process: no
-    git and no network is reached, and a mutant that reaches either fails
-    on the stand-in that raises."""
+    refusal of latest-elN by every step run on its own; `latest` as
+    audit.sh runs it, on a run's database run_store made, whose rows the
+    tests read back, and once by hand, without one."""
 
     EL8 = ('251.el8_10.2', '251.el8_10.40', '251.el8_10.5')
 
@@ -3497,14 +3498,30 @@ class ResolvesTheLatestBuild(unittest.TestCase):
                 code = e.code
         return code, out.getvalue(), err.getvalue()
 
-    def latest(self, *names):
+    def latest(self, *names, by_hand=False):
+        """`latest` as audit.sh runs it: on a database run_store made
+        (RUN_DB_ENV), which self.rows reads back after; BY_HAND, without
+        one. (exit code, stdout, stderr, the lines of --to)."""
+        import run_store as rs
         to = os.path.join(self.tmp, 'latest.txt')
-        code, out, err = self.main('latest', '--to', to, *names)
+        self.db = os.path.join(self.tmp, f'run.{len(os.listdir(self.tmp))}'
+                               f'.sqlite')
+        env = {}
+        if not by_hand:
+            rs.create(self.db)
+            env = {g.RUN_DB_ENV: self.db}
+        with mock.patch.dict(os.environ, env):
+            code, out, err = self.main('latest', '--to', to, *names)
         lines = None
         if os.path.exists(to):
             with open(to) as fh:
                 lines = fh.read().split('\n')
         return code, out, err, lines
+
+    def rows(self):
+        """What `latest` wrote into the database, {N: (folder, date)}."""
+        import run_store as rs
+        return {n: tuple(r) for n, r in rs.latest(self.db).items()}
 
     def line(self, name, build, major, when='2025-11-01 12:26 UTC'):
         return ('%s is %s: the newest glibc build in %spub/rocky/%d, by its '
@@ -3530,6 +3547,18 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         self.assertEqual(flat(out), flat(
             self.line('latest-el8', B40, 8) + ' ' +
             self.line('latest-el9', B275, 9)))
+        self.assertEqual(self.rows(), {8: (M + 'pub/rocky/8', '1762000000'),
+                                       9: (M + 'pub/rocky/9', '1762000000')})
+
+    def test_by_hand_it_prints_what_it_resolved(self):
+        """With no run's database, the same lines, drawn from what it
+        resolved, and the same sides in --to."""
+        code, out, err, lines = self.latest('latest-el8', 'latest-el9',
+                                            by_hand=True)
+        self.assertEqual((code, err, lines), (0, '', [B40, B275, '']))
+        self.assertEqual(flat(out), flat(
+            self.line('latest-el8', B40, 8) + ' ' +
+            self.line('latest-el9', B275, 9)))
 
     def test_a_tag_on_the_other_side_is_kept(self):
         code, out, err, lines = self.latest('glibc-2.28', 'latest-el9')
@@ -3542,6 +3571,7 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         self.assertEqual(flat(out), flat(self.line('latest-el9', B275, 9)))
         self.assertEqual(len([u for u in self.mirror.asked
                               if u.endswith('repomd.xml')]), 1)
+        self.assertEqual(self.rows(), {9: (M + 'pub/rocky/9', '1762000000')})
 
     def test_metadata_with_no_date_says_so(self):
         base = M + 'pub/rocky/9/BaseOS/source/tree/repodata/'
@@ -3553,12 +3583,14 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         self.assertEqual(flat(out), flat(
             'latest-el9 is %s: the newest glibc build in %spub/rocky/9, and '
             'its metadata gives no date this reads.' % (B275, M)))
+        self.assertEqual(self.rows(), {9: (M + 'pub/rocky/9', None)})
 
     def test_a_release_the_mirror_does_not_publish_is_refused(self):
         """latest-el7: the mirror answers 404 for its metadata. Nothing is
         written, so audit.sh has no side to go on with."""
         code, out, err, lines = self.latest('latest-el7', 'latest-el9')
         self.assertEqual((code, out, lines), (2, '', None))
+        self.assertEqual(self.rows(), {})
         self.assertIn('error: cannot resolve latest-el7: %spub/rocky/7 has no '
                       'source metadata' % M, flat(err))
 
@@ -3608,8 +3640,8 @@ class ResolvesTheLatestBuild(unittest.TestCase):
         wrap once fell between "04:24" and "UTC")."""
         for n in range(40):
             mirror = 'https://m%s.test/' % ('x' * n)
-            text = g.latest_line('latest-el9', bs.Latest(
-                B275, mirror, 'pub/rocky/9', '1762000000'))
+            text = '\n'.join(g.latest_lines(g.latest_entry(
+                'latest-el9', B275, mirror + 'pub/rocky/9', '1762000000')))
             with self.subTest(n=n):
                 lines = text.split('\n')
                 self.assertEqual(sum(mirror + 'pub/rocky/9,' in ln
@@ -3722,7 +3754,7 @@ class _AuditOnBuilds:
         env = dict(os.environ, PG_GLIBC_BUILD_SOURCES_CACHE=cls.cache,
                    PG_GLIBC_BUILD_MIRROR=cls.mirror,
                    PG_GLIBC_READER_CACHE=suite_reader_cache(), **NO_GPG)
-        env.pop('PG_GLIBC_AUDIT_SIDES', None)
+        env.pop('PG_GLIBC_AUDIT_RUN_DB', None)
         cls.out = {}
         for label, pair in cls.RUNS.items():
             out = os.path.join(cls.tmp, 'out', label)
@@ -3733,6 +3765,8 @@ class _AuditOnBuilds:
             cls.out[label] = (p.returncode,
                               (p.stdout + p.stderr).decode('utf-8',
                                                            'replace'))
+            _harness.outcome_held(p.returncode, p.stderr.decode(
+                'utf-8', 'backslashreplace'), out, {})
             check_report(*cls.out[label], out)
             console_held(cls.out[label][1], out)
 
@@ -3760,6 +3794,19 @@ class _AuditOnBuilds:
 
     def summary(self, label):
         return self.run_of(label).split('AUDIT SUMMARY', 1)[1]
+
+    def facts(self, label):
+        """What the run LABEL stored of itself (scripts/run_store.py): the
+        sides, each as typed, each side's class and the order, from the
+        one run.<pair>.sqlite of its folder."""
+        import run_store
+        self.run_of(label)
+        d = os.path.join(self.tmp, 'out', label)
+        [db] = [n for n in os.listdir(d)
+                if n.startswith('run.') and n.endswith('.sqlite')]
+        f = run_store.read(os.path.join(d, db))
+        return (f.old, f.new, f.old_asked, f.new_asked, f.old_class,
+                f.new_class, f.order)
 
     def test_what_a_build_run_does_not_read_is_said_in_one_place(self):
         """The one place is the `!! Not checked for these builds` under
@@ -3791,15 +3838,13 @@ class _AuditOnBuilds:
                 ('machine', bool(c['machines']))) if held]
             self.assertLessEqual(len(kinds), 1, label)
             kind = kinds[0] if kinds else 'tag'
-            compared = compared_text(out)
-            for k, title, w, said in (
-                    ('build', 'Build provenance', 'build_not_checked',
+            for k, w, said in (
+                    ('build', 'build_not_checked',
                      '!! Not checked for these builds:'),
-                    ('machine', 'Machine provenance', 'machine_not_checked',
+                    ('machine', 'machine_not_checked',
                      '!! Not checked for these machines:')):
                 self.assertEqual(early_warns(r, 'step1', w), k == kind,
                                  (label, k))
-                self.assertEqual(title in compared, k == kind, (label, k))
                 self.assertEqual(flat(warnings).count(said),
                                  1 if k == kind else 0, (label, k))
             self.assertTrue(early_warns(r, 'step1', 'code_not_compared'),
@@ -3912,6 +3957,46 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
                     rc.build_id(glibc_tree.build_at(self.repo, commit, build)),
                     rc.build_id(glibc_tree.builds_at(self.repo, [built])[built]))
 
+    def small_machine(self, name):
+        """A machine's laid-out file of one locale and one charmap."""
+        folder = os.path.join(self.tmp, name)
+        for sub, entry, data in (('locales', 'C', b'c\n'), (
+                'charmaps', 'UTF-8.gz', gzip.compress(b'x\n'))):
+            os.makedirs(os.path.join(folder, sub))
+            with open(os.path.join(folder, sub, entry), 'wb') as fh:
+                fh.write(data)
+        return folder
+
+    def test_a_machine_laid_out_under_a_relative_path(self):
+        """TMPDIR may be one, and git runs in the clone: the same commit."""
+        folder = self.small_machine('small-relative')
+        want = g.machine_commit(self.repo, 'glibc-2.34', folder, 'small',
+                                '0' * 64)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        with mock.patch.object(tempfile, 'tempdir', '.'):
+            self.assertEqual(g.machine_commit(
+                self.repo, 'glibc-2.34', 'small-relative', 'small',
+                '0' * 64), want)
+
+    def test_a_disk_that_fills_up_under_a_machines_charmaps(self):
+        folder = self.small_machine('small-full')
+        real, err = open, io.StringIO()
+
+        def full(path, mode='r', *args, **kwargs):
+            if 'w' in mode:
+                raise OSError(28, 'No space left on device')
+            return real(path, mode, *args, **kwargs)
+        with mock.patch.object(g, 'open', full, create=True), \
+                mock.patch('sys.stderr', err), \
+                self.assertRaises(SystemExit) as e:
+            g.machine_commit(self.repo, 'glibc-2.34', folder, 'small',
+                             '0' * 64)
+        self.assertEqual(e.exception.code, 2)
+        self.assertIn('cannot read the machine that runs small: its charmaps '
+                      f'cannot be written in {tempfile.gettempdir()}: No '
+                      'space left on device', flat(err.getvalue()))
+
     def test_latest_is_the_run_its_builds_would_give(self):
         """latest-el8 latest-el9 is resolved before anything reads the
         sides: after the lines that say which build each stands for, the
@@ -3921,6 +4006,9 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
         lat = r['compared']['latest']
         self.assertEqual((lat['state'], lat['asked']),
                          ('reported', ['latest-el8', 'latest-el9']))
+        self.assertEqual(self.facts('latest'),
+                         (B40, B275, 'latest-el8', 'latest-el9', 'build',
+                          'build', 'forward'))
         self.assertEqual(
             [(e['name'], e['build'], e['folder'], e['when'])
              for e in lat['resolved']],
@@ -3960,9 +4048,9 @@ class AuditShReadsTheFixtureBuilds(_AuditOnBuilds, unittest.TestCase):
     def test_rhel8_to_rhel9_removes_en_us_ampm_with_no_tag_caveat(self):
         r = run_report(os.path.join(self.tmp, 'out', '89'))
         rem = r['step2']['removed']
-        self.assertEqual((rem['source'], rem['distro_files'], rem['between'],
+        self.assertEqual((rem['source'], rem['between'],
                           rem['rows'], r['pair']['new']),
-                         ('build packages', 'checked', 'builds',
+                         ('build packages', 'builds',
                           [{'name': 'en_US@ampm', 'how': 'deleted',
                             'to': '-'}], B275))
         body = summary_block(self.run_of('89'), REMOVED)
@@ -4164,6 +4252,9 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         lat = r['compared']['latest']
         self.assertEqual([(e['name'], e['build']) for e in lat['resolved']],
                          [('latest-el9', B275)])
+        self.assertEqual(self.facts('tag_build'),
+                         (TAG, B275, TAG, 'latest-el9', 'tag', 'build',
+                          'undetermined'))
         self.assertTrue(out.startswith('%s is %s:' % (
             lat['resolved'][0]['name'], lat['resolved'][0]['build'])),
             out[:300])
@@ -4188,7 +4279,8 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         self.assertEqual(flat(out.split('AUDIT SUMMARY', 1)[1]).count(
             C_NOT_COMPARED.format(c['sides'][0]) + step2.C_NO_VERSION), 1)
         # The order check's `!!` is all the summary says of the direction,
-        # once, true at the end of the run, naming the kind of the sides.
+        # once, true at the end of the run; its detail names the kind of
+        # the sides.
         d = early_one(r, 'step1', 'direction_undetermined')['data']
         self.assertEqual((d['old'], d['new'], run['order']),
                          (TAG, B275, 'undetermined'))
@@ -4199,7 +4291,6 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
             '!! The DIRECTION of this pair could not be established'), 1, out)
         self.assertIn('Nothing in this run has checked it', warnings)
         self.assertIn('Confirm which side is the older one.', warnings)
-        self.assertIn(flat(d['detail']), warnings)
         assert_no_deleted_block(self, out)
 
     def test_a_commit_and_a_build_name_the_commit(self):
@@ -4224,7 +4315,6 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         d = early_one(r, 'step1', 'direction_undetermined')['data']
         self.assertIn('nothing here places a build against a commit of its '
                       'own release', d['detail'])
-        self.assertIn(flat(d['detail']), summary_warnings(out))
         # A 40-character id wraps the sentence over four lines, not three.
         r = run_report(os.path.join(self.tmp, 'out', 'build_sha'))
         rem, run, pair = r['step2']['removed'], r['run'], r['pair']
@@ -4316,6 +4406,8 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
         rem, run, pair = r['step2']['removed'], r['run'], r['pair']
         self.assertEqual((rem['source'], run['new_class'], pair['new']),
                          ('new side is a tag', 'tag', TAG))
+        self.assertEqual(self.facts('build_tag'),
+                         (B40, TAG, None, None, 'build', 'tag', 'forward'))
         self.assertIn({'name': 'C', 'how': 'deleted', 'to': '-'},
                       rem['rows'])
         body = summary_block(out, REMOVED)
@@ -4347,7 +4439,7 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
     """With a build on either side, --old-node and --new-node are read, and
     what stops a run before the sides is said with its reason."""
 
-    def refused(self, *args, mirror=None):
+    def refused(self, *args, mirror=None, left=()):
         out = tempfile.mkdtemp(prefix='audit_refuse_')
         self.addCleanup(shutil.rmtree, out, True)
         env = dict(os.environ, PG_GLIBC_AUDIT_OUT=out)
@@ -4359,7 +4451,9 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
         self.assertEqual(p.returncode, 2, p.stderr.decode()[-2000:])
         self.assertNotIn(COMPARED_BANNER, p.stdout.decode())
         self.assertNotIn('provenance', p.stdout.decode())
-        self.assertEqual(os.listdir(out), [])
+        self.assertEqual(os.listdir(out), list(left))
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
         return flat(p.stderr.decode())
 
     def test_each_machines_file_is_not_refused(self):
@@ -4375,12 +4469,15 @@ class AuditShTakesAMachinesFilesWithABuild(unittest.TestCase):
         err = flat(p.stderr.decode())
         self.assertEqual(p.returncode, 2, err[-2000:])
         self.assertIn("the old node's file could not be used", err)
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
 
     def test_a_latest_that_cannot_be_resolved_stops_the_run(self):
         """A mirror that cannot be read: the run stops before the sides with
         the reason, and no side is read as a tag."""
         said = self.refused('latest-el8', 'latest-el9',
-                            mirror='file:///nowhere/')
+                            mirror='file:///nowhere/',
+                            left=['run.stopped.latest-el8..latest-el9.sqlite'])
         self.assertIn('error: cannot resolve latest-el8: could not read '
                       'file:///nowhere/pub/rocky/8/BaseOS/source/tree/'
                       'repodata/repomd.xml', said)
@@ -4393,7 +4490,8 @@ W8, W9 = B40 + '.x86_64', B275 + '.x86_64'
 
 class MachineSides(unittest.TestCase):
     """glibc_locale_data.machine_sides in this process, each rule on its own:
-    what the run reads when audit.sh is given each machine's file.
+    what the run reads when audit.sh is given each machine's file, and
+    what step 0 draws of it (step0_draw).
     build_sources.fetch_build is replaced by one that records its calls and
     fails, so that a side read by downloading its build shows."""
 
@@ -4404,8 +4502,9 @@ class MachineSides(unittest.TestCase):
             calls.append(name)
             raise bs.Refused('this test downloads nothing')
         with mock.patch.object(bs, 'fetch_build', fake):
-            *got, self.note = g.machine_sides(given, words, no_sources)
-        return tuple(got), calls
+            sides, facts = g.machine_sides(given, words, no_sources)
+        self.note, lines, _ = g.step0_draw(facts)
+        return (sides, lines), calls
 
     def test_the_note_is_the_one_printed(self):
         """Step 0's note as data (machine_note), the one its lines are
@@ -4696,7 +4795,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         from test_locale_order import RHEL8, RHEL9
         cls.made = []
         # The old machine's de_DE and sv_SE carry a change inside
-        # LC_COLLATE (INSIDE), so that step 6's block names them; the other
+        # LC_COLLATE (INSIDE), so that step 2 lists them; the other
         # locales are the build's, C among them.
         # The old machine's el_CY is measured in an encoding no charmap on
         # that machine declares, as a locale built with a charmap of the
@@ -4728,7 +4827,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
                    PG_GLIBC_BUILD_SOURCES_CACHE=os.path.join(cls.tmp, 'none'),
                    PG_GLIBC_BUILD_MIRROR='file:///nowhere/',
                    PG_GLIBC_READER_CACHE=suite_reader_cache(), **NO_GPG)
-        env.pop('PG_GLIBC_AUDIT_SIDES', None)
+        env.pop('PG_GLIBC_AUDIT_RUN_DB', None)
         p = subprocess.run(['bash', os.path.join(cls.tmp, 'audit', 'audit.sh'),
                             *cls.RUNS['read']], cwd=cls.tmp,
                            capture_output=True, env=env)
@@ -4736,6 +4835,8 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         # which test_nothing_is_downloaded compares with cls.out['read'].
         cls.unread = (p.returncode,
                       (p.stdout + p.stderr).decode('utf-8', 'replace'))
+        _harness.outcome_held(p.returncode, p.stderr.decode(
+            'utf-8', 'backslashreplace'), out, {})
         check_report(*cls.unread, out)
         console_held(cls.unread[1], out)
 
@@ -4864,10 +4965,9 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         build's)."""
         r = run_report(os.path.join(self.tmp, 'out', 'read'))
         rem = r['step2']['removed']
-        self.assertEqual((rem['state'], rem['source'], rem['distro_files'],
+        self.assertEqual((rem['state'], rem['source'],
                           r['step11']['state']),
-                         ('reported', 'machine sources',
-                          'checked against no package', 'reported'))
+                         ('reported', 'machine sources', 'reported'))
         self.assertIn({'name': 'en_US@ampm', 'how': 'deleted', 'to': '-'},
                       rem['rows'])
         summary = self.summary('read')
@@ -4878,7 +4978,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
             "these machines', below)."), body)
         self.assertNotIn('checked one by one', body)
         self.assertIn('en_US@ampm (deleted)', body)
-        self.assertNotIn('NOT REPORTED', summary)
+        self.assertIn('Between the builds, gone at ', body)
         self.assertNotIn('-- Distro patches', summary)
         self.assertNotIn('-- Node-to-node', summary)
 
@@ -4960,7 +5060,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         self.assertIn("!! The %s machine's file names %s, which this run "
                       "cannot read: %s." % (u['side'],
                                              u['build'], u['why']), warned)
-        self.assertNotIn('NOT REPORTED', summary)
+        self.assertIn('Between the tags', summary)
 
     def test_two_machines_without_their_sources(self):
         out = self.run_of('bare')
@@ -4996,7 +5096,7 @@ class TheFillSkipsStep2OnlyWhenItsRecordHolds(unittest.TestCase):
 
     def setUp(self):
         import _harness
-        import glibc_reader as gr
+        import glibc_tree
         import reader_cache as rc
         self.h, self.rc = _harness, rc
         self.dir = tempfile.mkdtemp(prefix='pg-glibc-fill-record-')
@@ -5005,7 +5105,7 @@ class TheFillSkipsStep2OnlyWhenItsRecordHolds(unittest.TestCase):
                                            'PG_GLIBC_READER_JOBS': '1'})
         env.start()
         self.addCleanup(env.stop)
-        self.build = gr.Build.at(GLIBC_CLONE, 'glibc-2.39', False)
+        self.build = glibc_tree.build_at(GLIBC_CLONE, 'glibc-2.39')
         self.files = {
             b'a': b'LC_COLLATE\ncopy "b"\nEND LC_COLLATE\n',
             b'b': (b'LC_COLLATE\norder_start forward\n<U0041>\norder_end\n'

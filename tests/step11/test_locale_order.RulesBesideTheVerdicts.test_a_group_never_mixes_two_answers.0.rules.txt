@@ -1,0 +1,5 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       ko_KR.utf8: the order changes; its rules (step 2) do not
+       sv_FI: the order changes, and so do its rules (step 2); a character its
+         file's rules name changed in a charmap (step 2)
+       sv_SE, swedish: the order changes, and so do its rules (step 2)

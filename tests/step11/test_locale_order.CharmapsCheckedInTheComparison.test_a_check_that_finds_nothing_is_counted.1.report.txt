@@ -1,0 +1,49 @@
+Old machine: glibc-2.34-275.el9_8.x86_64, 6 locale(s)
+New machine: glibc-2.39-128.el10_2.x86_64, 6 locale(s)
+Control: C and POSIX measured as byte order on both machines, which is how
+   glibc sorts them in every version.
+
+Sort order CHANGED in 0 locale(s):
+
+Unchanged: 6 locale(s).
+!! Not compared by their sort tables: 4 locale(s). Each keeps step 11's
+   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+  the OLD file was written by an earlier version of locale_order.py, which did
+    not read the sort tables (locale_order/1); run --extract again on the old
+    machine: 4: de_DE.utf8, en_US.utf8, ja_JP.utf8, sv_SE.utf8
+!! Unchanged only as far as measured: 1 of them. In each, the pairs of
+   neighbours counted in brackets were not measured at every level, so a
+   change in how they are told apart would not show: they differ by less than
+   a letter, and no pair could be found there to tell whether by an accent or
+   by case:
+  ja_JP.utf8 (3)
+!! Measured in part: 4 locale(s). The machine's character set gives a
+   character to byte sequences that are not among the strings measured, so a
+   change in where those sort would not show; an unchanged one among them is
+   unchanged only as far as measured. Every such sequence is in:
+  /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_check_that_finds_nothing_is_counted.tsv
+  de_DE.utf8, en_US.utf8, ja_JP.utf8, sv_SE.utf8 (new machine): UTF-8 gives a
+    character to 1 sequence(s) not measured: C0 80
+Only on the new machine: 0 locale(s).
+
+Of the 6 locale(s) on the old machine: 0 changed, 6 unchanged (4 of them only
+   as far as measured), 0 not measured, 0 not on the new machine.
+!! Decimals of money NOT checked: the OLD and NEW files were written by an
+   earlier version of locale_order.py, which did not measure this; run it
+   again on both machines.
+!! PostgreSQL processes NOT checked on both machines: the OLD and NEW files
+   were written by an earlier version of locale_order.py, which did not
+   measure this; run it again on both machines.
+!! upper(), lower() and ILIKE NOT checked: the OLD and NEW files were written
+   by an earlier version of locale_order.py, which did not measure this; run
+   it again on both machines.
+!! Character rules (LC_CTYPE) NOT checked: the OLD and NEW files were written
+   by an earlier version of locale_order.py, which did not measure this; run
+   it again on both machines.
+!! Not measured: a rule that shows only in strings of several letters, such as
+   a contraction ("ch" sorted as one letter), an expansion (U+00DF, sharp s,
+   sorted like "ss") or accents compared from the end of the word backwards,
+   so two machines that agree here can still sort some longer strings apart.
+   Where a character counts for nothing at some level (glibc ignores it
+   there), how it is told apart from its neighbour is read less reliably, so a
+   change there may go unseen.

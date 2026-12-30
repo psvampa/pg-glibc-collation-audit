@@ -1,0 +1,3 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       x: refused by glibc on the new machine; rules (step 2): differ; this
+         does not show the order

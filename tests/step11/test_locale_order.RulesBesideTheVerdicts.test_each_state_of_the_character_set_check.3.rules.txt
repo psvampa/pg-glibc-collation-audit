@@ -1,0 +1,6 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       x: the order changes; its rules (step 2) do not; the collating elements
+         it builds out of transliterations (step 2): not compared
+       y: unchanged only as far as step 11 measured it; rules (step 2): the
+         same; the collating elements it builds out of transliterations (step
+         2): not compared; this does not show the order

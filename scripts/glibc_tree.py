@@ -5,14 +5,12 @@ from a machine, read for one glibc build. For each locale glibc_reader.run()
 emulates `localedef -i <locale>` (reader_cache keeps the answers), and this
 module answers from those runs and from nothing else (backlog 15.2):
 
-  - which locales have an LC_COLLATE of their own, and what it copies;
+  - which locales have an LC_COLLATE of their own;
   - which files' LC_COLLATE localedef reads to build each locale, following
     every `copy` as glibc follows it, with the state glibc carries from file
     to file (one run per locale, never a graph pieced together from each
     file read alone: backlog 15.1 measured that shortcut wrong);
-  - where a range (.., ..., ....) or codepoint_collation was read (no
-    step asks it; the tests hold the reader to localedef with it), and
-    which lines of each file steer other lines (step 2, backlog 13.36);
+  - which lines of each file steer other lines (step 2, backlog 13.36);
   - which characters each line of each file names, in every run, as far
     as the reader is sure of that run (glibc_reader.Run.named_lines; step
     2, backlog 13.29);
@@ -101,10 +99,9 @@ def _builds(repo, specs, pre236):
         label = tag
         m = _RHEL_RE.search(build_id or '')
         if m:
-            # Red Hat's patches add to the keyword table, as Build.at adds
-            # extra_locfile.
-            for k, v in gr.RHEL_BUILDS['rhel' + m.group(1)][2].items():
-                lk[k.encode('ascii') if isinstance(k, str) else k] = v
+            # Red Hat's patches add to the keyword table.
+            for k, v in gr.RHEL_BUILDS['rhel' + m.group(1)].items():
+                lk[k.encode('ascii')] = v
             label = f'{tag} + rhel{m.group(1)}'
         out[tag] = gr.Build(pre[tag], True, lk, ck, label)
     return out
@@ -114,81 +111,31 @@ class Tree(object):
     """The runs of every locale of one tree. Names are str, as the steps
     print them; the files are the bytes glibc reads."""
 
-    def __init__(self, label, files, build, decode, cache_dir=None):
-        self.label = label
-        self.build = build
+    def __init__(self, files, build):
         self._files = files
-        self._decode = decode
-        self._cache_dir = cache_dir
         self._unresolved = None
         self._runs = {_name(k): v for k, v in rc.tree_runs(
-            files, build, cache_dir).items()}
+            files, build).items()}
         self.names = sorted(self._runs)
 
     @classmethod
-    def at_tag(cls, repo, tag, build=None, cache_dir=None):
+    def at_tag(cls, repo, tag, build=None):
         """Every locale file at `tag`, read for glibc at `tag`, or for
         `build` when the caller has it already."""
         paths = g.list_locale_files(repo, tag)
         contents, missing = g.read_blobs(repo, tag, paths, raw=True)
         g.require_read(tag, paths, missing, 'the locale files')
         files = {_key(os.path.basename(p)): v for p, v in contents.items()}
-        return cls(tag, files, build or build_at(repo, tag), g.decoded,
-                   cache_dir)
+        return cls(files, build or build_at(repo, tag))
 
     # -- one run ------------------------------------------------------------
-
-    def _collate_sections(self, name):
-        """(file, copies) of every LC_COLLATE section run(name) read for
-        its content, in reading order; copies are str names, the opening
-        copy first."""
-        fatal, reads, unsettled, collate, _ = self._runs[name]
-        out = []
-        for fr in reads:
-            for sec in fr[2]:
-                category, fname, content, copy, mid = (
-                    sec[0], sec[1], sec[4], sec[5], sec[6])
-                if category != 'LC_COLLATE' or not content:
-                    continue
-                cps = []
-                if copy is not None and copy[0] is not None:
-                    cps.append(_name(copy[0]))
-                cps += [_name(n) for n, _ in mid if n is not None]
-                out.append((_name(fname), cps))
-        return out
 
     def defines(self, name):
         """Did localedef read an LC_COLLATE section in `name`'s own file
         when building `name`?"""
-        return any(f == name for f, _ in self._collate_sections(name))
-
-    def copies(self, name):
-        """The `copy` names of `name`'s own LC_COLLATE, as glibc read them
-        when building `name`, in order."""
-        return [c for f, cps in self._collate_sections(name) if f == name
-                for c in cps]
-
-    def roots(self, name, roots):
-        """The members of `roots` that building `name` reaches through
-        `copy`, not counting those reached only through another member,
-        walked over the copies run(name) read rather than over each file
-        read alone."""
-        if name in roots:
-            return []
-        edges = {}
-        for f, cps in self._collate_sections(name):
-            edges.setdefault(f, []).extend(cps)
-        seen, stack, hits = set(), list(edges.get(name, ())), set()
-        while stack:
-            cur = stack.pop()
-            if cur in seen:
-                continue
-            seen.add(cur)
-            if cur in roots:
-                hits.add(cur)
-                continue
-            stack.extend(edges.get(cur, ()))
-        return sorted(hits)
+        return any(sec[0] == 'LC_COLLATE' and sec[4]
+                   and _name(sec[1]) == name
+                   for fr in self._runs[name][1] for sec in fr[1])
 
     def unresolved(self):
         """{name: why} for every locale whose run localedef does not finish
@@ -197,13 +144,13 @@ class Tree(object):
         (FileRead.cut: the file then reads as having none, and the rest of
         it is not looked at); and for one whose own LC_COLLATE stores
         nothing (a `copy` of a file without LC_COLLATE): never cleared,
-        listed with `!!`. The missing files are missing()."""
+        listed with `!!`."""
         if self._unresolved is not None:
             return self._unresolved
         out = {}
         for name in self.names:
             fatal, reads, unsettled, collate, _ = self._runs[name]
-            cut = [(fr[0], fr[3]) for fr in reads if fr[3] is not None]
+            cut = [(fr[0], fr[2]) for fr in reads if fr[2] is not None]
             if fatal is not None:
                 kind, what = fatal[0], fatal[1]
                 if kind == 'missing':
@@ -224,65 +171,8 @@ class Tree(object):
         self._unresolved = out
         return out
 
-    def missing(self):
-        """{name: [the file localedef cannot open]} for every run that
-        stops there, the locale itself excepted."""
-        out = {}
-        for name in self.names:
-            fatal = self._runs[name][0]
-            if fatal is not None and fatal[0] == 'missing' \
-                    and fatal[1] is not None and _name(fatal[1]) != name:
-                out[name] = [_name(fatal[1])]
-        return out
-
     def _collate(self, name):
         return self._runs[name][3]
-
-    def ranges(self, name):
-        """[(line, text)] where `name`'s own file has a range in a
-        statement of the LC_COLLATE localedef builds for `name`, ranges
-        glibc refuses included."""
-        collate = self._collate(name)
-        own = [ln for f, ln in (collate[1] if collate else ()) if f == name]
-        if not own:
-            return []
-        lines = self._decode(self._files[_key(name)]).split('\n')
-        return [(ln, lines[ln - 1].strip() if 0 < ln <= len(lines) else '')
-                for ln in own]
-
-    def byte_order(self):
-        """({names that declare byte order}, {name: the locale it copies}).
-
-        glibc builds byte order when the LC_COLLATE it builds holds one
-        statement, codepoint_collation, and nothing else (ld-collate.c:
-        2691-2693 and collate_finish@2.39); a copy of such a locale, and
-        nothing else, shares its data (backlog 6.9). Declared when the
-        statement is the locale's own; by copy otherwise. A run that is not
-        settled is neither. By copy also needs the locale's own LC_COLLATE
-        to be that one `copy` and the copied locale to be byte order itself,
-        so the name printed is the one that carries the order."""
-        bad = self.unresolved()
-        declared, copier = set(), {}
-        for name in self.names:
-            collate = self._collate(name)
-            if name in bad or collate is None:
-                continue
-            counts, _, codepoint = collate[:3]
-            if sum(n for _, n in counts) != 1 or len(codepoint) != 1:
-                continue
-            if codepoint[0][0] == name:
-                declared.add(name)
-            elif len(self.copies(name)) == 1:
-                copier[name] = self.copies(name)[0]
-        by_copy, grew = {}, True
-        while grew:
-            grew = False
-            for name, target in copier.items():
-                if name not in by_copy and (target in declared
-                                            or target in by_copy):
-                    by_copy[name] = target
-                    grew = True
-        return declared, by_copy
 
 
 # -- the rules of each locale on two sides -------------------------------------
@@ -325,7 +215,7 @@ def compare_rules(old_tree, new_tree, aliases):
     swedish and read as nothing to compare.
 
     Each side's rules are the statements its localedef run accepted into
-    the LC_COLLATE it built, following every `copy` (reader_cache.rules):
+    the LC_COLLATE it built, following every `copy` (reader_cache._rules):
     compared without file names or line numbers, so rules that moved to
     another file the locale copies, or a renamed file, are SAME. What is
     checked first, and answered NOT_COMPARED, naming the side:
@@ -344,7 +234,7 @@ def compare_rules(old_tree, new_tree, aliases):
     two runs read otherwise (_changed): a line of the old file by what the
     old run's reader named on it, and a line of the new file by what the
     new run named (glibc_reader.Run.named_lines, kept as
-    reader_cache.char_maps). A file whose LC_COLLATE only one run read
+    reader_cache._maps). A file whose LC_COLLATE only one run read
     counts whole, on that side. every_rule says when such a line steers
     others. Not known (chars None, with why) when a counted line is one
     the reader cannot name, a character map or a statement map is not
@@ -364,8 +254,8 @@ def compare_rules(old_tree, new_tree, aliases):
     for name in sorted(set(old_tree.names) | set(new_tree.names)):
         missing = [w for t, _, w in sides if name not in t._runs]
         if missing:
-            out[name] = Rules(NOT_COMPARED, f"no file {g.shown(name)} on the "
-                              f"{missing[0]} side", None, False)
+            out[name] = Rules(NOT_COMPARED, g.no_file(name, missing[0]),
+                              None, False)
         else:
             out[name] = _compare_one(old_tree, name, new_tree, name)
     alias_names = set()
@@ -409,7 +299,7 @@ def _compare_one(old_tree, old_name, new_tree, new_name):
         return Rules(NOT_COMPARED, f"LC_COLLATE stored on the "
                      f"{'new' if oc is None else 'old'} side only", None,
                      False)
-    if oc[4] == nc[4]:
+    if oc[1] == nc[1]:
         return Rules(SAME, None, (), False)
     chars, every, why = _changed(old_tree, old_name, new_tree, new_name)
     return Rules(DIFFERS, why, chars, every)
@@ -422,10 +312,10 @@ def _read_collate(tree, name):
     _, reads, _, collate, named = tree._runs[name]
     bounds = {}
     for fr in reads:
-        for sec in fr[2]:
+        for sec in fr[1]:
             if sec[0] == 'LC_COLLATE' and sec[4]:
                 bounds.setdefault(_name(sec[1]), []).append((sec[2], sec[3]))
-    steer = {f: list(zip(flat[0::2], flat[1::2])) for f, flat in collate[3]}
+    steer = {f: list(zip(flat[0::2], flat[1::2])) for f, flat in collate[0]}
     return bounds, steer, dict(named[0])
 
 
@@ -455,26 +345,24 @@ class _Side(object):
 
     def __init__(self, tree, name):
         self.tree = tree
-        self.name = name
         self.bounds, self.steer, self.maps = _read_collate(tree, name)
         self._got = {}
         self._lines = {}
-        self.line_maps = dict(tree._collate(name)[5])
+        self.line_maps = dict(tree._collate(name)[2])
 
     def statements(self, f):
         """{line: sha1} of the statements glibc accepted in `f` in this
         run, by the line each starts on (reader_cache.statement_map); {}
         for a file where none starts; None when the map is not kept."""
         if f not in self._lines:
-            self._lines[f] = rc.statement_map(
-                self.line_maps[f], self.tree._cache_dir) \
+            self._lines[f] = rc.statement_map(self.line_maps[f]) \
                 if f in self.line_maps else {}
         return self._lines[f]
 
     def map(self, f):
         """The character map of `f` in this run, or None when not kept."""
         if f not in self._got:
-            self._got[f] = rc.char_map(self.maps[f], self.tree._cache_dir) \
+            self._got[f] = rc.char_map(self.maps[f]) \
                 if f in self.maps else None
         return self._got[f]
 
@@ -501,7 +389,7 @@ def _changed(old_tree, old_name, new_tree, new_name):
     and the two runs read it otherwise: inside LC_COLLATE on one side only,
     an instruction or a section's edge on one side only, naming other
     characters, or starting other accepted statements (every token but its
-    line, as reader_cache.rules compares them, read from each run's
+    line, as reader_cache._rules hashes them, read from each run's
     statement map). That is the one rule for every way an unchanged line
     is read otherwise (false-negative-reviewer, step 9.1, rounds 1 and 2):
     a keyword one build's table has (codepoint_collation in the RHEL 9

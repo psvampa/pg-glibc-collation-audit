@@ -1,0 +1,2 @@
+     Rules (step 2) are not set beside each locale: step 2 compared the tags
+       glibc-2.28 and glibc-2.34, not the machines' own locale sources.

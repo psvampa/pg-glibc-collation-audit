@@ -1,0 +1,6 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       x: the order changes; its rules (step 2) do not; a character its file's
+         rules name changed in a charmap (step 2)
+       y: unchanged only as far as step 11 measured it; rules (step 2): the
+         same; a character its file's rules name changed in a charmap (step
+         2); this does not show the order

@@ -1,0 +1,3 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       x: not on the new machine; rules (step 2): not compared, no file x on
+         the new side; this does not show the order

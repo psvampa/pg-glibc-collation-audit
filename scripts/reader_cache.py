@@ -23,12 +23,12 @@ Why a kept answer is the answer:
     computed again, never taken as empty or as no run.
 
 What is kept is run()'s answer without the tokens of each LC_COLLATE
-statement: those are megabytes per locale. The kept collate holds a summary
-of them (summary(), below), and a sha1 of the statements glibc accepted, so
-that two sides' rules compare with no statement kept (rules()). What each
-line names, which step 2 lists for each locale whose rules differ, is kept
-apart, once per distinct map, named by its sha1 (char_maps): a copy in each
-run would be 150 MB a tree. So are the statements each line starts, as
+statement: those are megabytes per locale. The kept collate holds which
+lines steer others (_summary, below), and a sha1 of the statements glibc
+accepted, so that two sides' rules compare with no statement kept (_rules).
+What each line names, which step 2 lists for each locale whose rules differ,
+is kept apart, once per distinct map, named by its sha1 (_maps): a copy in
+each run would be 150 MB a tree. So are the statements each line starts, as
 sha1s (statement_map), in a directory of their own. The answers are written
 as JSON, not pickle, so a damaged or planted entry can be wrong data, never
 code; only its shape is checked.
@@ -108,25 +108,15 @@ def _dec(x):
     raise ValueError('not something this module writes')
 
 
-def summary(r):
-    """run()'s answer as plain values: (fatal, reads, unsettled, collate,
-    named). _summary's first half."""
-    return _summary(r)[0]
-
-
-def char_maps(r):
+def _maps(files):
     """{file: (sha1, text)}: what Run.named_lines() tells of each file it
-    names, as the JSON text kept for it, a flat list of the lines in
-    order, each as its number, how many code points follow (-1 for a line
-    the reader cannot say that of) and the code points, then, when the
-    file has a cut, that line and -2; and the sha1 of that text, which
+    names (its first half), as the JSON text kept for it, a flat list of the
+    lines in order, each as its number, how many code points follow (-1 for
+    a line the reader cannot say that of) and the code points, then, when
+    the file has a cut, that line and -2; and the sha1 of that text, which
     names it. iso14651_t1_common's map is about 0.4 MB; kept once per
     distinct map, by what it holds, a tree's maps take 2.2 MB, where one
     per run would take 150 MB (measured at glibc-2.28, 2.34 and 2.39)."""
-    return _maps(r.named_lines()[0])
-
-
-def _maps(files):
     out = {}
     for fname, (lines, cut) in files.items():
         flat = []
@@ -146,26 +136,19 @@ def _maps(files):
 
 
 def _summary(r):
-    """(summary, char_maps(r)).
+    """(summary, texts): run()'s answer as plain values, and {sha1:
+    (kind, text)} of the maps it names.
 
     summary is (fatal, reads, unsettled, collate, named).
 
     fatal      None, or (kind, name, where, detail)
-    reads      one (name, directives, sections, cut) per file read, in
-               order; cut is FileRead.cut; each section is
+    reads      one (name, sections, cut) per file read, in order; cut
+               is FileRead.cut; each section is
                (category, fname, start, end, content, copy, mid_copies)
     unsettled  (file, line, why), in order
     collate    None when Run.collate is (no LC_COLLATE stored, a fatal
                run, or one stopped where glibc reads outside an object),
-               else (counts, ranges, codepoint, instructions, rules,
-               lines):
-                 counts     (file, how many statements it gave), sorted
-                 ranges     (file, line) of every token .., ... or ....
-                            in a statement, sorted, each line once: the
-                            three ellipses ld-collate.c reads as a range
-                            (the `(2)` forms are charmap syntax)
-                 codepoint  (file, line) of each codepoint_collation
-                            statement, in reading order
+               else (instructions, rules, lines):
                  instructions
                             (file, (first, last, first, last, ...)) of
                             the lines Collate.instructions holds, sorted by
@@ -175,7 +158,7 @@ def _summary(r):
                             stretches in every run that reads it made a
                             tree's answers much larger. What step 2 asks
                             of a changed line (backlog 13.36)
-                 rules      rules(): the sha1 of the statements glibc
+                 rules      _rules: the sha1 of the statements glibc
                             accepted, without file or line, which
                             glibc_tree.compare_rules compares between two
                             sides
@@ -183,7 +166,7 @@ def _summary(r):
                             (_rules), kept apart as the character maps
                             are (statement_map)
     named      (files, rest): Run.named_lines() as kept. files is (file,
-               sha1) of each file's char_maps, sorted: the map itself is
+               sha1) of each file's map (_maps), sorted: the map itself is
                kept apart, once (char_map), and step 2 reads the
                characters each changed line names from it (backlog
                13.29); rest is True when no other file's lines can be
@@ -197,38 +180,27 @@ def _summary(r):
             (s.category, s.fname, s.start, s.end, s.content, s.copy,
              tuple(s.mid_copies))
             for s in fr.sections)
-        reads.append((fr.name, tuple(fr.directives), secs, fr.cut))
+        reads.append((fr.name, secs, fr.cut))
     files, rest = r.named_lines()
     collate, maps = None, _maps(files)
     texts = {d: ('chars', text) for d, text in maps.values()}
     if r.collate is not None:
-        counts, ranges, codepoint = {}, set(), []
-        for fname, line, toks in r.collate.statements:
-            counts[fname] = counts.get(fname, 0) + 1
-            for t in toks:
-                if t.tok in _RANGES:
-                    ranges.add((fname, t.line))
-            if toks and toks[0].tok == 'kw' \
-                    and toks[0].kwtok == 'tok_codepoint_collation':
-                codepoint.append((fname, line))
         sha, lines = _rules(r.collate)
         texts.update((d, ('lines', text)) for d, text in lines.values())
-        collate = (tuple(sorted(counts.items())), tuple(sorted(ranges)),
-                   tuple(codepoint), _instructions(r.collate.instructions),
-                   sha, tuple(sorted((f, d) for f, (d, _) in lines.items())))
+        collate = (_instructions(r.collate.instructions), sha,
+                   tuple(sorted((f, d) for f, (d, _) in lines.items())))
     named = (tuple(sorted((f, d) for f, (d, _) in maps.items())), rest)
     return _canon((fatal, tuple(reads), tuple(r.unsettled), collate,
                    named)), texts
 
 
-_RANGES = frozenset(('ellipsis2', 'ellipsis3', 'ellipsis4'))
+def _rules(collate):
+    """(the sha1 of the statements glibc accepted into `collate`, a
+    glibc_reader.Collate, {file: (sha1, text)} of its statement maps).
 
-
-def rules(collate):
-    """The sha1 of the statements glibc accepted into `collate` (a
-    glibc_reader.Collate), in reading order: every token of each, by every
-    field of glibc_reader.Tok but its line. A statement glibc refused in
-    its state is left out (Collate.refused): it changed nothing. No file
+    The sha1 is of the statements in reading order: every token of each, by
+    every field of glibc_reader.Tok but its line. A statement glibc refused
+    in its state is left out (Collate.refused): it changed nothing. No file
     name and no line number goes in, so two sides whose LC_COLLATE holds
     the same statements in the same order give one sha1 though a file was
     renamed, a line moved or the rules moved to another file that the
@@ -240,18 +212,14 @@ def rules(collate):
     read from Tok.__slots__, so a field added to Tok is in the sha1 from
     the start. Hashed one statement at a time, never as one list of them
     all, which took far more time and memory to fill the cache
-    (handoff-9-2026-11-06/paso-9.1)."""
-    return _rules(collate)[0]
+    (handoff-9-2026-11-06/paso-9.1).
 
-
-def _rules(collate):
-    """(rules(collate), {file: (sha1, text)} of its statement maps): for
-    each file, the lines on which an accepted statement starts, each with
-    the sha1 of those statements, as rules() writes them. A flat JSON
-    list, line then sha1, kept once by the sha1 of its text, as the
-    character maps are (statement_map). glibc_tree.compare_rules compares
-    them for the lines that did not change between two sides: a line
-    whose statements differ was read otherwise there."""
+    The maps: for each file, the lines on which an accepted statement
+    starts, each with the sha1 of those statements, written the same way. A
+    flat JSON list, line then sha1, kept once by the sha1 of its text, as
+    the character maps are (statement_map). glibc_tree.compare_rules
+    compares them for the lines that did not change between two sides: a
+    line whose statements differ was read otherwise there."""
     h = hashlib.sha1()
     refused = collate.refused
     per = {}
@@ -337,7 +305,7 @@ def _one(name):
     return name, asked, s, new
 
 
-# Character maps (char_maps) by sha1: the text of every map this process
+# Character maps (_maps) by sha1: the text of every map this process
 # was given or read, and the ones a worker has given back already.
 _TEXTS = {}
 _SENT = set()
@@ -392,7 +360,7 @@ def _maps_kept(s, root):
     (tree_runs), never read as one that names no character, or no
     statement."""
     return _kept_shas((sha for _, sha in s[4][0]), root) and (
-        s[3] is None or _kept_shas((sha for _, sha in s[3][5]), root,
+        s[3] is None or _kept_shas((sha for _, sha in s[3][2]), root,
                                    'lines'))
 
 
@@ -449,7 +417,7 @@ _LINES = {}
 
 def char_map(sha, cache_dir=None):
     """{line: (code points) or None} of the character map named `sha`
-    (char_maps), or None when it cannot be read whole: not kept, damaged
+    (_maps), or None when it cannot be read whole: not kept, damaged
     (its text no longer has that sha1), or another shape. A line the map
     does not hold names no character; a line it holds as None is one the
     reader cannot say that of, and so is every line from the one under
@@ -589,7 +557,7 @@ def _tree_entry(path, files, root):
 
 
 def _check(s):
-    """A kept summary, if it has the shape summary() writes; else raises."""
+    """A kept summary, if it has the shape _summary writes; else raises."""
     if not (isinstance(s, tuple) and len(s) == 5):
         raise ValueError('not a run summary')
     fatal, reads, unsettled, collate, named = s
@@ -597,33 +565,29 @@ def _check(s):
                                   and len(fatal) == 4):
         raise ValueError('bad fatal')
     if not isinstance(reads, tuple) or not all(
-            isinstance(fr, tuple) and len(fr) == 4
-            and isinstance(fr[0], bytes) and isinstance(fr[2], tuple)
-            and (fr[3] is None or isinstance(fr[3], int))
+            isinstance(fr, tuple) and len(fr) == 3
+            and isinstance(fr[0], bytes) and isinstance(fr[1], tuple)
+            and (fr[2] is None or isinstance(fr[2], int))
             and all(isinstance(sec, tuple) and len(sec) == 7
-                    for sec in fr[2])
+                    for sec in fr[1])
             for fr in reads):
         raise ValueError('bad reads')
     if not isinstance(unsettled, tuple) or not all(
             isinstance(u, tuple) and len(u) == 3 for u in unsettled):
         raise ValueError('bad unsettled')
     if collate is not None and not (
-            isinstance(collate, tuple) and len(collate) == 6
-            and isinstance(collate[4], str) and _SHA1.fullmatch(collate[4])
-            and isinstance(collate[5], tuple) and all(
+            isinstance(collate, tuple) and len(collate) == 3
+            and isinstance(collate[1], str) and _SHA1.fullmatch(collate[1])
+            and isinstance(collate[2], tuple) and all(
                 isinstance(x, tuple) and len(x) == 2
                 and isinstance(x[0], str) and isinstance(x[1], str)
-                and _SHA1.fullmatch(x[1]) for x in collate[5])
-            and all(isinstance(part, tuple) and all(
-                isinstance(x, tuple) and len(x) == 2
-                and isinstance(x[0], str) and isinstance(x[1], int)
-                for x in part) for part in collate[:3])
-            and isinstance(collate[3], tuple) and all(
+                and _SHA1.fullmatch(x[1]) for x in collate[2])
+            and isinstance(collate[0], tuple) and all(
                 isinstance(x, tuple) and len(x) == 2
                 and isinstance(x[0], str) and isinstance(x[1], tuple)
                 and len(x[1]) % 2 == 0
                 and all(isinstance(n, int) for n in x[1])
-                for x in collate[3])):
+                for x in collate[0])):
         raise ValueError('bad collate')
     if not (isinstance(named, tuple) and len(named) == 2
             and isinstance(named[0], tuple) and all(
@@ -669,7 +633,7 @@ def _run_entry(path, name, files, ids, root):
 
 
 def tree_runs(files, build, cache_dir=None):
-    """{name: summary(run(name))} for every name in `files`.
+    """{name: _summary(run(name))[0]} for every name in `files`.
 
     `files` is {name: bytes} for one tree: every locale source of a tag or
     of a directory, by the name glibc resolves (`copy` strings and -i), and
@@ -728,19 +692,6 @@ def tree_runs(files, build, cache_dir=None):
     finally:
         if lock is not None:
             lock.close()
-
-
-def kept_tree(ids, build, cache_dir=None):
-    """Is an answer kept for the tree whose files have these git blob ids
-    ({name: id}), read for `build`? Asked without reading a file, from a
-    `git ls-tree` alone: tests/_harness.fill_reader_cache skips a tree that
-    has one. Says only that the entry exists: tree_runs still refuses one
-    it cannot read, and computes it again."""
-    root = cache_dir if cache_dir is not None else os.environ.get(
-        'PG_GLIBC_READER_CACHE') or DEFAULT_DIR
-    tree = hashlib.sha1(repr(sorted(ids.items())).encode('utf-8')).hexdigest()
-    return os.path.isfile(os.path.join(root, VERSION, build_id(build),
-                                       'tree-%s.json' % tree))
 
 
 def _prune(root):

@@ -1,0 +1,2 @@
+     Each locale of the old machine step 11 names, beside its rules (step 2):
+       a: unchanged by its compiled sort table; its rules (step 2) differ

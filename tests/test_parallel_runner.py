@@ -751,14 +751,14 @@ class TheRunnerRunsWhatItSaysItRan(unittest.TestCase):
 
 class TheSuiteDoesNotWriteWhereARealAuditReads(unittest.TestCase):
     """Backlog 13.37 and 2.5. Tests that launched a step without `out_dir=`
-    wrote its lists to the folder a real audit.sh reads them back from
-    between its steps; one full run on main, measured on 2026-10-18,
-    rewrote 25 files there, the step 2 list of both published pairs among
-    them. An audit.sh running at the same time could read the test's list
-    instead of its own. `_harness` now gives every test process a folder of
-    its own, and the runner fails a run that changes the default one. The
-    last tests also hold main()'s call to the reader fill, which that check
-    watches: once, before the classes, and said when it did not finish."""
+    wrote its lists to the folder a real audit.sh writes its own to; one full
+    run on main, measured on 2026-10-18, rewrote 25 files there, the step 2
+    list of both published pairs among them. An audit.sh running at the same
+    time could leave its user the test's list instead of its own. `_harness`
+    now gives every test process a folder of its own, and the runner fails a
+    run that changes the default one. The last tests also hold main()'s call
+    to the reader fill, which that check watches: once, before the classes,
+    and said when it did not finish."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-audit-watch-')

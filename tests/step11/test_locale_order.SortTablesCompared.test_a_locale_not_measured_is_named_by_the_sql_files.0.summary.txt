@@ -1,0 +1,40 @@
+   (glibc-2.34-275.el9_8.x86_64 -> glibc-2.39-128.el10_2.x86_64)
+     Control: C and POSIX measured as byte order on both machines, which is
+        how glibc sorts them in every version.
+     no locale measured on both machines sorts differently
+     NOT known to be unchanged: 1 locale(s)
+       could not be measured: ja_JP.utf8
+         also, in PostgreSQL: collation "ja_JP" where the database encoding is
+           UTF-8; database locale ja_JP.UTF-8
+     !! Not compared by their sort tables: 1 locale(s); each keeps step 11's
+        verdict, and an unchanged one is unchanged only as far as step 11
+        measured:
+       not read on the old machine: no file: 1: ja_JP.utf8
+     Of the 6 locale(s) on the old machine: 0 changed, 5 unchanged, 1 not
+       measured, 0 not on the new machine.
+     Decimals of money: the same in the 6 locale(s) measured on both machines.
+     Character sets: not checked, and not needed: the 3 locale(s) found
+        unchanged were found so by their sort tables, which decide for every
+        string. C and POSIX are not counted: they are built into glibc, from
+        no charmap.
+     PostgreSQL on the OLD machine: 2 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     PostgreSQL on the NEW machine: 2 process(es) named postgres or
+        postmaster, all running the C library measured there.
+     This looks at the C library PostgreSQL runs, not at its locale data: a
+        PostgreSQL that was not restarted can already use locales installed
+        after it started.
+     upper(), lower() and ILIKE: text that is not ASCII converts on both
+        machines in 4 locale(s); in the 2 of an encoding of one byte
+        PostgreSQL never converts it in a database of that encoding.
+     Character rules (LC_CTYPE) of each character: the same in the 4 locale(s)
+        compared on both machines that a UTF8 database can use.
+     Character rules (LC_CTYPE) of each byte: the same in the 4 locale(s)
+        compared on both machines.
+     Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
+        handles itself or asks of glibc's built-in locale, not of a locale
+        file.
+     !! Not measured: whether the two machines compare strings with the same
+        glibc code. Every locale found unchanged either has the same sort
+        table on both, which is what glibc's comparison code reads, or
+        compares bytes on both.

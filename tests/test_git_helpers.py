@@ -45,6 +45,30 @@ def in_subprocess(code):
     return p.returncode, (p.stdout + p.stderr).decode('utf-8', 'replace')
 
 
+class WhatGitSaysOnAClone(unittest.TestCase):
+    """_git_said: what git says while it clones or fetches is an error of
+    the run only when git fails."""
+
+    def said(self, code):
+        out, err = io.StringIO(), io.StringIO()
+        rc = 0
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                g._git_said([sys.executable, '-c',
+                             'import os, sys; sys.stderr.write("caf\\n"); '
+                             'sys.stderr.flush(); ' + code])
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_an_error_only_when_it_fails(self):
+        for code, want in (('pass', (0, 'caf\n', '')),
+                           ('sys.exit(3)', (3, '', 'caf\n')),
+                           ('os.kill(os.getpid(), 9)', (137, '', 'caf\n'))):
+            with self.subTest(code):
+                self.assertEqual(self.said(code), want)
+
+
 def commit_without(*paths):
     """A repository whose commit HEAD~1 holds README and none of `paths`, a
     real commit where those files are absent, for a refusal that must say
@@ -119,7 +143,8 @@ class CollationVersionOfEachSide(unittest.TestCase):
     gnu_get_libc_version(), glibc's VERSION, whole, compared with strcmp
     (pg_locale_libc.c:669@REL_18_6, pg_locale.c:1649@REL_13_23). A tag or a
     commit reads it from its version.h, so a development tag is not its
-    release; a build or a machine gives the 'glibc X.Y' of its name; a ref
+    release; a build or a machine gives the version of its name
+    (version_state); a ref
     with no VERSION gives None, which is said, never taken as equal."""
 
     def test_a_tag_or_a_commit_reads_version_h_whole(self):
@@ -130,9 +155,15 @@ class CollationVersionOfEachSide(unittest.TestCase):
                 self.assertEqual(g.side_glibc_version(GLIBC_CLONE, ref), want)
 
     def test_a_build_or_a_machine_gives_the_version_of_its_name(self):
-        s = g.side(GLIBC_CLONE, build='glibc-2.34-275.el9_8.src',
-                   version='glibc 2.34')
-        self.assertEqual(g.side_glibc_version(GLIBC_CLONE, s), '2.34')
+        for sides, versions, want in (
+                (('glibc-2.34-275.el9_8', 'glibc-2.39-128.el10_2'), {},
+                 {'state': 'differ', 'old': '2.34', 'new': '2.39'}),
+                (('glibc-2.34-275.el9_8', MID), {MID: '2.34'},
+                 {'state': 'same', 'version': '2.34'}),
+                (('glibc-2.28', 'glibc-2.34-275.el9_8'), {'glibc-2.28': None},
+                 {'state': 'unknown', 'sides': ['glibc-2.28']})):
+            with self.subTest(sides=sides):
+                self.assertEqual(g.version_state(sides, versions), want)
 
     def _commit(self, tmp, version_h):
         """A commit of a shared clone on glibc-2.34, its version.h replaced
@@ -529,18 +560,53 @@ class LocaleAliases(unittest.TestCase):
 
 
 
-class OrderTakesTheCloneItIsGiven(unittest.TestCase):
-    """audit.sh hands `order` the clone compared_sides made (16.156). A
-    --repo with no path after it is a usage error: read as no --repo, it
-    would let find_repo pick a clone from the directory the user stands in,
-    the very thing --repo is there to stop."""
+class OrderWordsReadTheRunsDatabase(unittest.TestCase):
+    """audit.sh reads the order check's words back from the run's database
+    (order-words), where the sides wrote them: the four stored and the
+    pair's word drawn by class_word. A database missing, a run whose words
+    were never written, or a call without exactly one database is refused
+    with its reason, never read as a pair in order."""
 
-    def test_repo_without_a_path_is_refused_with_the_usage(self):
-        rc, out = in_subprocess(
-            "g._main(['order', '--quiet', %r, %r, '--repo'])" % (OLD, MID))
-        self.assertEqual(rc, 2, out)
-        self.assertIn('usage: glibc_locale_data.py order [--allow-reverse] '
-                      '[--quiet] [--repo <path>] <old> <new>', flat(out))
+    def setUp(self):
+        import run_store as rs
+        self.rs = rs
+        self.d = tempfile.mkdtemp(prefix='pg-glibc-order-words-')
+        self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)
+        self.db = os.path.join(self.d, 'run.a..b.sqlite')
+        rs.create(self.db)
+        rs.write_run(self.db, 'a', 'b', os.fsencode(self.d))
+
+    def test_the_five_words(self):
+        for words, word in ((('forward', 'none', 'tag', 'tag'), 'tags'),
+                            (('same', 'commit', 'commit', 'tag'), 'sides'),
+                            (('undetermined', 'tree', 'build', 'build'),
+                             'builds')):
+            with self.subTest(words):
+                os.remove(self.db)
+                self.rs.create(self.db)
+                self.rs.write_run(self.db, 'a', 'b', os.fsencode(self.d))
+                self.rs.write_order(self.db, *words)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(g._main(['order-words', self.db]), 0)
+                self.assertEqual(out.getvalue(),
+                                 ' '.join(words + (word,)) + '\n')
+
+    def test_refused(self):
+        for what, argv, said in (
+                ('never written', ['order-words', self.db],
+                 'the order words were never written'),
+                ('no database', ['order-words', self.db + '.x'],
+                 'is not there'),
+                ('no argument', ['order-words'],
+                 'usage: glibc_locale_data.py order-words <run database>'),
+                ('two', ['order-words', self.db, self.db],
+                 'usage: glibc_locale_data.py order-words <run database>')):
+            with self.subTest(what):
+                rc, out = in_subprocess(f"g._main({argv!r})")
+                self.assertEqual(rc, 2, out)
+                self.assertIn(said, flat(out))
+                self.assertNotIn('forward', out)
 
 
 @needs_clone
@@ -1107,9 +1173,9 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         """The fourth state at the call site. Not an error -- nothing below is
         wrong on its account -- but silence here reads as "the direction was
         checked", and this is the one branch where the tool cannot tell which
-        way round the pair is. The shim in test_wrapper replaces the very
-        subcommand that prints this warning, so only this test reaches it;
-        the summary repeats it among its warnings."""
+        way round the pair is. The shim in test_wrapper stands in for the
+        order check's words alone, over a real check of a pair whose
+        direction is known; the summary repeats it among its warnings."""
         add_unrelated_commit(self.repo, '2020-01-01T00:00:00+0000',
                              parent=MID)
         rc, out = self.step2('t1', 'unrelated')
@@ -1139,14 +1205,6 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn('the new tag uA against the old tag tA:', flat(out))
         self.assertIn('Confirm which tag is the older one.', flat(out))
-
-    def test_allow_reverse_runs_but_says_the_pair_is_reversed(self):
-        """A deliberate reversed run is what the suite itself does on
-        2.39 -> 2.34. It must not look like an audit of an upgrade."""
-        rc, out = self.step2('t2', 't1', '--allow-reverse')
-        self.assertEqual(rc, 0, out)
-        self.assertIn('!! REVERSED PAIR', out)
-        self.assertIn('Not an audit of an upgrade', flat(out))
 
 
 class AMissingRefIsNamed(unittest.TestCase):
@@ -1265,8 +1323,7 @@ class TheSidesRefuseAReversedPairBeforeReportingAnything(unittest.TestCase):
         self.assertNotIn('REVERSED', out)
 
     def test_a_third_argument_is_refused(self):
-        """Two sides and nothing else; --allow-reverse, which step 1
-        took, is refused like any other word."""
+        """Two sides and nothing else; no word runs a reversed pair."""
         for extra in ('--nonsense', '--allow-reverse'):
             with self.subTest(extra=extra):
                 rc, out = run_script('glibc_locale_data.py', 'sides', MID,
@@ -1279,11 +1336,10 @@ class TheSidesRefuseAReversedPairBeforeReportingAnything(unittest.TestCase):
 @needs_clone
 class TagModeCorpusFloor(unittest.TestCase):
     """"No corpus floor in tag mode": a tag whose tree holds a handful of
-    locale files -- or none -- made step 2 print "0 changed", step 4 print
-    "No locale uses ellipsis ranges here", and both exit 0. The node modes had
-    refused such a directory from the start. The repository is fabricated,
-    because no pinned tag is small enough to show it, and sits on a real tag
-    (glibc_shaped), so the clone is needed."""
+    locale files -- or none -- was compared like any other. The node modes
+    had refused such a directory from the start. The repositories are
+    fabricated, because no pinned tag is small enough to show it; the
+    control's sits on a real tag (glibc_shaped), so the clone is needed."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-tiny-repo-')
@@ -1300,8 +1356,7 @@ class TagModeCorpusFloor(unittest.TestCase):
 
     def test_the_sides_refuse_too(self):
         """The sides hold their tags to the floor in compared_sides, after
-        the provenance; the corpus subcommand does the same for any tags it
-        is given."""
+        the provenance."""
         repo = make_glibc_shaped_repo(self.tmp, n_files=3, rename=True,
                                       base=None)
         here = os.path.join(self.tmp, 'here')
@@ -1315,12 +1370,34 @@ class TagModeCorpusFloor(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2, err.getvalue())
         self.assertIn('below the floor', err.getvalue())
         self.assertIn('Tag provenance', out.getvalue())
-        p = subprocess.run([sys.executable,
-                            os.path.join(SCRIPTS_DIR, 'glibc_locale_data.py'),
-                            'corpus', 't1'],
-                           cwd=repo, capture_output=True)
-        self.assertEqual(p.returncode, 2, p.stderr)
-        self.assertIn(b'below the floor', p.stderr)
+
+    def test_a_run_the_floor_cuts_holds_no_order_words(self):
+        """Under audit.sh the sides write each side's class before their
+        first `!!`, and the order check's words last: a run the floor
+        stops holds the classes and no order words, and the run's reader
+        refuses it as a run cut before them."""
+        import run_store as rs
+        repo = make_glibc_shaped_repo(self.tmp, n_files=3, rename=True,
+                                      base=None)
+        here = os.path.join(self.tmp, 'here-db')
+        os.mkdir(here)
+        os.symlink(repo, os.path.join(here, 'glibc'))
+        db = os.path.join(self.tmp, 'run.t1..t2.sqlite')
+        rs.create(db)
+        rs.write_run(db, 't1', 't2', os.fsencode(self.tmp))
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stderr(io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as cm:
+            g.compared_sides(here, 't1', 't2')
+        self.assertEqual(cm.exception.code, 2)
+        r = rs.read_run(db)
+        self.assertEqual((r.old_class, r.new_class, r.order,
+                          r.nothing_compared),
+                         ('commit', 'commit', None, None))
+        with self.assertRaises(rs.StoreError) as e:
+            rs.read(db)
+        self.assertIn('the order words were never written', str(e.exception))
 
     def test_the_sides_refuse_a_new_tag_below_the_floor(self):
         """The other side: t1 holds a corpus above the floor, and t3, after it,
@@ -1354,6 +1431,98 @@ class TagModeCorpusFloor(unittest.TestCase):
         rc, out = run_script('filter_lc_collate_changes.py', 't1', 't2',
                              '--repo', repo)
         self.assertEqual(rc, 0, out)
+
+
+@needs_clone
+class AStepThatForgetsABangStops(unittest.TestCase):
+    """Under audit.sh, steps 1 and 2 hold their `!!` to the rest of what they
+    wrote when they end (compared_sides, filter_lc_collate_changes.main): one
+    that printed and wrote no `!!` its data calls for stops the run there, exit
+    2, naming it, and step 2 leaves no list; with nothing forgotten, both
+    end."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='pg-glibc-forgets-')
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.repo = make_glibc_shaped_repo(
+            self.tmp, n_files=g.MIN_LOCALE_FILES, rename=True)
+        self.here = os.path.join(self.tmp, 'here')
+        os.mkdir(self.here)
+        os.symlink(self.repo, os.path.join(self.here, 'glibc'))
+        self.lists = os.path.join(self.tmp, 'lists')
+
+    def ran(self, forget=None):
+        """(which of the two steps stopped or None, what it said), the `!!`
+        FORGET, (step's module, its function, kind), left out."""
+        import filter_lc_collate_changes as flc
+        import run_store as rs
+        db = os.path.join(self.tmp, 'run.t1..t2.sqlite')
+        if os.path.exists(db):
+            os.remove(db)
+        rs.create(db)
+        rs.write_run(db, 't1', 't2', os.fsencode(self.tmp))
+        err, step = io.StringIO(), None
+        with contextlib.ExitStack() as stack:
+            if forget:
+                module, name, kind = forget
+                real = getattr(module, name)
+                stack.enter_context(mock.patch.object(
+                    module, name, lambda k, *a, **kw: None if k == kind
+                    else real(k, *a, **kw)))
+            stack.enter_context(mock.patch.dict(os.environ, {
+                g.RUN_DB_ENV: db}))
+            stack.enter_context(mock.patch.object(g, 'OUT_DIR', self.lists))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stderr(err))
+            try:
+                step = 'the sides'
+                g.compared_sides(self.here, 't1', 't2')
+                step = 'step 2'
+                flc.main(['t1', 't2', '--repo', self.repo])
+                step = None
+            except SystemExit as e:
+                self.assertEqual(e.code, 2)
+        return step, flat(err.getvalue())
+
+    def test_stops_naming_it(self):
+        import filter_lc_collate_changes as flc
+        self.assertEqual(self.ran(), (None, ''))
+        shutil.rmtree(self.lists)
+        for forget, stopped, said in (
+                ((g, 'step1_warn', 'code_not_compared'), 'the sides',
+                 'step 1 gave no `!!` code_not_compared, and what the run '
+                 'holds calls for one'),
+                ((flc, 'step2_warn', 'c_utf8_no_source'), 'step 2',
+                 'step 2 gave no `!!` c_utf8_no_source, and what the run '
+                 'holds calls for one')):
+            with self.subTest(forget=forget[2]):
+                step, err = self.ran(forget)
+                self.assertEqual(step, stopped, err)
+                self.assertIn(said, err)
+                self.assertFalse(os.path.exists(os.path.join(
+                    self.lists, 'step2_changed_collate.t1..t2.txt')))
+
+
+@needs_clone
+class StepOneByHandSaysNoStep11(unittest.TestCase):
+    """A hand run of step 1 (the sides, compared_sides) has no run's
+    database, so no machine's side and no step 11: its code_not_compared,
+    written as data where a caller names the file (WARNINGS_ENV), says
+    step 11 did not compare (the comment of
+    glibc_locale_data.STEP11_MEASURES)."""
+
+    def test_its_code_not_compared_says_step_11_did_not_compare(self):
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-step1-by-hand-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        repo = make_glibc_shaped_repo(tmp, n_files=g.MIN_LOCALE_FILES,
+                                      rename=True)
+        here = os.path.join(tmp, 'here')
+        os.mkdir(here)
+        os.symlink(repo, os.path.join(here, 'glibc'))
+        _, recs = written_warnings(lambda: g.compared_sides(here, 't1', 't2'))
+        self.assertEqual([w['data'] for w in recs
+                          if w['kind'] == 'code_not_compared'],
+                         [{'step11': False}])
 
 
 @needs_clone
@@ -1778,9 +1947,8 @@ class ALineAboveLcCollateThatStopsGlibc(unittest.TestCase):
     def test_a_tag_git_cannot_place_is_refused(self):
         """Before the reader, a history that does not hold LR_GETC_FIX
         counted "cannot tell" as "predates" and went on. glibc_reader
-        needs the answer to read 0x1A and 0xFF at all, and steps 1, 3 and
-        4 refused such a tag already: so does step 2, before it judges
-        anything."""
+        needs the answer to read 0x1A and 0xFF at all: step 2 refuses such
+        a tag before it judges anything."""
         tmp = tempfile.mkdtemp(dir=self.tmp)
         repo = make_glibc_shaped_repo(tmp, n_files=g.MIN_LOCALE_FILES,
                                       rename=True, base=None)
@@ -1803,7 +1971,7 @@ def read_list(path):
 class Step2ListsWhatTheTagsRemove(unittest.TestCase):
     """With no node read, step 2 is the only step that knows a
     locale file is gone at the new tag, and it said so only in its own output.
-    It now writes the list the summary relays. Fabricated, because none of
+    It now writes the list the summary points to. Fabricated, because none of
     the pairs this suite pins deletes a locale file. The clone's real
     deletions are older -- glibc-2.23..glibc-2.24 deletes iw_IL and pap_AN --
     on tags the suite does not pin; the rename is tested on the real
@@ -2113,10 +2281,7 @@ class StepTwoReadsTheDiffGitWouldPrintByDefault(unittest.TestCase):
         rc, text = run_script('filter_lc_collate_changes.py', OLD, MID, *extra,
                               env_extra=dict(env_extra,
                                              PG_GLIBC_AUDIT_OUT=out))
-        shown = text.replace(out, '<out>')
-        if text in _harness.STEP2_DATA:
-            _harness.STEP2_DATA[shown] = _harness.STEP2_DATA[text]
-        return rc, shown
+        return rc, text.replace(out, '<out>')
 
     def test_step_2_is_identical_under_each_config(self):
         pad = os.path.join(self.tmp, 'pad.sh')
@@ -2298,9 +2463,9 @@ class StepTwoReadsTheDiffGitWouldPrintByDefault(unittest.TestCase):
 
 
 def bang_blocks(out):
-    """The `!!` blocks of a step's output as audit.sh's warnings block reads
-    them: a line opening with `!!` and every line after it that opens with
-    three blanks, each block flattened to one line."""
+    """The `!!` blocks of a step's output: a line opening with `!!` and every
+    line after it that opens with three blanks, each block flattened to one
+    line."""
     blocks, cur = [], None
     for line in out.split('\n'):
         if line.startswith('!!'):
@@ -2704,6 +2869,44 @@ class StepTwoComparesCharmaps(unittest.TestCase):
                             'UTF-8: charmap UTF-8: line 1' in b
                             for b in blocks), out)
 
+    def stored(self, new, start):
+        """t2 -> NEW by hand and under a run's database: the same from START
+        on. That text and the database."""
+        import run_store as rs
+        _, by_hand, _ = self.step2('t2', new)
+        out_dir = tempfile.mkdtemp(dir=self.tmp)
+        db = os.path.join(out_dir, 'run.sqlite')
+        rs.create(db)
+        rs.write_run(db, 't2', new, os.fsencode(out_dir))
+        rs.write_order(db, 'forward', 'none', 'commit', 'commit')
+        rc, out = run_script('filter_lc_collate_changes.py', 't2', new,
+                             '--repo', self.repo, env_extra={
+                                 'PG_GLIBC_AUDIT_OUT': out_dir,
+                                 g.RUN_DB_ENV: db})
+        self.assertEqual(rc, 0, out)
+        cut = lambda text: text.split(start, 1)[1]
+        self.assertEqual(cut(out), cut(by_hand))
+        return out, db
+
+    def test_a_check_not_run_keeps_a_reason_of_its_own(self):
+        """A charmap missing at t4: no machine's row gives that reason."""
+        import run_store as rs
+        out, db = self.stored('t4', '!! NOT RUN: ')
+        why = rs.charmaps(db).check['why']
+        self.assertIn('ISO-8859-15 at t4', why)
+        self.assertIn(why, flat(out))
+
+    def test_a_charmap_not_searched_in_the_runs_database(self):
+        """The same pair under a run's database, which keeps the charmap
+        and no reason beside it: step 2 prints what it prints by hand."""
+        import run_store as rs
+        out, db = self.stored('t5', 'Character sets (')
+        self.assertIn('UTF-8: charmap UTF-8: line 1', flat(out))
+        self.assertEqual(rs.charmaps(db).unsearched, ['UTF-8'])
+        with contextlib.closing(rs._connect(db, 'ro')) as c:
+            self.assertEqual(c.execute('SELECT * FROM charmap_unsearched')
+                             .fetchall(), [(0, 'UTF-8')])
+
     def test_a_charmap_with_no_character_changed(self):
         """UTF-8 changes in a comment only: it was read, K is empty, and
         step 2 said so. It died on this, over five pairs of real tags,
@@ -2952,7 +3155,8 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
     (measured 2026-11-02 for .40/.48, 275/283, 128/145) are in order by rpm,
     and step 2 would compare a tree against itself, which is nothing. The clone holds
     real ones too, on glibc's own branches. They keep the `!!`
-    that one commit compared with itself gets (audit.sh's SAME_TAG), which
+    that one commit compared with itself gets (the order check's word),
+    which
     the order alone would not give them: built here as a tag and an empty
     commit on top of it, the shape branch 7.4 gives two builds."""
 
@@ -2965,15 +3169,31 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         git(self.repo, 'commit', '-q', '--allow-empty', '-m', 't1b')
         git(self.repo, 'tag', 't1b')
 
-    def word(self, *args):
-        """What `glibc_locale_data.py order --quiet` prints for audit.sh:
-        the direction, what nothing_compared answered, each side's class
-        and the pair's word (the fixture's tags are lightweight: commits,
-        so sides)."""
+    def check(self, old, new):
+        """pair_check with its `!!` printed as found (node_charmaps.by_hand,
+        what step2_warn does by hand)."""
+        import node_charmaps as nc
+        return g.pair_check(self.repo, old, new, bang=nc.by_hand)
+
+    def word(self, old, new):
+        """What audit.sh reads back (order-words) once the sides have
+        written the order check's words (write_order_words, from
+        pair_check's answer): the direction, what nothing_compared
+        answered, each side's class and the pair's word (the fixture's tags
+        are lightweight: commits, so sides)."""
+        import run_store as rs
+        db = os.path.join(self.tmp, 'run.sqlite')
+        if os.path.exists(db):
+            os.remove(db)
+        rs.create(db)
+        rs.write_run(db, old, new, os.fsencode(self.tmp))
+        with mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            status, nothing = self.check(old, new)
+            g.write_order_words(self.repo, (old, new), status, nothing)
         out = io.StringIO()
-        with mock.patch.object(g, 'find_repo', return_value=self.repo), \
-                contextlib.redirect_stdout(out):
-            self.assertEqual(g._main(['order', '--quiet', *args]), 0)
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(g._main(['order-words', db]), 0)
         return out.getvalue().strip()
 
     def orphan(self):
@@ -2995,7 +3215,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'forward tree commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            status, nothing = g.pair_check(self.repo, 't1', 't1b')
+            status, nothing = self.check('t1', 't1b')
         self.assertEqual((status, nothing), ('forward', 'tree'))
         self.assertIn('!! t1 and t1b are two commits of one source tree.',
                       flat(out.getvalue()))
@@ -3010,9 +3230,9 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'same commit commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            g.pair_check(self.repo, 't1', 't1')
+            self.check('t1', 't1')
         self.assertIn('!! t1 and t1 are the same commit.', flat(out.getvalue()))
-        _, recs = written_warnings(lambda: g.pair_check(self.repo, 't1', 't1'))
+        _, recs = written_warnings(lambda: self.check('t1', 't1'))
         self.assertEqual([(w['kind'], w['data']) for w in recs],
                          [('same_commit', {'old': 't1', 'new': 't1'})])
 
@@ -3023,7 +3243,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'forward none commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(g.pair_check(self.repo, 't1', 't2'),
+            self.assertEqual(self.check('t1', 't2'),
                              ('forward', None))
         self.assertNotIn('!!', out.getvalue())
 
@@ -3035,41 +3255,17 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
                          'undetermined tree commit commit sides')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(g.pair_check(self.repo, 't1', o),
+            self.assertEqual(self.check('t1', o),
                              ('undetermined', 'tree'))
         text = flat(out.getvalue())
         self.assertIn(f'!! t1 and {o} are two commits of one source tree.',
                       text)
         self.assertIn('The DIRECTION of this pair could not be established',
                       text)
-        _, recs = written_warnings(lambda: g.pair_check(self.repo, 't1', o))
+        _, recs = written_warnings(lambda: self.check('t1', o))
         self.assertEqual([w['kind'] for w in recs],
                          ['same_tree', 'direction_undetermined'])
         self.assertEqual(recs[1]['data']['new'], o)
-
-    def test_one_tree_reversed_on_request_compares_nothing(self):
-        """--allow-reverse runs a reversed pair; of one tree, it still
-        compares nothing, and says so beside the REVERSED notice
-        (false-negative-reviewer, round 1 of 7.1: step 5 printed its clean
-        verdict over 9b3aac58 -> 7423da21 of the clone)."""
-        self.assertEqual(self.word('--allow-reverse', 't1b', 't1'),
-                         'reversed tree commit commit sides')
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(g.pair_check(self.repo, 't1b', 't1',
-                                          allow_reverse=True),
-                             ('reversed', 'tree'))
-        text = flat(out.getvalue())
-        self.assertIn('!! t1b and t1 are two commits of one source tree.', text)
-        self.assertIn('REVERSED PAIR, allowed on request', text)
-        # Each one written as data, with WARNINGS_ENV set as audit.sh sets
-        # it; audit.sh never runs a reversed pair, so no run of it writes
-        # this one.
-        _, recs = written_warnings(lambda: g.pair_check(
-            self.repo, 't1b', 't1', allow_reverse=True))
-        self.assertEqual([w['kind'] for w in recs],
-                         ['same_tree', 'reversed_allowed'])
-        self.assertEqual(recs[1]['data']['old'], 't1b')
 
     def test_one_tree_reversed_is_refused(self):
         """The order is still asked: one tree given the wrong way round is
@@ -3078,7 +3274,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         with contextlib.redirect_stderr(err), \
                 contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit):
-            g.pair_check(self.repo, 't1b', 't1')
+            self.check('t1b', 't1')
         self.assertIn('This pair is REVERSED', err.getvalue())
 
 
@@ -3138,14 +3334,11 @@ class Step2AsksWhetherAnythingIsCompared(unittest.TestCase):
 
 @needs_floor_pair
 class OneFloorForEverySide(unittest.TestCase):
-    """Every side of every step is refused below one floor
-    (glibc_locale_data.below_floor, applied by side() and machine_side()),
-    on the tag side and on the machine side. With the floor moved to 300,
-    glibc-2.12 (286 locale files) is below it and glibc-2.17 (312) above,
-    and a machine's file of 299 locale files is below it and one of 300
-    above: each step is driven so that exactly one side is short, and must
-    refuse that side. A step that kept a floor of its own on one side stays
-    at 200 and runs on."""
+    """Every side that holds files is refused below one floor
+    (glibc_locale_data.below_floor), on the tag side and on the machine
+    side. With the floor moved to 300, glibc-2.12 (286 locale files) is
+    below it and glibc-2.17 (312) is not, and a machine's file of 299
+    locale files is below it and one of 300 is not."""
 
     FLOOR = 300
 
@@ -3154,11 +3347,10 @@ class OneFloorForEverySide(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix='pg-glibc-one-floor-')
         cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         cls.dirs = {}
-        for name, start, count in (('ok', 0, 300), ('okb', 0, 300),
-                                   ('ok2', 150, 300), ('short', 0, 299)):
+        for name, count in (('ok', 300), ('short', 299)):
             root = os.path.join(cls.tmp, name)
             os.mkdir(root)
-            for i in range(start, start + count):
+            for i in range(count):
                 with open(os.path.join(root, f'loc_{i:03d}'), 'w') as fh:
                     fh.write('LC_CTYPE\nEND LC_CTYPE\n')
             cls.dirs[name] = root
@@ -3184,7 +3376,6 @@ class OneFloorForEverySide(unittest.TestCase):
         steps = (
             ('the sides', lambda argv: g.compared_sides(*argv),
              [here, old, new]),
-            ('corpus subcommand', g._main, ['corpus', old, new]),
             ('2', f.main, [old, new]),
         )
         for name, main, argv in steps:
@@ -3197,23 +3388,21 @@ class OneFloorForEverySide(unittest.TestCase):
                               'sources were fewer, or not there yet.',
                               flat(said))
                 self.assertNotIn('before the directory existed', flat(said))
+                self.assertIn("Refusing to report: an empty corpus reads as "
+                              "'nothing changed', which is "
+                              'indistinguishable from a clean run.',
+                              flat(said))
 
     def test_a_commit_side_is_named_a_commit(self):
         """16.183: the same refusal of the same tree, given by its commit
         id, names a commit."""
         import filter_lc_collate_changes as f
         old, new = EXPECTED_SHA[FLOOR_OLD], FLOOR_NEW
-        for name, main, argv in (('corpus subcommand', g._main,
-                                  ['corpus', old, new]),
-                                 ('2', f.main, [old, new])):
-            with self.subTest(step=name):
-                said = self.refusal(main, argv)
-                self.assertIn(f'at {old}, below the floor of {self.FLOOR}.',
-                              said)
-                self.assertIn('or a commit of an old glibc whose locale '
-                              'sources were fewer, or not there yet.',
-                              flat(said))
-                self.assertNotIn('before the directory existed', flat(said))
+        said = self.refusal(f.main, [old, new])
+        self.assertIn(f'at {old}, below the floor of {self.FLOOR}.', said)
+        self.assertIn('or a commit of an old glibc whose locale sources were '
+                      'fewer, or not there yet.', flat(said))
+        self.assertNotIn('before the directory existed', flat(said))
 
     def test_the_machine_side_of_every_step(self):
         """A machine's file is read through its commit (machine_side), and
@@ -3242,6 +3431,58 @@ class OneFloorForEverySide(unittest.TestCase):
                 with mock.patch.object(g, 'MIN_LOCALE_FILES', self.FLOOR):
                     sd, _ = g.machine_side(GLIBC_CLONE, build, [folder])
                 self.assertEqual(len(sd.paths), count)
+
+
+@needs_clone
+class StepTwoRecordsItsRules(unittest.TestCase):
+    """Under audit.sh (PG_GLIBC_AUDIT_RUN_DB) step 2 stores its rules and
+    its character set check in the run's database before it prints them,
+    and prints what that draws: a database it cannot write stops it, with
+    what it could not do, before any line of what it could not store."""
+
+    def test_a_database_it_cannot_write_stops_it(self):
+        import run_store as rs
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-step2-db-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db = os.path.join(tmp, 'run.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(tmp))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        os.chmod(db, 0o444)
+        out = os.path.join(tmp, 'out')
+        os.mkdir(out)
+        rc, text = run_script('filter_lc_collate_changes.py', 'glibc-2.28',
+                              'glibc-2.34', env_extra={
+                                  'PG_GLIBC_AUDIT_RUN_DB': db,
+                                  'PG_GLIBC_AUDIT_OUT': out})
+        self.assertEqual(rc, 2, text)
+        self.assertIn("error: cannot record step 2's rules:", text)
+        self.assertNotIn('The sort rules localedef builds', text)
+        self.assertEqual(os.listdir(out), [])
+
+    def test_a_check_it_cannot_store_stops_it(self):
+        """Its character set check stored before any line of it: a
+        database that holds one already stops it there."""
+        import filter_lc_collate_changes as f
+        import run_store as rs
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-step2-db-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db = os.path.join(tmp, 'run.sqlite')
+        rs.create(db)
+        rs.write_run(db, 'glibc-2.28', 'glibc-2.34', os.fsencode(tmp))
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        rs.write_charmaps(db, f.charmap_check('not run', 'earlier'))
+        out = os.path.join(tmp, 'out')
+        os.mkdir(out)
+        rc, text = run_script('filter_lc_collate_changes.py', 'glibc-2.28',
+                              'glibc-2.34', env_extra={
+                                  'PG_GLIBC_AUDIT_RUN_DB': db,
+                                  'PG_GLIBC_AUDIT_OUT': out})
+        self.assertEqual(rc, 2, text)
+        self.assertIn("error: cannot record step 2's character set check:",
+                      text)
+        self.assertIn('The sort rules localedef builds', text)
+        self.assertNotIn('Character sets (', text)
 
 
 if __name__ == '__main__':

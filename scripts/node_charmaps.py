@@ -5,8 +5,11 @@ two steps. Step 2, given two machines' own files, takes from measured_builds
 which locales each machine builds with which charmap (in place of the tag's
 SUPPORTED), and reads the charmaps of its machine commits through
 CharmapsDir; it also prints the character set check's report (backlog 13.7)
-with the functions below. Step 11 reads the same folder through CharmapsDir
-to check the strings it measured against it (locale_order.charmap_check).
+with the functions below, which give the report's facts as the run's
+database keeps them (charmap_facts) and draw what step 2 prints of them
+and report_data shows (charmap_drawn). Step 11 reads the same folder
+through CharmapsDir to check the strings it measured against it
+(locale_order.charmap_check).
 
 A distro can change a charmap without changing a locale file: Red Hat gives
 RHEL 8 and RHEL 9 the GB18030 of glibc 2.39, and RHEL 8 seven IBM charmaps of
@@ -119,8 +122,9 @@ class CharmapsDir:
             else:
                 self.files[name] = entry
         if odd:
-            raise Unusable(f"{root} holds what this does not read as a "
-                           f"charmap: {'; '.join(odd[:3])}"
+            raise Unusable(f"its /usr/share/i18n/charmaps holds what this "
+                           f"does not read as a charmap: "
+                           f"{'; '.join(odd[:3])}"
                            f"{' and more' if len(odd) > 3 else ''}")
         if not self.files:
             raise Unusable(f"{root} holds no charmap")
@@ -363,15 +367,15 @@ def measured_builds(path, build_id, charmaps, aliases, tag, tag_ids):
 
 # -- the character set check's report, printed by step 2 -------------------
 
-def print_characters(chars, indent='      ', width=78,
+def print_characters(chars, indent='      ',
                      label='characters in the changed rules'):
     """`W (U+0057)  w (U+0077)`, wrapped, never splitting one character's
     entry. A character a terminal would not show -- a control character, a
     space -- is printed as its code point alone."""
-    print('\n'.join(characters_lines(chars, indent, width, label)))
+    print('\n'.join(characters_lines(chars, indent, label)))
 
 
-def characters_lines(chars, indent='      ', width=78,
+def characters_lines(chars, indent='      ',
                      label='characters in the changed rules'):
     """The lines print_characters prints."""
     entries = [f'U+{c:X}' if isinstance(c, int)
@@ -382,7 +386,7 @@ def characters_lines(chars, indent='      ', width=78,
     line = f'{indent}{label} ({len(chars)}):'
     sep = ' '
     for entry in entries:
-        if columns(line) + len(sep) + columns(entry) > width:
+        if columns(line) + len(sep) + columns(entry) > 78:
             lines.append(line)
             line = indent + entry
         else:
@@ -443,37 +447,127 @@ def _said(words, field, old, new, **more):
     return getattr(words, field).format(old=old, new=new, **more)
 
 
-def _bang(kind, data, lines):
-    """A `!!` block of step 2, its lines as printed, after a blank line:
-    printed, and written as data under `kind`
-    (glibc_locale_data.record_warning). kind and data have no default, so
-    that no block goes unwritten."""
-    text = '\n'.join(lines)
-    print()
-    print(text)
-    g.record_warning(kind, data, text)
+def by_hand(kind, stored, made, blank=True):
+    """A `!!` of step 2 as a hand run prints it, from what it computed:
+    MADE() gives its data and its block, printed after a blank line
+    unless not BLANK, and written as data under KIND when a caller names a
+    file for it (glibc_locale_data.record_warning). STORED, what the
+    run's database keeps of it under audit.sh
+    (filter_lc_collate_changes.step2_warn), is not used here."""
+    data, block = made()
+    if blank:
+        print()
+    print(block)
+    g.record_warning(kind, data, block)
 
 
-def _charmaps_not_run(reason, subject=STEP2_WORDS.subject,
-                      label=STEP2_WORDS.label):
-    """The check's NOT RUN, with its reason."""
-    _bang('charmaps_not_run', {'why': reason}, [textwrap.fill(
-        f"NOT RUN: the comparison of {subject} ({label}). {reason}. A rule "
-        f"that names a character whose bytes changed in its charmap, and a "
-        f"collating element built out of a transliteration, are not covered "
-        f"by this result.",
-        width=78, initial_indent='!! ', subsequent_indent='   ')])
-
-
-def _warn_block(head, items, kind, data):
+def warn_text(head, items):
     """A `!!` block audit.sh repeats in its summary: the first line opens
-    with `!!`, every other with three blanks or more (audit.sh's warnings
-    block reads exactly that); written as data under `kind` (_bang)."""
-    _bang(kind, data,
-          [textwrap.fill(head, width=78, initial_indent='!! ',
-                         subsequent_indent='   ')]
-          + [textwrap.fill(item, width=78, initial_indent='     ',
-                           subsequent_indent='       ') for item in items])
+    with `!!`, every other with three blanks or more, as the suite reads a
+    block (_harness.text_bang_blocks)."""
+    return '\n'.join(
+        [textwrap.fill(head, width=78, initial_indent='!! ',
+                       subsequent_indent='   ')]
+        + [textwrap.fill(item, width=78, initial_indent='     ',
+                         subsequent_indent='       ') for item in items])
+
+
+def not_run_bang(why, stopped, subject=STEP2_WORDS.subject,
+                 label=STEP2_WORDS.label):
+    """(data, block) of the check's NOT RUN for WHY: STOPPED, the check
+    stopped before it compared a build (a reason found before compare(),
+    or compare()'s own), else compare() compared none."""
+    if stopped:
+        return {'why': why}, textwrap.fill(
+            f"NOT RUN: the comparison of {subject} ({label}). {why}. A "
+            f"rule that names a character whose bytes changed in its "
+            f"charmap, and a collating element built out of a "
+            f"transliteration, are not covered by this result.",
+            width=78, initial_indent='!! ', subsequent_indent='   ')
+    return {'why': why}, warn_text(
+        f"NOT RUN: the comparison of {subject}, and of the collating "
+        f"elements they build out of transliterations. {why}", [])
+
+
+def charmap_bang(kind, rec, tr, words, old, new):
+    """(data, block) of the `!!` of KIND that the character set check's
+    record REC and the transliterations' record TR call for, as
+    print_charmap_report draws them (charmap_drawn), WORDS the two sides'
+    for OLD and NEW; None where they call for none. A NOT RUN whose
+    reason is the check's own words for no build compared
+    (charmap_facts) is the second of its sentences, any other reason
+    (one found before or by compare()) the first (not_run_bang). The one
+    function step 2 prints these with and report_data draws them with
+    (filter_lc_collate_changes.step2_items)."""
+    w = lambda field, **more: _said(words, field, old, new, **more)
+    if kind == 'charmaps_not_run':
+        if rec['state'] != 'not run':
+            return None
+        return not_run_bang(rec['why'], rec['why'] != w('none_compared'),
+                            w('subject'), w('label'))
+    if kind == 'charmap_builds_unsettled':
+        if not rec.get('unsettled'):
+            return None
+        return ({'builds': [{'build': _build(x), 'charmap': x['new'],
+                             'why': x['why']} for x in rec['unsettled']]},
+                warn_text(f"{len(rec['unsettled'])} locale build(s) could "
+                          f"not be compared for what their character set "
+                          f"does to the characters their LC_COLLATE names, "
+                          f"so they are {w('listed_for')}:",
+                          [f"{_build(x)} ({x['new']}): {x['why']}"
+                           for x in rec['unsettled']]))
+    if kind == 'charmap_distro_buildable':
+        if not rec.get('distro'):
+            return None
+        lines = [textwrap.fill(
+            f"!! {len(rec['distro'])} locale(s) that SUPPORTED never builds "
+            f"in a charmap that changed name one of the characters it "
+            f"changed. A distro can build them in it (Red Hat builds en_US "
+            f"in ISO-8859-15), so they are {w('listed_for')}:",
+            width=78, subsequent_indent='   ')]
+        for x in rec['distro']:
+            lines.append(f"     {x['source']} ({x['new']}): "
+                         f"{_phrase(len(x['codepoints']), x['via'])}")
+            lines += _cps_lines(x['codepoints'], '       ')
+        return ({'locales': [{'source': x['source'], 'charmap': x['new']}
+                             for x in rec['distro']]}, '\n'.join(lines))
+    if kind == 'charmap_search_not_run':
+        if not rec.get('unsearched'):
+            return None
+        return ({'charmaps': [dict(x) for x in rec['unsearched']]},
+                warn_text("The search for locales a distro can build in a "
+                          "changed charmap, which SUPPORTED does not build "
+                          "in it, did not run for these charmaps, so no "
+                          "such locale is listed for them:",
+                          [f"{x['charmap']}: {x['why']}"
+                           for x in rec['unsearched']]))
+    if kind == 'charmap_sources_missing':
+        if not rec.get('not_compared'):
+            return None
+        n = len(rec['not_compared'])
+        one = n == 1
+        return ({'entries': list(rec['not_compared']),
+                 'basis': ('measured' if words.builds.startswith('measured')
+                           else 'SUPPORTED')},
+                warn_text(w('not_compared', n=n, y_ies='y' if one else 'ies',
+                            s='' if one else 's',
+                            is_are='is' if one else 'are',
+                            its_their='its' if one else 'their'),
+                          [', '.join(rec['not_compared'])]))
+    if kind == 'translit_unsettled':
+        if tr['state'] in ('not run', 'no change') or not tr['unsettled']:
+            return None
+        unsettled = tr['unsettled']
+        return ({'builds': [{'build': x['entry'], 'charmap': x['new'],
+                             'why': x['why']} for x in unsettled]},
+                warn_text(f"{len(unsettled)} locale build(s) could not be "
+                          f"compared for the collating elements they build "
+                          f"out of transliterations, so they are "
+                          f"{w('listed_for')}:",
+                          [f"{x['entry']} ({x['new']}): {x['why']}"
+                           for x in unsettled]))
+    raise ValueError(f"the character set check gives no `!!` of kind "
+                     f"{kind!r}")
 
 
 _CHANGED_IN_CHARMAP = 'characters its character set changed'
@@ -493,63 +587,188 @@ def _cps_lines(cps, indent):
                             indent=indent, label=_CHANGED_IN_CHARMAP)
 
 
-def charmap_record(report, old, new, words=STEP2_WORDS):
-    """What print_charmap_report prints of the check, as data: 'not run'
-    with its reason (the report's own, or no build compared) and the
-    entries not compared it prints then; else 'compared': how many builds
-    and the charmaps they use, each pair that changed with what changed in it, or not
-    compared; the builds it lists, those the summary lists anyway, those
-    it could not settle, those a distro can build, the charmaps the search
-    skipped and the entries not compared. Each build keeps its source and
-    its old charmap, which are not printed (entry '-' where no
-    SUPPORTED entry builds it in that charmap), so that the run's data file
-    can tie it to the list and to the pairs. Every plain sentence it
-    prints of a compared check is worded once, here, and kept as printed
-    (_charmap_said); a NOT RUN prints only `!!`, each written as a
-    warning, and keeps none."""
-    w = lambda field: _said(words, field, old, new)
-    if report.not_run:
-        return {'state': 'not run', 'why': report.not_run,
-                'not_compared': []}
-    if not report.builds:
-        return {'state': 'not run', 'why': w('none_compared'),
-                'not_compared': list(report.not_compared)}
+def charmap_facts(report, words=STEP2_WORDS, old=None, new=None):
+    """The facts of the check's report (collation_keys.compare), as the
+    run's database keeps them (run_store.Charmaps): 'not run' with its
+    reason (the report's own, or no build compared) and the entries not
+    compared; else 'compared': how
+    many builds and the charmaps they use, each pair that changed with
+    its sizes (None where it could not be compared), the builds it lists,
+    those the summary lists anyway, those it could not settle, those a
+    distro can build, the charmaps the search skipped and the entries not
+    compared; and what the transliterations' check found of point 6 of
+    collation_keys (no change, where nothing they read changed; else the
+    counts its line says, the builds it lists, those it could not compare
+    and those it leaves to what step 2 lists already). Each build keeps
+    its source and its old charmap, which are not printed. A reason is
+    kept as the check gives it, a build named by its commit, which the
+    stream prints by its name (glibc_locale_data.named) and report_data
+    names (filter_lc_collate_changes.named_facts); where no build was
+    compared, the reason is worded with WORDS for OLD and NEW, the two
+    sides. Nothing else here is worded: charmap_drawn words it."""
+    import run_store as rs
+    parts = {p: [] for p in rs.CHARMAP_PARTS + rs.TRANSLIT_PARTS}
+    check = dict.fromkeys(c for c in rs.CHARMAP_CHECK_COLUMNS if c != 'id')
+    if report.not_run or not report.builds:
+        check.update(state='not run', why=(
+            report.not_run or _said(words, 'none_compared', old, new)),
+                     not_compared=[] if report.not_run
+                     else list(report.not_compared))
+        return rs.Charmaps(check, [], parts, [])
 
-    def build(f):
-        return {'entry': f.entry or '-', 'source': f.source, 'old': f.charmaps[0],
-                'new': f.charmaps[1]}
-    changed = []
-    for p in report.changed:
-        size = report.sizes[p]
-        changed.append(
-            {'old': p[0], 'new': p[1], 'state': 'not compared'}
-            if size is None else
-            {'old': p[0], 'new': p[1], 'state': 'compared',
-             'added': size[1], 'removed': size[2],
-             'other': size[0] - size[1] - size[2]})
+    def build(f, **more):
+        b = dict.fromkeys(rs.BUILD_KEYS)
+        b.update(entry=f.entry or None, source=f.source, old=f.charmaps[0],
+                 new=f.charmaps[1])
+        b.update(more)
+        return b
+    for f in report.found:
+        if f.reason:
+            parts['unsettled'].append(build(f, why=f.reason))
+        else:
+            parts['listed' if f.entry else 'distro'].append(build(
+                f, codepoints=sorted(f.chars), via=list(f.via)))
+    for f in report.skipped:
+        parts['anyway'].append(
+            build(f, why=f.reason) if f.reason else
+            build(f, count=len(f.chars), via=list(f.via)))
+    check.update(state='compared', builds=report.builds,
+                 charmaps=list(report.charmaps),
+                 not_compared=list(report.not_compared))
+    t = report.translit
+    if t is None:
+        check.update(translit='no change')
+    else:
+        check.update(translit='compared')
+        for f in t.found:
+            parts['translit unsettled' if f.reason else
+                  'translit listed'].append(
+                build(f, why=f.reason) if f.reason else
+                build(f, entry=f.entry, count=f.changed,
+                      codepoints=sorted(f.chars), via=list(f.via)))
+        for f in report.translit_skipped:
+            parts['translit skipped'].append(
+                build(f, entry=f.entry, why=f.reason) if f.reason
+                else build(f, entry=f.entry, count=f.changed))
+        if t.elements:
+            plain = parts['translit listed']
+            check.update(elements=t.elements, translit_builds=t.builds,
+                         changed=t.changed if t.changed is not None
+                         else sum(x['count'] for x in plain))
+        elif t.unmoved:
+            check.update(unmoved=t.unmoved)
+    pairs = [p + ((None,) * 3 if report.sizes[p] is None else
+                  (report.sizes[p][1], report.sizes[p][2],
+                   report.sizes[p][0] - report.sizes[p][1]
+                   - report.sizes[p][2]))
+             for p in report.changed]
+    return rs.Charmaps(check, [tuple(p) for p in pairs], parts,
+                       list(report.unsearched))
+
+
+def _unsearched_why(builds, charmap):
+    """Why the search was skipped for CHARMAP: why its pair could not be
+    compared, the one reason each of its builds of the character set check
+    gives (BUILDS, Charmaps.builds); a ValueError where they give none or
+    two."""
+    whys = {x['why'] for part in ('unsettled', 'anyway') for x in builds[part]
+            if x['old'] == x['new'] == charmap}
+    if len(whys) != 1 or None in whys:
+        raise ValueError(f'the charmap {charmap} was not searched, and its '
+                         f'builds give the reasons {sorted(map(str, whys))}')
+    return whys.pop()
+
+
+def charmap_drawn(cm, words, old, new):
+    """(the character set check's record, the transliterations' record)
+    drawn from CM (run_store.Charmaps, charmap_facts) where the check ran
+    or stopped: the one function step 2 prints them with and report_data
+    draws step2.character_sets and step2.transliteration with
+    (filter_lc_collate_changes.charmaps_drawn). WORDS are the Words of
+    the two sides, OLD and NEW their names.
+
+    The check's record: 'not run' with its reason (the report's own, or
+    no build compared) and the entries not compared it prints then; else
+    'compared', as charmap_facts keeps it, and the basis its words say
+    (SUPPORTED's builds, or those measured on two machines). Every plain
+    sentence it prints of a compared check is worded once
+    (_charmap_said); a NOT RUN prints only `!!`, and keeps none.
+
+    The transliterations' record: 'not run' with the check's reason where
+    the check compared no build (its NOT RUN says the transliterations
+    are not covered); 'no change' where nothing they read changed; else
+    'compared', with the line it prints, which of five (report_data.TR_LINES)
+    and the counts that line says, the builds it lists, those it could
+    not compare, and those it leaves to what step 2 lists already, each
+    with what it found of it (built differently, how many elements; or
+    not compared, why). Every plain sentence it prints is worded once
+    (_translit_said); 'not run' keeps none."""
+    k = cm.check
+    w = lambda field: _said(words, field, old, new)
+    if k['state'] == 'not run':
+        return ({'state': 'not run', 'why': k['why'],
+                 'not_compared': list(k['not_compared'])},
+                {'state': 'not run', 'why': k['why']})
+    if k['state'] != 'compared':
+        raise ValueError(f"the character set check is {k['state']!r}, "
+                         f"which charmap_drawn does not draw")
+    b = cm.builds
+
+    def build(x):
+        return {'entry': x['entry'] or '-', 'source': x['source'],
+                'old': x['old'], 'new': x['new']}
     rec = {
         'state': 'compared',
         'basis': 'measured' if words.builds.startswith('measured')
         else 'SUPPORTED',
-        'builds': report.builds, 'charmaps': list(report.charmaps),
-        'changed': changed,
-        'listed': [dict(build(f), codepoints=sorted(f.chars),
-                        via=list(f.via))
-                   for f in report.found if f.entry and not f.reason],
-        'anyway': [dict(build(f), state='not compared', why=f.reason)
-                   if f.reason else
-                   dict(build(f), state='named', count=len(f.chars),
-                        via=list(f.via)) for f in report.skipped],
-        'unsettled': [dict(build(f), why=f.reason)
-                      for f in report.found if f.reason],
-        'distro': [dict(build(f), codepoints=sorted(f.chars),
-                        via=list(f.via))
-                   for f in report.found if not f.entry and not f.reason],
-        'unsearched': [{'charmap': name, 'why': why}
-                       for name, why in report.unsearched],
-        'not_compared': list(report.not_compared)}
-    _charmap_said(rec, lambda field: _said(words, field, old, new))
-    return rec
+        'builds': k['builds'], 'charmaps': list(k['charmaps']),
+        'changed': [
+            {'old': o, 'new': n, 'state': 'not compared'} if a is None else
+            {'old': o, 'new': n, 'state': 'compared', 'added': a,
+             'removed': r, 'other': x} for o, n, a, r, x in cm.pairs],
+        'listed': [dict(build(x), codepoints=list(x['codepoints']),
+                        via=list(x['via'])) for x in b['listed']],
+        'anyway': [dict(build(x), state='not compared', why=x['why'])
+                   if x['why'] is not None else
+                   dict(build(x), state='named', count=x['count'],
+                        via=list(x['via'])) for x in b['anyway']],
+        'unsettled': [dict(build(x), why=x['why']) for x in b['unsettled']],
+        'distro': [dict(build(x), codepoints=list(x['codepoints']),
+                        via=list(x['via'])) for x in b['distro']],
+        'unsearched': [{'charmap': c, 'why': _unsearched_why(b, c)}
+                       for c in cm.unsearched],
+        'not_compared': list(k['not_compared'])}
+    _charmap_said(rec, w)
+    if k['translit'] == 'no change':
+        tr = {'state': 'no change'}
+        _translit_said(tr, w)
+        return rec, tr
+
+    def tbuild(x):
+        return {'entry': x['entry'], 'source': x['source'], 'old': x['old'],
+                'new': x['new']}
+    tr = {'state': 'compared',
+          'listed': [dict(tbuild(x), count=x['count'],
+                          codepoints=list(x['codepoints']),
+                          via=list(x['via'])) for x in b['translit listed']],
+          'unsettled': [dict(tbuild(x), why=x['why'])
+                        for x in b['translit unsettled']],
+          'skipped': [dict(tbuild(x), state='not compared', why=x['why'])
+                      if x['why'] is not None else
+                      dict(tbuild(x), state='built differently',
+                           count=x['count'])
+                      for x in b['translit skipped']]}
+    if k['elements'] is not None:
+        tr.update(line='elements', elements=k['elements'],
+                  builds=k['translit_builds'], changed=k['changed'])
+    elif k['unmoved'] is not None:
+        tr.update(line='unmoved', unmoved=k['unmoved'])
+    elif not tr['unsettled']:
+        tr.update(line='none' if not tr['skipped'] else 'listed already')
+    else:
+        tr.update(line='no line')
+    _translit_said(tr, w)
+    return rec, tr
 
 
 def _size(x):
@@ -623,26 +842,33 @@ def _build(x):
     return x['entry'] if x['entry'] != '-' else x['source']
 
 
-def print_charmap_report(report, old, new, words=STEP2_WORDS,
-                         translit=None):
+def print_charmap_report(report, old, new, words=STEP2_WORDS, draw=None,
+                         *, bang):
     """The character set check's lines in step 2's output, printed from
-    its record (charmap_record), which it returns; the transliteration's
-    lines are printed from theirs (print_translit_report), which TRANSLIT,
-    a dict, is given."""
-    w = lambda field, **more: _said(words, field, old, new, **more)
-    translit = {} if translit is None else translit
-    rec = charmap_record(report, old, new, words)
+    its record, which it returns; the transliteration's lines are printed
+    from theirs (print_translit_report). The two records are drawn from
+    the check's facts (charmap_facts) by DRAW, which step 2 gives
+    (filter_lc_collate_changes: under audit.sh, from what it wrote of
+    them into the run's database), else by charmap_drawn. Each `!!` is
+    given to BANG, step 2's (filter_lc_collate_changes.step2_warn: under
+    audit.sh, into the run's database, and printed as it draws it; by
+    hand, printed as found, by_hand); its block is charmap_bang's."""
+    cm = charmap_facts(report, words, old, new)
+    rec, tr = (draw(cm) if draw is not None
+               else charmap_drawn(cm, words, old, new))
+
+    def warned(kind):
+        # The `!!` of KIND, where the records call for one.
+        got = charmap_bang(kind, rec, tr, words, old, new)
+        if got is not None:
+            bang(kind, {}, lambda: got)
     if report.not_run:
-        _charmaps_not_run(rec['why'], w('subject'), w('label'))
-        translit.update(translit_record(report, old, new, words))
+        warned('charmaps_not_run')
         return rec
     print()
     changed = rec.get('changed', [])
     if rec['state'] == 'not run':
-        _warn_block(f"NOT RUN: the comparison of {w('subject')}, and of the "
-                    f"collating elements they build out of "
-                    f"transliterations. {rec['why']}", [],
-                    'charmaps_not_run', {'why': rec['why']})
+        warned('charmaps_not_run')
     else:
         # Every plain line from the sentences the record keeps
         # (_charmap_said), none worded here.
@@ -662,114 +888,18 @@ def print_charmap_report(report, old, new, words=STEP2_WORDS,
             print(textwrap.fill(said['anyway'], width=78))
             for x in rec['anyway']:
                 print(f"  {x['text']}")
-    if rec.get('unsettled'):
-        _warn_block(f"{len(rec['unsettled'])} locale build(s) could not be "
-                    f"compared for what their character set does to the "
-                    f"characters their LC_COLLATE names, so they are "
-                    f"{w('listed_for')}:",
-                    [f"{_build(x)} ({x['new']}): {x['why']}"
-                     for x in rec['unsettled']],
-                    'charmap_builds_unsettled',
-                    {'builds': [{'build': _build(x),
-                                 'charmap': x['new'], 'why': x['why']}
-                                for x in rec['unsettled']]})
-    if rec.get('distro'):
-        lines = [textwrap.fill(
-            f"!! {len(rec['distro'])} locale(s) that SUPPORTED never builds "
-            f"in a charmap that changed name one of the characters it "
-            f"changed. A distro can build them in it (Red Hat builds en_US "
-            f"in ISO-8859-15), so they are {w('listed_for')}:",
-            width=78, subsequent_indent='   ')]
-        for x in rec['distro']:
-            lines.append(f"     {x['source']} ({x['new']}): "
-                         f"{_phrase(len(x['codepoints']), x['via'])}")
-            lines += _cps_lines(x['codepoints'], '       ')
-        _bang('charmap_distro_buildable',
-              {'locales': [{'source': x['source'], 'charmap': x['new']}
-                           for x in rec['distro']]}, lines)
-    if rec.get('unsearched'):
-        _warn_block("The search for locales a distro can build in a changed "
-                    "charmap, which SUPPORTED does not build in it, did not "
-                    "run for these charmaps, so no such locale is listed for "
-                    "them:", [f"{x['charmap']}: {x['why']}"
-                              for x in rec['unsearched']],
-                    'charmap_search_not_run',
-                    {'charmaps': [dict(x) for x in rec['unsearched']]})
-    translit.update(print_translit_report(report, new, words, old))
-    if rec['not_compared']:
-        n = len(rec['not_compared'])
-        one = n == 1
-        _warn_block(w('not_compared', n=n, y_ies='y' if one else 'ies',
-                      s='' if one else 's', is_are='is' if one else 'are',
-                      its_their='its' if one else 'their'),
-                    [', '.join(rec['not_compared'])],
-                    'charmap_sources_missing',
-                    {'entries': list(rec['not_compared']),
-                     'basis': ('measured' if words.builds.startswith(
-                         'measured') else 'SUPPORTED')})
-    return rec
-
-
-def translit_record(report, old, new, words=STEP2_WORDS):
-    """What print_translit_report prints of point 6 of collation_keys (the
-    collating elements built out of transliterations), as data: 'not run'
-    with the character set check's reason where that check compared no
-    build (print_charmap_report's NOT RUN says the transliterations are
-    not covered); 'no change' where nothing they read changed (no
-    TranslitReport); else 'compared', with the line it prints, which
-    of five (TRANSLIT_LINES) and the counts that line says, the builds
-    it lists, those it could not compare, and how many more it leaves
-    to what step 2 lists already (Report.translit_skipped), each with
-    what it found of it, which is not printed: built differently (how
-    many elements, counted in the line's total) or not compared (why).
-    Each build keeps its source and its old charmap, which are not
-    printed, so that the run's data file can tie it to the list and to
-    the charmaps. Every plain sentence it prints is worded once
-    (_translit_said) and kept as printed; 'not run' prints nothing and
-    keeps none."""
-    w = lambda field: _said(words, field, old, new)
-    if report.not_run or not report.builds:
-        return {'state': 'not run',
-                'why': charmap_record(report, old, new, words)['why']}
-    t = report.translit
-    if t is None:
-        rec = {'state': 'no change'}
-        _translit_said(rec, w)
-        return rec
-
-    def build(f):
-        return {'entry': f.entry, 'source': f.source, 'old': f.charmaps[0],
-                'new': f.charmaps[1]}
-    plain = [f for f in t.found if not f.reason]
-    unsettled = [f for f in t.found if f.reason]
-    skipped = [dict(build(f), state='not compared', why=f.reason)
-               if f.reason else
-               dict(build(f), state='built differently', count=f.changed)
-               for f in report.translit_skipped]
-    rec = {'state': 'compared',
-           'listed': [dict(build(f), count=f.changed,
-                           codepoints=sorted(f.chars), via=list(f.via))
-                      for f in plain],
-           'unsettled': [dict(build(f), why=f.reason) for f in unsettled],
-           'skipped': skipped}
-    if t.elements:
-        rec.update(line='elements', elements=t.elements, builds=t.builds,
-                   changed=t.changed if t.changed is not None
-                   else sum(f.changed for f in plain))
-    elif t.unmoved:
-        rec.update(line='unmoved', unmoved=t.unmoved)
-    elif not unsettled:
-        rec.update(line='none' if not skipped else 'listed already')
-    else:
-        rec.update(line='no line')
-    _translit_said(rec, w)
+    warned('charmap_builds_unsettled')
+    warned('charmap_distro_buildable')
+    warned('charmap_search_not_run')
+    print_translit_report(report, new, words, old, tr, bang=bang)
+    warned('charmap_sources_missing')
     return rec
 
 
 def _translit_said(rec, w):
     """Word, once, each plain sentence print_translit_report prints of a
-    record of translit_record that is not 'not run', into REC:
-    rec['text'] {'line' where it prints one ('no change' included);
+    transliterations' record (charmap_drawn) that is not 'not run', into
+    REC: rec['text'] {'line' where it prints one ('no change' included);
     'listed' over its list; 'more' where its line leaves builds to what
     step 2 lists already}, each row of listed its line as 'text'. W gives
     the Words of the two sides."""
@@ -824,23 +954,18 @@ def _translit_said(rec, w):
     rec['text'] = text
 
 
-# The line print_translit_report opens with, by what point 6 found: some
-# elements compared ('elements'), builds not compared because nothing they
-# read changed ('unmoved'), no build that builds one ('none'), every such
-# build listed already ('listed already'), and none ('no line'), where it
-# compared no build and could not compare some: their `!!` says it, under
-# the line on those listed already where there are any.
-TRANSLIT_LINES = ('elements', 'unmoved', 'none', 'listed already',
-                  'no line')
-
-
-def print_translit_report(report, new, words=STEP2_WORDS, old=None):
+def print_translit_report(report, new, words=STEP2_WORDS, old=None,
+                          rec=None, *, bang):
     """Point 6 of collation_keys: the collating elements built out of
-    transliterations, printed from their record (translit_record), which
-    it returns. Nothing where the character set check compared no build:
-    its NOT RUN says the transliterations are not covered."""
-    w = lambda field: _said(words, field, old, new)
-    rec = translit_record(report, old, new, words)
+    transliterations, printed from their record, which it returns: REC,
+    where print_charmap_report has drawn it, else drawn here
+    (charmap_drawn of charmap_facts). Nothing where the character set
+    check compared no build: its NOT RUN says the transliterations are
+    not covered. Its `!!` is given to BANG, as print_charmap_report's
+    are."""
+    if rec is None:
+        rec = charmap_drawn(charmap_facts(report, words, old, new), words,
+                            old, new)[1]
     if rec['state'] == 'not run':
         return rec
     # Every plain line from the sentences the record keeps, none worded
@@ -861,14 +986,9 @@ def print_translit_report(report, new, words=STEP2_WORDS, old=None):
     if 'more' in said:
         print(textwrap.fill(said['more'], width=78))
     if unsettled:
-        _warn_block(f"{len(unsettled)} locale build(s) could not be compared "
-                    f"for the collating elements they build out of "
-                    f"transliterations, so they are {w('listed_for')}:",
-                    [f"{x['entry']} ({x['new']}): {x['why']}"
-                     for x in unsettled],
-                    'translit_unsettled',
-                    {'builds': [{'build': x['entry'], 'charmap': x['new'],
-                                 'why': x['why']} for x in unsettled]})
+        got = charmap_bang('translit_unsettled', None, rec, words, old,
+                           new)
+        bang('translit_unsettled', {}, lambda: got)
     return rec
 
 

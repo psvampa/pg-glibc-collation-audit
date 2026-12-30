@@ -289,13 +289,11 @@ CLASSIFIED_8_TO_9 = {
 CLASSIFIED_9_TO_10 = {0xC04, 0xF82, 0xF83, 0x10FC, 0xAB69, 0x11080, 0x11081}
 # A name a sort table gives a sequence of several code points.
 SEVERAL = r'U\+[0-9A-F]{4,6}(?: U\+[0-9A-F]{4,6})+'
-# glibc-2.28's commit, a ref that names no release (tests/_harness.py).
-EXPECTED_2_28 = _harness.EXPECTED_SHA['glibc-2.28']
 # Python has no converter for their encodings (ARMSCII-8, GEORGIAN-PS,
 # EUC-TW); their strings are measured as bytes.
 NO_PYTHON_CODEC = {'hy_AM.armscii8', 'ka_GE', 'ka_GE.georgianps', 'zh_TW.euctw'}
 
-# What relation_words() can say about a pair of characters: a level, or two
+# What RELATION_WORDS can say about a pair of characters: a level, or two
 # or three next to each other where a level's pair differs on the two
 # machines, or less than the weakest level compared.
 LEVEL_WORDS = ('as different letters', 'like an accent', 'by case')
@@ -321,6 +319,13 @@ SAME_PAIR = (r'the same on both machines \((.+)\), but text beside them '
 SAME_BYTES = ({'by their bytes', 'at level 1'},
               {'by their bytes, one the beginning of the other',
                'at level 1, one the beginning of the other'})
+
+
+def moved_characters(old_seq, new_seq):
+    """The characters that moved, all but the most that kept their order
+    (locale_order.kept_in_order, which the comparison uses too), sorted."""
+    kept = m.kept_in_order(m.new_positions(old_seq, new_seq))
+    return sorted(c for c, k in zip(old_seq, kept) if not k)
 
 
 def parse_same(words, tie=False):
@@ -433,9 +438,9 @@ def run_compare(old, new, *more, counts_unread=None, kept=None):
     locale, so that the characters print the same way everywhere.
     COUNTS_UNREAD is why parse_report cannot read this report, so that its
     counts are not held to it (_harness.step11_counts_held). KEPT, where
-    given, a dict filled with the comparison's step 11 data, `!!` and
-    verdicts (_harness.held_compare), which the step11_* readers below
-    read.
+    given, a dict filled with what the comparison wrote of step 11
+    (_harness._keep, through held_compare), which the step11_* readers
+    below read.
     """
     return run_script('--compare', old, new, *more,
                       counts_unread=counts_unread, kept=kept)
@@ -444,8 +449,9 @@ def run_compare(old, new, *more, counts_unread=None, kept=None):
 def run_script(*args, counts_unread=None, kept=None):
     env = dict(os.environ, PYTHONIOENCODING='utf-8')
     if '--compare' in args:
-        # Every `!!` a comparison prints is one it writes as data, and so
-        # are its counts.
+        # Every `!!` a comparison prints is one it writes as data, and its
+        # counts are drawn from the verdicts and machines it writes into its
+        # database.
         p = _harness.held_compare([sys.executable, SCRIPT, *args],
                                   counts_unread=counts_unread, env=env,
                                   kept=kept)
@@ -617,7 +623,7 @@ EARLIER_FILES = (r'(?:the OLD and NEW files were|the (OLD|NEW) file was) '
 
 def earlier_sides(mt, one, where, again):
     """The sides a not-checked-for-an-earlier-version line names, refused
-    unless its three mentions of them agree."""
+    unless its mentions of them agree."""
     sides = [mt[one]] if mt[one] else ['OLD', 'NEW']
     named = ([mt[again]] if mt[again] else ['OLD', 'NEW'])
     if where is not None:
@@ -1798,7 +1804,8 @@ def charmaps_unchecked(text, names=None):
 
 
 def parse_summary(text):
-    """The block --summary-to writes for audit.sh, as names and counts.
+    """Step 11's summary, as --summary-to writes it and audit.sh prints it, as
+    names and counts.
 
     As strict as parse_report: every line is accounted for, and a count
     that disagrees with the names under it raises.
@@ -2420,7 +2427,7 @@ def parse_reasons(text):
     return out
 
 
-# A count of strings, as Naming.counted writes it, with the noun the line
+# A count of strings, as count_words writes it, with the noun the line
 # uses for the characters: '3 character(s)', '3 character(s) and 2 other
 # string(s)' or '2 other string(s)'. Three groups.
 COUNTED = (r'(?:([\d,]+) {0}(?: and ([\d,]+) other string\(s\))?|'
@@ -2690,8 +2697,22 @@ def brief_part(part):
     return any(re.fullmatch(p, part) for p in BRIEF_PARTS)
 
 
+def described(*args, filed=False):
+    """(lines, phrase, rows, others, sql, data): describe_change's answer
+    for one change (DATA), with what the report, the summary, the characters
+    file and the SQL files print of it from its data (change_text,
+    change_rows, group_tests) and whether it names a string by its bytes
+    (names_bytes), FILED whether a characters file is written."""
+    data = m.describe_change(*args)
+    group = {'findings': data, 'sort_table': {'state': 'no line'}}
+    printing = m.Printing(m.output_encoding(), 'x.tsv' if filed else None)
+    lines, phrase = m.change_text(group, printing)
+    return (lines, phrase, m.change_rows(group, printing),
+            m.names_bytes(data), m.group_tests(0, group, None), data)
+
+
 def printed(phrase):
-    """describe_change's phrase as the summary prints it: the blanks that
+    """change_text's phrase as the summary prints it: the blanks that
     hold a name together while wrapped() cuts given back, as wrapped()
     gives them. (parse_brief itself refuses none: a held blank in the
     summary file would be a defect it must not hide.)"""
@@ -2810,8 +2831,9 @@ def by_name(report):
 # step11_warned the run's, to compare with one written out.
 
 def step11_groups(kept):
-    """{locale: its group of the data's findings}."""
-    return {n: g for g in kept['data']['findings']['groups']
+    """{locale: its group of the findings drawn from the run's
+    database}."""
+    return {n: g for g in kept['findings']['groups']
             for n in g['locales']}
 
 
@@ -2843,6 +2865,11 @@ def step11_has(group, *kinds):
 
 
 _STEP11_BANGS = []
+
+
+# What a `!!` printed by itself is printed with: an output of UTF-8 and no
+# characters file.
+PRINTING = m.Printing('utf-8', None)
 
 
 def step11_bang_kinds():
@@ -2907,14 +2934,10 @@ def step11_warnings(kept, kind):
 
 
 def step11_check(kept, part):
-    """What step 11 wrote of its check PART beside the order
-    (data['checks'], whose keys report_data._checks holds on every
-    comparison); a part it does not write raises."""
-    checks = kept['data']['checks']
-    if part not in checks:
-        raise AssertionError(f'step 11 writes no check {part!r} '
-                             f'(of {sorted(checks)})')
-    return checks[part]
+    """What report_data gives of step 11's check PART beside the order,
+    written or drawn (data['checks'], report_data.step11_stored); a part
+    it does not give raises (KeyError)."""
+    return kept['data']['checks'][part]
 
 
 # The `!!` step 11 gives on the two machines themselves: one build, an
@@ -3060,7 +3083,7 @@ def closing_from(kept):
 
 def totals_from(kept):
     """The counts of the line of totals, as totals_of reads it."""
-    c = kept['data']['counts']
+    c = kept['counts']
     return {'old': c['machines']['old']['locales'], 'changed': c['changed'],
             'unchanged': c['unchanged'],
             'partly': c['unchanged_as_far_as_measured'],
@@ -3097,7 +3120,7 @@ def sql_from(kept):
 
 def others_note_from(kept):
     """The note under the changes on how strings are named, or None."""
-    f = kept['data']['findings']
+    f = kept['findings']
     if not f['groups']:
         return None
     note = m.names_note(
@@ -3182,15 +3205,16 @@ class Rhel8ToRhel9(unittest.TestCase):
     no character moving at all, and C.utf8 changes although no upgrade tag
     carries the C file RHEL8 builds it from.
 
-    Read from what the comparison wrote of step 11 (its data, `!!` and
-    verdicts); what it printed is held to that by _harness.held_compare.
+    Read from what the comparison wrote of step 11 (its data, `!!`,
+    verdicts and groups); what it printed is held to that by
+    _harness.held_compare.
     """
 
     @classmethod
     def setUpClass(cls):
         cls.kept = {}
         cls.rc, _, cls.err = run_compare(RHEL8, RHEL9, kept=cls.kept)
-        cls.counts = cls.kept['data']['counts']
+        cls.counts = cls.kept['counts']
         cls.groups = step11_groups(cls.kept)
 
     def test_a_clean_run_of_the_two_machines(self):
@@ -3217,7 +3241,8 @@ class Rhel8ToRhel9(unittest.TestCase):
         """Changed, unchanged, not measured and missing on the new machine are
         separate numbers, and they add up to the old machine's locales."""
         c = self.counts
-        self.assertEqual({k: v for k, v in c.items() if k != 'machines'},
+        self.assertEqual({k: v for k, v in c.items()
+                          if k not in ('machines', 'state')},
                          {'changed': 14, 'unchanged': 851,
                           'unchanged_as_far_as_measured': 0,
                           'not_measured': 0, 'refused': 0, 'only_old': 2,
@@ -3228,7 +3253,7 @@ class Rhel8ToRhel9(unittest.TestCase):
         # Every locale on both machines is compared by its sort table, so
         # none is unchanged only as far as measured.
         self.assertFalse(step11_warns(self.kept, 'tables_not_compared'))
-        self.assertEqual(self.kept['data']['findings']['tables_only'], [])
+        self.assertEqual(self.kept['findings']['tables_only'], [])
 
     def test_ko_KR_utf8_moves_one_character(self):
         """U+D7A3 moved while ko_KR's source did not change: localedef did.
@@ -3315,8 +3340,8 @@ class Rhel8ToRhel9(unittest.TestCase):
         self.assertFalse(NO_PYTHON_CODEC & set(self.groups))
         for name in NO_PYTHON_CODEC:
             v = self.kept['verdicts'][name]
-            self.assertEqual([v['verdict'], v['words']],
-                             m.verdict_words('firm', 'sort table'), name)
+            self.assertEqual(v, {'verdict': 'firm', 'words': m.VERDICT_WORDS[
+                'firm', 'sort table']}, name)
         self.assertFalse(NO_PYTHON_CODEC & measured_in_part(RHEL8, RHEL9))
 
     def test_the_partly_measured_are_named(self):
@@ -3374,15 +3399,16 @@ class Rhel9ToRhel10(unittest.TestCase):
     kab_DZ's sources swapped their rules between these versions, so a check of
     the files flags both, and measured they sort exactly as before.
 
-    Read from what the comparison wrote of step 11 (its data, `!!` and
-    verdicts); what it printed is held to that by _harness.held_compare.
+    Read from what the comparison wrote of step 11 (its data, `!!`,
+    verdicts and groups); what it printed is held to that by
+    _harness.held_compare.
     """
 
     @classmethod
     def setUpClass(cls):
         cls.kept = {}
         cls.rc, _, cls.err = run_compare(RHEL9, RHEL10, kept=cls.kept)
-        cls.counts = cls.kept['data']['counts']
+        cls.counts = cls.kept['counts']
         cls.groups = step11_groups(cls.kept)
 
     def test_a_clean_run_of_the_two_machines(self):
@@ -3406,7 +3432,8 @@ class Rhel9ToRhel10(unittest.TestCase):
 
     def test_every_locale_of_the_old_machine_is_counted_once(self):
         c = self.counts
-        self.assertEqual({k: v for k, v in c.items() if k != 'machines'},
+        self.assertEqual({k: v for k, v in c.items()
+                          if k not in ('machines', 'state')},
                          {'changed': 4, 'unchanged': 863,
                           'unchanged_as_far_as_measured': 0,
                           'not_measured': 0, 'refused': 0, 'only_old': 2,
@@ -3416,7 +3443,7 @@ class Rhel9ToRhel10(unittest.TestCase):
                          c['machines']['old']['locales'])
         # Every locale on both machines is compared by its sort table.
         self.assertFalse(step11_warns(self.kept, 'tables_not_compared'))
-        self.assertEqual(self.kept['data']['findings']['tables_only'], [])
+        self.assertEqual(self.kept['findings']['tables_only'], [])
 
     def test_thai_moves(self):
         tis = self.groups['th_TH']
@@ -3435,8 +3462,9 @@ class Rhel9ToRhel10(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, new)
                 v = self.kept['verdicts'][name]
-                self.assertEqual([v['verdict'], v['words']],
-                                 m.verdict_words('firm', 'sort table'))
+                self.assertEqual(v, {'verdict': 'firm',
+                                     'words': m.VERDICT_WORDS[
+                                         'firm', 'sort table']})
                 self.assertNotIn(name, self.groups)
 
     def test_what_could_not_be_measured_is_named(self):
@@ -3445,8 +3473,8 @@ class Rhel9ToRhel10(unittest.TestCase):
         self.assertFalse(NO_PYTHON_CODEC & set(self.groups))
         for name in NO_PYTHON_CODEC:
             v = self.kept['verdicts'][name]
-            self.assertEqual([v['verdict'], v['words']],
-                             m.verdict_words('firm', 'sort table'), name)
+            self.assertEqual(v, {'verdict': 'firm', 'words': m.VERDICT_WORDS[
+                'firm', 'sort table']}, name)
         self.assertFalse(NO_PYTHON_CODEC & measured_in_part(RHEL9, RHEL10))
 
     def test_locales_on_one_machine_only(self):
@@ -3535,7 +3563,7 @@ def parse_test(text, parts, whole=False):
     if whole:
         # Two whole strings of a chain read from the sort tables: each its
         # code points one by one, or, where it cannot be read as
-        # characters, its bytes, of any length (Naming.text_of).
+        # characters, its bytes, of any length (text_token).
         out = []
         for half in halves:
             cps = re.fullmatch(rf'{CODE}(?: {CODE})*', half)
@@ -4213,9 +4241,9 @@ def order_of(path, name):
 # --- what audit.sh asks of the comparison -------------------------------------
 
 class SummaryForTheAudit(unittest.TestCase):
-    """--summary-to and --characters-to: the block audit.sh prints under its
-    summary, and the file of every character, other string and pair it
-    names.
+    """--summary-to and --characters-to: the block audit.sh prints in its
+    summary (--report draws it from the run's database), and the file of every
+    character, other string and pair it names.
 
     Freezes the summary as a second account of the comparison that could say
     less than the report: every locale the report names as changed, not
@@ -4228,10 +4256,9 @@ class SummaryForTheAudit(unittest.TestCase):
     the file is where every character is, so a file that held fewer than the
     comparison found would read as the whole answer. Each list is checked
     against the comparison's own functions run on the measurements, not
-    against the report's counts. Both pairs are compared once, for every
-    test here. The fixed answers of the two pairs are read from what each
-    comparison wrote of step 11 (its data, `!!` and verdicts), which
-    _harness.held_compare holds what it printed to.
+    against the report's counts. The fixed answers of the two pairs are
+    read from what each comparison wrote of step 11 (_harness._keep),
+    which _harness.held_compare holds what it printed to.
     """
 
     @classmethod
@@ -4239,7 +4266,7 @@ class SummaryForTheAudit(unittest.TestCase):
         cls.tmp = tempfile.mkdtemp(prefix='locale_order_summary_')
         cls.addClassCleanup(shutil.rmtree, cls.tmp)
         cls.summaries, cls.reports, cls.files = {}, {}, {}
-        cls.verdicts, cls.kept = {}, {}
+        cls.kept = {}
         # Today's files, whose changed groups are read from the sort
         # tables, and the first format's, which hold no sort table: their
         # pairs are compared by the measured test pairs (' v1').
@@ -4250,7 +4277,6 @@ class SummaryForTheAudit(unittest.TestCase):
             cls.kept[key] = {}
             rc, out, err = run_compare(old, new, '--summary-to', path + '.txt',
                                        '--characters-to', path + '.tsv',
-                                       '--verdicts-to', path + '.json',
                                        kept=cls.kept[key])
             assert (rc, err) == (0, ''), err
             cls.reports[key] = parse_report(out)
@@ -4258,11 +4284,9 @@ class SummaryForTheAudit(unittest.TestCase):
                 cls.summaries[key] = parse_summary(f.read())
             with open(path + '.tsv', encoding='utf-8') as f:
                 cls.files[key] = parse_characters(f.read())
-            with open(path + '.json', encoding='utf-8') as f:
-                cls.verdicts[key] = json.load(f)
 
     def group(self, key, name):
-        """The group of step 11's data that holds NAME."""
+        """The group of step 11's findings that holds NAME."""
         return step11_groups(self.kept[key])[name]
 
     def summary_and_report(self, key):
@@ -4271,34 +4295,35 @@ class SummaryForTheAudit(unittest.TestCase):
         return self.summaries[key], self.reports[key]
 
     def test_the_verdicts_are_the_reports(self):
-        """--verdicts-to names every locale of either machine with the
-        verdict the report prints, by name: the fourteen changed of RHEL8 to
-        RHEL9 and the two it removes, each of 9 to 10's; and each
-        measurement's sha256, which step 2 records for a machine's file."""
+        """The verdicts a comparison writes into the run's database name
+        every locale of either machine with the verdict the report prints,
+        by name: the fourteen changed of RHEL8 to RHEL9 and the two it
+        removes, each of 9 to 10's; and each measurement's sha256, which
+        'Machine provenance' prints."""
         for key, old, new in (('8-9', RHEL8, RHEL9), ('9-10', RHEL9, RHEL10)):
             with self.subTest(pair=key):
-                got = self.verdicts[key]
+                got = self.kept[key]
                 shas, names = [], set()
                 for path in (old, new):
                     with open(path, 'rb') as f:
                         raw = f.read()
                     shas.append(hashlib.sha256(raw).hexdigest())
                     names |= set(json.loads(raw)['locales'])
-                self.assertEqual(got['step'], 11)
                 self.assertEqual(got['measurements'], shas)
-                self.assertEqual(set(got['locales']), names)
+                self.assertEqual(set(got['verdicts']), names)
                 states = collections.defaultdict(set)
-                for name, (state, words) in got['locales'].items():
-                    states[state].add(name)
+                for name, v in got['verdicts'].items():
+                    states[v['verdict']].add(name)
                 self.assertEqual(set(states) - set(m.VERDICTS), set())
                 self.assertEqual(states['changed'],
                                  set(by_name(self.reports[key])))
                 self.assertEqual(states['only old'],
                                  set(self.summaries[key]['not_on_new']))
-                self.assertEqual(got['locales']['C'],
-                                 ['firm', 'built into glibc'])
-        self.assertEqual(self.verdicts['8-9']['locales']['ko_KR.utf8'],
-                         ['changed', 'the order changes'])
+                self.assertEqual(got['verdicts']['C'],
+                                 {'verdict': 'firm',
+                                  'words': 'built into glibc'})
+        self.assertEqual(self.kept['8-9']['verdicts']['ko_KR.utf8'],
+                         {'verdict': 'changed', 'words': 'the order changes'})
 
     def assertSameAnswer(self, summary, report):
         changes = by_name(report)
@@ -4347,8 +4372,8 @@ class SummaryForTheAudit(unittest.TestCase):
         # name strings of several: the note on how both are named is under
         # both.
         self.assertTrue(self.group('8-9', 'C.utf8')['names_bytes'])
-        self.assertTrue(k['data']['findings']['several'])
-        self.assertEqual(k['data']['counts']['not_measured'], 0)
+        self.assertTrue(k['findings']['several'])
+        self.assertEqual(k['counts']['not_measured'], 0)
 
     def test_rhel9_to_rhel10(self):
         summary, report = self.summary_and_report('9-10')
@@ -4426,8 +4451,8 @@ class SummaryForTheAudit(unittest.TestCase):
         """16.50: a locale missing on the new machine is looked up by the
         name a database uses too, so the report says that name under the
         locale and the summary under its list, as the characters file's
-        row says it (also_rows, its own route). On RHEL 8 -> 9 one of the
-        two has a name of its own in PostgreSQL, en_US.utf8@ampm's
+        row says it (also_rows, from the Answer's names). On RHEL 8 -> 9 one of
+        the two has a name of its own in PostgreSQL, en_US.utf8@ampm's
         database locale; on RHEL 9 -> 10, aa_ER.utf8@saaho's."""
         for key, named in (('8-9', {'en_US.utf8@ampm'}),
                            ('9-10', {'aa_ER.utf8@saaho'})):
@@ -4578,7 +4603,7 @@ class SummaryForTheAudit(unittest.TestCase):
                                     ('9-10', RHEL9, RHEL10, 'th_TH')):
             with self.subTest(locale=name):
                 named = order_names(old, name)
-                moved = [named[e] for e in m.moved_characters(
+                moved = [named[e] for e in moved_characters(
                     order_numbers(old, name), order_numbers(new, name))]
                 self.assertEqual(characters_of(self.rows(key, name), 'moved'),
                                  set(moved))
@@ -5082,8 +5107,8 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
                                         'glibc-2.28', 'glibc-2.39')
 
     def test_a_tag_that_names_no_release_is_said_to_be_unchecked(self):
-        for tags, side, tag in (((EXPECTED_2_28, 'glibc-2.34'), 'old',
-                                 EXPECTED_2_28),
+        for tags, side, tag in ((('glibc-2.28.9000', 'glibc-2.34'), 'old',
+                                 'glibc-2.28.9000'),
                                 (('glibc-2.28', 'glibc-2.34.9000'), 'new',
                                  'glibc-2.34.9000')):
             with self.subTest(tags=tags):
@@ -5143,7 +5168,7 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
                 self.assertIn('--compare', err)
 
     def test_a_summary_that_cannot_be_written_stops_the_run(self):
-        """Before the report, so that a run which cannot hand audit.sh its
+        """Before the report, so that a comparison which cannot write its
         summary prints nothing that reads like a result."""
         path = os.path.join(self.tmp, 'no-such-directory', 'summary.txt')
         rc, out, err = run_compare(RHEL8, RHEL9, '--summary-to', path)
@@ -5164,8 +5189,9 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
         self.assertFalse(os.path.exists(summary))
 
     def test_a_summary_that_cannot_be_written_leaves_no_list(self):
-        """The list is written first, under another name, and takes its own
-        only once the summary is written: a run that died leaves neither."""
+        """The list is written before the summary, under another name, and
+        takes its own only once the summary is written: a run that died
+        leaves neither."""
         chars = os.path.join(self.tmp, 'list-of-a-dead-run.tsv')
         rc, out, err = run_compare(
             RHEL9, RHEL10, '--characters-to', chars, '--summary-to',
@@ -5176,18 +5202,21 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
 
     def test_a_list_cut_short_on_disk_is_not_left_behind(self):
         """A file size limit stops the write half way: the run is refused,
-        and no list that reads as if fewer locales changed is left."""
+        and no list that reads as if fewer locales changed is left. The
+        limit is above the run's database, written before (about 480 KB),
+        and below the list (about 1.4 MB)."""
         import resource
         chars = os.path.join(self.tmp, 'cut-list.tsv')
 
         def limit():
-            resource.setrlimit(resource.RLIMIT_FSIZE, (100000, 100000))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (900000, 900000))
         p = _harness.held_compare(
             [sys.executable, SCRIPT, '--compare', RHEL8, RHEL9,
              '--characters-to', chars], preexec_fn=limit,
             env=dict(os.environ, PYTHONIOENCODING='utf-8'))
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertEqual(p.stdout, b'')
+        self.assertIn(f'cannot write {chars}: ', p.stderr.decode())
         self.assertFalse(os.path.exists(chars))
         self.assertFalse(os.path.exists(chars + '.partial'))
 
@@ -5216,43 +5245,131 @@ class TagsOfTheAuditedPair(SmallFiles, Variants):
         self.assertFalse(os.path.exists(path))
 
 
-class TheCountsFile(SmallFiles, Variants):
-    """The file compare writes its data to (STEP11_DATA_ENV,
-    write_counts), which every comparison of the suite holds to what it
-    printed (_harness.step11_counts_held): one an earlier run left is gone
-    when this run is refused; one that cannot be written ends the run with
-    a message and no file; and one test alone says why the readers do not
-    read its report."""
+class WhatStep11Writes(SmallFiles, Variants):
+    """The run's database compare writes what it found into, which every
+    comparison run through _harness.held_main or
+    held_compare holds to what it printed: one that is not there ends the
+    run with a message before its report; one test alone says why the readers
+    do not read its report; and a note on how names read that the rows
+    contradict stops the run."""
 
-    def compare(self, path, *args):
+    def test_a_database_that_cannot_be_written(self):
+        """The run's database step 11 writes its verdicts into, not there
+        (one audit.sh never made): the comparison ends with a message
+        before its report, and leaves no summary, characters file or SQL
+        file of its own."""
+        import glibc_locale_data as g
+        out = os.path.join(self.tmp, 'no-db-out')
+        os.makedirs(out)
+        db = os.path.join(self.tmp, 'no-such-run.sqlite')
         env = dict(os.environ, PYTHONIOENCODING='utf-8',
-                   **{m.STEP11_DATA_ENV: path})
-        return subprocess.run([sys.executable, SCRIPT, '--compare', *args],
-                              capture_output=True, env=env, text=True)
-
-    def test_an_earlier_file_goes_when_the_run_is_refused(self):
-        path = os.path.join(self.tmp, 'stale-data.json')
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write('{"step": 11, "counts": {}}\n')
-        p = self.compare(path, RHEL9, RHEL9)
+                   **{g.RUN_DB_ENV: db})
+        p = subprocess.run([sys.executable, SCRIPT, '--compare', RHEL8, RHEL9,
+                            '--summary-to', os.path.join(out, 's.txt'),
+                            '--characters-to', os.path.join(out, 'c.tsv'),
+                            '--sql-to', os.path.join(out, 'sql')],
+                           capture_output=True, env=env, text=True)
         self.assertEqual(p.returncode, 2, p.stderr)
-        self.assertIn('the two files hold the same measurement', p.stderr)
         self.assertEqual(p.stdout, '')
-        self.assertFalse(os.path.exists(path))
+        self.assertIn('cannot record what step 11 found: ', p.stderr)
+        self.assertIn('the run was never created', p.stderr)
+        self.assertNotIn('still there', p.stderr)
+        self.assertEqual(os.listdir(out), [])
+        self.assertFalse(os.path.exists(db))
 
-    def test_a_file_that_cannot_be_written(self):
-        path = os.path.join(self.tmp, 'no-such-folder', 'data.json')
-        p = self.compare(path, RHEL8, RHEL9)
-        self.assertEqual(p.returncode, 2, p.stderr)
-        self.assertTrue(p.stdout.startswith('Old machine: '), p.stdout[:200])
-        self.assertTrue(p.stderr.startswith(
-            f'locale_order.py: cannot write {path}: '), p.stderr)
-        self.assertFalse(os.path.exists(os.path.dirname(path)))
+    def test_step_11s_texts_are_written_in_the_encoding_of_its_output(self):
+        """On a terminal that is not UTF-8 the summary's characters read as
+        the report's do: both in the encoding step 11 drew them for."""
+        for encoding, want in (('iso8859-1', b'\xfc\n'),
+                               ('utf-8', b'\xc3\xbc\n')):
+            out = io.TextIOWrapper(io.BytesIO(), encoding='ascii')
+            brief = os.path.join(self.tmp, 'brief.txt')
+            with self.subTest(encoding=encoding), \
+                    unittest.mock.patch.object(
+                        m, 'stored_texts', return_value=(
+                            ['\u00fc'], ['x', '\u00fc'], encoding)), \
+                    unittest.mock.patch.object(
+                        m, 'not_ended_lines', return_value=[]), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(m.print_stored('x', brief), 0)
+            self.assertEqual(out.buffer.getvalue(), want)
+            with open(brief, 'rb') as f:
+                self.assertEqual(f.read(), b'x\n' + want)
+
+    def test_how_its_run_ended_opens_the_report_and_the_summary(self):
+        out = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
+        brief = os.path.join(self.tmp, 'brief-ended.txt')
+        with unittest.mock.patch.object(
+                m, 'stored_texts', return_value=(['r'], ['s'], 'ascii')), \
+                unittest.mock.patch.object(
+                    m, 'not_ended_lines', return_value=['!! \u00e9', '']), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(m.print_stored('x', brief), 0)
+        self.assertEqual(out.buffer.getvalue(), b'!! \\xe9\n\nr\n')
+        with open(brief, 'rb') as f:
+            self.assertEqual(f.read(), b'!! \\xe9\n\ns\n')
+
+    def test_step_11_drawn_from_a_run_it_wrote_nothing_in(self):
+        """What --report prints, asked of a run's database step 11 left
+        empty, or of a file that is none: refused, naming it."""
+        import run_store as rs
+        empty = os.path.join(self.tmp, 'no-step-11.sqlite')
+        rs.create(empty)
+        rs.write_run(empty, 'glibc-2.28', 'glibc-2.34', b'/out')
+        other = os.path.join(self.tmp, 'not-a-database.sqlite')
+        with open(other, 'w', encoding='utf-8') as f:
+            f.write('not a database\n')
+        for db, words in ((empty, f'step 11 wrote nothing in {empty}'),
+                          (other, 'cannot read back what step 11 wrote: ')):
+            with self.subTest(db=db), \
+                    self.assertRaises(SystemExit) as cm, \
+                    unittest.mock.patch('sys.stderr') as err:
+                m.stored_texts(db)
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn(words, ''.join(
+                c.args[0] for c in err.write.call_args_list))
+
+    def test_a_report_by_hand_opens_with_how_its_run_ended(self):
+        """Where the run did not end; nothing under audit.sh, whose run is
+        still going, and a database that does not say it refused."""
+        import run_store as rs
+        import glibc_locale_data as g
+        env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
+        db = os.path.join(self.tmp, 'how-it-ended.sqlite')
+        cut = ['!! The run this is from did not get to its end, or has not '
+               'yet: it was cut',
+               '   short with no reason written, or is still running.', '']
+        opens = '!! The run this is from stopped before its end'
+        for end, want in (
+                (None, cut),
+                (('stopped', 2, 'error: x\n  y'),
+                 [opens + ' (exit code 2). Why:', '   error: x',
+                  '     y', '']),
+                (('stopped', None, 'cut'),
+                 [opens + '. Why:', '   cut', '']),
+                (('ended', 0, None), [])):
+            with self.subTest(end=end), \
+                    unittest.mock.patch.dict(os.environ, env, clear=True):
+                began = rs.create(db)
+                if end:
+                    rs.write_outcome(db, began, *end)
+                self.assertEqual(m.not_ended_lines(db), want)
+                with unittest.mock.patch.dict(os.environ,
+                                              {g.RUN_DB_ENV: db}):
+                    self.assertEqual(m.not_ended_lines(db), [])
+                os.remove(db)
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                self.assertRaises(SystemExit) as cm, \
+                unittest.mock.patch('sys.stderr') as err:
+            m.not_ended_lines(db)
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('cannot read how the run ended: ', ''.join(
+            c.args[0] for c in err.write.call_args_list))
 
     def test_one_test_alone_names_why_its_report_is_not_read(self):
-        """Every other comparison of the suite has its counts held to its
-        report: a second report the readers cannot read is a case to fix
-        in them, not one more to leave out."""
+        """Every other comparison held_main or held_compare runs has its
+        counts held to its report: a second report the readers cannot read
+        is a case to fix in them, not one more to leave out."""
         # Any value but None or the name passed on, with any spacing: the
         # holders take it by keyword only.
         given = re.compile(r'\bcounts_unread\s*=\s*(?!None\b|counts_unread\b)')
@@ -5264,18 +5381,377 @@ class TheCountsFile(SmallFiles, Variants):
                     uses += [name for _ in given.finditer(f.read())]
         self.assertEqual(uses, ['test_locale_order.py'])
 
-    def test_a_string_in_bytes_the_rule_misses_stops_the_run(self):
-        """names_bytes decides the note on names in bytes, with a sort
-        table's names (naming.others): a change whose lines name a string
-        by its bytes that the rule does not see stops the comparison before
-        a line is printed (RHEL8 to RHEL9 names some by their bytes)."""
-        out = io.StringIO()
-        with unittest.mock.patch.object(m, 'names_bytes', lambda *a: False), \
-                contextlib.redirect_stdout(out):
-            with self.assertRaisesRegex(LookupError,
-                                        'names_bytes does not count'):
-                m.compare(RHEL8, RHEL9)
+    def test_a_note_the_rows_contradict_stops_the_run(self):
+        """note_held: a change whose rows name a string by its bytes that
+        names_bytes does not see, or one of several code points otherwise
+        than several_named says, stops the comparison before a line is printed,
+        though no characters file is asked for (RHEL8 to RHEL9 names some by
+        their bytes, and none by several code points)."""
+        for name, answer, said in (
+                ('names_bytes', False, 'names_bytes does not count'),
+                ('several_named', True, 'several code points: False')):
+            out = io.StringIO()
+            with self.subTest(rule=name), \
+                    unittest.mock.patch.object(m, name, lambda *a: answer), \
+                    contextlib.redirect_stdout(out):
+                with self.assertRaisesRegex(LookupError, said):
+                    m.compare(RHEL8, RHEL9)
+            self.assertEqual(out.getvalue(), '')
+
+
+def first_format_cut(cls, names):
+    """The first-format files of RHEL8 and RHEL9 cut to NAMES, in a folder
+    CLS removes when it ends: a comparison of them costs a third of the
+    whole files'."""
+    tmp = tempfile.mkdtemp(prefix='pg-glibc-first-format-')
+    cls.addClassCleanup(shutil.rmtree, tmp)
+    out = []
+    for path in (RHEL8_V1, RHEL9_V1):
+        out.append(os.path.join(tmp, os.path.basename(path)))
+        with open(path, encoding='utf-8') as f, \
+                open(out[-1], 'w', encoding='utf-8') as g:
+            g.write(trimmed(f.read(), names))
+    return out
+
+
+class CountsHeldToTheVerdicts(unittest.TestCase):
+    """compare, under a run's database, holds what it worked out to what it
+    wrote there, read back (verdicts_stored), which it prints: its counts to
+    the verdicts and machines (counts_held), its groups, its machines and what
+    its SQL files test (ThePrintedComesFromTheAnswer), its checks and SQL,
+    the locales their sort table alone found, those a `!!` names in part, the
+    names PostgreSQL gives and its `!!` to what report_data draws of them; each
+    read back otherwise stops the comparison before a line is printed, and
+    takes back what it wrote (the first-format files of RHEL8 and RHEL9,
+    whose changed locales are counted from their list, cut to a few but in
+    one comparison of the test of the `!!`)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = first_format_cut(cls, SmallFiles.SMALL_NAMES + ('sv_FI',))
+
+    def stopped(self, *patches):
+        import glibc_locale_data as g
+        import run_store as rs
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-held-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db = os.path.join(tmp, 'run.sqlite')
+        rs.create(db)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            stack.enter_context(unittest.mock.patch.dict(
+                os.environ, {g.RUN_DB_ENV: db}))
+            stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(err))
+            with self.assertRaises(SystemExit) as e:
+                m.compare(*self.files)
+        self.assertEqual(e.exception.code, 2)
         self.assertEqual(out.getvalue(), '')
+        # And takes back what it wrote.
+        self.assertIsNone(rs.step11(db))
+        return err.getvalue()
+
+    def test_a_verdict_its_list_counts_otherwise_stops_the_run(self):
+        """A changed locale left out of its group, which the run's
+        database draws the verdict changed from: 4 counted changed, 3
+        read back, and nothing printed."""
+        real = m.change_groups
+
+        def one_less(*a):
+            got = real(*a)
+            g = next(g for g in got if len(g['locales']) > 1)
+            del g['locales'][min(g['locales'])]
+            return got
+        err = self.stopped(unittest.mock.patch.object(
+            m, 'change_groups', one_less))
+        self.assertIn("'changed': 4", err)
+        self.assertIn("its verdicts count {'changed': 3", err)
+
+    def test_rows_that_cannot_be_read_back_stop_the_run(self):
+        """Rows written, and run_store refusing to read them back: the
+        comparison stops, saying it could not read them back."""
+        import run_store as rs
+
+        def refused(db):
+            raise rs.StoreError('planted')
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11',
+                                                      refused))
+        self.assertIn("cannot read back step 11's verdicts and groups: "
+                      'planted', err)
+
+    def test_machines_read_back_the_other_way_round_stop_the_run(self):
+        import run_store as rs
+        real = rs.step11
+
+        def swapped(db):
+            sides, v = real(db)
+            return sides[::-1], v
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11',
+                                                      swapped))
+        self.assertIn('step 11 names the machines', err)
+        self.assertIn("the run's database", err)
+
+    def test_a_verdict_read_back_otherwise_stops_the_run(self):
+        """A changed locale written and not read back: the counts compare
+        worked out held to the verdicts read back, not to those in memory
+        (4 counted changed, 3 read back)."""
+        import run_store as rs
+        real = rs.step11
+
+        def one_less(db):
+            sides, v = real(db)
+            v = dict(v)
+            del v[min(n for n, (x, b) in v.items() if x == 'changed')]
+            return sides, v
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11',
+                                                      one_less))
+        self.assertIn("'changed': 4", err)
+        self.assertIn("its verdicts count {'changed': 3", err)
+
+    def test_checks_read_back_otherwise_stop_the_run(self):
+        """What compare worked out of its checks and SQL files held to
+        what report_data draws back of them from the run's database: a
+        control or the SQL files drawn otherwise stops the comparison,
+        naming the part; one that cannot be drawn back, saying so."""
+        import report_data as rd
+        real = rd.step11_stored
+        for change, part in (
+                (lambda d: d['checks']['control']['old']['C'].update(
+                    state='not byte order'), 'checks.control'),
+                (lambda d: d['sql'].update(state='written'), 'sql.state')):
+            def otherwise(db, change=change):
+                d = real(db)
+                change(d)
+                return d
+            with self.subTest(part=part):
+                err = self.stopped(unittest.mock.patch.object(
+                    rd, 'step11_stored', otherwise))
+                self.assertIn(f'step 11 prints {part} otherwise than the '
+                              "run's database gives them", err)
+
+        def refused(db):
+            raise rd.ReportError('planted')
+        err = self.stopped(unittest.mock.patch.object(rd, 'step11_stored',
+                                                      refused))
+        self.assertIn("cannot read back step 11's checks: planted", err)
+
+    def test_a_bang_forgotten_stops_the_run(self):
+        """A `!!` step 11 does not write though what it writes beside it
+        calls for one (run_store.bangs_held): the comparison stops before it
+        prints anything, naming it; one written twice, too."""
+        import run_store as rs
+        write = rs.write_step11
+        for what, change, said in (
+                ('forgotten', lambda bangs: bangs[:-1],
+                 'gave no `!!` closing, and what the run holds calls for one'),
+                ('twice', lambda bangs: bangs + bangs[-1:],
+                 'gave a `!!` closing that what the run holds does not call '
+                 'for')):
+            with self.subTest(what=what):
+                err = self.stopped(unittest.mock.patch.object(
+                    rs, 'write_step11', lambda *a: write(
+                        *a[:6], change(list(a[6])), *a[7:])))
+                self.assertIn('step 11 ' + said, err)
+
+    def test_bangs_read_back_otherwise_stop_the_run(self):
+        """Its `!!` as compare gives them held to what report_data draws back
+        of them from the run's database, each one's kind, data and text,
+        in their order: one drawn otherwise (its data, its text, its
+        kind), one less, one more, two in another order, is refused,
+        naming the `!!`, and one that cannot be drawn back, saying so; the
+        first stops the comparison. The others call the one comparison's
+        verdicts_stored again, each into a database of its own, unchanged
+        held (one comparison is the cost of the run, the rest of writing a
+        database)."""
+        import glibc_locale_data as g
+        import report_data as rd
+        import run_store as rs
+        real = rd.step11_warnings
+        cases = (
+            ('data', lambda w: w[-1]['data'].update(state='x'),
+             r"its `!!` (\d+) as \('closing'"),
+            ('text', lambda w: w[0].update(text=w[0]['text'] + ' '),
+             r'its `!!` 0 as'),
+            ('kind', lambda w: w[-1].update(kind='same_build'),
+             r"its `!!` \d+ as \('closing'.*gives \('same_build'"),
+            ('one less', lambda w: w.pop(),
+             r"its `!!` \d+ as .*gives None$"),
+            ('one more', lambda w: w.append(dict(w[-1])),
+             r'its `!!` \d+ as None, the'),
+            ('order', lambda w: w.insert(0, w.pop()), r'its `!!` 0 as'))
+
+        def otherwise(change):
+            def drawn(*a):
+                w = real(*a)
+                change(w)
+                return w
+            return drawn
+        what, change, said = cases[0]
+        err = self.stopped(unittest.mock.patch.object(
+            rd, 'step11_warnings', otherwise(change)))
+        self.assertRegex(err.strip(), 'step 11 prints ' + said)
+        self.assertIn("the run's database gives", err)
+        tmp = tempfile.mkdtemp(prefix='pg-glibc-held-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        kept, stored = [], m.verdicts_stored
+
+        def keep(*a):
+            kept.append(a)
+            return stored(*a)
+
+        def again(drawn):
+            db = os.path.join(tmp, f'run{len(os.listdir(tmp))}.sqlite')
+            rs.create(db)
+            with unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                    unittest.mock.patch.object(rd, 'step11_warnings', drawn):
+                return stored(*kept[0])[0]
+        db = os.path.join(tmp, 'run.sqlite')
+        rs.create(db)
+        with unittest.mock.patch.object(m, 'verdicts_stored', keep), \
+                unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(m.compare(RHEL8_V1, RHEL9_V1), 0)
+        _harness.answers_held(_harness.answers_of(out.getvalue()))
+        self.assertEqual(len(kept), 1)
+        self.assertIsNone(again(real))
+        for what, change, said in cases[1:]:
+            with self.subTest(what=what):
+                err = again(otherwise(change))
+                self.assertRegex(err, 'step 11 prints ' + said)
+                self.assertIn("the run's database gives", err)
+
+        def refused(*a):
+            raise rd.ReportError('planted')
+        self.assertEqual(again(refused),
+                         "cannot read back step 11's `!!`: planted")
+
+    def test_c_or_posix_its_table_alone_found_drawn_otherwise(self):
+        """C, or a locale not built in, among the locales report_data
+        draws as found by their sort tables alone, where step 11 found none
+        so: the comparison stops."""
+        import report_data as rd
+        real = rd.step11_answer
+        for name in ('C', 'de_DE.utf8'):
+            def otherwise(db, name=name):
+                got = real(db)
+                got['tables_only'] = sorted(got['tables_only'] + [name])
+                return got
+            with self.subTest(name=name):
+                err = self.stopped(unittest.mock.patch.object(
+                    rd, 'step11_answer', otherwise))
+                self.assertIn('step 11 says its sort table alone found [] '
+                              "unchanged; the run's database gives "
+                              f'[{name!r}]', err)
+
+    def test_groups_read_back_otherwise_stop_the_run(self):
+        """The groups written and read back otherwise by run_store, calling
+        for the other note on names of several code points: the first that
+        differs stops the comparison."""
+        import run_store as rs
+        real = rs.step11_groups
+
+        def otherwise(db):
+            groups = real(db)
+            was = m.several_named(groups)
+            groups = copy.deepcopy(groups)
+            for g in groups:
+                g['sort_table'].setdefault('naming', {})['items'] = (
+                    [] if was else [['char', 'U+0063 U+0068']])
+                if was:
+                    g['findings'] = [x for x in g['findings']
+                                     if x['kind'] != 'told apart']
+            self.assertNotEqual(m.several_named(groups), was)
+            return groups
+        err = self.stopped(unittest.mock.patch.object(rs, 'step11_groups',
+                                                      otherwise))
+        self.assertIn('step 11 finds what changed in its group 0 otherwise '
+                      "than the run's database gives it", err)
+
+    def test_a_group_read_back_otherwise_stops_the_run(self):
+        """What changed, which the report prints from the groups read back,
+        held to what compare found: a count of a finding drawn otherwise, or
+        of another type, or a group less, stops the comparison, naming the
+        group."""
+        import report_data as rd
+        real = rd.step11_answer
+
+        def count(groups):
+            x = next(x for x in groups[1]['findings'] if 'count' in x)
+            x['count'] += 1
+        def kind(groups):
+            # 2.0 for 2: equal in Python, and not what compare counted.
+            x = next(x for x in groups[1]['findings'] if 'count' in x)
+            x['count'] = float(x['count'])
+        for change, k in ((count, 1), (kind, 1),
+                          (lambda groups: groups.pop(), 2)):
+            def otherwise(db, change=change):
+                got = real(db)
+                change(got['groups'])
+                return got
+            with self.subTest(group=k):
+                err = self.stopped(unittest.mock.patch.object(
+                    rd, 'step11_answer', otherwise))
+                self.assertIn(f'step 11 finds what changed in its group {k} '
+                              "otherwise than the run's database gives it",
+                              err)
+
+    def test_what_a_bang_gives_in_part_read_back_otherwise(self):
+        """What the characters file prints whole and a `!!` in part, held to
+        what compare found: a locale measured in part or not compared by its
+        sort table, one they contradict, or the names PostgreSQL gives one,
+        read back otherwise, each alone, stops the comparison."""
+        import report_data as rd
+        real = rd.step11_answer
+        for key, change, said in (
+                ('in_part', lambda x: x + [{}], 'measured in part'),
+                ('not_compared', lambda x: x[:-1], 'not compared by their '
+                                                   'sort tables'),
+                ('disagree', lambda x: x + ['x'], 'contradicted by their sort '
+                                                  'tables'),
+                ('postgres', lambda x: dict(x, C=None), 'named by '
+                                                        'PostgreSQL')):
+            def otherwise(db, key=key, change=change):
+                got = real(db)
+                return dict(got, **{key: change(got[key])})
+            with self.subTest(key=key):
+                err = self.stopped(unittest.mock.patch.object(
+                    rd, 'step11_answer', otherwise))
+                self.assertIn(f'step 11 finds the locales {said} otherwise '
+                              "than the run's database gives them", err)
+
+    def test_counts_held_reads_every_count(self):
+        """Each count, and each machine's locales, one off: refused,
+        naming it."""
+        v = {'a': ('changed', '-'), 'b': ('firm', 'sort table'),
+             'c': ('far', '-'), 'd': ('unmeasured', '-'),
+             'e': ('refused', 'both'), 'f': ('only old', '-'),
+             'g': ('only new', '-')}
+        counts = {'machines': {'old': {'label': 'o', 'locales': 6},
+                               'new': {'label': 'n', 'locales': 6}},
+                  'changed': 1, 'unchanged': 2,
+                  'unchanged_as_far_as_measured': 1, 'not_measured': 1,
+                  'refused': 1, 'only_old': 1, 'only_new': 1}
+        self.assertIsNone(m.counts_held(counts, v, ['o', 'n']))
+        self.assertIn("names the machines ['o', 'n'], the run's database "
+                      "['n', 'o']", m.counts_held(counts, v, ['n', 'o']))
+        for k in ('changed', 'unchanged', 'unchanged_as_far_as_measured',
+                  'not_measured', 'refused', 'only_old', 'only_new', 'old',
+                  'new'):
+            with self.subTest(count=k):
+                c = copy.deepcopy(counts)
+                if k in ('old', 'new'):
+                    c['machines'][k]['locales'] += 1
+                    n = c['machines'][k]['locales']
+                else:
+                    c[k] += 1
+                    n = c[k]
+                got = m.counts_held(c, v, ['o', 'n'])
+                self.assertIsNotNone(got)
+                printed, drawn = got.split(', its verdicts count ')
+                self.assertIn(f"'{k}': {n}", printed)
+                self.assertNotIn(f"'{k}': {n}", drawn)
 
 
 class NamesBytesEachRoute(unittest.TestCase):
@@ -5283,53 +5759,70 @@ class NamesBytesEachRoute(unittest.TestCase):
     11's findings (a sort table's names are the other), sees a string
     that is not a character on each route a finding names one by, alone:
     what moved, the string a run is tested against, what sorts
-    differently, what did not move, a pair no measurement decides, a
-    probe pair that changed, a chain of neighbours, and the probe pair
-    its test takes. No comparison of the suite reaches every route alone,
-    since another route of the same change names one too."""
+    differently, what did not move, a pair no measurement decides or no test
+    text shows, a probe pair that changed, a string the reason not to read
+    the sort tables names, a chain of neighbours, the probe pair its test
+    takes, and its test text. No comparison of the suite reaches every route
+    alone, since another route of the same change names one too."""
 
-    def setUp(self):
-        # 'a', 'b', 'c' and byte 80, which UTF-8 reads as no character.
-        names = m.Names([b'a', b'b', b'\x80', b'c'], 'UTF-8')
-        self.naming = m.Naming(names)
-        self.other = 2
-        self.assertEqual([names.other[i] for i in range(4)], [0, 0, 1, 0])
+    PAIR = {'level': 'letters', 'state': 'pair', 'from_the_end': False}
 
-    def says(self, kind, d, probes='61.62> ? none'):
-        return m.names_bytes([(kind, d)], self.naming, probes)
+    def says(self, **x):
+        return m.names_bytes([x])
 
     def test_each_route_alone(self):
-        x = self.other
+        a, b, x = 'U+0061', 'U+0062', 'bytes 80'
+
+        def probes(lo, hi):
+            return [dict(self.PAIR, pair=[lo, hi]),
+                    {'level': 'accents', 'state': 'none'}]
+
+        def told(runs=((a, b),), test=None, pair=(a, b)):
+            return {'probes': probes(*pair), 'chains': [
+                {'runs': runs, 'test': test or {'state': 'none'}}]}
+
+        def unfit(*strings):
+            return {'text': m.Said('x', {'side': 'old',
+                                         'strings': list(strings)})}
+        tested = {'state': 'pair', 'level': 'letters'}
         cases = [
-            ('moved', {'moved': [x], 'runs': [(x, x)],
-                       'partner': {x: (0, '<')}},
-             {'moved': [0], 'runs': [(0, 0)], 'partner': {0: (1, '<')}}),
-            ('moved', {'moved': [0], 'runs': [(0, 0)],
-                       'partner': {0: (x, '<')}},
-             {'moved': [0], 'runs': [(0, 0)], 'partner': {0: (3, '<')}}),
-            ('reversed', {'flagged': [0, x]}, {'flagged': [0, 1]}),
-            ('did not move', {'still': [x]}, {'still': [3]}),
-            ('undecided', {'pairs': [(0, x)]}, {'pairs': [(0, 1)]}),
-            ('probes changed', {'before': '61.80> ? none',
-                                'now': '61.62> ? none'},
-             {'before': '61.63> ? none', 'now': '61.62> ? none'}),
-            ('told apart', {'chains': [([(0, 0), (x, x)], 0, 0, None, None,
-                                        'both')], 'levels': [0]},
-             {'chains': [([(0, 1)], 0, 0, None, None, 'both')],
-              'levels': [0]}),
-        ]
+            ('moved', {'runs': [[x, x]], 'against': [[a, '<']]},
+             {'runs': [[a, a]], 'against': [[b, '<']]}),
+            ('moved', {'runs': [[a, a]], 'against': [[x, '<']]},
+             {'runs': [[a, a]], 'against': [['U+0063', '<']]}),
+            ('reversed', {'runs': [[a, a], [x, x]]}, {'runs': [[a, b]]}),
+            ('did not move', {'runs': [[x, x]]}, {'runs': [[b, b]]}),
+            ('undecided', {'pairs': [[a, x]]}, {'pairs': [[a, b]]}),
+            ('no test text', {'pairs': [[a, x]]}, {'pairs': [[a, b]]}),
+            ('probes changed', {'before': probes(a, x), 'now': probes(a, b)},
+             {'before': probes(a, b), 'now': probes(a, b)}),
+            ('probes changed', {'before': probes(a, b), 'now': probes(x, b)},
+             {'before': probes(a, b), 'now': probes(b, a)}),
+            ('not from tables', unfit(a, x), unfit(a, b)),
+            # A reason that came as a text names no string of the list,
+            # whatever words it holds.
+            ('not from tables', unfit(x), {'text': 'bytes 80 x'}),
+            ('told apart', told([[a, a], [x, x]]), told()),
+            # The probe pair its test takes, and only that one: a pair of a
+            # level no chain is tested at is named nowhere (th_TH's accents
+            # pair in TIS-620 on RHEL 8 and 9, FF 5F).
+            ('told apart', told(test=tested, pair=(a, x)),
+             told(test=tested)),
+            ('told apart', told(test=tested, pair=(x, b)),
+             told(pair=(x, b))),
+            # Read from the sort tables: its test text.
+            ('told apart', told(test=dict(tested, level='table',
+                                          text=[a, x])),
+             told(test=dict(tested, level='table', text=[a, f'{a} {b}']),
+                  pair=(a, x)))]
         for kind, with_other, without in cases:
             with self.subTest(kind=kind, data=with_other):
-                self.assertTrue(self.says(kind, with_other))
-                self.assertFalse(self.says(kind, without))
-
-    def test_the_probe_pair_of_a_chain_s_test(self):
-        """A chain whose test takes a probe pair (test_level): the pair's
-        string that is no character is named in the characters file."""
-        chain = {'chains': [([(0, 1)], 0b10, 0b00, None, None, 'both')],
-                 'levels': [0]}
-        self.assertTrue(self.says('told apart', chain, '61.80> ? none'))
-        self.assertFalse(self.says('told apart', chain, '61.63> ? none'))
+                self.assertTrue(self.says(kind=kind, **with_other))
+                self.assertFalse(self.says(kind=kind, **without))
+        for kind in ('left out', 'proven'):
+            self.assertFalse(self.says(kind=kind))
+        with self.assertRaisesRegex(LookupError, 'no rule for the strings'):
+            self.says(kind='a new kind')
 
 
 class Refusals(SmallFiles, Variants):
@@ -5543,8 +6036,8 @@ class Reports(Variants):
     both machines, measured only in part, or missing on the new machine is
     listed as not known to be unchanged, never counted as unchanged, and two
     machines on one glibc are named as such. Each is read from what the
-    comparison wrote of step 11 (its data, `!!` and verdicts), which
-    _harness.held_compare holds what it printed to.
+    comparison wrote of step 11 (its data, `!!`, verdicts and groups),
+    which _harness.held_compare holds what it printed to.
     """
 
     def kept(self, old, new):
@@ -5559,7 +6052,7 @@ class Reports(Variants):
             d['glibc_build'] = 'glibc-2.34-999.el9_8.x86_64'
         k = self.kept(RHEL9, self.variant(edit, reseal=True))
         self.assertEqual(step11_head(k), [])
-        self.assertEqual(k['data']['counts']['changed'], 0)
+        self.assertEqual(k['counts']['changed'], 0)
 
     def test_the_same_build_on_both_sides(self):
         def edit(d):
@@ -5584,7 +6077,7 @@ class Reports(Variants):
         # Not compared by their tables (a file of the first format), every
         # unchanged locale but C and POSIX is unchanged only as far as
         # measured, the partly ones among them.
-        c = k['data']['counts']
+        c = k['counts']
         self.assertEqual(c['unchanged_as_far_as_measured'],
                          c['unchanged'] - 2)
 
@@ -5785,19 +6278,21 @@ class Reports(Variants):
         new = self.variant(edit, reseal=True)
         summary_path = os.path.join(self.tmp, 'run-kinds.txt')
         file_path = os.path.join(self.tmp, 'run-kinds.tsv')
-        # Both tags commit ids: two warnings more, one per side.
+        # Both tags of a development glibc: two warnings more, one per side.
         kept = {}
         rc, out, err = run_compare(RHEL9_V1, new, '--summary-to', summary_path,
                                    '--characters-to', file_path,
-                                   '--tags', '3c03baca37fd', '1a2b3c4d5e6f',
+                                   '--tags', 'glibc-2.33.9000',
+                                   'glibc-2.34.9000',
                                    kept=kept)
         self.assertEqual((rc, err), (0, ''))
         # What the run wrote of each kind.
         self.assertEqual(step11_head(kept), [
             ('same_build', {}),
-            ('tag_names_no_release', {'side': 'old', 'tag': '3c03baca37fd'}),
+            ('tag_names_no_release', {'side': 'old',
+                                      'tag': 'glibc-2.33.9000'}),
             ('tag_names_no_release', {'side': 'new',
-                                      'tag': '1a2b3c4d5e6f'})])
+                                      'tag': 'glibc-2.34.9000'})])
         self.assertIn({'name': 'en_US', 'count': 5},
                       step11_warning(kept, 'partly_measured')['locales'])
         self.assertEqual(
@@ -5866,7 +6361,7 @@ class Reports(Variants):
             step11_warning(k, 'not_on_new_machine')['locales'], sorted(gone))
         self.assertEqual(set(step11_groups(k)), {'C.utf8'})
         self.assertLessEqual(CHANGED_8_TO_9 - {'C.utf8'}, gone)
-        c = k['data']['counts']
+        c = k['counts']
         self.assertEqual(c['changed'] + c['unchanged'] + c['not_measured']
                          + c['only_old'], len(old))
 
@@ -6450,7 +6945,8 @@ class NamesOfStrings(unittest.TestCase):
                 strings = m.stored_strings(codeset, width)[0]
                 naming = m.Naming(m.Names(
                     strings, codeset, m.charmap_table(self.machine, codeset)))
-                tokens = [naming.token(e) for e in range(len(strings))]
+                tokens = [m.string_token(naming.names, e)
+                          for e in range(len(strings))]
                 self.assertEqual(len(set(tokens)), len(tokens))
 
     def test_a_sequence_cut_one_way_into_the_charmap(self):
@@ -6508,48 +7004,83 @@ class NamesOfStrings(unittest.TestCase):
         for codeset, width in (('EUC-JP', 3), ('TIS-620', 1), ('ARMSCII-8', 1)):
             with self.subTest(codeset=codeset):
                 strings = m.stored_strings(codeset, width)[0]
-                naming = m.Naming(m.Names(strings, codeset))
-                tokens = [naming.token(e) for e in range(len(strings))]
+                names = m.Names(strings, codeset)
+                tokens = [m.string_token(names, e)
+                          for e in range(len(strings))]
                 self.assertEqual(len(set(tokens)), len(tokens))
+
+    @staticmethod
+    def said(nm, runs):
+        """RUNS of NM as the outputs write them (runs_named)."""
+        return m.runs_named([[m.string_token(nm.names, e) for e in r]
+                             for r in runs]).replace('\0', ' ')
 
     def test_runs(self):
         strings = [b'A', b'B', b'C', b'\x80', b'\x81', b'\x82',
                    b'\xf0\xab\xa0\xc0', b'\xf0\xab\xa0\xc1', b'\xf4\x8f\xbf\xbf']
         nm = self.names(strings, 'UTF-8')
         everything = range(len(strings))
-        self.assertEqual(nm.runs_text(nm.runs(everything)),
+        self.assertEqual(self.said(nm, nm.runs(everything)),
                          'U+0041..U+0043, U+10FFFF, bytes 80..82, '
                          'bytes F0 AB A0 C0..F0 AB A0 C1')
         at = {s: i for i, s in enumerate(nm.names.strings)}
         some = [at[b'A'], at[b'C'], at[b'\x80'], at[b'\x82']]
-        self.assertEqual(nm.runs_text(nm.runs(some)),
+        self.assertEqual(self.said(nm, nm.runs(some)),
                          'U+0041, U+0043, bytes 80, bytes 82')
-        self.assertTrue(nm.others)
 
     def test_a_chain_keeps_its_order(self):
         strings = [b'A', b'B', b'C', b'\x80', b'\x81']
         nm = self.names(strings, 'UTF-8')
         at = {s: i for i, s in enumerate(nm.names.strings)}
         chain = [at[b'C'], at[b'A'], at[b'B'], at[b'\x81'], at[b'\x80']]
-        self.assertEqual(nm.runs_text(nm.chain_runs(chain)),
+        self.assertEqual(self.said(nm, nm.chain_runs(chain)),
                          'U+0043, U+0041..U+0042, bytes 81, bytes 80')
 
     def test_counts(self):
-        strings = [b'A', b'B', b'\x80']
-        nm = self.names(strings, 'UTF-8')
-        self.assertEqual(nm.counted([0, 1]), '2 character(s)')
-        self.assertFalse(nm.others)
-        self.assertEqual(nm.counted([0, 1, 2], 'characters'),
+        self.assertEqual(m.count_words(2, 0), '2 character(s)')
+        self.assertEqual(m.count_words(2, 1, 'characters'),
                          '2 characters and 1 other string(s)')
-        self.assertEqual(nm.counted([2]), '1 other string(s)')
-        self.assertTrue(nm.others)
+        self.assertEqual(m.count_words(0, 1), '1 other string(s)')
+
+    def test_a_run_of_the_data_named_and_opened(self):
+        """A run as the data hold it, its first string and its last: every
+        string it is of (run_strings), what Naming lists from the strings
+        themselves, and how many (run_size); bytes that carry over to the
+        byte before them too."""
+        strings = [b'A', b'B', b'C', b'E', b'\x80', b'\x81', b'\x82',
+                   b'\xf0\xab\xa0\xff', b'\xf0\xab\xa1\x00',
+                   b'\xf0\xab\xa1\x01']
+        nm = self.names(strings, 'UTF-8')
+        runs = nm.runs(range(len(strings)))
+        data = [[m.string_token(nm.names, e) for e in r] for r in runs]
+        self.assertEqual(data, [
+            ['U+0041', 'U+0043'], ['U+0045', 'U+0045'],
+            ['bytes 80', 'bytes 82'],
+            ['bytes F0 AB A0 FF', 'bytes F0 AB A1 01']])
+        self.assertEqual([t for r in data for t in m.run_strings(*r)],
+                         [m.string_token(nm.names, e) for e in nm.ordered(
+                             range(len(strings)))])
+        self.assertEqual([m.run_size(*r) for r in data], [3, 1, 3, 3])
+
+    def test_a_locale_under_its_encodings(self):
+        """The heading of a change: each locale under its encoding, or its
+        encoding on each machine where they differ, one not read said so."""
+        self.assertEqual(
+            m.heading({n: {'codeset': {'old': o, 'new': w}} for n, o, w in (
+                ('b', 'UTF-8', 'UTF-8'), ('a', 'UTF-8', 'UTF-8'),
+                ('c', 'unknown', 'unknown'), ('d', 'unknown', 'UTF-8'),
+                ('e', 'EUC-JP', 'unknown'))}),
+            'e (EUC-JP before, unknown now); a, b (UTF-8); c (encoding '
+            'unknown); d (encoding unknown before, UTF-8 now)')
 
     def test_a_run_is_never_cut_across_lines(self):
         strings = [bytes([0xF0, 0xAB, a, b]) for a in range(0xA0, 0xB0)
                    for b in (0xC0, 0xC1)]
         nm = self.names(strings, 'UTF-8')
         runs = nm.runs(range(len(strings)))
-        text = f'{len(strings)} other string(s) moved: {nm.runs_text(runs, whole=True)}'
+        said = m.runs_named([[m.string_token(nm.names, e) for e in r]
+                             for r in runs])
+        text = f'{len(strings)} other string(s) moved: {said}'
         for lines in (m.report_lines(text, ''), m.wrapped(text, 9, 11)):
             with self.subTest(lines=lines[0][:20]):
                 self.assertGreater(len(lines), 2)
@@ -6717,36 +7248,36 @@ class WherePostgresUsesALocale(unittest.TestCase):
         'xx_YY.ascii': {'codeset': 'US-ASCII'}, 'ko_KR.utf8': {'codeset': 'UTF-8'},
         'C': {'codeset': 'ANSI_X3.4-1968'}, 'yy_ZZ': {}}
 
+    @staticmethod
+    def entries(locales):
+        return m.postgres_of(locales, m.postgres_names(locales), locales)
+
     def also(self, names):
-        return m.also_known_as(names, m.postgres_names(self.LOCALES),
-                               self.LOCALES)
+        return m.also_from(names, self.entries(self.LOCALES))
 
     def test_the_line_under_what_no_sql_file_checks(self):
         """16.327: an entry of what no SQL file checks names its locales as
-        a SQL file writes them; the line under it is also_known_as of those
+        a SQL file writes them; the line under it is also_from of those
         locales, none where it names no locale, and the report prints it
         four in, under the entry."""
         thai = ['th_TH', 'th_TH.tis620', 'thai']
         every = 'the character rules (LC_CTYPE) of every locale'
-        pg = m.postgres_names(self.LOCALES)
-        self.assertEqual(m.also_of_written(thai, pg, self.LOCALES),
-                         self.also(thai))
+        pg = self.entries(self.LOCALES)
+        self.assertEqual(m.also_of_written(thai, pg), self.also(thai))
         self.assertIsNotNone(self.also(thai))
-        self.assertIsNone(m.also_of_written([every], pg, self.LOCALES))
-        self.assertEqual(m.also_of_written(['ko_KR.utf8', every], pg,
-                                           self.LOCALES),
+        self.assertIsNone(m.also_of_written([every], pg))
+        self.assertEqual(m.also_of_written(['ko_KR.utf8', every], pg),
                          self.also(['ko_KR.utf8']))
         # A name a SQL file writes quoted, with escapes, is found again.
         odd = 'ko_KR.utf8@café'
         locales = {**self.LOCALES, odd: {'codeset': 'UTF-8'}}
         self.assertNotEqual(m.ascii_name(odd), odd)
         self.assertEqual(
-            m.also_of_written([m.ascii_name(odd)], m.postgres_names(locales),
-                              locales),
-            m.also_known_as([odd], m.postgres_names(locales), locales))
+            m.also_of_written([m.ascii_name(odd)], self.entries(locales)),
+            m.also_from([odd], self.entries(locales)))
         lines = m.sql_lines('p', m.sql_data(
             [], [(thai, 'a reason', 'order'), ([every], 'why', 'ctype')],
-            lambda names: m.also_of_written(names, pg, self.LOCALES)))
+            lambda names: m.also_of_written(names, pg)))
         at = lines.index('Not checked in PostgreSQL by these files: th_TH, '
                          'th_TH.tis620, thai: a reason.')
         below = lines[at + 1].split('\n')
@@ -6887,19 +7418,19 @@ class Pieces(unittest.TestCase):
         after_z = [c for c in base if c not in (0x57, 0x77)]
         i = after_z.index(0x7A) + 1
         after_z[i:i] = [0x57, 0x77]
-        self.assertEqual(m.moved_characters(base, after_z), [0x57, 0x77])
+        self.assertEqual(moved_characters(base, after_z), [0x57, 0x77])
         # after v, w is still between v and x: only W moved
         after_v = [c for c in base if c not in (0x57, 0x77)]
         i = after_v.index(0x76) + 1
         after_v[i:i] = [0x57, 0x77]
-        self.assertEqual(m.moved_characters(base, after_v), [0x57])
+        self.assertEqual(moved_characters(base, after_v), [0x57])
         to_end = [c for c in base if c != 0x2000] + [0x2000]
-        self.assertEqual(m.moved_characters(base, to_end), [0x2000])
-        self.assertEqual(m.moved_characters(base, base), [])
+        self.assertEqual(moved_characters(base, to_end), [0x2000])
+        self.assertEqual(moved_characters(base, base), [])
         swapped = base[:]
         a = swapped.index(0x61)
         swapped[a], swapped[a + 1] = swapped[a + 1], swapped[a]
-        self.assertEqual(len(m.moved_characters(base, swapped)), 1)
+        self.assertEqual(len(moved_characters(base, swapped)), 1)
 
     # Told-apart records as measured() writes them, every level compared:
     # bit 0 a tie, then per level 0 when x+hi sorts first (they differ at
@@ -7079,7 +7610,7 @@ class Pieces(unittest.TestCase):
         (old, o), (nw, n) = (measured_as(base, told, probes),
                              measured_as(new, told, probes))
         self.assertEqual(o['pairs'], n['pairs'])
-        rows = m.describe_change(old, nw, o, n)[2]
+        rows = described(old, nw, o, n)[2]
         self.assertIn(('not decided', 'U+0030, U+0031',
                        'what was measured cannot decide', '-', '-', '-', '-'),
                       rows)
@@ -7180,26 +7711,28 @@ class Pieces(unittest.TestCase):
               self.rel('accent', (0, 2)), self.rel('less', (0, 2))]])
 
     def test_the_relation_in_words(self):
-        self.assertEqual(m.relation_words(self.rel('accent'), self.ALL),
+        def words(rel, levels):
+            return m.RELATION_WORDS[m.relation_state(rel, levels)]
+        self.assertEqual(words(self.rel('accent'), self.ALL),
                          'like an accent')
-        self.assertEqual(m.relation_words(self.rel('accent', (0, 2)), (0, 2)),
+        self.assertEqual(words(self.rel('accent', (0, 2)), (0, 2)),
                          'like an accent or by case')
-        self.assertEqual(m.relation_words(self.rel('less', (0, 2)), (0, 2)),
+        self.assertEqual(words(self.rel('less', (0, 2)), (0, 2)),
                          'by less than case')
-        self.assertEqual(m.relation_words(self.rel('case', (0,)), (0,)),
+        self.assertEqual(words(self.rel('case', (0,)), (0,)),
                          'by less than a letter')
-        self.assertEqual(m.relation_words(self.rel('tie'), self.ALL),
+        self.assertEqual(words(self.rel('tie'), self.ALL),
                          'not at all (the bytes decide)')
         for kind in self.REC:
             for levels in ((0,), (0, 2), self.ALL):
                 with self.subTest(kind=kind, levels=levels):
-                    self.assertIn(m.relation_words(self.rel(kind, levels), levels),
+                    self.assertIn(words(self.rel(kind, levels), levels),
                                   TOLD_APART)
 
     def test_every_relation_is_one_state_of_eleven_each_way(self):
         """Every relation a record can give, over every set of levels
         compared, is one state of RELATION_WORDS, whose words are what
-        relation_words prints; every one of the eleven is reached; and the
+        is printed; every one of the eleven is reached; and the
         states of a set of levels are exactly those report_data's reader
         allows for it (relations), so that the writer and the reader of the
         data cannot drift apart."""
@@ -7211,8 +7744,6 @@ class Pieces(unittest.TestCase):
                 state = m.relation_state(rel, levels)
                 with self.subTest(rel=rel, levels=levels):
                     self.assertIn(state, m.RELATION_WORDS)
-                    self.assertEqual(m.relation_words(rel, levels),
-                                     m.RELATION_WORDS[state])
                 states.add(state)
             with self.subTest(levels=levels):
                 self.assertEqual(states, rd.relations(
@@ -7247,70 +7778,121 @@ class Pieces(unittest.TestCase):
         not exist; 'not measured' where no pair measured it. Printed as
         the report prints them."""
         strings = sorted(chr(c).encode('utf-8') for c in (0x61, 0x62, 0xE1))
-        naming = m.Naming(m.Names(strings, 'UTF-8'))
-        got = m.probe_data('61.62> 61.C3A1< ?', naming.names)
+        names = m.Names(strings, 'UTF-8')
+        got = m.probe_data('61.62> 61.C3A1< ?', names)
         self.assertEqual(got, [
             {'level': 'letters', 'state': 'pair', 'pair': ['U+0061', 'U+0062'],
              'from_the_end': False},
             {'level': 'accents', 'state': 'pair', 'pair': ['U+0061', 'U+00E1'],
              'from_the_end': True},
             {'level': 'case', 'state': 'not measured'}])
-        self.assertEqual(m.readable_probes(got, naming),
+        self.assertEqual(m.readable_probes(got, m.named_glyph),
                          'letters a/b, accent a/\u00e1 from the end, case not '
                          'measured')
-        self.assertFalse(naming.others)
-        got = m.probe_data('61.FF> none none', naming.names)
+        got = m.probe_data('61.FF> none none', names)
         self.assertEqual(got, [
             {'level': 'letters', 'state': 'pair',
              'pair': ['U+0061', 'bytes FF'], 'from_the_end': False},
             {'level': 'accents', 'state': 'none'},
             {'level': 'case', 'state': 'none'}])
-        self.assertEqual(m.readable_probes(got, naming),
+        self.assertEqual(m.readable_probes(got, m.named_glyph),
                          'letters a/bytes FF, accent none, case none')
-        self.assertTrue(naming.others)
 
     def test_the_test_pair_of_a_level_change(self):
         """The Oriya digit zero: "0A" against U+0B66 "a", with the probes
         or_IN measured on both machines (letters a/b, case a/A). The
-        strings are places in a list, and the probes their bytes."""
+        strings are places in a list, and the probes their bytes; the
+        characters file names the pair from the data (tested_strings)."""
         strings = sorted(chr(c).encode('utf-8')
                          for c in (0x30, 0x56, 0x77, 0xB66, 0x80))
-        naming = m.Naming(m.Names(strings, 'UTF-8'))
+        names = m.Names(strings, 'UTF-8')
         at = {s: i for i, s in enumerate(strings)}
         e = lambda c: at[chr(c).encode('utf-8')]
+
+        def test_pair(x, y, before, now, probes, levels):
+            got = m.test_level(before, now, levels)
+            if got is None:
+                return None
+            x, y = (m.string_token(names, i) for i in (x, y))
+            return (*m.tested_strings(
+                {'runs': [[x, x], [y, y]],
+                 'test': {'state': 'pair', 'level': m.LEVEL_NAMES[got[0]]}},
+                m.probe_data(probes, names)).split(' / '), *got[1:])
         self.assertEqual(
-            m.test_pair(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
+            test_pair(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
                         self.rel('less', (0, 2)), '61.62> 30.E0ADA6> 61.41>',
-                        (0, 2), naming),
+                        (0, 2)),
             ('U+0030 + bytes 01 01 + U+0041', 'U+0B66 + bytes 01 01 + U+0061',
              '<', '>'))
         # The separator the cell names is the one the measurement put
-        # between a string and its probe (apart(), test_bytes), so the
+        # between a string and its probe (apart()), so the
         # cell rebuilds the bytes compared (16.187).
-        cell = m.test_pair(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
-                           self.rel('less', (0, 2)), '61.62> 30.E0ADA6> 61.41>',
-                           (0, 2), naming)
-        compared = m.test_bytes(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
-                                self.rel('less', (0, 2)),
-                                '61.62> 30.E0ADA6> 61.41>', (0, 2), strings)
-        for half, parts in zip(cell[:2], compared[:2]):
-            self.assertEqual(half.split(' + ')[1],
-                             'bytes ' + m.spaced(parts[1]))
+        cell = test_pair(e(0x30), e(0xB66), self.rel('accent', (0, 2)),
+                         self.rel('less', (0, 2)), '61.62> 30.E0ADA6> 61.41>',
+                         (0, 2))
+        compared = []
+
+        def strcoll(a, b):
+            compared.append((a, b))
+            return -1
+        m.apart(strcoll, (b'a', b'A', False), b'0', '\u0b66'.encode())
+        self.assertIn(tuple(b''.join(map(m.token_bytes, half.split(' + ')))
+                            for half in cell[:2]), compared)
         # From the end of the string where the level is read from the end.
         self.assertEqual(
-            m.test_pair(e(0x56), e(0x77), self.rel('accent'), self.rel('letters'),
-                        '61.62< 61.C3A1> 61.41>', self.ALL, naming),
+            test_pair(e(0x56), e(0x77), self.rel('accent'),
+                      self.rel('letters'), '61.62< 61.C3A1> 61.41>', self.ALL),
             ('U+0062 + bytes 01 01 + U+0056', 'U+0061 + bytes 01 01 + U+0077',
              '>', '<'))
-        self.assertIsNone(m.test_pair(e(0x56), e(0x77), self.rel('tie'),
-                                      self.rel('less'), '61.62> 61.C3A1> 61.41>',
-                                      self.ALL, naming))
+        self.assertIsNone(test_pair(e(0x56), e(0x77), self.rel('tie'),
+                                    self.rel('less'), '61.62> 61.C3A1> 61.41>',
+                                    self.ALL))
         # A probe that is no character is named by its bytes.
         self.assertEqual(
-            m.test_pair(e(0x56), e(0x77), self.rel('accent'), self.rel('letters'),
-                        '80.62< 61.C3A1> 61.41>', self.ALL, naming),
+            test_pair(e(0x56), e(0x77), self.rel('accent'),
+                      self.rel('letters'), '80.62< 61.C3A1> 61.41>', self.ALL),
             ('U+0062 + bytes 01 01 + U+0056',
              'bytes 80 + bytes 01 01 + U+0077', '>', '<'))
+
+    def test_the_second_string_of_a_chain(self):
+        """second_of, the string after a chain's first in its runs: the next
+        character, or the next number its bytes make, of the same length;
+        where the first is alone, the first of the next run."""
+        for runs, want in (
+                ([['U+0061', 'U+0063']], 'U+0062'),
+                ([['U+FFFF', 'U+10000']], 'U+10000'),
+                ([['U+0061', 'U+0061'], ['bytes 80', 'bytes 82']],
+                 'bytes 80'),
+                ([['bytes 80', 'bytes 82'], ['U+0061', 'U+0061']],
+                 'bytes 81'),
+                ([['bytes F0 AB A0 FF', 'bytes F0 AB A1 01']],
+                 'bytes F0 AB A1 00')):
+            with self.subTest(runs=runs):
+                self.assertEqual(m.second_of(runs), want)
+
+    def test_what_moved_from_its_runs(self):
+        """moved_data: how many characters and other strings the runs hold,
+        and how the report lists them: none, each while they are no more than
+        LIST_LIMIT, their runs while those are, else too many."""
+        def run(a, b):
+            return [f'U+{a:04X}', f'U+{b:04X}', 'U+0061', '<']
+        L = m.LIST_LIMIT
+        for runs, count, others, listed in (
+                ([], 0, 0, 'none'),
+                ([run(0x100, 0x100 + L - 1)], L, 0, 'each'),
+                ([run(0x100, 0x100 + L)], L + 1, 0, 'runs'),
+                ([run(2 * i, 2 * i) for i in range(L)], L, 0, 'each'),
+                ([run(3 * i, 3 * i + 1) for i in range(L)], 2 * L, 0, 'runs'),
+                ([run(2 * i, 2 * i) for i in range(L + 1)], L + 1, 0,
+                 'too many'),
+                ([run(1, 2), ['bytes 80', 'bytes 82', 'U+0061', '>']], 5, 3,
+                 'each')):
+            with self.subTest(runs=len(runs), count=count):
+                self.assertEqual(m.moved_data(runs), {
+                    'kind': 'moved', 'count': count,
+                    'characters': count - others, 'other_strings': others,
+                    'runs': [r[:2] for r in runs],
+                    'against': [r[2:] for r in runs], 'listed': listed})
 
     def test_bytes_named_in_ranges(self):
         """16.249: strings of one length whose values follow one another
@@ -7373,7 +7955,7 @@ class Pieces(unittest.TestCase):
             moves = m.reordering(seq, new)
             kept = m.kept_in_order(moves[0])
             found = m.witnesses(seq, new, moves, kept)
-            self.assertEqual(set(found), set(m.moved_characters(seq, new)))
+            self.assertEqual(set(found), set(moved_characters(seq, new)))
             at, keep = {c: i for i, c in enumerate(new)}, set(
                 c for c, k in zip(seq, kept) if k)
             for c, (w, sign) in found.items():
@@ -7457,22 +8039,486 @@ class Pieces(unittest.TestCase):
         self.assertEqual(names['ko_KR'], (None, None))
 
 
+class ChecksDrawnBack(unittest.TestCase):
+    """stored_checks and drawn_checks: what the run's database keeps of step
+    11's checks, written here by hand, and the checks whole, by hand too, each
+    turned into the other, on machines that give every value left out; and
+    those of files of an earlier format."""
+
+    VERDICTS = {
+        **{n: ('firm', 'built in') for n in ('C', 'POSIX')},
+        'conv': ('far', '-'), 'one': ('far', '-'), 'late': ('far', '-'),
+        'tis': ('far', '-'), 'tis.bad': ('far', '-'), 'big': ('far', '-'),
+        'gone': ('refused', 'old'), 'gone.new': ('refused', 'new'),
+        'jp.old': ('changed', '-'), 'jp.new': ('changed', '-'),
+        'jp.both': ('changed', '-'), 'jp.same': ('far', '-'),
+        'kr': ('unmeasured', '-'), 'big.moved': ('far', '-'),
+        'new.tis': ('only new', '-'),
+        'new.bad': ('only new', '-'), 'new.what': ('only new', '-'),
+        'new.quiet': ('only new', '-'), 'lost': ('only old', '-')}
+    # The `!!` the checks are given back from, as they are written.
+    BANGS = [
+        ('use_error_new', {'names': ['jp.new']}),
+        ('use_error_both', {'names': ['jp.both']}),
+        ('use_error_moved', {'to': 'BIG5', 'side': 'both', 'why': [],
+                             'names': ['big.moved']}),
+        ('use_error_any_db', {'side': 'old', 'why': 'w', 'groups': [
+            {'encoding': 'TIS-620', 'names': ['tis.bad']}]}),
+        ('use_error_one_side', {'why': [], 'groups': [
+            {'encoding': 'EUC-JP', 'names': ['gone.new', 'new.bad']}]}),
+        ('use_partial_unknown', {'places': [
+            {'side': 'both', 'groups': [
+                {'encoding': 'EUC-JP', 'names': ['jp.same']},
+                {'encoding': 'EUC-KR', 'names': ['conv']}]},
+            {'side': 'old', 'groups': [
+                {'encoding': 'EUC-JP', 'names': ['jp.new']}]}]}),
+        ('ctype_not_checked', {'locales': [
+            {'name': 'one', 'side': 'old', 'why': 'w'}]}),
+        ('euc_sequences_changed', {'names': ['jp.both', 'jp.same']}),
+        ('other_encoding', {'told': True, 'groups': [
+            {'encoding': 'TIS-620', 'names': [
+                'gone', 'new.bad', 'new.tis', 'tis', 'tis.bad']}]})]
+
+    @staticmethod
+    def row(name, before, now):
+        return {'name': name, 'rows': [
+            {'bytes': 'a1a1', 'before': before, 'now': now}]}
+
+    @classmethod
+    def kept(cls):
+        clean = {'replaced': False, 'stale': 0, 'other': 0, 'not_checked': {
+            'machine': [], 'named': [], 'unnamed': 0}}
+        return {
+            'parts': {
+                'control': {'old': {'C': {'state': 'byte order'}}, 'new': {}},
+                'money': {'changed': [], 'not_checked': []},
+                'postgres_libc': {
+                    'old': dict(clean, processes=3, looked_for=['postgres']),
+                    'new': dict(clean, looked_for=['postgres'])},
+                'postgres_use': {
+                    'rows': [cls.row('jp.old', 'error', 'converts'),
+                             cls.row('jp.new', 'converts', 'error'),
+                             cls.row('jp.both', 'error', 'error'),
+                             cls.row('tis.bad', 'error', 'converts'),
+                             cls.row('gone.new', 'error', 'not measured'),
+                             cls.row('new.bad', 'not measured', 'error'),
+                             # Its encoding changed: a row a machine.
+                             {'name': 'big.moved', 'rows': [
+                                 {'bytes': 'a1a1', 'before': 'error',
+                                  'now': 'not measured'},
+                                 {'bytes': 'a140', 'before': 'not measured',
+                                  'now': 'error'}]},
+                             {'name': 'jp.new', 'why': 'back'},
+                             {'name': 'kr', 'why': 'x'},
+                             {'name': 'new.what', 'why': 'y'}],
+                    'added': ['new.bad', 'new.quiet', 'new.tis', 'new.what'],
+                    'groups': [{'encoding': 'EUC-JP', 'names': ['jp.same'],
+                                'sequences': []},
+                               {'encoding': 'EUC-KR', 'names': ['conv'],
+                                'sequences': []}],
+                    'back_groups': [{'encoding': 'EUC-JP', 'names': ['one'],
+                                     'characters': []}],
+                    'back_changed': [{'name': 'conv', 'characters': [
+                        {'char': 65, 'old': {'bytes': '41'}, 'new': {}}]}],
+                    'back_not_checked': [
+                        {'name': n, 'side': 'old', 'utf8': False}
+                        for n in ('late', 'one', 'jp.old')],
+                    'left_out': [{'encoding': 'BIG5', 'names': ['big']}]},
+                'ctype': {
+                    'character_groups': [], 'byte_groups': [], 'euc': {
+                        'character_groups': [{'names': ['jp.new', 'jp.old'],
+                                              'changes': []}],
+                        'not_checked': []}, 'utf8': {'names': []}}},
+            'lines': {n: ('utf8', None) for n in (
+                'late', 'tis', 'tis.bad', 'big', 'jp.old', 'jp.new',
+                'jp.both', 'jp.same', 'kr', 'big.moved')} | {
+                n: (None, None)
+                for n in ('C', 'POSIX', 'gone', 'gone.new')} | {
+                'conv': ('euc', 'converts'), 'one': (None, 'one byte'),
+                'jp.same': ('euc', 'converts')}}
+
+    @classmethod
+    def whole(cls):
+        """The checks as run_store.step11_checks gives them, the locales
+        listed by encoding still as their names."""
+        k = cls.kept()
+        p = k['parts']
+        p['money']['state'] = 'compared'
+        p['postgres_libc']['old'].update(state='checked', result='clean')
+        p['postgres_libc']['new'].update(state='checked',
+                                         result='no process found')
+        p['postgres_libc']['note'] = True
+        u = p['postgres_use']
+        for x in u['rows']:
+            x['kind'] = 'error' if 'rows' in x else 'not checked'
+        u['groups'][0]['label'] = 'upper_lower_ILIKE_group_1'
+        u['groups'][1]['label'] = 'upper_lower_ILIKE_group_2'
+        u['back_groups'][0]['label'] = 'upper_lower_back_group_1'
+        u['back_changed'][0]['characters'][0].update(
+            old={'state': 'bytes', 'bytes': '41'}, new={'state': 'no bytes'})
+        u.update(state='checked', back=['jp.old'], part_unknown=[
+            {'name': 'conv', 'side': 'both'},
+            {'name': 'jp.same', 'side': 'both'},
+            {'name': 'jp.new', 'side': 'old'}], added={
+                'new.bad': 'error', 'new.quiet': 'none',
+                'new.tis': 'elsewhere', 'new.what': 'unknown'})
+        p['ctype']['state'] = 'compared'
+        p['ctype']['euc']['ascii_alone'] = [
+            {'side': 'both', 'names': ['jp.both']},
+            {'side': 'new', 'names': ['jp.new']},
+            {'side': 'old', 'names': ['jp.old']}]
+        use = {'C': 'one byte', 'POSIX': 'one byte', 'conv': 'converts',
+               'one': 'one byte', 'late': 'back unknown', 'tis': 'elsewhere',
+               'tis.bad': 'error', 'big': 'left out', 'gone': 'none',
+               'gone.new': 'error', 'jp.old': 'error', 'jp.new': 'error',
+               'jp.both': 'error', 'jp.same': 'converts', 'kr': 'unknown',
+               'big.moved': 'error'}
+        rules = {n: x[0] or 'refused' for n, x in k['lines'].items()}
+        rules.update(C='built in', POSIX='built in', one='not checked')
+        return {'parts': p, 'lines': {n: (rules[n], use[n]) for n in use}}
+
+    def test_given_back_whole(self):
+        k = self.kept()
+        got = m.drawn_checks(k['parts'], k['lines'], self.BANGS,
+                             self.VERDICTS)
+        want = self.whole()
+        for part in want['parts']:
+            self.assertEqual(json.dumps(got['parts'][part], sort_keys=True),
+                             json.dumps(want['parts'][part], sort_keys=True))
+        self.assertEqual(got['lines'], want['lines'])
+
+    def test_kept_without_what_the_rest_gives(self):
+        """compare's checks: whole(), its locales listed by encoding, the
+        lines in their parts, the counts, and the line on the character
+        sets."""
+        w = self.whole()
+        p, encodings = w['parts'], {'jp.old': 'EUC-JP'}
+        p['charmaps'] = {'state': 'not checked'}
+        p['money']['compared'] = 9
+        u, c = p['postgres_use'], p['ctype']
+        u.update(back=m.by_codeset_data(u['back'], encodings), converts=0,
+                 one_byte=0, elsewhere=0,
+                 lines={n: x[1] for n, x in w['lines'].items()})
+        c['lines'] = {n: x[0] for n, x in w['lines'].items()}
+        for x in c['euc']['ascii_alone']:
+            x['groups'] = m.by_codeset_data(x.pop('names'), encodings)
+        p['control']['new'] = {'C': {'state': 'not in the file'}}
+        before = json.dumps(p, sort_keys=True)
+        self.assertEqual(m.stored_checks(p), self.kept())
+        self.assertEqual(json.dumps(p, sort_keys=True), before)
+
+    def test_what_the_processes_come_to(self):
+        """Each reason alone flags a machine; clean only where some were
+        found."""
+        clean = self.kept()['parts']['postgres_libc']['old']
+        none = m.less(clean, 'processes')
+        for p, result in (
+                (clean, 'clean'), (none, 'no process found'),
+                *((dict(none, **{k: v}), 'flagged') for k, v in (
+                    ('replaced', True), ('stale', 1), ('other', 2))),
+                *((dict(none, not_checked=dict(
+                    none['not_checked'], **{k: v})), 'flagged')
+                  for k, v in (('machine', ['w']), ('unnamed', 1),
+                               ('named', [{'reason': 'r'}])))):
+            with self.subTest(p=p):
+                got = m.drawn_libc({'old': p, 'new': {}})
+                self.assertEqual(got, {
+                    'old': dict(p, state='checked', result=result),
+                    'new': {'state': 'earlier format'}, 'note': True})
+
+    def test_files_of_an_earlier_format(self):
+        early = {'state': 'earlier format'}
+        for libc, side in (({'old': {}, 'new': {}}, 'both'),
+                           ({'old': {}, 'new': {'x': 1}}, 'old'),
+                           ({'old': {'x': 1}, 'new': {}}, 'new')):
+            with self.subTest(side=side):
+                self.assertEqual(m.drawn_money({}, libc), dict(early,
+                                                               side=side))
+        self.assertEqual(m.drawn_libc({'old': {}, 'new': {}}),
+                         {'old': early, 'new': early, 'note': False})
+        k = self.kept()
+        parts = dict(k['parts'], postgres_use={}, ctype={
+            'utf8': {'names': ['x']}}, money={}, postgres_libc={
+                'old': {}, 'new': {}})
+        got = m.drawn_checks(parts, {}, [], self.VERDICTS)
+        self.assertEqual(got['lines'], {})
+        self.assertEqual(got['parts']['postgres_use'], {
+            'state': 'not checked'})
+        self.assertEqual(got['parts']['ctype'], dict(
+            early, utf8={'names': ['x']}))
+        # One machine's file too old for upper() alone: 'partly', a locale
+        # left out on its own line, no list of them.
+        u = m.less(k['parts']['postgres_use'], 'left_out')
+        parts = dict(k['parts'], postgres_use=dict(u, earlier='old'))
+        got = m.drawn_checks(parts, dict(k['lines'], big=('utf8',
+                                                          'left out')),
+                             self.BANGS, self.VERDICTS)
+        self.assertEqual(got['parts']['postgres_use']['state'], 'partly')
+        self.assertEqual(got['lines']['big'], ('utf8', 'left out'))
+
+
+class GroupsDrawnBack(unittest.TestCase):
+    """stored_groups and drawn_groups: what the run's database keeps of a
+    group of what changed, written here by hand, and the group whole, by hand
+    too: each turned into the other. One group read from the sort tables, one
+    of them compared as bytes on one machine; one compared by the measured
+    pairs, a level left out; and one its sort table alone found."""
+
+    PAIRS = [{'from_the_end': False, 'pair': ['U+0061', x], 'state': 'pair'}
+             for x in ('U+0062', 'U+00E1', 'U+0041')]
+    LEVELS = ('letters', 'accents', 'case')
+    REASONS = [[{'beside': False, 'machine': 'old', 'reason': 'joins'}]] * 2
+
+    @classmethod
+    def tables(cls):
+        """(kept, whole) of a group read from the sort tables."""
+        runs = [[['U+0061', 'U+0062'], ['bytes 80', 'bytes 80']],
+                [['bytes 81', 'bytes 82']]]
+        kept = {
+            'locales': {'x': {'codeset': {'new': 'UTF-8', 'old': 'UTF-8'}}},
+            'moved': [['U+0062', 'U+0063', 'U+0070', '<'],
+                      ['bytes 82', 'bytes 82', 'U+0070', '>']],
+            'sort_table': {'step11': 'changed'},
+            'findings': [
+                {'kind': 'reversed', 'all': False,
+                 'runs': [['U+0062', 'U+0070'], ['bytes 82', 'bytes 83']]},
+                {'kind': 'told apart', 'probes': cls.PAIRS, 'chains': [
+                    {'runs': runs[0], 'before': 'table 1', 'now': 'table 2',
+                     'test': {'before': '<', 'text': ['U+0061', 'U+0062']}},
+                    {'runs': runs[1], 'before': 'table 3', 'now': 'bytes',
+                     'test': {}}]},
+                {'kind': 'undecided', 'pairs': [['U+0061', 'U+0063']] * 2,
+                 'reasons': cls.REASONS,
+                 'relations': ['bytes start', 'not at all']}]}
+        probes = [dict(e, level=k) for e, k in zip(cls.PAIRS, cls.LEVELS)]
+        whole = dict(kept, found_by='step 11', pairs_by='tables', sort_table={
+            'reason': 'no levels on one machine', 'state': 'changed',
+            'step11': 'changed'}, findings=[
+            {'kind': 'reversed', 'all': False, 'count': 17, 'characters': 15,
+             'other_strings': 2,
+             'runs': [['U+0062', 'U+0070'], ['bytes 82', 'bytes 83']]},
+            {'kind': 'told apart', 'compared': ['table'], 'count': 3,
+             'listed': 'each', 'probes': probes, 'pairs': [
+                 {'strings': ['U+0061', 'U+0062'], 'before': 'table 1',
+                  'now': 'table 2'},
+                 {'strings': ['U+0062', 'bytes 80'], 'before': 'table 1',
+                  'now': 'table 2'},
+                 {'strings': ['bytes 81', 'bytes 82'], 'before': 'table 3',
+                  'now': 'bytes'}], 'chains': [
+                 {'runs': runs[0], 'before': 'table 1', 'now': 'table 2',
+                  'measured': 'table', 'test': {
+                      'state': 'pair', 'level': 'table', 'before': '<',
+                      'now': '>', 'text': ['U+0061', 'U+0062']}},
+                 {'runs': runs[1], 'before': 'table 3', 'now': 'bytes',
+                  'measured': 'table', 'test': {'state': 'none'}}]},
+            {'kind': 'did not move', 'count': 3, 'characters': 1,
+             'other_strings': 2, 'listed': 'runs',
+             'runs': [['U+0061', 'U+0061'], ['bytes 80', 'bytes 81']]},
+            {'kind': 'no test text', 'count': 1,
+             'pairs': [['bytes 81', 'bytes 82']]},
+            {'kind': 'undecided', 'count': 2, 'why': 'tables',
+             'pairs': [['U+0061', 'U+0063']] * 2, 'reasons': cls.REASONS,
+             'relations': [['bytes start', 'table 1 start'],
+                           ['not at all', 'not at all']]}])
+        return kept, whole
+
+    @classmethod
+    def measured(cls):
+        """(kept, whole) of a group compared by the measured pairs."""
+        kept, whole = cls.tables()
+        none = {'state': 'none'}
+        now = [cls.PAIRS[0], dict(cls.PAIRS[1], pair=['U+0061', 'U+00E0']),
+               none]
+        chain = {'runs': [['U+0061', 'U+0063']], 'before': 'letters',
+                 'now': 'less than case', 'measured': 'old'}
+        own = [{'kind': 'not from tables', 'why': 'tables', 'text': 'why'}]
+        out = {'kind': 'left out', 'compared': ['letters', 'case'],
+               'left_out': ['accents']}
+        kept = dict(kept, sort_table={}, moved=[], findings=own + [
+            {'kind': 'probes changed', 'before': cls.PAIRS, 'now': now}, out,
+            {'kind': 'told apart', 'probes': cls.PAIRS, 'chains': [
+                dict(chain, test={'before': '>', 'level': 'case'}),
+                dict(chain, measured='new', test={})]},
+            {'kind': 'undecided', 'pairs': [['U+0061', 'U+0063']]}])
+
+        def said(probes):
+            return [dict(e, level=k) for e, k in zip(probes, cls.LEVELS)]
+        pairs = [{'strings': x, 'before': 'letters', 'now': 'less than case'}
+                 for x in (['U+0061', 'U+0062'], ['U+0062', 'U+0063'])]
+        whole = dict(whole, sort_table={'state': 'no line'}, moved=[],
+                     pairs_by='measured', findings=own + [
+            {'kind': 'probes changed', 'before': said(cls.PAIRS),
+             'now': said(now)}, out,
+            {'kind': 'told apart', 'compared': ['letters', 'case'],
+             'count': 4, 'listed': 'each', 'pairs': pairs * 2,
+             'probes': said(cls.PAIRS), 'chains': [
+                 dict(chain, test={'state': 'pair', 'before': '>', 'now': '<',
+                                   'level': 'case'}),
+                 dict(chain, measured='new', test=none)]},
+            {'kind': 'undecided', 'count': 1, 'why': 'measured',
+             'pairs': [['U+0061', 'U+0063']]}])
+        return kept, whole
+
+    @classmethod
+    def alone(cls, n=21):
+        """(kept, whole) of a group its sort table alone found, which names
+        N strings and ranges."""
+        items = [['marked', 'U+0061..U+0063'], ['marked', 'U+0063 U+0068'],
+                 ['old', 'bytes 80..FF'], ['new', 'bytes A0 FF..A1 00']]
+        items += [['flip', f'U+{0x100 + 2 * i:04X}'] for i in range(n - 4)]
+        kept, whole = cls.tables()
+        naming = {'state': 'named', 'items': items}
+        kept = dict(kept, moved=[], findings=[], sort_table={
+            'step11': 'same', 'naming': naming})
+        return kept, dict(
+            whole, moved=[], findings=[], found_by='its sort table alone',
+            pairs_by='none', sort_table={
+                'step11': 'same', 'state': 'changed', 'reason': 'items differ',
+                'naming': dict(naming, more=n - 20, others=True, counts={
+                    'marked': 4, 'old': 128, 'new': 2, 'flip': n - 4})})
+
+    def test_each_from_the_other(self):
+        for what in (self.tables, self.measured, self.alone):
+            with self.subTest(what=what.__name__):
+                kept, whole = what()
+                self.assertEqual(m.drawn_groups([kept], (), False), [whole])
+                moved = {'kind': 'moved',
+                         'runs': [r[:2] for r in whole['moved']],
+                         'against': [r[2:] for r in whole['moved']]}
+                self.assertEqual(m.stored_groups([dict(
+                    whole, findings=[moved] + whole['findings'])], []), [kept])
+
+    def test_how_its_pairs_were_compared(self):
+        """Not at all where its sort table alone found it; by the run's `!!`;
+        by the group's own reason, or that of one of its locales; else from
+        the tables."""
+        kept, _ = self.tables()
+        plain = dict(kept, findings=[])
+        own = dict(kept, findings=[
+            {'kind': 'not from tables', 'why': 'tie', 'text': 'why'}])
+        for g, apart, not_used, want in (
+                (plain, (), False, 'tables'), (plain, {'y'}, False, 'tables'),
+                (plain, {'x'}, False, 'measured'),
+                (own, (), False, 'measured'),
+                (plain, {'x'}, True, 'run'), (plain, (), True, 'run'),
+                (self.alone()[0], {'x'}, True, 'none')):
+            with self.subTest(want=want, apart=apart):
+                got, = m.drawn_groups([g], apart, not_used)
+                self.assertEqual(got['pairs_by'], want)
+
+    def test_a_run_of_what_moved_lost(self):
+        """change_data refuses runs of what moved that do not hold as many
+        strings as moved."""
+        naming = m.Naming(m.Names([b'a', b'b', b'x', b'z'], 'UTF-8'))
+        d = {'moved': [0, 1, 2], 'runs': naming.runs([0, 1, 2]),
+             'partner': {0: (3, '<'), 2: (3, '<')}}
+        x, = m.change_data([('moved', d)], naming, '')
+        self.assertEqual((x['count'], x['runs']), (
+            3, [['U+0061', 'U+0062'], ['U+0078', 'U+0078']]))
+        with self.assertRaisesRegex(LookupError, '3 strings moved, and '
+                                    'their runs hold 2'):
+            m.change_data([('moved', dict(d, runs=d['runs'][:1]))], naming, '')
+
+    def test_at_the_limit_and_past_it(self):
+        """The pairs are listed up to LIST_LIMIT, and what did not move up to
+        that many runs; the names left out of the report are those past
+        it."""
+        L = m.LIST_LIMIT
+        kept, _ = self.tables()
+        for n in (L, L + 1):
+            one = {'runs': [['U+0061', f'U+{0x61 + n:04X}']], 'test': {},
+                   'before': 'table 1', 'now': 'table 2'}
+            many = dict(one, runs=[[f'U+{0x100 + 2 * i:04X}'] * 2
+                                   for i in range(n)])
+            told, _, _ = m.drawn_groups([dict(kept, findings=[
+                {'kind': 'told apart', 'probes': [], 'chains': [one]}])],
+                (), False)[0]['findings']
+            self.assertEqual((told['count'], told['listed'],
+                              len(told['pairs'])),
+                             (n, 'each', n) if n == L else (n, 'too many', 0))
+            _, still, _ = m.drawn_groups([dict(kept, findings=[
+                {'kind': 'told apart', 'probes': [], 'chains': [many]}])],
+                (), False)[0]['findings']
+            self.assertEqual((still['count'], still['listed']),
+                             (n, 'runs' if n == L else 'too many'))
+            table = m.drawn_groups([self.alone(n)[0]], (), False)[0]
+            self.assertEqual(table['sort_table']['naming']['more'], n - L)
+
+    def test_the_strings_of_some_runs_that_others_do_not_hold(self):
+        def u(*spans):
+            return [[f'U+{a:04X}', f'U+{b:04X}'] for a, b in spans]
+        b = [['bytes 80', 'bytes 85'], ['bytes A0 FE', 'bytes A1 02']]
+        for runs, others, want in (
+                ([], [], []), (u((1, 3)), [], u((1, 3))),
+                ([], u((1, 3)), []), (u((1, 3)), u((1, 3)), []),
+                (u((1, 9)), u((3, 4), (6, 6)), u((1, 2), (5, 5), (7, 9))),
+                (u((1, 9)), u((0, 1), (9, 12)), u((2, 8))),
+                (u((5, 6), (1, 2), (3, 4)), u((8, 9)), u((1, 6))),
+                (u((1, 5), (3, 8), (4, 4)), u((4, 4)), u((1, 3), (5, 8))),
+                (u((1, 2), (7, 8)), u((2, 7)), u((1, 1), (8, 8))),
+                (b, u((0x80, 0x85)), b),
+                (u((0x80, 0x90)), b, u((0x80, 0x90))),
+                (b + u((0x80, 0x81)), [['bytes 82', 'bytes 82'],
+                                       ['bytes A0 FF', 'bytes A1 00']],
+                 u((0x80, 0x81)) + [
+                     ['bytes 80', 'bytes 81'], ['bytes 83', 'bytes 85'],
+                     ['bytes A0 FE', 'bytes A0 FE'],
+                     ['bytes A1 01', 'bytes A1 02']])):
+            with self.subTest(runs=runs, others=others):
+                self.assertEqual(m.strings_apart(runs, others), want)
+
+    def test_a_value_drawn_is_never_stored_too(self):
+        """A value drawn of a finding, a chain, a test, a probe pair or a sort
+        table, put into what is kept as step 11 made it: refused, naming
+        it."""
+        kept, whole = self.tables()
+        told, more = kept['findings'][1], whole['findings']
+        named, names = (x['sort_table'] for x in self.alone())
+        cases = [(dict(kept, findings=[dict(x, **{k: y[k]})]), k)
+                 for x, y in zip(kept['findings'][:2] + kept['findings'][2:],
+                                 more[:2] + more[4:])
+                 for k in sorted(set(y) - set(x))]
+        self.assertEqual(len(cases), 9)
+        cases += [(dict(kept, sort_table=dict(
+            kept['sort_table'], **{k: whole['sort_table'][k]})), k)
+            for k in ('state', 'reason')]
+        cases += [(dict(kept, sort_table=dict(named, naming=dict(
+            named['naming'], **{k: names['naming'][k]}))), k)
+            for k in ('counts', 'more', 'others')]
+        chain, whole_chain = told['chains'][0], more[1]['chains'][0]
+        cases += [(dict(kept, findings=[dict(told, chains=[x])]), k)
+                  for x, k in (
+                      [(dict(chain, measured='table'), 'measured')]
+                      + [(dict(chain, test=dict(
+                          chain['test'], **{k: whole_chain['test'][k]})), k)
+                         for k in ('state', 'now', 'level')])]
+        cases += [(dict(kept, findings=[dict(told, probes=more[1][
+            'probes'])]), 'level')]
+        changed, said = (x['findings'][1] for x in self.measured())
+        cases += [(dict(kept, findings=[dict(changed, **{k: said[k]})]),
+                   'level') for k in ('before', 'now')]
+        for g, key in cases:
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(ValueError, f"stored.*'{key}'|"
+                                            f"'{key}'.*stored, though drawn"):
+                    m.drawn_groups([g], (), False)
+
+
 class FindingKinds(unittest.TestCase):
-    """The table each output is drawn from, and one made-up change per kind
+    """The tables the outputs are drawn from, and one made-up change per kind
     of finding, small enough that every kind appears in both of its forms:
     named, and counted as too many to name."""
 
     BASE = list(range(0x20, 0x3000))
     REC = Pieces.REC
 
-    def test_every_kind_has_all_three_outputs(self):
+    def test_every_kind_has_its_functions(self):
         self.assertEqual(tuple(m.LOCALE_KINDS), LOCALE_KINDS)
         self.assertEqual(set(m.RUN_KINDS), {'warning', 'partly', 'not measured',
                                             'not on the new machine', 'control',
                                             'postgres libc above', 'money',
                                             'postgres libc', 'refused',
-                                            'postgres use', 'postgres use rows',
-                                            'ctype', 'ctype rows',
+                                            'postgres use', 'ctype',
                                             'other encoding', 'closing',
                                             'in part', 'charmaps not checked',
                                             'charmaps checked',
@@ -7480,11 +8526,10 @@ class FindingKinds(unittest.TestCase):
                                             'tables disagree', 'tables only',
                                             'tables not used'})
         # A locale's kinds give the SQL files of --sql-to their pairs too.
-        for table, parts in ((m.LOCALE_KINDS, 4), (m.RUN_KINDS, 3)):
-            for kind, how in table.items():
-                with self.subTest(kind=kind):
-                    self.assertEqual(len(how), parts)
-                    self.assertTrue(all(map(callable, how)))
+        for kind, how in m.LOCALE_KINDS.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(len(how), 4)
+                self.assertTrue(all(map(callable, how)))
 
     def test_a_missing_locale_of_a_client_only_encoding(self):
         """16.50, false-negative-reviewer round 1: a locale missing on the
@@ -7500,34 +8545,26 @@ class FindingKinds(unittest.TestCase):
         said = ('also, in PostgreSQL: this name, also spelt zh_CN.GB18030, '
                 'only in a SQL_ASCII database, as its locale or in CREATE '
                 'COLLATION, which only initdb or a superuser can set')
-        lines = m.only_old_lines(items, ctx)
+        bang, = m.only_old_bangs(items, ctx)
         # What the `!!` writes of its names: GB18030, no other name, the
         # spelling, and where it reaches (superuser).
-        self.assertEqual(lines[0].data['postgres'], {'zh_CN.gb18030': {
+        self.assertEqual(bang.data['postgres'], {'zh_CN.gb18030': {
             'codeset': 'GB18030', 'alias': 'none',
             'spelling': 'zh_CN.GB18030', 'reach': 'superuser'}})
-        report = flat(' '.join(lines))
+        report = flat(m.bang_block(bang.kind, bang.data, PRINTING))
         self.assertIn('zh_CN.gb18030 ' + said, report)
-        summary = flat(' '.join(m.only_old_summary(items, ctx)))
+        summary = flat(' '.join(m.BRIEFS[bang.kind](bang.data, PRINTING)))
         self.assertTrue(summary.endswith(': zh_CN.gb18030 ' + said), summary)
         self.assertNotIn('database locale', report + summary)
 
     def test_a_kind_with_no_entry_raises(self):
         """Rather than be left out of an output: a new kind of finding
-        with no way to be printed, and a kind one output never takes."""
+        with no way to be printed."""
         for part in (m.REPORT, m.SUMMARY, m.FILE, m.SQL):
             with self.assertRaises(LookupError):
                 m.printer(m.LOCALE_KINDS, 'a new kind', part)
-        with self.assertRaises(LookupError):
-            m.Drawn([('a new kind', {})], m.REPORT)
-        run = m.Drawn([('closing', {'text': m.CLOSING, 'state': 'plain'}),
-                       ('not on the new machine', {'name': 'x'})], m.REPORT,
-                      {'pg_names': {}, 'o': {}})
-        run('closing')
-        with self.assertRaises(LookupError):
-            run.done()
-        run('not on the new machine')
-        run.done()
+        with self.assertRaisesRegex(LookupError, 'a new kind'):
+            m.run_bangs([('a new kind', {})], {})
 
     def measurement(self, seq, told, probes):
         return measured_as(seq, told, probes)
@@ -7585,10 +8622,41 @@ class FindingKinds(unittest.TestCase):
         out['mirror'] = (old, nw, o, n)
         return out
 
+    def assert_data_as_found(self, found, data, names):
+        """DATA (change_data), from which every output is printed, held to
+        FOUND (locale_findings), what the comparison found: every string of
+        what moved, with the one it is tested against, of what sorts
+        differently and of the chains told apart, and each pair not decided
+        with its reasons and relations, whole and in their order."""
+        def named(runs):
+            return [[m.string_token(names, e) for e in r] for r in runs]
+        got = {x['kind']: x for x in data}
+        want = dict(found)
+        self.assertEqual(list(got), list(want))
+        moved = want['moved']
+        self.assertEqual((got['moved']['runs'], got['moved']['against']), (
+            named(moved['runs']),
+            [[m.string_token(names, w), sign] for w, sign in (
+                moved['partner'][a] for a, b in moved['runs'])]))
+        if 'reversed' in want:
+            self.assertEqual(got['reversed']['runs'],
+                             named(want['reversed']['runs']))
+        if 'told apart' in want:
+            self.assertEqual([c['runs'] for c in got['told apart']['chains']],
+                             [named(c[0]) for c in
+                              want['told apart']['chains']])
+        if 'undecided' in want:
+            u = want['undecided']
+            self.assertEqual(
+                [got['undecided'].get(k) for k in ('pairs', 'reasons',
+                                                   'relations')],
+                [named(u['pairs']), u.get('reasons'), u.get('relations')])
+
     def test_each_kind_is_counted_alike_in_the_three(self):
-        """Every kind of finding of a change, from describe_change itself:
-        its count in the report's lines, in the summary's phrase and in the
-        rows of the file is the same, named and counted as too many."""
+        """Every kind of finding of a change, from the functions that print
+        it (described): its count in the report's lines, in the summary's
+        phrase and in the rows of the file is the same, named and counted as
+        too many; and its data are what the comparison found."""
         seen = {kind: set() for kind in LOCALE_KINDS}
         sides = set()
         for limit in (m.LIST_LIMIT, 0):
@@ -7619,19 +8687,25 @@ class FindingKinds(unittest.TestCase):
                                         [(o[2], o[3], [
                                             {'machine': 'both',
                                              'reason': 'backward',
-                                             'beside': False}],
+                                             'beside': False},
+                                            {'machine': 'old',
+                                             'reason': 'ends',
+                                             'beside': True}],
                                           ['table 1', 'table 1'])], 5)))
                         return stack
                     with stubbed():
                         lines, brief, rows, others, sql, data = \
-                            m.describe_change(*args, None, tables)
+                            described(*args, None, tables)
                     # Code points in UTF-8: every string a character.
                     self.assertFalse(others)
                     old, nw, o, n = args
+                    names = m.names_for(m.strings_of(old, o['corpus'])[0],
+                                        o['codeset'])
                     with stubbed():
-                        found = m.locale_findings(*args, m.Naming(
-                            m.names_for(m.strings_of(old, o['corpus'])[0],
-                                        o['codeset'])), tables)
+                        found = m.locale_findings(*args, m.Naming(names),
+                                                  tables)
+                    with self.subTest(change=name, limit=limit, kind='found'):
+                        self.assert_data_as_found(found, data, names)
                     kinds = {kind for kind, d in found}
                     sides.update(side for kind, d in found if kind == 'told apart'
                                  for *_, side in d['chains'])
@@ -7699,9 +8773,10 @@ class FindingKinds(unittest.TestCase):
                 self.assertEqual(seen[kind], {m.LIST_LIMIT, 0})
 
     def test_every_relation_is_held_to_the_text(self):
-        """LEVELS, and the changes above, each from describe_change itself,
-        its data held to the report's lines, the summary's phrase and the
-        rows of the file (_harness.step11_levels_held), the pairs named
+        """LEVELS, and the changes above, each from the functions that print
+        it (described), its data held to the report's lines, the summary's
+        phrase and the rows of the file (_harness.step11_levels_held), the
+        pairs named
         and counted as too many: between them every relation, a test pair
         compared from the end and one not, a chain no level shows, a level
         one machine measured no pair for, and two chains, each pair
@@ -7730,7 +8805,7 @@ class FindingKinds(unittest.TestCase):
             with unittest.mock.patch.object(m, 'LIST_LIMIT', limit):
                 for name, args in changes.items():
                     lines, brief, rows, others, sql, data = \
-                        m.describe_change(*args)
+                        described(*args)
                     f = {x['kind']: x for x in data}
                     with self.subTest(change=name, limit=limit):
                         _harness.step11_levels_held(
@@ -7816,9 +8891,10 @@ class FindingKinds(unittest.TestCase):
         """Every way step 11 says two strings read from the sort tables
         are told apart (locale_order.table_state: at a level of four, one
         the beginning of the other or not, by their bytes, or not at all),
-        as it was before and as it is now, each from describe_change
-        itself through the report's lines, the summary's phrase and the
-        rows of the file, held to its data (_harness.step11_levels_held);
+        as it was before and as it is now, each from the functions that
+        print it (described) through the report's lines, the summary's
+        phrase and the rows of the file, held to its data
+        (_harness.step11_levels_held);
         and a pair one the beginning of the other the same way on both
         machines, with the text after it that sorts it differently, and
         without one, undecided."""
@@ -7845,7 +8921,7 @@ class FindingKinds(unittest.TestCase):
                         *args, tables = self.table_change(
                             before, now, witness if before == now else None)
                         lines, brief, rows, others, sql, data = \
-                            m.describe_change(*args, None, tables)
+                            described(*args, None, tables)
                         f = {x['kind']: x for x in data}
                         ta = f['told apart']
                         self.assertEqual(ta['compared'], ['table'])
@@ -7872,7 +8948,7 @@ class FindingKinds(unittest.TestCase):
                 *args, tables = self.table_change(
                     'table 1 start', 'table 1 start')
                 lines, brief, rows, others, sql, data = \
-                    m.describe_change(*args, None, tables)
+                    described(*args, None, tables)
                 f = {x['kind']: x for x in data}
                 with self.subTest(case='undecided', limit=limit):
                     self.assertNotIn('told apart', f)
@@ -7891,7 +8967,7 @@ class FindingKinds(unittest.TestCase):
 
     def test_the_holder_refuses_table_pairs_written_wrong(self):
         """_harness.step11_levels_held, given a change read from the sort
-        tables as describe_change gives it (a pair one the beginning of
+        tables as described gives it (a pair one the beginning of
         the other on both machines, with its test of two texts), refuses
         each thing planted alone, for the reason named: the measured test
         pairs changed or left out beside the pairs; the pairs read in the
@@ -7905,7 +8981,7 @@ class FindingKinds(unittest.TestCase):
         *args, tables = self.table_change('table 1 start', 'table 1 start',
                                           w)
         lines, brief, rows, others, sql, data = \
-            m.describe_change(*args, None, tables)
+            described(*args, None, tables)
         f = {x['kind']: x for x in data}
         details = parse_details(lines)
         brief = parse_brief(printed(brief))
@@ -8296,8 +9372,8 @@ class ExtractOnTheCommandLine(unittest.TestCase):
         for args in (('--extract', '--compare', RHEL8, RHEL9),
                      ('--extract', '--unpack', 'x', 'y'),
                      ('--compare', RHEL8, RHEL9, '--unpack', 'x', 'y'),
-                     ('--compare', RHEL8, RHEL9, '--rules-beside', 'x', 'y',
-                      'z'),
+                     ('--compare', RHEL8, RHEL9, '--rules-beside', 'x'),
+                     ('--rules-beside', 'x', '--report', 'x'),
                      ('--remove-sql', 'x', '--unpack', 'x', 'y')):
             with self.subTest(args=args):
                 rc, out, err = run_script(*args)
@@ -8712,7 +9788,7 @@ class ProgressOnTheScreen(unittest.TestCase):
 class UnpackRefusesWhatItCannotTrust(unittest.TestCase):
     """--unpack, the way audit.sh reads a node file. A whole file is laid out;
     anything else stops with the reason and lays out nothing, because a file
-    read in part would reach steps 6 to 11 as a machine that has less."""
+    read in part would pass for a machine that has less."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-unpack-')
@@ -9023,6 +10099,25 @@ class UnpackRefusesWhatItCannotTrust(unittest.TestCase):
         self.assertIn('is not what', err)
         self.assertIn('lists, so it cannot stand for', flat(err))
 
+    def test_a_disk_that_fills_up(self):
+        """At each file --unpack writes itself: refused in a sentence."""
+        none = os.path.join(self.tmp, 'none')
+        bare = m.archive(self.text, json.loads(self.text), none, none)[0]
+        real = open
+        for name in ('locale_order.out', 'build-id', 'sources-not-included',
+                     'charmaps-not-included'):
+            def full(path, *args, **kwargs):
+                if os.path.basename(path) == name:
+                    raise OSError(28, 'No space left on device')
+                return real(path, *args, **kwargs)
+            with self.subTest(name), unittest.mock.patch.object(
+                    m, 'open', full, create=True):
+                rc, err = self.unpack(bare)
+                self.assertEqual(rc, 2, err)
+                self.assertIn(f'cannot lay the file out in {self.dest}: '
+                              '[Errno 28] No space left on device', flat(err))
+            shutil.rmtree(self.dest)
+
     def test_a_destination_that_exists(self):
         os.mkdir(self.dest)
         rc, err = self.unpack(self.data)
@@ -9034,9 +10129,8 @@ class UnpackRefusesWhatItCannotTrust(unittest.TestCase):
 
 class UnpackLaysOutTheCharmaps(unittest.TestCase):
     """--unpack and the charmaps --extract packs since 13.7 PR D: laid out
-    and read back like the sources, or the reason they are missing, written
-    for steps 6 to 8 and 11 to print. A file written before they were packed
-    is read, never refused, and says so."""
+    and read back like the sources, or the reason they are missing. A file
+    written before they were packed is read, never refused, and says so."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='pg-glibc-unpack-cm-')
@@ -9859,8 +10953,8 @@ class Checks(Variants):
         """[(kind, data)] the run names beside the order, the same in its
         three outputs. Run through main() in this process, with the argv a
         command line would give it, unless command_line. KEPT, where
-        given, a dict filled with the run's step 11 data, `!!` and
-        verdicts (_harness.held_main, or held_compare through
+        given, a dict filled with what the run wrote of step 11
+        (_harness._keep, through held_main, or held_compare through
         run_compare), which the step11_* readers read."""
         tag = self.id().rsplit('.', 1)[-1]
         summary = os.path.join(self.tmp, f'{tag}.sum')
@@ -9887,8 +10981,8 @@ class Checks(Variants):
         return report
 
     def run_kept(self, old, new, command_line=False):
-        """(what checks() returns, the run's step 11 data, `!!` and
-        verdicts) of one run, for the step11_* readers."""
+        """(what checks() returns, what the run wrote of step 11,
+        _harness._keep) of one run, for the step11_* readers."""
         kept = {}
         found = self.checks(old, new, command_line, kept=kept)
         return found, kept
@@ -10041,7 +11135,7 @@ class NamedWithTheMachinesCharmaps(unittest.TestCase):
     machine's own TIS-620 charmap from its --extract file.
 
     Freezes the names of a locale that is not UTF-8 as the old machine's
-    charmap gives them, on both routes (the changes, Naming; the sort
+    charmap gives them, on both routes (the changes, string_token; the sort
     table's names, table_naming): TIS-620 has no character at 80 to 9F,
     which Python's codec reads as U+0080..U+009F. The oracle is the same
     file read by this test's own pattern (charmap_oracle). Without a
@@ -10074,8 +11168,8 @@ class NamedWithTheMachinesCharmaps(unittest.TestCase):
                                '--new-charmaps', cls.cm[10])
 
     def outputs(self, tag, *more):
-        """(report, summary, characters file, the run's step 11 data,
-        `!!` and verdicts)."""
+        """(report, summary, characters file, what the run wrote of
+        step 11, _harness._keep)."""
         summary = os.path.join(self.tmp, f'{tag}.sum')
         chars = os.path.join(self.tmp, f'{tag}.tsv')
         kept = {}
@@ -10378,14 +11472,15 @@ class NamedWithTheMachinesCharmaps(unittest.TestCase):
             firm=('th_TH.tis620',), named=('th_TH', 'thai'))
         lines = [d for kind, d in found if kind == 'charmaps not checked']
         self.assertEqual(len(lines), 1)
-        d = lines[0]['data']
+        d = lines[0]['text'].data
         self.assertEqual((d['side'], d['named_by_bytes']), ('old', True))
         why = 'no charmap on the machine declares its encoding, TIS-620'
         self.assertEqual([(g['names'], g['why']) for g in d['groups']],
                          [(['th_TH', 'thai'], why)])
         # No holder runs here: the block printed from that data, and its
         # words on names by bytes.
-        (bang, text), = m.report_blocks(m.unchecked_charmaps_lines(lines, {}))
+        bang, = m.text_bangs(lines, {})
+        text = m.bang_block(bang.kind, bang.data, PRINTING)
         _harness.data_in_text(bang.kind, bang.data, text)
         head = [x for x in text.split('\n') if not re.match(r'  (?! )', x)]
         self.assertEqual(charmaps_by_bytes(flat(' '.join(head))), 'old')
@@ -10676,8 +11771,8 @@ class CharmapsCheckedInTheComparison(Checks):
         items = [d for k, d in found if k == 'charmaps not checked']
         self.assertEqual(len(items), 2)
         for d in items:
-            (bang, text), = m.report_blocks(m.unchecked_charmaps_lines([d],
-                                                                       {}))
+            bang, = m.text_bangs([d], {})
+            text = m.bang_block(bang.kind, bang.data, PRINTING)
             _harness.data_in_text(bang.kind, bang.data, text)
             self.assertEqual(
                 [(g['names'], g['why'].rsplit(', ', 1)[-1])
@@ -10750,6 +11845,7 @@ class CharmapsCheckedInTheComparison(Checks):
     def test_the_options(self):
         for argv, said in (
                 (['--old-charmaps', 'x'], 'go with --compare'),
+                (['--files', 'x', 'y'], 'go with --compare'),
                 (['--compare', 'a', 'b', '--old-no-charmaps', ' '],
                  '--old-no-charmaps needs a reason that prints')):
             with self.subTest(argv=argv):
@@ -12522,7 +13618,7 @@ class PostgresUseCompared(Checks):
 
     def use(self, *pair):
         """(the lines on upper(), lower() and ILIKE the run's report names,
-        in order; the run's step 11 data, `!!` and verdicts)."""
+        in order; what the run wrote of step 11, _harness._keep)."""
         found, kept = self.run_kept(*pair)
         return [d for kind, d in found if kind == 'use'], kept
 
@@ -12979,7 +14075,7 @@ class PostgresUseCompared(Checks):
         # a locale, so the verdicts alone could not say it).
         self.assertFalse(refused & {x['name'] for d in step11_warnings(
             kept, 'not_measured') for x in d['locales']})
-        c = kept['data']['counts']
+        c = kept['counts']
         self.assertEqual(c['refused'], 2)
         self.assertEqual(c['unchanged'] + c['changed'] + c['not_measured'] + 2
                          + c['only_old'], len(USE_NAMES))
@@ -13365,7 +14461,7 @@ class CtypeCompared(Checks):
 
     def ctype(self, *files):
         """(the lines on the character rules the run's report names, in
-        order; the run's step 11 data, `!!` and verdicts)."""
+        order; what the run wrote of step 11, _harness._keep)."""
         found, kept = self.run_kept(*files)
         return [d for kind, d in found if kind == 'ctype'], kept
 
@@ -13477,7 +14573,7 @@ class CtypeCompared(Checks):
                          ['upper: itself -> U+A7C5', 'lower: itself -> U+0282'])
         found, kept = self.ctype(*self.pair(self.every(BASE),
                                             self.every(rules(upper={0x61: 0x61}))))
-        # A capital this terminal can print is shown as itself.
+        # A capital the output can print is shown as itself.
         self.assertEqual(ctype_from(kept)[0]['classified'],
                          {0x61: 'loses the capital A (U+0041)'})
         # Mapped and in no class on the old machine: classified all the same.
@@ -14230,7 +15326,7 @@ class CtypeComparedInEuc(Checks):
 
 
 class ConverterCompared(PostgresUseCompared):
-    """Step 3 read from the converter part, on RHEL8 and RHEL9 cut to
+    """The converter part compared, on RHEL8 and RHEL9 cut to
     EUC_NAMES: EUC-TW measured (16.11, 16.13); a converter not measured,
     or whose two answers disagree, NOT checked with why, for every locale
     of its encoding; a file of the format before read as before beside one
@@ -14447,7 +15543,7 @@ class ConverterCompared(PostgresUseCompared):
                 self.assertNotIn('other character', line)
 
     def test_a_byte_that_converts_to_another_character(self):
-        """The same bytes refused on both, one converted to another
+        """The same byte refused on both, two converted to another
         character on the new machine: named, beside the count."""
         line = self.lacking(old_converter=self.tis(0x80),
                             new_converter=self.tis(0x80, other=(0xC0, 0xC1)))
@@ -14457,11 +15553,11 @@ class ConverterCompared(PostgresUseCompared):
             old_converter=self.tis(0x80), new_converter=self.tis(0x80)))
 
     def test_two_encodings_refused_and_converted_otherwise(self):
-        """Two encodings whose converters refuse bytes and convert one to
-        another character: each counted with its own numbers, in the order
-        of the encodings (two entries, which no other run of the suite
-        prints: a count moved from one to the other is caught by the data
-        held to the text)."""
+        """Two encodings whose converters refuse bytes and convert one
+        (TIS-620) or two (ARMSCII-8) to another character: each counted
+        with its own numbers, in the order of the encodings (two entries,
+        which no other run of the suite prints: a count moved from one to
+        the other is caught by the data held to the text)."""
         def arm(*drop, other=()):
             return self.entry('ARMSCII-8', 'hy_AM.armscii8',
                               tuple(bytes([b]) for b in drop),
@@ -14809,7 +15905,7 @@ class ConverterCompared(PostgresUseCompared):
                 SCRIPT, '--compare', old, new, '--characters-to', chars,
                 '--summary-to', summary]), contextlib.redirect_stdout(stdout):
             self.assertEqual(_harness.held_main(m.main, stdout), 0)
-        # In the summary too, which audit.sh relays (review of PR 3).
+        # In the summary too (review of PR 3).
         with open(summary, encoding='utf-8') as f:
             lines = f.read().split('\n')
         at, = [i for i, x in enumerate(lines) if x.startswith(
@@ -15169,8 +16265,8 @@ class FakeConverter:
     for the start of a longer character and keeps the bytes, and -1 for
     anything else, leaving them in the state too, which POSIX allows: the
     state is undefined after an error. opens is the errno iconv_open fails
-    with, or 0 when it opens. Every call is recorded with the LC_CTYPE then
-    held."""
+    with, or 0 when it opens. Every call is recorded, and mbrtowc's with the
+    LC_CTYPE then held."""
 
     def __init__(self, chars, opens=0, ctype=lambda: None):
         self.chars, self.opens, self.ctype, self.calls = chars, opens, ctype, []
@@ -15769,8 +16865,9 @@ class FakeRoundTrip(FakeConverter):
     wcrtomb writes for it (b'' for none, without an error); any other is
     refused (-1), and leaves the state not clear, as POSIX allows after an
     error; a call that finds the state not clear refuses too, so that a
-    state not cleared before each call shows. Every call is recorded with
-    the LC_CTYPE then held."""
+    state not cleared before each call shows. A code point of long gives
+    more bytes than a character can have, whatever the state. Every
+    wcrtomb is recorded with the LC_CTYPE then held, as mbrtowc is."""
 
     def __init__(self, chars, opens=0, ctype=lambda: None, back=None,
                  opens_back=0, long=()):
@@ -18211,14 +19308,12 @@ class SortTablesCompared(Checks):
     naming different locales."""
 
     def outputs(self, old_edits=(), new_edits=(), form=(m.FORMAT, m.FORMAT),
-                charmaps=None, parts=None, old_parts=None, sql=False,
-                verdicts=False):
+                charmaps=None, parts=None, old_parts=None, sql=False):
         """(report, summary, file) of RHEL9 -> RHEL10 with the edits, given
         CHARMAPS (a folder) as both machines' charmaps and PARTS (with_parts'
         arguments) to both machines' parts, OLD_PARTS instead to the old
-        machine's; with SQL, --sql-to as well, under self.sql_prefix; with
-        VERDICTS, --verdicts-to as well, read into self.verdicts; the
-        run's step 11 data, `!!` and verdicts into self.kept."""
+        machine's; with SQL, --sql-to as well, under self.sql_prefix;
+        what the run wrote of step 11 into self.kept (_harness._keep)."""
         tag = self.id().rsplit('.', 1)[-1]
         old = self.made(RHEL9, 'old', with_parts(
             form=form[0], **((parts if old_parts is None else old_parts) or {})),
@@ -18235,9 +19330,7 @@ class SortTablesCompared(Checks):
                     ['--old-charmaps', charmaps, '--new-charmaps', charmaps]
                     if charmaps else []) + (
                     ['--sql-to', os.path.join(self.tmp, tag)] if sql
-                    else []) + (
-                    ['--verdicts-to', os.path.join(self.tmp, f'{tag}.json')]
-                    if verdicts else [])), \
+                    else [])), \
                 contextlib.redirect_stdout(stdout), \
                 contextlib.redirect_stderr(stderr):
             self.assertEqual(_harness.held_main(m.main, stdout,
@@ -18245,10 +19338,6 @@ class SortTablesCompared(Checks):
         self.assertEqual(stderr.getvalue(), '')
         self.printed = stdout.getvalue()
         self.sql_prefix = os.path.join(self.tmp, tag)
-        if verdicts:
-            with open(os.path.join(self.tmp, f'{tag}.json'),
-                      encoding='utf-8') as f:
-                self.verdicts = json.load(f)['locales']
         with open(summary, encoding='utf-8') as f, \
                 open(chars, encoding='utf-8') as g:
             return (parse_report(stdout.getvalue()), parse_summary(f.read()),
@@ -18393,14 +19482,17 @@ class SortTablesCompared(Checks):
         says so, never "its compiled sort table", which it has none of
         (16.189: C.utf8 on RHEL 9 and 10)."""
         none = {'de_DE.utf8': {'nrules': 0, 'table': 'none'}}
-        self.firm(self.outputs([read_tables(none)], [read_tables(none)],
-                               verdicts=True))
-        self.assertEqual(self.verdicts['de_DE.utf8'], [
-            'firm', 'unchanged, since it has no levels on either machine '
-            'and glibc compares bytes on both'])
-        self.assertEqual(self.verdicts['sv_SE.utf8'], [
-            'firm', 'unchanged by its compiled sort table'])
-        self.assertEqual(self.verdicts['C'], ['firm', 'built into glibc'])
+        self.firm(self.outputs([read_tables(none)], [read_tables(none)]))
+        v = self.kept['verdicts']
+        self.assertEqual(v['de_DE.utf8'], {
+            'verdict': 'firm',
+            'words': 'unchanged, since it has no levels on either machine '
+                     'and glibc compares bytes on both'})
+        self.assertEqual(v['sv_SE.utf8'], {
+            'verdict': 'firm',
+            'words': 'unchanged by its compiled sort table'})
+        self.assertEqual(v['C'], {'verdict': 'firm',
+                                  'words': 'built into glibc'})
 
 
     def test_a_changed_table_step_11_did_not_see(self):
@@ -18504,7 +19596,7 @@ class SortTablesCompared(Checks):
         self.firm((r, s, f))
         self.assertEqual(unmeasured_from(self.kept), {})
         self.assertEqual([m.shown(x) for x in
-                          self.kept['data']['findings']['tables_only']],
+                          self.kept['findings']['tables_only']],
                          ['de_DE.utf8'])
         self.assertEqual(f.tables_only, ['de_DE.utf8'])
 
@@ -19239,10 +20331,7 @@ class SortTablesNamed(Checks):
         got = m.json.loads(naming('x')[0])
         self.assertEqual(got['state'], 'named', got)
         self.assertTrue(got['counts']['marked'], got)
-        pairs, untested = naming.tests('x')
-        self.assertEqual(len(pairs) + untested,
-                         sum(map(len, m.table_sequences(*(
-                             naming.record(side, 'x') for side in (0, 1))))))
+        self.assertEqual(naming.tests('x'), [])
 
     def test_the_code_question_left_open_or_proved(self):
         """Beside a change step 11 found: a changed table that could not be
@@ -19504,13 +20593,13 @@ def parse_rules_beside(text):
 
 class VerdictsByName(unittest.TestCase):
     """verdicts_by_name gives each locale the verdict of the list compare()
-    printed it from, every state once, with step 11's own words; the pairs
-    recorded have none unchanged only as far as measured, none refused and
-    none not measured, so each is injected."""
+    printed it from, every state but 'changed' once (a changed locale's is
+    its group's), with what decided it; the pairs
+    recorded in today's format have none unchanged only as far as
+    measured, none refused and none not measured, so each is injected."""
 
     def test_each_list_its_verdict(self):
         got = m.verdicts_by_name(
-            changed=['or_IN'],
             same=['C', 'en_US', 'th_TH', 'xx_YY', 'C.utf8', 'zz_NL'],
             firm={'C', 'en_US', 'th_TH', 'C.utf8', 'zz_NL'},
             unmeasured=['ja_JP'],
@@ -19521,32 +20610,29 @@ class VerdictsByName(unittest.TestCase):
                          ('tables disagree', {'names': ['xx_YY']})],
             by_bytes={'C.utf8', 'zz_NL'})
         self.assertEqual(got, {
-            'or_IN': ['changed', 'the order changes'],
-            'C': ['firm', 'built into glibc'],
-            'en_US': ['firm', 'unchanged by its compiled sort table'],
-            'th_TH': ['firm', 'unchanged by its compiled sort table, which '
-                      'step 11 could not measure'],
+            'C': ('firm', 'built in'),
+            'en_US': ('firm', 'sort table'),
+            'th_TH': ('firm', 'sort table, not measured'),
             # No levels on either machine: no table is read (16.189).
-            'C.utf8': ['firm', 'unchanged, since it has no levels on either '
-                       'machine and glibc compares bytes on both'],
-            'zz_NL': ['firm', 'unchanged, since it has no levels on either '
-                      'machine and glibc compares bytes on both; step 11 '
-                      'could not measure it'],
-            'xx_YY': ['far', 'unchanged only as far as step 11 measured it'],
-            'ja_JP': ['unmeasured', 'step 11 could not measure it'],
-            'ko_KR.euckr': ['refused', 'refused by glibc on the new machine'],
-            'zh_TW.euctw': ['refused', 'refused by glibc on both machines'],
-            'en_US@ampm': ['only old', 'not on the new machine'],
-            'ckb_IQ': ['only new', 'only on the new machine']})
+            'C.utf8': ('firm', 'no levels'),
+            'zz_NL': ('firm', 'no levels, not measured'),
+            'xx_YY': ('far', '-'),
+            'ja_JP': ('unmeasured', '-'),
+            'ko_KR.euckr': ('refused', 'new'),
+            'zh_TW.euctw': ('refused', 'both'),
+            'en_US@ampm': ('only old', '-'),
+            'ckb_IQ': ('only new', '-')})
 
 
 class RulesBesideTheVerdicts(unittest.TestCase):
-    """rules_beside sets step 2's rules beside step 11's verdict, from the
-    two files the steps wrote: not compared first, step 11's own words
-    first under every verdict but a change, one line per group of locales
-    whose line is the same, and a refusal for two files of two runs or a
-    state it does not know. In process: the two answers are injected, each
-    state of each side once."""
+    """rules_beside sets step 2's rules beside step 11's verdict, both drawn
+    from the run's database (run_store.step11, filter_lc_collate_changes.
+    by_name_from_db): not compared first, step 11's own words first under
+    every verdict but a change, one line per group of locales whose line
+    is the same, and a refusal for a state it does not know and for what
+    the run does not hold. In process: step 11's verdicts written into a
+    database as compare writes them, step 2's answers injected through
+    by_name_from_db stood in for, each state of each side once."""
 
     SHA = ['a' * 64, 'b' * 64]
 
@@ -19555,22 +20641,44 @@ class RulesBesideTheVerdicts(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
 
     def lines(self, verdicts, rules, **more):
-        """What rules_beside writes, as {names: line} below its lead, and
-        the lines that stand alone, after writing the two files."""
-        v = {'step': 11, 'measurements': self.SHA, 'locales': verdicts}
-        r = {'step': 2, 'compared': 'builds', 'names': ['o', 'n'],
+        """What rules_beside prints, as {names: line} below its lead, and
+        the lines that stand alone, after writing VERDICTS ({name: [state,
+        words]}) into a run's database of its own (verdicts_db)."""
+        import filter_lc_collate_changes as flc
+        db = self.verdicts_db(verdicts)
+        r = {'compared': 'builds', 'names': ['o', 'n'],
              'machines': True, 'nothing': None, 'what': None,
-             'measurements': self.SHA,
              'charmaps': {'state': 'compared', 'why': None}, 'locales': rules}
         r.update(more)
-        paths = [os.path.join(self.dir, x) for x in ('v.json', 'r.json',
-                                                     'out.txt')]
-        for path, data in zip(paths, (v, r)):
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(data, f)
-        self.assertEqual(m.rules_beside(*paths), 0)
-        with open(paths[2], encoding='utf-8') as f:
-            return parse_rules_beside(f.read())
+        out = io.TextIOWrapper(io.BytesIO(), encoding='ascii')
+        with unittest.mock.patch.object(flc, 'by_name_from_db',
+                                        return_value=r) as drawn, \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(m.rules_beside(db), 0)
+        drawn.assert_called_once_with(db)
+        text = out.buffer.getvalue().decode('utf-8')
+        _harness.answers_held({'rules.txt': text})
+        return parse_rules_beside(text)
+
+    def verdicts_db(self, verdicts):
+        """A run's database of its own holding VERDICTS ({name: [state,
+        words]}), each locale but the changed ones by its verdict and what
+        decided it, the pair of VERDICT_WORDS its words are of, and each
+        changed one in a group of its own (_harness.write_step11)."""
+        import run_store as rs
+        fd, db = tempfile.mkstemp(dir=self.dir, suffix='.sqlite')
+        os.close(fd)
+        os.remove(db)
+        rs.create(db)
+        basis = {w: k for k, w in m.VERDICT_WORDS.items()}
+        stored = {}
+        for n, (v, w) in verdicts.items():
+            stored[n] = basis[w]
+            self.assertEqual(stored[n][0], v, f'{n}: {v!r} is not the '
+                             f'verdict of {w!r}')
+        _harness.write_step11(db, [('o', None, self.SHA[0]),
+                                   ('n', None, self.SHA[1])], stored)
+        return db
 
     def refused(self, verdicts, rules, words, **more):
         with self.assertRaises(SystemExit) as cm, \
@@ -19708,13 +20816,12 @@ class RulesBesideTheVerdicts(unittest.TestCase):
         for more, line in (
                 ({'machines': False, 'compared': 'tags',
                   'names': ['glibc-2.28', 'glibc-2.34'], 'locales': None,
-                  'measurements': None,
                   'charmaps': {'state': 'not run', 'why': 'no build'}},
                  'Rules (step 2) are not set beside each locale: step 2 '
                  'compared the tags glibc-2.28 and glibc-2.34, not the '
                  "machines' own locale sources."),
                 ({'nothing': 'commit', 'what': 'the two tags are one commit',
-                  'machines': False, 'locales': None, 'measurements': None,
+                  'machines': False, 'locales': None,
                   'charmaps': {'state': 'one commit', 'why': None}},
                  'Rules (step 2) are not set beside each locale: step 2 '
                  'compared nothing, the two tags are one commit.'),
@@ -19744,61 +20851,210 @@ class RulesBesideTheVerdicts(unittest.TestCase):
             'Character sets (step 2): not compared. Old holds none. New '
             'holds none.']))
 
-    def test_a_charmaps_state_it_does_not_know_is_refused(self):
-        """Asked before any line is written: a state outside the set, the
-        old bare reason, nothing at all, or a state another route gives."""
-        for charmaps in ({'state': 'checked', 'why': None},
-                         'The file of the machine holds none.', None,
-                         {'state': 'one tree', 'why': None}):
-            with self.subTest(charmaps=charmaps):
-                self.refused({'x': ['changed', 'the order changes']},
-                             {'x': ['x', 'same', '', '-', 'x']},
-                             "step 2's character set check ended in",
-                             charmaps=charmaps)
-        self.refused({'x': ['changed', 'the order changes']}, {},
-                     "step 2's character set check ended in",
-                     nothing='tree', locales=None, what='one tree',
-                     charmaps={'state': 'compared', 'why': None})
-
-    def test_two_runs_are_refused(self):
-        self.refused({'x': ['changed', 'the order changes']},
-                     {'x': ['x', 'same', '', '-', 'x']},
-                     'are of different measurements',
-                     measurements=['c' * 64, 'b' * 64])
-
-    def test_a_name_on_one_side_only_is_refused(self):
-        self.refused({'x': ['changed', 'the order changes']}, {},
-                     'step 2 gave no rules for x')
-        self.refused({'x': ['changed', 'the order changes']},
-                     {'x': ['x', 'same', '', '-', 'x'],
-                      'y': ['y', 'same', '', '-', 'y']},
-                     'step 2 gave rules for y')
-
-    def test_rules_of_five_fields_only(self):
-        """Step 2's rules by name are [key, rules, why, charmap, source]:
-        four or six are refused, never unpacked."""
-        for v in (['x', 'same', '', '-'], ['x', 'same', '', '-', 'x', 'y']):
-            with self.subTest(v=v):
-                self.refused({'x': ['changed', 'the order changes']},
-                             {'x': v}, 'step 2 gave x the rules')
-
     def test_a_state_it_does_not_know_is_refused(self):
-        self.refused({'x': ['moved', 'it moved']},
-                     {'x': ['x', 'same', '', '-', 'x']}, "the verdict 'moved'")
         self.refused({'x': ['changed', 'the order changes']},
                      {'x': ['x', 'similar', '', '-', 'x']},
                      "the rules state 'similar'")
         self.refused({'x': ['changed', 'the order changes']},
                      {'x': ['x', 'same', '', 'maybe', 'x']},
                      "the charmap state 'maybe'")
+        # A verdict rule_line does not know, asked of it alone, since the
+        # run's database refuses one before.
+        with self.assertRaises(SystemExit) as cm, \
+                unittest.mock.patch('sys.stderr') as err:
+            m.rule_line('moved', 'moved', 'same', '', '-')
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("step 11 gave the verdict 'moved'", flat(''.join(
+            c.args[0] for c in err.write.call_args_list)))
 
-    def test_a_file_of_another_step_is_refused(self):
-        v = os.path.join(self.dir, 'v.json')
-        with open(v, 'w', encoding='utf-8') as f:
-            json.dump({'step': 2}, f)
-        with self.assertRaises(SystemExit), \
-                unittest.mock.patch('sys.stderr'):
-            m.rules_beside(v, v, os.path.join(self.dir, 'out.txt'))
+    def test_what_the_run_does_not_hold_is_refused(self):
+        """Step 11's verdicts or step 2's answers drawn from a file that is
+        no database, from a database where step 11 wrote no verdicts, from
+        one that holds no run, or from one whose step 2 did not get to the
+        end of its rules: refused with why, never set beside as if they had
+        been. Step 11's are read first."""
+        import run_store as rs
+        none = os.path.join(self.dir, 'none.sqlite')
+        with open(none, 'w', encoding='utf-8') as f:
+            f.write('not a database\n')
+        empty = os.path.join(self.dir, 'empty.sqlite')
+        rs.create(empty)
+        norun = self.verdicts_db({'C': ['firm', 'built into glibc']})
+        rs.write_rules_notes(norun, None)
+        db = self.verdicts_db({'C': ['firm', 'built into glibc']})
+        rs.write_run(db, 'o', 'n', b'/out')
+        rs.write_order(db, 'forward', 'none', 'tag', 'tag')
+        for path, words in (
+                (none, "cannot read step 11's answers in"),
+                (empty, 'step 11 wrote no verdicts in'),
+                (norun, "cannot read step 2's answers in"),
+                (db, 'step 2 did not get to the end of its rules in')):
+            with self.subTest(path=path), \
+                    self.assertRaises(SystemExit) as cm, \
+                    unittest.mock.patch('sys.stderr') as err:
+                m.rules_beside(path)
+            self.assertEqual(cm.exception.code, 2)
+            said = ''.join(c.args[0] for c in err.write.call_args_list)
+            self.assertIn(words, flat(said))
+
+
+class ComparedByHandAsTheDocsTeach(unittest.TestCase):
+    """The commands docs/commands.md teaches for a measurement one already
+    has, run as they stand there, with no run's database: the plain
+    measurement of RHEL8 and the file --extract wrote on RHEL9. What they
+    print, and the summary and SQL files the comparison writes, are kept
+    (_harness.answers_held)."""
+
+    def test_the_commands_as_they_stand(self):
+        import glibc_locale_data as g
+        with open(os.path.join(_harness.REPO_ROOT, 'docs', 'commands.md'),
+                  encoding='utf-8') as f:
+            blocks = [b for b in re.findall(r'^```sh\n(.*?)^```$', f.read(),
+                                            re.M | re.S)
+                      if '--compare' in b]
+        self.assertEqual(len(blocks), 1)
+        tmp = tempfile.mkdtemp(prefix='locale_order_docs_')
+        self.addCleanup(shutil.rmtree, tmp)
+        os.symlink(_harness.SCRIPTS_DIR, os.path.join(tmp, 'scripts'))
+        shutil.copy(RHEL8, os.path.join(tmp, 'old-measurement.out'))
+        shutil.copy(os.path.join(DATA, 'rhel9.extract.tar.gz'),
+                    os.path.join(tmp, 'new.tar'))
+        os.mkdir(os.path.join(tmp, 'bin'))
+        python = os.path.join(tmp, 'bin', 'python3')
+        with open(python, 'w', encoding='utf-8') as f:
+            f.write(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        os.chmod(python, 0o755)
+        env = {k: v for k, v in os.environ.items()
+               if k not in (g.RUN_DB_ENV, g.WARNINGS_ENV)}
+        env.update(PYTHONIOENCODING='utf-8',
+                   PATH=os.path.dirname(python) + os.pathsep + env['PATH'])
+        p = subprocess.run(['bash', '-e', '-c', blocks[0]], cwd=tmp, env=env,
+                           capture_output=True)
+        self.assertEqual((p.returncode, p.stderr.decode('utf-8')), (0, ''))
+        got = _harness.answers_of(p.stdout.decode('utf-8'), (
+            '--summary-to', os.path.join(tmp, 'summary.txt'),
+            '--sql-to', os.path.join(tmp, 'confirm')))
+        self.assertEqual(sorted(got), ['confirm.LATIN1.sql',
+                                       'confirm.LATIN9.sql',
+                                       'confirm.UTF8.sql', 'report.txt',
+                                       'summary.txt'])
+        _harness.answers_held(got)
+
+
+class AnswersHeldRefuses(unittest.TestCase):
+    """_harness.answers_held, over a folder of its own: a run that writes
+    what is kept passes; another text, an output more or less, a run with
+    none kept and a run kept and not made are each refused, and each folder
+    a test makes is told from another whatever its name begins with."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='step11-answers-')
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def run_of(self, *runs, write=False):
+        """The failures of a test whose runs of step 11 made RUNS."""
+        class Made(unittest.TestCase):
+            def test_runs(self):
+                for outputs in runs:
+                    _harness.answers_held(outputs)
+        env = {_harness.WRITE_CONSOLES: '1' if write else ''}
+        with unittest.mock.patch.object(_harness, 'ANSWERS_DIR', self.dir), \
+                unittest.mock.patch.dict(os.environ, env):
+            r = unittest.TestResult()
+            Made('test_runs').run(r)
+        self.assertEqual((r.testsRun, r.errors), (1, []))
+        return [x[1] for x in r.failures]
+
+    ONE = {'report.txt': 'a\nb\n', 'characters.tsv': 'c\td\n'}
+
+    def test_what_is_kept_passes_and_each_other_thing_is_refused(self):
+        one = self.ONE
+        self.assertEqual(self.run_of(one, one, write=True), [])
+        self.assertEqual(self.run_of(one, one), [])
+        for what, runs, said in (
+                ('another text', (one, dict(one, **{'report.txt': 'a\nB\n'})),
+                 'from line 2 on'),
+                ('another text, with gzip',
+                 (one, dict(one, **{'characters.tsv': 'c\tD\n'})),
+                 'from line 1 on'),
+                ('an output less', (one, {'report.txt': 'a\nb\n'}),
+                 'it wrote'),
+                ('an output more', (one, dict(one, **{'summary.txt': ''})),
+                 'it wrote'),
+                ('a run more', (one, one, one), 'kept are []'),
+                ('a run less', (one,), 'kept of 2 run(s), 1 compared'),
+                ('a run that printed no report', (one, {}),
+                 'kept of 2 run(s), 1 compared'),
+                ('no run at all', (), 'kept of 2 run(s), 0 compared'),
+                ('the folder behind the suite\'s link',
+                 (one, {'report.txt': os.path.realpath(self.dir)}),
+                 'the folder behind')):
+            with self.subTest(what=what):
+                got = self.run_of(*runs)
+                self.assertTrue(got)
+                self.assertIn(said, got[0])
+
+    def test_what_a_class_runs_before_its_tests(self):
+        """The runs of setUpClass are the class's own."""
+        def errors(runs, write=False):
+            class Made(unittest.TestCase):
+                @classmethod
+                def setUpClass(cls):
+                    for outputs in runs:
+                        _harness.answers_held(outputs)
+
+                def test_nothing(self):
+                    pass
+            env = {_harness.WRITE_CONSOLES: '1' if write else ''}
+            with unittest.mock.patch.object(_harness, 'ANSWERS_DIR',
+                                            self.dir), \
+                    unittest.mock.patch.dict(os.environ, env):
+                r = unittest.TestResult()
+                unittest.TestSuite([Made('test_nothing')]).run(r)
+            self.assertEqual((r.testsRun, r.failures), (1, []))
+            return [x[1] for x in r.errors]
+        self.assertEqual(errors([self.ONE, self.ONE], write=True), [])
+        self.assertEqual(errors([self.ONE, self.ONE]), [])
+        for runs in ([self.ONE], []):
+            with self.subTest(runs=len(runs)):
+                got = errors(runs)
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(f'kept of 2 run(s), {len(runs)} compared',
+                              got[0])
+
+    def test_writing_again_leaves_only_what_was_made(self):
+        one = self.ONE
+        self.run_of(one, one, write=True)
+        self.assertEqual(self.run_of({'report.txt': 'z\n'}, write=True), [])
+        self.assertEqual(len(os.listdir(self.dir)), 1)
+        self.assertEqual(self.run_of({'report.txt': 'z\n'}), [])
+
+    def test_a_module_run_on_its_own_has_the_same_names(self):
+        """python3 tests/test_x.py runs its classes as __main__'s."""
+        class Made(unittest.TestCase):
+            pass
+        self.assertEqual(_harness._named(type(self)),
+                         'test_locale_order.AnswersHeldRefuses')
+        Made.__module__ = '__main__'
+        main = unittest.mock.Mock(__file__='/x/tests/test_y.py')
+        with unittest.mock.patch.dict(sys.modules, {'__main__': main}):
+            self.assertEqual(_harness._named(Made),
+                             'test_y.' + Made.__qualname__)
+
+    def test_two_folders_stay_apart(self):
+        """Folders made with and without a name of their own."""
+        for prefix in ('named-', 'named_', 'named', None):
+            with self.subTest(prefix=prefix):
+                a, b, c, d = (tempfile.mkdtemp(prefix=prefix)
+                              for _ in range(4))
+                for x in (a, b, c, d):
+                    self.addCleanup(os.rmdir, x)
+                self.assertEqual(self.run_of(
+                    {'report.txt': f'{a} {b} {a}\n'}, write=True), [])
+                self.assertEqual(self.run_of(
+                    {'report.txt': f'{c} {d} {c}\n'}), [])
+                self.assertIn('from line 1 on', self.run_of(
+                    {'report.txt': f'{c} {d} {d}\n'})[0])
 
 
 class WrapsByColumns(unittest.TestCase):
@@ -19843,13 +21099,11 @@ class WrapsByColumns(unittest.TestCase):
         longest = max(range(0x110000),
                       key=lambda c: len(unicodedata.name(chr(c), '')))
 
-        class Naming:
-            long = staticmethod(m.character)
-
-        lines = m.moved_lines({'moved': [longest, 0x57], 'runs': [],
-                               'naming': Naming(),
-                               'data': {'listed': 'each', 'characters': 2,
-                                        'other_strings': 0}})
+        lines = m.moved_lines({'listed': 'each', 'characters': 2,
+                               'other_strings': 0,
+                               'runs': [[f'U+{c:04X}'] * 2
+                                        for c in (0x57, longest)]},
+                              m.How('utf-8', False, False))
         self.assertEqual(_harness.wide_lines(
             '\n'.join('    ' + x for x in lines)), [])
         self.assertGreater(len(lines), 3, lines)
@@ -19862,17 +21116,11 @@ class WrapsByColumns(unittest.TestCase):
         first = 'bytes E0 A4 95 E0 A5 8D E0 A4 B7 E0 A5 80 E0 A4 82'
         second = 'bytes E0 A4 9C E0 A5 8D E0 A4 9E'
 
-        class Naming:
-            def short(self, e):
-                return (first, second)[e]
-
-        lines = m.told_apart_lines({'naming': Naming(), 'count': 1,
-                                    'levels': (0, 1, 2),
-                                    'pairs': [(0, 1, 0b0001, 0b0011)],
-                                    'data': {
-                                        'count': 1, 'listed': 'each',
-                                        'pairs': [{'before': 'less than case',
-                                                   'now': 'case'}]}})
+        lines = m.told_apart_lines(
+            {'count': 1, 'listed': 'each',
+             'pairs': [{'strings': [first, second],
+                        'before': 'less than case', 'now': 'case'}]},
+            m.How('utf-8', False, False))
         self.assertEqual(_harness.wide_lines(
             '\n'.join('    ' + x for x in lines)), [])
         self.assertGreater(len(lines), 2, lines)
@@ -19888,7 +21136,8 @@ class WrapsByColumns(unittest.TestCase):
                   'levels': []},
                  {'name': 'ko_KR.euckr', 'old': {'error': error},
                   'new': {'error': error}, 'levels': []}]
-        out = '\n'.join(m.unmeasured_lines(items, {'pg_names': {}, 'o': {}}))
+        bang, = m.unmeasured_bangs(items, {'pg_names': {}, 'o': {}})
+        out = m.bang_block(bang.kind, bang.data, PRINTING)
         self.assertEqual(_harness.wide_lines(out), [])
         self.assertIn(f'ja_JP.eucjp (old machine): {error}', flat(out))
         self.assertIn(f'ko_KR.euckr (both machines): {error}', flat(out))
@@ -19930,21 +21179,48 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not a !! line'):
             m.report_blocks([m.Bang('  a', 'closing', {})])
 
+    def test_blocks_no_run_of_the_suite_prints(self):
+        """bang_block of data no comparison of the suite gives: C and POSIX
+        not checked for two reasons, each machine's C before its POSIX, the
+        old machine first, whatever list each is in; and more than three
+        sequences not measured, the first three named, with no characters
+        file to hold the rest."""
+        def said(kind, data):
+            return flat(m.bang_block(kind, data, PRINTING))
+        self.assertEqual(
+            said('control_not_checked', {
+                'absent': [{'name': 'POSIX', 'side': 'old'},
+                           {'name': 'C', 'side': 'new'}],
+                'unmeasured': [{'name': 'C', 'side': 'old', 'error': 'x'},
+                               {'name': 'POSIX', 'side': 'new',
+                                'error': 'y'}]}),
+            '!! Control NOT checked: C could not be measured on the OLD '
+            'machine (x); POSIX is not in the OLD file; C is not in the NEW '
+            'file; POSIX could not be measured on the NEW machine (y).')
+        text = said('measured_in_part', {'groups': [{
+            'names': ['th_TH'], 'side': 'old', 'charmap': 'TIS-620',
+            'count': 4, 'examples': ['A1', 'A2', 'A3']}]})
+        self.assertIn('Pass --characters-to FILE for every such sequence. ',
+                      text)
+        self.assertTrue(text.endswith(
+            ' th_TH (old machine): TIS-620 gives a character to 4 '
+            'sequence(s) not measured, such as A1, A2 and A3'), text)
+
     def test_a_list_cut_short_says_how_many_it_leaves_out(self):
         """A list longer than LIST_LIMIT prints its first names and "and N
         more": its data holds those names and N, which data_in_text holds
         to the block. No comparison of the suite prints so long a list."""
         names = [f'xx_{i:02}' for i in range(m.LIST_LIMIT + 5)]
         cases = (
-            (m.tables_not_compared_lines(
-                [{'why': 'w', 'names': names, 'unchanged': []},
-                 {'why': 'v', 'names': ['yy'], 'unchanged': []}], {}),
+            (m.tables_not_compared_bangs(
+                [{'why': 'w', 'names': names},
+                 {'why': 'v', 'names': ['yy']}], {}),
              lambda d: [(g['names'], g['more']) for g in d['groups']]),
-            (m.tables_disagree_lines([{'names': names}], {}),
+            (m.tables_disagree_bangs([{'names': names}], {}),
              lambda d: [(d['names'], d['more'])]))
-        for lines, got in cases:
-            with self.subTest(kind=lines[0].kind):
-                (bang, text), = m.report_blocks(lines)
+        for (bang,), got in cases:
+            with self.subTest(kind=bang.kind):
+                text = m.bang_block(bang.kind, bang.data, PRINTING)
                 _harness.data_in_text(bang.kind, bang.data, text)
                 self.assertEqual(got(bang.data)[0],
                                  (names[:m.LIST_LIMIT], 5))
@@ -19956,35 +21232,27 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         is somewhere in the block (review of 24.1c-1, round 1). Lists of
         two groups, which no comparison of the suite prints."""
         cases = (
-            (m.partly_lines([{'name': 'aa_AA', 'count': 1},
+            (m.partly_bangs([{'name': 'aa_AA', 'count': 1},
                              {'name': 'bb_BB', 'count': 2}], {}),
              lambda d: d['locales'], 'count'),
-            (m.in_part_lines(
-                [{'name': 'aa_AA', 'sides': [('old', 'X', [b'\x80'])]},
-                 {'name': 'bb_BB', 'sides': [('new', 'Y', [b'\x81',
-                                                          b'\x82'])]}],
-                {'characters_to': '/x/c.tsv'}),
+            (m.in_part_bangs(m.in_part_groups(
+                {'aa_AA': [('old', 'X', [b'\x80'])],
+                 'bb_BB': [('new', 'Y', [b'\x81', b'\x82'])]}), {}),
              lambda d: d['groups'], 'examples'),
-            (m.unchecked_charmaps_lines(
-                [{'text': '!! NOT checked whether ... for 3 locale(s) of '
-                          'the old machine:',
-                  'names': [(['aa_AA'], 'why one'),
-                            (['bb_BB', 'cc_CC'], 'why two')],
-                  'kind': 'charmaps_not_checked',
-                  'data': {'side': 'old', 'named_by_bytes': False,
-                           'groups': [{'names': ['aa_AA'],
-                                       'why': 'why one'},
-                                      {'names': ['bb_BB', 'cc_CC'],
-                                       'why': 'why two'}]}}], {}),
+            ([m.bang('charmaps_not_checked', {
+                'side': 'old', 'named_by_bytes': False,
+                'groups': [{'names': ['aa_AA'], 'why': 'why one'},
+                           {'names': ['bb_BB', 'cc_CC'],
+                            'why': 'why two'}]})],
              lambda d: d['groups'], 'why'),
-            (m.tables_not_compared_lines(
-                [{'why': 'why one', 'names': ['aa_AA'], 'unchanged': []},
-                 {'why': 'why two', 'names': ['bb_BB', 'cc_CC'],
-                  'unchanged': []}], {}),
+            (m.tables_not_compared_bangs(
+                [{'why': 'why one', 'names': ['aa_AA']},
+                 {'why': 'why two', 'names': ['bb_BB', 'cc_CC']}], {}),
              lambda d: d['groups'], 'why'))
-        for lines, entries, key in cases:
-            with self.subTest(kind=lines[0].kind):
-                (bang, text), = m.report_blocks(lines)
+        for (bang,), entries, key in cases:
+            with self.subTest(kind=bang.kind):
+                text = m.bang_block(bang.kind, bang.data,
+                                    m.Printing('utf-8', '/x/c.tsv'))
                 _harness.data_in_text(bang.kind, bang.data, text)
                 swapped = json.loads(json.dumps(bang.data))
                 one, two = entries(swapped)[:2]
@@ -19996,12 +21264,15 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         """A locale short on both machines is in two groups; a group whose
         data leaves it out, its other names still in the line, is
         refused (review of 24.1c-1, round 2)."""
-        lines = m.in_part_lines(
-            [{'name': 'aa_AA', 'sides': [('old', 'X', [b'\x80']),
-                                          ('new', 'Y', [b'\x81'])]},
-             {'name': 'bb_BB', 'sides': [('new', 'Y', [b'\x81'])]}],
-            {'characters_to': '/x/c.tsv'})
-        (bang, text), = m.report_blocks(lines)
+        groups = m.in_part_groups(
+            {'aa_AA': [('old', 'X', [b'\x80']), ('new', 'Y', [b'\x81'])],
+             'bb_BB': [('new', 'Y', [b'\x81'])]})
+        # By machine and charmap, as the run's database gives them back.
+        self.assertEqual([(g['side'], g['charmap']) for g in groups],
+                         [('new', 'Y'), ('old', 'X')])
+        bang, = m.in_part_bangs(groups, {})
+        text = m.bang_block(bang.kind, bang.data,
+                            m.Printing('utf-8', '/x/c.tsv'))
         _harness.data_in_text(bang.kind, bang.data, text)
         short = json.loads(json.dumps(bang.data))
         group, = [g for g in short['groups'] if g['side'] == 'new']
@@ -20017,10 +21288,10 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
         its first name or after its last entry is refused, although each
         value of the data is in the block (24.5a-3c)."""
         names = [f'xx_{i:02}.utf8' for i in range(12)]
-        for lines in (
-                m.partly_lines([{'name': n, 'count': 1} for n in names], {}),
-                m.tables_disagree_lines([{'names': names}], {})):
-            (bang, text), = m.report_blocks(lines)
+        for bang, in (
+                m.partly_bangs([{'name': n, 'count': 1} for n in names], {}),
+                m.tables_disagree_bangs([{'names': names}], {})):
+            text = m.bang_block(bang.kind, bang.data, PRINTING)
             listed = [i for i, x in enumerate(text.split('\n'))
                       if x.startswith('  ') and not x.startswith('   ')]
             self.assertGreater(len(listed), 1, text)
@@ -20033,30 +21304,632 @@ class ReportBlocksAreWrittenWithTheirKind(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, bang.kind):
                         _harness.data_in_text(bang.kind, bang.data, printed)
 
+    def test_by_hand_each_block_is_written_to_the_file_named(self):
+        """By hand, with no run's database, each `!!` block of the report
+        is written to the file the caller names (glibc_locale_data.
+        WARNINGS_ENV) once it is printed, as that file's reader reads it
+        (_harness.step_warnings): the blocks printed, one by one and in
+        order, each with its kind and data (step11_written), the closing
+        last. Under a run's database none is written there
+        (_harness.held_main and held_compare hold that of every comparison
+        they run; audit.sh names no such file, and check_step11_warnings
+        holds that none is in the folder of an audit.sh run that reaches
+        its summary). The first-format files of RHEL8 and RHEL9, which
+        print several."""
+        import glibc_locale_data as g
+        tmp = tempfile.mkdtemp(prefix='locale_order_byhand_')
+        self.addCleanup(shutil.rmtree, tmp)
+        path = os.path.join(tmp, 'w.jsonl')
+        env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
+        env[g.WARNINGS_ENV] = path
+        out = io.StringIO()
+        # Held under the stdout it printed to, whose encoding decides how
+        # a character prints (glyph).
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(m.compare(RHEL8_V1, RHEL9_V1), 0)
+            recs = _harness.step_warnings(path)['items']
+            _harness.step11_written(out.getvalue(), recs, 'compare', path)
+        _harness.answers_held(_harness.answers_of(out.getvalue()))
+        self.assertGreater(len(recs), 1)
+        self.assertEqual(recs[-1]['kind'], 'closing')
+
+    def test_a_file_written_beside_the_database_is_refused(self):
+        """Under a run's database a comparison writes its `!!` there and
+        nothing to the file a caller names (glibc_locale_data.
+        WARNINGS_ENV): held_main and held_compare, which name one for
+        every comparison they run, refuse a run that writes it
+        (_harness.no_warnings_file), before they hold anything else of
+        the run."""
+        import glibc_locale_data as g
+
+        def writes():
+            with open(os.environ[g.WARNINGS_ENV], 'w', encoding='utf-8'):
+                pass
+            return 0
+        said = r" wrote its `!!` to \S+ too, with the run's database given$"
+        with self.assertRaisesRegex(AssertionError, r'^main\(\)' + said):
+            _harness.held_main(writes, io.StringIO())
+        script = (f'open(__import__("os").environ[{g.WARNINGS_ENV!r}], '
+                  '"w").close()')
+        with self.assertRaisesRegex(AssertionError, said):
+            _harness.held_compare([sys.executable, '-c', script])
+
     def test_a_block_with_no_kind_leaves_no_file(self):
         """A `!!` block printed with no kind stops the comparison before
-        it writes its summary, characters file, SQL files or verdicts."""
-        def unmarked(items, ctx):
-            return ['!! a block with no kind']
+        it writes its summary, characters file or SQL files, and what it
+        wrote into the run's database is taken back."""
+        real = m.report_text
+
+        def unmarked(*a):
+            return real(*a) + ['!! a block with no kind']
         out = tempfile.mkdtemp(prefix='locale_order_nokind_')
         self.addCleanup(shutil.rmtree, out)
-        paths = {k: os.path.join(out, k) for k in (
-            'summary', 'chars', 'verdicts')}
+        paths = {k: os.path.join(out, k) for k in ('summary', 'chars')}
         argv = [SCRIPT, '--compare', RHEL8, RHEL9,
                 '--summary-to', paths['summary'],
                 '--characters-to', paths['chars'],
-                '--verdicts-to', paths['verdicts'],
                 '--sql-to', os.path.join(out, 'sql')]
+        import glibc_locale_data as g
+        import run_store as rs
+        dbdir = tempfile.mkdtemp(prefix='locale_order_nokind_db_')
+        self.addCleanup(shutil.rmtree, dbdir)
+        db = os.path.join(dbdir, 'run.sqlite')
+        rs.create(db)
         stdout = io.StringIO()
-        with unittest.mock.patch.dict(m.RUN_KINDS, {'closing': (
-                unmarked, m.closing_summary, m.notes)}), \
+        with unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                unittest.mock.patch.object(m, 'report_text', unmarked), \
                 unittest.mock.patch.object(m.sys, 'argv', argv), \
                 contextlib.redirect_stdout(stdout), \
                 self.assertRaisesRegex(ValueError, 'with no kind'):
             m.main()
         self.assertEqual(os.listdir(out), [])
+        self.assertIsNone(rs.step11(db))
         self.assertEqual(stdout.getvalue(), '')
 
+
+
+class ThePrintedComesFromTheAnswer(unittest.TestCase):
+    """The report, the summary and the characters file are printed from an
+    Answer and a Printing (report_text, summary_text, characters_text), the
+    Answer read back from the run's database under audit.sh, or compare's own
+    by hand: a `!!` with no place, or that the checks give otherwise than the
+    run holds it, or a place never printed, raises; and a comparison that gives
+    up once it wrote the database leaves nothing of step 11 there, nor a file
+    (the first-format files of RHEL8 and RHEL9, cut to a few locales)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = first_format_cut(cls, SmallFiles.SMALL_NAMES)
+        got, real = [], m.report_text
+
+        def kept(*a):
+            got.append(a)
+            return real(*a)
+        env = {k: v for k, v in os.environ.items()
+               if k != __import__('glibc_locale_data').RUN_DB_ENV}
+        out = io.StringIO()
+        with unittest.mock.patch.object(m, 'report_text', kept), \
+                unittest.mock.patch.dict(os.environ, env, clear=True), \
+                contextlib.redirect_stdout(out):
+            m.compare(*cls.files)
+        (cls.answer, cls.printing, _), = got
+
+    OTHER = 'nothing_to_compare'
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix='pg-glibc-answer-')
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def test_a_bang_with_no_place_raises(self):
+        bad = self.answer._replace(bangs=self.answer.bangs + [('x', {})])
+        for text in (m.report_text, m.summary_text, m.characters_text):
+            with self.subTest(text=text.__name__), \
+                    self.assertRaisesRegex(LookupError, 'no way to print'):
+                text(bad, self.printing)
+
+    def test_every_kind_has_one_place(self):
+        kinds = [k for of in m.PLACES.values() for k in of]
+        self.assertEqual(sorted(kinds), sorted(m.SAID))
+        self.assertLessEqual(set(m.BRIEFS), set(kinds))
+
+    def test_a_check_given_otherwise_than_held_raises(self):
+        """A `!!` of a check the run does not hold, held twice, or held and
+        not given by the checks."""
+        failed = ('control_failed', {'side': 'old', 'names': ['C']})
+        held = [b for b in self.answer.bangs
+                if b[0] in m.PLACES['money'] + m.PLACES['postgres libc']]
+        self.assertTrue(held)
+        for bangs in (self.answer.bangs + [failed],
+                      [b for b in self.answer.bangs if b != held[0]],
+                      self.answer.bangs + [held[0]]):
+            with self.subTest(bangs=len(bangs)), self.assertRaisesRegex(
+                    LookupError, 'the checks print'):
+                m.report_text(self.answer._replace(bangs=bangs),
+                              self.printing)
+
+    def test_a_place_never_printed_raises(self):
+        run = m.Places(self.answer)
+        for at in list(run.held):
+            if at != 'closing':
+                run(at)
+        with self.assertRaisesRegex(LookupError, r"never printed: "
+                                                 r"\['closing'\]"):
+            run.done()
+        self.assertEqual([b.kind for b in run('closing')], ['closing'])
+        run.done()
+
+    def test_euc_compared_for_ascii_alone_machine_by_machine(self):
+        """The locales of EUC compared for ASCII alone: neither machine's
+        converter opening, then the new one's, then the old one's; in each,
+        those the same for ASCII before those whose other text changes. No
+        comparison of the suite prints two of them."""
+        def one(side, name):
+            return {'side': side,
+                    'groups': [{'encoding': 'EUC-JP', 'names': [name]}]}
+        same = [m.bang('euc_ascii_same', one(s, f'same_{s}'))
+                for s in ('both', 'new', 'old')]
+        said = m.ctype_said(same, {
+            'state': 'compared', 'lines': {}, 'character_groups': [],
+            'byte_groups': [], 'euc': {'ascii_alone': [
+                one('old', 'other_old'), one('both', 'other_both')]}})
+        self.assertEqual([re.search(r'EUC-JP: (\w+)', x)[1] for x in said],
+                         ['same_both', 'other_both', 'same_new', 'same_old',
+                          'other_old'])
+
+    def compared(self, *patches, summary='s.txt'):
+        """compare under a run's database of its own, each output asked
+        for: (what it raised or None, its stderr, its stdout, the
+        database, the folder)."""
+        import glibc_locale_data as g
+        import run_store as rs
+        db = os.path.join(self.tmp, 'run.sqlite')
+        rs.create(db)
+        # A `!!` of another step, which the run wrote before.
+        rs.write_warning(db, 1, self.OTHER, {'x': 1})
+        out = os.path.join(self.tmp, 'out')
+        os.mkdir(out)
+        stdout, stderr, raised = io.StringIO(), io.StringIO(), None
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            stack.enter_context(unittest.mock.patch.dict(
+                os.environ, {g.RUN_DB_ENV: db}))
+            stack.enter_context(contextlib.redirect_stdout(stdout))
+            stack.enter_context(contextlib.redirect_stderr(stderr))
+            try:
+                m.compare(*self.files,
+                          summary_to=os.path.join(out, summary),
+                          characters_to=os.path.join(out, 'c.tsv'),
+                          sql_to=os.path.join(out, 'sql'))
+            except BaseException as e:
+                raised = e
+        return raised, stderr.getvalue(), stdout.getvalue(), db, out
+
+    def assert_nothing_left(self, stdout, db, out):
+        import run_store as rs
+        import sqlite3
+        self.assertEqual((stdout, os.listdir(out)), ('', []))
+        c = sqlite3.connect(db)
+        try:
+            tables = [t for t, in c.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")]
+            self.assertIn('change_finding', tables)
+            self.assertEqual({t: n for t in tables for n, in c.execute(
+                f'SELECT count(*) FROM {t}') if n},
+                {'outcome': 1, 'warning': 1})
+            self.assertEqual(c.execute('SELECT step, kind FROM warning')
+                             .fetchall(), [(1, self.OTHER)])
+        finally:
+            c.close()
+        self.assertIsNone(rs.step11(db))
+
+    def test_a_file_that_cannot_be_written_leaves_no_row(self):
+        """The database is written first: a summary that cannot be written
+        after it takes the rows back, and the files."""
+        raised, err, stdout, db, out = self.compared(
+            summary=os.path.join('no-such', 's.txt'))
+        self.assertEqual(raised.code, 2)
+        self.assertRegex(err, r'^locale_order\.py: cannot write .*s\.txt: '
+                              r'.*\n$')
+        self.assertNotIn('still there', err)
+        self.assert_nothing_left(stdout, db, out)
+
+    def test_rows_that_cannot_be_taken_back_are_said(self):
+        import run_store as rs
+
+        def refused(db):
+            raise rs.StoreError('planted')
+        raised, err, stdout, db, out = self.compared(
+            unittest.mock.patch.object(rs, 'remove_step11', refused),
+            summary=os.path.join('no-such', 's.txt'))
+        self.assertEqual((raised.code, stdout, os.listdir(out)), (2, '', []))
+        self.assertIn("(what it wrote into the run's database is still "
+                      'there: planted)', err)
+        self.assertIsNotNone(rs.step11(db))
+
+    def test_bangs_printed_in_another_order_leave_nothing(self):
+        """The report's `!!` are the run's, in their order: one printed out
+        of its place stops the comparison with no row and no file."""
+        real = m.report_text
+
+        def turned(*a):
+            lines = real(*a)
+            at = [i for i, x in enumerate(lines) if isinstance(x, m.Bang)]
+            lines[at[0]], lines[at[-1]] = lines[at[-1]], lines[at[0]]
+            return lines
+        raised, err, stdout, db, out = self.compared(
+            unittest.mock.patch.object(m, 'report_text', turned))
+        self.assertIsInstance(raised, LookupError)
+        self.assertIn('otherwise than the run holds them', str(raised))
+        self.assert_nothing_left(stdout, db, out)
+
+    def test_a_place_no_output_prints_stops_each(self):
+        real = m.Places.__init__
+
+        def one_more(run, answer, rows=False):
+            real(run, answer, rows)
+            run.held['a new place'] = ['x']
+            run.left.add('a new place')
+        with unittest.mock.patch.object(m.Places, '__init__', one_more):
+            for text in (m.report_text, m.summary_text, m.characters_text):
+                with self.subTest(text=text.__name__), \
+                        self.assertRaisesRegex(LookupError, 'a new place'):
+                    text(self.answer, self.printing)
+
+    def test_a_finding_that_is_always_a_bang(self):
+        """A warning of the run, or its closing, with no kind raises,
+        rather than be left out of the report."""
+        for kind in ('warning', 'charmaps not checked', 'other encoding',
+                     'closing'):
+            with self.subTest(kind=kind), \
+                    self.assertRaises(AttributeError):
+                m.run_bangs([(kind, {'text': '!! no kind'})], {})
+
+    def test_anything_that_stops_it_takes_the_rows_back(self):
+        """An error of the code while the database is read back, or Ctrl-C
+        while the summary or the characters file is worked out: raised as it
+        is, no row and no file left."""
+        import report_data as rd
+        for at, name, stop in ((rd, 'step11_answer', KeyError('x')),
+                               (m, 'summary_text', KeyboardInterrupt()),
+                               (m, 'characters_text', KeyboardInterrupt())):
+            with self.subTest(at=name):
+                raised, err, stdout, db, out = self.compared(
+                    unittest.mock.patch.object(at, name, side_effect=stop))
+                self.assertIs(raised, stop)
+                self.assert_nothing_left(stdout, db, out)
+                os.remove(db)
+                os.rmdir(out)
+
+    def test_what_is_read_back_is_what_is_printed(self):
+        """Under a run's database the report, the summary and the characters
+        file print the Answer read back from it, not the one in memory: a
+        locale only on the new machine, given by the reading alone, is in the
+        first two, one more not compared by its sort table in the third, and
+        a character is shown as the encoding read back allows; and the SQL
+        files are those drawn of what was read back."""
+        real = m.verdicts_back
+
+        def one_more(*a):
+            failed, back, files = real(*a)
+            self.assertEqual(back.encoding, 'ascii')
+            return failed, back._replace(
+                only_new=back.only_new + ['xx_YY'], encoding='utf-8',
+                not_compared=back.not_compared + [
+                    {'why': 'planted', 'names': ['yy_ZZ'],
+                     'same_items': False}]), [
+                         (e, f'-- planted {e}\n', i, n)
+                         for e, _, i, n in files]
+        raised, err, stdout, db, out = self.compared(
+            unittest.mock.patch.object(m, 'verdicts_back', one_more))
+        self.assertEqual((raised, err), (None, ''))
+        self.assertIn('\n  xx_YY\n', stdout)
+        self.assertIn('\ud7a3 (U+D7A3 HANGUL SYLLABLE HIH)', stdout)
+        with open(os.path.join(out, 's.txt'), encoding='utf-8') as f:
+            self.assertIn(' xx_YY\n', f.read())
+        with open(os.path.join(out, 'c.tsv'), encoding='utf-8') as f:
+            self.assertIn('\nyy_ZZ\tunchanged only as far as measured\t-\tnot '
+                          'compared by its sort table: planted\t', f.read())
+        for encoding in ('LATIN1', 'UTF8'):
+            with open(os.path.join(out, f'sql.{encoding}.sql')) as f:
+                self.assertEqual(f.read(), f'-- planted {encoding}\n')
+
+    def test_what_the_sql_files_need_read_back_otherwise_stops_the_run(self):
+        """What the SQL files are drawn from,
+        read back otherwise than compare worked it out: the glibc version of a
+        machine, whose build the counts name, and the locales not known to be
+        unchanged; or a SQL file drawn otherwise, its tests as many: the
+        comparison stops, with no row and no file left."""
+        import report_data as rd
+        answer, stored = rd.step11_answer, rd.step11_stored
+
+        def version(got):
+            old, new = got['machines']
+            got['machines'] = (('glibc 2.27', old[1]), new)
+
+        def unmeasured(got):
+            got['unknown']['unmeasured'] = ['ko_KR.utf8']
+
+        def text(got):
+            e, t, i, n = got['files'][-1]
+            got['files'][-1] = e, t.replace("'<', '>'", "'>', '<'", 1), i, n
+        FILES = 'step 11 works out its SQL files otherwise than'
+        for name, real, change, said in (
+                ('step11_answer', answer, version, FILES),
+                ('step11_answer', answer, unmeasured,
+                 'step 11 prints sql.not_checked otherwise than'),
+                ('step11_stored', stored, text, FILES)):
+            def otherwise(db, real=real, change=change):
+                got = real(db)
+                change(got)
+                return got
+            with self.subTest(change=change.__name__):
+                raised, err, stdout, db, out = self.compared(
+                    unittest.mock.patch.object(rd, name, otherwise))
+                self.assertEqual(raised.code, 2)
+                self.assertIn(said + " the run's database gives them", err)
+                self.assert_nothing_left(stdout, db, out)
+                os.remove(db)
+                os.rmdir(out)
+
+    def test_a_locale_glibc_refuses_is_named_by_the_sql_files(self):
+        """A locale glibc refuses on the old machine has no pair: every SQL
+        file names it among what it does not check, with why."""
+        def refused(machine, name):
+            return (['LC_COLLATE'] if name == 'ko_KR.utf8'
+                    and machine.side == 'old' else [])
+        raised, err, stdout, db, out = self.compared(
+            unittest.mock.patch.object(m.Machine, 'refused', refused))
+        self.assertEqual((raised, err), (None, ''))
+        for encoding in ('LATIN1', 'UTF8'):
+            with open(os.path.join(out, f'sql.{encoding}.sql')) as f:
+                self.assertIn('-- not checked in PostgreSQL by this file: '
+                              'ko_KR.utf8: glibc refuses it on at least one '
+                              'machine\n', f.read())
+
+    def of_locales(self, **to):
+        """The characters file of an Answer whose only locales are those TO
+        gives it, its rows by label."""
+        bangs = [b for b in self.answer.bangs if any(
+            b[0] in m.PLACES[k]
+            for k in ('control', 'money', 'postgres libc'))]
+        checks = dict(self.answer.checks,
+                      postgres_use={'state': 'not checked'},
+                      ctype={'state': 'earlier format', 'utf8': {'names': []}},
+                      charmaps={'state': 'not checked'})
+        answer = self.answer._replace(**dict(
+            {'groups': [], 'checks': checks, 'tables_only': [], 'in_part': [],
+             'not_compared': [], 'disagree': [], 'postgres': {}}, **dict(
+                 to, bangs=bangs + to.get('bangs', []))))
+        out = {}
+        for line in m.characters_text(answer, m.Printing('utf-8', 'c'))[2:]:
+            if not line.startswith('# '):
+                label, *cells = line.split('\t')
+                out.setdefault(label, []).append(cells)
+        return out
+
+    def test_the_note_is_held_to_each_kind_of_row(self):
+        """note_held, a row at a time: a string named by its bytes, or by
+        several code points, in the characters of a row, in its test, or in
+        the probe pairs that changed, that the note's rule does not see;
+        and what is no such name: the separator of a test pair, a name of
+        the sort table, which the data mark, and the words of a reason."""
+        def row(kind, chars='-', how='-', test='-'):
+            return (kind, chars, how, test, '-', '-', '-')
+        sep = 'bytes ' + m.spaced(m.SEPARATOR)
+        told = 'told apart differently'
+        quiet = {'findings': [], 'sort_table': {'state': 'no line'}}
+        for rows in ([row('moved', 'U+0061..U+0063')],
+                     [row(told, 'U+0061, U+0062', test=(
+                         f'U+0061 + {sep} + U+0041 / U+0062 + {sep} + '
+                         'U+0061'))],
+                     [row('sort table changed', 'bytes 80..FF')],
+                     [row('pairs changed', how='before: letters a/b; now: '
+                                               'letters a/c')],
+                     [row(m.NOT_FROM_TABLES, how='bytes 80 of x')]):
+            with self.subTest(rows=rows):
+                m.note_held(quiet, rows)
+        for rows, said in (
+                ([row('moved', 'bytes 80')], 'by its bytes'),
+                ([row('not decided', 'U+0061, bytes 80')], 'by its bytes'),
+                ([row('moved', 'U+0061', test='U+0061 / bytes FF')],
+                 'by its bytes'),
+                ([row(told, 'U+0061, U+0062', test=(
+                    f'bytes 5F + {sep} + U+0061 / U+0041 + {sep} + '
+                    'U+0062'))], 'by its bytes'),
+                ([row('pairs changed', how='before: letters a/bytes FF; now: '
+                                           'letters a/b')], 'by its bytes'),
+                ([row('sort table changed', 'U+0063 U+0068')],
+                 'several code points: True'),
+                ([row(told, 'U+0061, U+0062',
+                      test='U+0061 / U+00DC U+0057')],
+                 'several code points: True')):
+            with self.subTest(rows=rows), \
+                    self.assertRaisesRegex(LookupError, said):
+                m.note_held(quiet, rows)
+        # The rule says so and no row does.
+        with self.assertRaisesRegex(LookupError, 'several code points: False'):
+            m.note_held(dict(quiet, sort_table={
+                'state': 'changed', 'naming': {
+                    'items': [['marked', 'U+0063 U+0068']]}}), [])
+
+    def test_rows_left_out_of_the_file_raise(self):
+        """Each place with rows of its own left out of the characters file,
+        alone, raises: the locales of a `!!` that names them, and the rows of
+        upper(), lower() and ILIKE and of the character rules, which the
+        report counts and the file alone holds."""
+        def one(kind, data):
+            return self.answer._replace(bangs=self.answer.bangs + [
+                (kind, data)])
+        self.assertEqual([at for at, _ in m.FILE_ROWS], [
+            'partly', 'in part', 'tables not compared', 'refused',
+            'not measured', 'not on the new machine'])
+        cases = {
+            'partly': one('partly_measured', {'locales': []}),
+            'in part': one('measured_in_part', {'groups': []}),
+            'refused': one('glibc_refused', {'locales': [], 'postgres': {}}),
+            'not measured': one('not_measured', {'locales': [],
+                                                 'postgres': {}}),
+            'not on the new machine': one('not_on_new_machine', {
+                'locales': [], 'postgres': {}})}
+        self.assertIn('tables_not_compared',
+                      [k for k, _ in self.answer.bangs])
+        for at, _ in m.FILE_ROWS:
+            with self.subTest(at=at), unittest.mock.patch.object(
+                    m, 'FILE_ROWS', [x for x in m.FILE_ROWS if x[0] != at]), \
+                    self.assertRaisesRegex(LookupError,
+                                           f"never printed: .*'{at}'"):
+                m.characters_text(cases.get(at, self.answer), self.printing)
+        rows = m.Places(self.answer, rows=True)
+        self.assertEqual(rows.left - m.Places(self.answer).left,
+                         {at for at in ('postgres use rows', 'ctype rows')
+                          if rows.held[at]})
+        with unittest.mock.patch.object(m, 'use_rows_of',
+                                        lambda d: [(['x'], [('y',) * 7])]):
+            self.assertIn('postgres use rows',
+                          m.Places(self.answer, rows=True).left)
+        with unittest.mock.patch.object(m, 'ctype_rows_of',
+                                        lambda b, d: [(['x'], [])]):
+            self.assertIn('ctype rows', m.Places(self.answer, rows=True).left)
+
+    def test_the_old_machine_comes_first(self):
+        """A locale glibc refuses on both machines, for the same categories
+        or others, and one measured in part on both: a row each, the old
+        machine's first, whatever the order the data hold them in; every
+        sequence named, past the three a `!!` shows."""
+        def refused(name, side, *cats):
+            return {'name': name, 'side': side, 'categories': list(cats)}
+        groups = [{'side': 'new', 'charmap': 'X', 'names': ['cc'],
+                   'sequences': ['80']},
+                  {'side': 'old', 'charmap': 'Y', 'names': ['cc'],
+                   'sequences': ['80', '81', '82', '83 84']}]
+        got = self.of_locales(in_part=groups, bangs=[
+            ('glibc_refused', {'locales': [
+                refused('aa', 'both', 'LC_COLLATE', 'LC_CTYPE'),
+                refused('bb', 'new', 'LC_CTYPE'),
+                refused('bb', 'old', 'LC_COLLATE')], 'postgres': {}}),
+            ('measured_in_part', m.in_part_data(groups))])
+        self.assertEqual([x[2] for x in got['aa']], [
+            f'{side} machine: setlocale() does not accept LC_COLLATE and '
+            'LC_CTYPE' for side in ('old', 'new')])
+        self.assertEqual([x[2] for x in got['bb']], [
+            'old machine: setlocale() does not accept LC_COLLATE',
+            'new machine: setlocale() does not accept LC_CTYPE'])
+        self.assertEqual([x[2] for x in got['cc']], [
+            'on the old machine Y gives a character to 4 sequence(s) not '
+            'measured: 80, 81, 82, 83 84',
+            'on the new machine X gives a character to 1 sequence(s) not '
+            'measured: 80'])
+
+    def test_who_has_a_row_of_a_table_not_compared(self):
+        """Of the locales not compared by their sort tables, the unchanged
+        ones: not a changed one, whose rows say its change, nor one not
+        measured, whose row says why."""
+        group = dict(self.answer.groups[0], sort_table={'state': 'no line'},
+                     locales={'aa': self.answer.groups[0]['locales'][
+                         min(self.answer.groups[0]['locales'])]})
+        apart = [{'why': 'w', 'names': ['aa', 'bb', 'cc'],
+                  'same_items': False}]
+        got = self.of_locales(groups=[group], not_compared=apart, bangs=[
+            ('tables_not_compared', m.not_compared_data(apart)),
+            ('not_measured', {'postgres': {}, 'locales': [
+                {'name': 'cc', 'reason': 'error', 'side': 'both',
+                 'why': 'x'},
+                {'name': 'dd', 'reason': 'different strings', 'side': 'both',
+                 'why': 'y'},
+                {'name': 'dd', 'reason': 'levels', 'side': 'new',
+                 'why': 'z'}]})])
+        self.assertEqual({k: [x[:3] for x in v] for k, v in got.items()
+                          if k != 'aa'}, {
+            'bb': [['unchanged only as far as measured', '-',
+                    'not compared by its sort table: w']],
+            'cc': [['not measured', '-', 'both machines: x']],
+            'dd': [['not measured', '-', 'measured over different strings on '
+                    'the two machines; new machine: z']]})
+        self.assertFalse([x for x in got['aa'] if x[0].startswith('unch')])
+
+    def test_every_locale_the_tables_contradict_is_named(self):
+        names = [f'x{i}' for i in range(m.LIST_LIMIT + 2)]
+        answer = self.answer._replace(
+            disagree=names, bangs=self.answer.bangs + [
+                ('tables_disagree', m.listed_data(names))])
+        note, = [x for x in m.characters_text(answer, self.printing)
+                 if 'the sort tables find no change of order' in x]
+        self.assertTrue(note.endswith(': ' + ','.join(names)), note)
+
+    def test_a_changed_locale_under_another_encoding(self):
+        """A changed locale keeps its encoding on each machine, one not read
+        said so, and its heading says both; no comparison of the suite
+        changes one that moved to another encoding."""
+        table = {'state': 'changed', 'step11': 'unmeasured',
+                 'reason': 'no levels on one machine'}
+        group, = m.change_groups(
+            [(['a', 'b'], None, table, 'none')],
+            {'a': {'codeset': 'EUC-JP'}, 'b': {'codeset': 'UTF-8'}},
+            {'a': {'codeset': 'UTF-8'}, 'b': {}})
+        self.assertEqual({n: e['codeset'] for n, e in
+                          group['locales'].items()},
+                         {'a': {'old': 'EUC-JP', 'new': 'UTF-8'},
+                          'b': {'old': 'UTF-8', 'new': 'unknown'}})
+        self.assertEqual(m.heading(group['locales']),
+                         'a (EUC-JP before, UTF-8 now); b (UTF-8 before, '
+                         'unknown now)')
+
+    def test_the_summary_names_a_locale_measured_in_part_once(self):
+        """One short on both machines is in a group of each: the summary
+        names it once, the names in order."""
+        def group(side, *names):
+            return {'names': list(names), 'side': side, 'charmap': 'X',
+                    'count': 1, 'examples': ['80']}
+        said = flat(' '.join(m.BRIEFS['measured_in_part'](
+            {'groups': [group('new', 'bb', 'cc'), group('old', 'aa', 'bb')]},
+            self.printing)))
+        self.assertTrue(said.endswith('not measured: aa, bb, cc'), said)
+
+    def test_no_pair_compared_at_any_level(self):
+        """What a change says of the levels its pairs are compared by, one
+        or none, under changed probe pairs or not."""
+        for compared, changed, line, brief in (
+                (['letters'], False, 'pairs are compared only by letters: no '
+                 'pair measured case', 'pairs compared only by letters'),
+                ([], False, 'no pair can be compared: no pair measured case',
+                 'no pair compared'),
+                (['letters'], True, '  so pairs are compared only by '
+                 'letters', 'pairs compared only by letters'),
+                ([], True, '  so no pair can be compared',
+                 'no pair compared')):
+            x = {'compared': compared, 'left_out': ['case']}
+            how = m.How('utf-8', False, changed)
+            with self.subTest(line=line):
+                self.assertEqual(m.left_out_lines(x, how), [line])
+                self.assertEqual(m.left_out_brief(x, how), [brief])
+
+    def test_by_hand_and_from_the_database_alike(self):
+        """The two routes print one report and one summary, and write one
+        characters file and the same SQL files."""
+        import glibc_locale_data as g
+        raised, err, stdout, db, out = self.compared()
+        self.assertEqual((raised, err), (None, ''))
+
+        def written():
+            got = {}
+            for name in os.listdir(out):
+                with open(os.path.join(out, name), encoding='utf-8') as f:
+                    got[name] = f.read()
+            return got
+        stored = written()
+        self.assertLessEqual({'s.txt', 'c.tsv'}, set(stored))
+        again = io.StringIO()
+        env = {k: v for k, v in os.environ.items() if k != g.RUN_DB_ENV}
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                contextlib.redirect_stdout(again):
+            m.compare(*self.files,
+                      summary_to=os.path.join(out, 's.txt'),
+                      characters_to=os.path.join(out, 'c.tsv'),
+                      sql_to=os.path.join(out, 'sql'))
+        self.assertEqual(again.getvalue(), stdout)
+        self.assertEqual(written(), stored)
 
 
 # ------------------------------------------- step 11's pairs from the tables
@@ -21725,11 +23598,12 @@ class ReasonsAndTestTexts(unittest.TestCase):
     def test_the_readers_words_are_the_tools(self):
         """The test readers' copy of each reason's words is the tool's,
         and every code is said in the characters file as they read it."""
+        import report_data as rd
         self.assertEqual(REASON_SAID, m.REASON_WORDS)
         self.assertEqual(set(REASON_MACHINE_SAID.values()),
-                         set(m.REASON_MACHINES))
+                         set(rd.REASON_MACHINES))
         for code in m.REASON_WORDS:
-            for machine in m.REASON_MACHINES:
+            for machine in rd.REASON_MACHINES:
                 for beside in (False, True):
                     rs = [{'machine': machine, 'reason': code,
                            'beside': beside}]
@@ -21743,8 +23617,8 @@ class ReasonsAndTestTexts(unittest.TestCase):
     def test_proven_pairs_are_counted_in_the_data_only(self):
         """x, y, w each the beginning of the next, the same tables on
         both machines: the decision proves both pairs unchanged, counted;
-        what describe_change prints is the same with the count as with
-        none, its data one entry more."""
+        what the outputs say of the change (described) is the same with the
+        count as with none, its data one entry more."""
         t = {b'x': [[5]], b'y': [[5, 5]], b'w': [[5, 5, 5]]}
         self.assertEqual(m.table_pair_changes(
             [0, 1, 2], [0, 1, 2], None, relations(t), relations(dict(t)),
@@ -21758,7 +23632,7 @@ class ReasonsAndTestTexts(unittest.TestCase):
                     m, 'table_pair_changes',
                     lambda o, *rest, n=proven: (
                         [['old', 0, 0, 'table 1', 'table 2', None]], [], n)):
-                outs[proven] = m.describe_change(*args, None, tables)
+                outs[proven] = described(*args, None, tables)
         lines, brief, rows, others, sql, data = outs[5]
         self.assertEqual((lines, brief, rows, others, sql),
                          outs[0][:5])
@@ -21770,13 +23644,13 @@ class ReasonsAndTestTexts(unittest.TestCase):
     # ---------------------------------------------- the words printed
 
     def undecided_change(self, filed):
-        """describe_change of FindingKinds' change read from the tables
+        """described of FindingKinds' change read from the tables
         whose pair is one the beginning of the other on both machines,
         no text sorting it differently: not decided (FILED: whether a
         characters file is written)."""
         *args, tables = FindingKinds().table_change('table 1 start',
                                                     'table 1 start')
-        return m.describe_change(*args, None, tables, None, filed)
+        return described(*args, None, tables, filed=filed)
 
     def test_the_report_sends_to_the_file_only_where_there_is_one(self):
         for filed in (True, False):
@@ -21789,8 +23663,8 @@ class ReasonsAndTestTexts(unittest.TestCase):
                 d = parse_details(lines)
                 self.assertEqual((d['undecided'], d['undecided_why']),
                                  (u['count'], u['why']))
-                # Whether the file is named has no data (describe_change's
-                # filed): read from the line.
+                # Whether the file is named has no data (Printing's
+                # characters_to): read from the line.
                 self.assertEqual(parse_details(lines)['filed'], filed)
                 self.assertEqual(flat(' '.join(lines)).count(
                     'the characters file'), int(filed))
@@ -21809,15 +23683,14 @@ class ReasonsAndTestTexts(unittest.TestCase):
                for e in u['reasons'][0]])])
         # A pair not decided is read alike on both machines; a row that
         # says otherwise is refused, never printed.
-        d = {'naming': types.SimpleNamespace(token=lambda e: f'U+{e:04X}'),
-             'table': True, 'pairs': [(0x41, 0x42)],
+        d = {'why': 'tables', 'pairs': [['U+0041', 'U+0042']],
              'reasons': [[{'machine': 'both', 'reason': 'pieces',
                            'beside': False}]],
              'relations': [['table 1 start', 'table 2 start']]}
         with self.assertRaisesRegex(LookupError, 'not decided read'):
-            m.undecided_rows(d)
+            m.undecided_rows(d, None)
         d['relations'] = [['table 1 start', 'table 1 start']]
-        self.assertEqual(m.undecided_rows(d), [(
+        self.assertEqual(m.undecided_rows(d, None), [(
             'not decided', 'U+0041, U+0042',
             'the same on both machines (' + m.RELATION_WORDS['table 1 start']
             + '); not decided: on both machines, '
@@ -21832,7 +23705,6 @@ class ReasonsAndTestTexts(unittest.TestCase):
         beginning of the other", is refused."""
         tab = every_byte({}, rv=bytes([m.CT_SORT_FORWARD
                                        | m.CT_SORT_POSITION]))
-        naming = types.SimpleNamespace(token=lambda e: f'U+{e:04X}')
         for o, n in ((None, tab), (tab, None)):
             want = (['bytes start', 'table 1 start'] if o is None else
                     ['table 1 start', 'bytes start'])
@@ -21846,8 +23718,8 @@ class ReasonsAndTestTexts(unittest.TestCase):
                 said = (f'on the old machine {m.RELATION_WORDS[want[0]]}; '
                         f'on the new machine {m.RELATION_WORDS[want[1]]}')
                 rows = m.undecided_rows({
-                    'naming': naming, 'table': True, 'pairs': [(0x78, 0x7A)],
-                    'reasons': [rs], 'relations': [rel]})
+                    'why': 'tables', 'pairs': [['U+0078', 'U+007A']],
+                    'reasons': [rs], 'relations': [rel]}, None)
                 self.assertEqual(rows, [(
                     'not decided', 'U+0078, U+007A',
                     f'the same on both machines ({said}); not decided: '
@@ -21881,7 +23753,7 @@ class ReasonsAndTestTexts(unittest.TestCase):
                 *args, tables = FindingKinds().table_change(before, now,
                                                             suffix)
                 lines, brief, rows, others, sql, data = \
-                    m.describe_change(*args, None, tables)
+                    described(*args, None, tables)
                 f = {x['kind']: x for x in data}
                 [c] = f['told apart']['chains']
                 self.assertEqual((c['before'], c['now'], c['test']['state']),
@@ -21914,19 +23786,21 @@ class ReasonsAndTestTexts(unittest.TestCase):
         """Named by their first pairs up to LIST_LIMIT chains, in the
         report and the summary; past it, too many to list in the
         report, and only the count in the summary."""
-        nm = types.SimpleNamespace(short=lambda e: f'U+{0x41 + e:04X}')
+        how = m.How('ascii', False, False)
         for n, listed in ((m.LIST_LIMIT, True), (m.LIST_LIMIT + 1, False)):
-            d = {'naming': nm, 'data': {'count': n},
-                 'pairs': [(i, i + 1) for i in range(n)]}
+            x = {'count': n, 'pairs': [[f'U+{0xE041 + i:04X}',
+                                        f'U+{0xE042 + i:04X}']
+                                       for i in range(n)]}
             with self.subTest(n=n):
-                report = m.no_test_text_words(d, True)
-                brief = m.no_test_text_words(d, False)
+                report = m.no_test_text_words(x, how, True)
+                brief = m.no_test_text_words(x, how, False)
                 mt, mb = (re.fullmatch(NO_TEST_REPORT, report),
                           re.fullmatch(NO_TEST_BRIEF, brief))
                 self.assertEqual((number(mt[1]), number(mb[1])), (n, n))
                 if listed:
                     self.assertEqual(no_text_pairs(mt[2], n),
-                                     [(0x41 + i, 0x42 + i) for i in range(n)])
+                                     [(0xE041 + i, 0xE042 + i)
+                                      for i in range(n)])
                     self.assertEqual(mb[2], mt[2])
                 else:
                     self.assertTrue(report.endswith(', too many to list '
@@ -21956,8 +23830,8 @@ class ReasonsAndTestTexts(unittest.TestCase):
         with unittest.mock.patch.object(
                 m, 'table_pair_changes', lambda o, *rest: (
                     [['old', 0, 0, 'table 1', 'table 2', None]], [], 0)):
-            lines = m.describe_change(*args, None,
-                                      ('tables', None, None, None))[0]
+            lines = described(*args, None,
+                              ('tables', None, None, None))[0]
         at = next(i for i, x in enumerate(lines)
                   if x.startswith('of the pairs told apart differently'))
         told = next(i for i, x in enumerate(lines)
@@ -22314,30 +24188,202 @@ class TableGate(unittest.TestCase):
                                                    'record of its table',)))
 
     def test_the_words_of_each_reason(self):
-        class Short:
-            def short(self, e):
-                return f'S{e}'
+        names = m.Names([bytes([i]) for i in range(0x80, 0x85)], 'UTF-8')
         cases = [
             (('not compared', 'why'), 'why'),
             (('tables', 'old', 2),
              'its locales use 2 sort tables on the old machine'),
             (('unsegmented', 'new', 4),
-             "S4 is not made of sequences of the new machine's sort table"),
+             "bytes 84 is not made of sequences of the new machine's sort "
+             'table'),
             (('order', 'old', 1, 2),
-             "the old machine's sort table orders S1 and S2 otherwise than "
-             'that machine measured them'),
+             "the old machine's sort table orders bytes 81 and bytes 82 "
+             'otherwise than that machine measured them'),
             (('tie', 'new', 1, 2),
-             "the new machine's sort table tells S1 and S2 apart, and that "
-             'machine measured them as equal')]
+             "the new machine's sort table tells bytes 81 and bytes 82 apart, "
+             'and that machine measured them as equal')]
         self.assertEqual(sorted({k for (k, *v), t in cases} | {'code'}),
                          sorted(m.TABLE_UNFIT))
         for (key, *values), text in cases:
             with self.subTest(key=key):
                 self.assertEqual(m.table_unfit_text(
-                    m.TableUnfit(key, *values), Short()), text)
+                    m.TableUnfit(key, *values), names), text)
         with self.assertRaises(LookupError):
             m.TableUnfit('other')
 
+
+
+class StepElevensDrawingHeld(Checks):
+    """What report_data draws of step 11's checks and SQL from the run's
+    database rather than reads (step11_stored), held to what compare
+    worked out (drawn_apart, which verdicts_stored runs on every
+    comparison under a run's database), on RHEL9 -> RHEL10 cut to FEW, as
+    drawn_run makes them.
+
+    Freezes: a value drawn otherwise left unseen because it is drawn, not
+    written; a count drawn as a number of another type (2.0, True) taken
+    for the count."""
+
+    def drawn_run(self):
+        """What report_data draws back of the checks and SQL of a run
+        (_harness.held_main's kept data) with: the machines' UTF-8 charmap
+        given, de_DE.utf8's table changed (its character set checked,
+        en_US.utf8 and sv_SE.utf8 decided by their tables; a group, whose order
+        no SQL file checks and whose other PostgreSQL names are said),
+        ja_JP.utf8 not measured on the old machine, its table not read (an
+        entry of locales not known), POSIX not in the new machine's file (its
+        control there 'not in the file'; only on the old machine, an entry of
+        locales not known), and sv_SE.utf8's character rules not read on the
+        old machine (an entry of the locales whose rules step 11 could not
+        compare, its names drawn from their lines)."""
+        root = os.path.join(self.tmp, 'charmaps-of-both')
+        os.mkdir(root)
+        with open(os.path.join(root, 'UTF-8'), 'w', encoding='latin-1') as f:
+            f.write(CharmapsCheckedInTheComparison.UTF8.format(extra=''))
+        unread = {'ja_JP.utf8': {'state': 'not read', 'why': 'no file',
+                                 'fingerprint': None, 'nrules': None,
+                                 'table': None}}
+
+        def unmeasured(d):
+            d['locales']['ja_JP.utf8'] = {
+                'error': 'measuring failed: MemoryError()', 'codeset': 'UTF-8'}
+
+        def no_posix(d):
+            del d['locales']['POSIX']
+            d['locales_listed'] -= 1
+        tag = self.id().rsplit('.', 1)[-1]
+        old = self.made(RHEL9, 'old', with_parts(ctype={
+            'sv_SE.utf8': ['not checked', m.CTYPE_UNREAD]}),
+                        read_tables(unread), unmeasured)
+        new = self.made(RHEL10, 'new', no_posix, with_parts(), read_tables(
+            {'de_DE.utf8': {'fingerprint': 'f' * 64}}))
+        stdout = io.StringIO()
+        kept = {}
+        with unittest.mock.patch.object(m.sys, 'argv', [
+                SCRIPT, '--compare', old, new,
+                '--old-charmaps', root, '--new-charmaps', root,
+                '--sql-to', os.path.join(self.tmp, tag)]), \
+                contextlib.redirect_stdout(stdout):
+            self.assertEqual(_harness.held_main(m.main, stdout, kept=kept), 0)
+        return kept['data']
+
+    def test_each_value_drawn_otherwise_names_its_part(self):
+        """Each key of CHECK_DRAWN this run has, the line on the character
+        sets, a control not in the file and the names and also of the SQL
+        entries drawn, each moved alone, and each count drawn as a number of
+        another type of the same value: the drawing and what compare worked out
+        differ there, and only there."""
+        import run_store as rs
+        d = self.drawn_run()
+        cases = []
+        # Every key of a check part itself never written (CHECK_DRAWN), present
+        # in this run: the family is run_store's, not a list of this test's;
+        # those drawn of what a part holds are ChecksDrawnBack's.
+        for part, keys in rs.CHECK_DRAWN.items():
+            for key in keys:
+                if (part, key) == ('money', 'side'):
+                    # Of money not compared alone (ChecksDrawnBack).
+                    self.assertNotIn(key, d['checks'][part])
+                    continue
+                self.assertIn(key, d['checks'][part], f'{part}.{key}')
+                v = d['checks'][part][key]
+                if not isinstance(v, (int, str, dict, list)):
+                    self.fail(f'{part}.{key} is {v!r}: no way to move it')
+                if isinstance(v, bool):
+                    moves = [not v, int(v)]
+                elif isinstance(v, str):
+                    moves = [v + ' moved']
+                elif isinstance(v, int):
+                    moves = [v + 1, float(v), bool(v) if v in (0, 1) else None]
+                elif isinstance(v, dict):
+                    self.assertTrue(v, f'{part}.{key}')
+                    k = min(v)
+                    moves = [dict(v, **{k: v[k] + ' moved'})]
+                else:
+                    moves = [v[:-1] if v else ['moved']]
+                for new in (x for x in moves if x is not None):
+                    cases.append((f'{part}.{key} = {new!r}', f'checks.{part}',
+                                  lambda x, part=part, key=key, new=new:
+                                  x['checks'][part].__setitem__(key, new)))
+        # The line on the character sets, drawn whole from the verdicts,
+        # the groups and step 11's `!!` (no part of run_store's): each of
+        # its keys moved alone, its state to 'not needed', the one other
+        # state drawn with counts ('not checked' carries none).
+        cm = d['checks']['charmaps']
+        self.assertEqual(sorted(cm), ['builtin', 'by_table', 'checked',
+                                      'state'])
+        self.assertEqual(cm['state'], 'checked')
+        for key, new in (('state', 'not needed'),
+                         ('by_table', cm['by_table'] + 1),
+                         ('by_table', float(cm['by_table'])),
+                         ('checked', cm['checked'] + 1),
+                         ('checked', float(cm['checked'])),
+                         ('builtin', cm['builtin'][:-1] if cm['builtin']
+                          else ['C'])):
+            cases.append((f'charmaps.{key} = {new!r}', 'checks.charmaps',
+                          lambda x, key=key, new=new:
+                          x['checks']['charmaps'].__setitem__(key, new)))
+        self.assertEqual(d['checks']['control']['new']['POSIX'],
+                         {'state': 'not in the file'})
+        cases.append(('control.new.POSIX', 'checks.control',
+                      lambda x: x['checks']['control']['new'].__setitem__(
+                          'POSIX', {'state': 'byte order'})))
+        # The entries no SQL file checks, and their
+        # also: two of locales not known (the also of one, ja_JP.utf8's,
+        # said), one of an order, one of the locales whose character rules
+        # were not compared.
+        entries = d['sql']['not_checked']
+        drawn = [i for i, x in enumerate(entries)
+                 if x['about'] in ('unknown', 'order')
+                 or x['why'] == rs.CTYPE_UNKNOWN]
+        self.assertEqual(sorted(entries[i]['about'] for i in drawn),
+                         ['ctype', 'order', 'unknown', 'unknown'])
+        for i in drawn:
+            cases.append((f'not_checked[{i}].names', 'sql.not_checked',
+                          lambda x, i=i: x['sql']['not_checked'][i][
+                              'names'].append('moved')))
+            if entries[i]['about'] == 'order':
+                self.assertIn('also', entries[i])
+            if 'also' in entries[i]:
+                cases.append((f'not_checked[{i}].also', 'sql.not_checked',
+                              lambda x, i=i: x['sql']['not_checked'][i]
+                              .__setitem__('also', 'moved')))
+        self.assertEqual(sum('also' in entries[i] for i in drawn
+                             if entries[i]['about'] == 'unknown'), 1)
+        self.assertEqual(m.drawn_apart(copy.deepcopy(d), d), [])
+        for name, part, change in cases:
+            with self.subTest(case=name):
+                x = copy.deepcopy(d)
+                change(x)
+                self.assertEqual(m.drawn_apart(x, d), [part])
+                self.assertEqual(m.drawn_apart(d, x), [part])
+
+    def test_a_value_drawn_otherwise_stops_the_run(self):
+        """money's count compared drawn one more than compare counted it:
+        the comparison stops before a line is printed, naming the part."""
+        import glibc_locale_data as g
+        import report_data as rd
+        import run_store as rs
+        real = rd.step11_stored
+
+        def more(db):
+            x = real(db)
+            x['checks']['money']['compared'] += 1
+            return x
+        db = os.path.join(self.tmp, 'run.sqlite')
+        rs.create(db)
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {g.RUN_DB_ENV: db}), \
+                unittest.mock.patch.object(rd, 'step11_stored', more), \
+                contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as e:
+                m.compare(self.made(RHEL9, 'old', with_parts()),
+                          self.made(RHEL10, 'new', with_parts()))
+        self.assertEqual(e.exception.code, 2)
+        self.assertEqual(out.getvalue(), '')
+        self.assertIn("step 11 prints checks.money otherwise than the run's "
+                      'database gives them', err.getvalue())
 
 class TablePairsPrinted(Checks):
     """What a run prints when a group's pairs are not read from the sort
@@ -22357,8 +24403,8 @@ class TablePairsPrinted(Checks):
         """(report, summary, characters file) as printed, through
         held_main (every output held to the data and the `!!` written),
         each read whole by parse_report, parse_summary and
-        parse_characters; the run's step 11 data, `!!` and verdicts into
-        self.kept."""
+        parse_characters; what the run wrote of step 11 into self.kept
+        (_harness._keep)."""
         tag = self.id().rsplit('.', 1)[-1]
         old = self.made(RHEL9, 'old', with_parts(form=form[0]), *old_edits)
         new = self.made(RHEL10, 'new', with_parts(form=form[1]), *new_edits)
@@ -22579,7 +24625,7 @@ class TablePairsPrinted(Checks):
         """A chain read from the sort tables is tested with two whole
         texts (table_witness), named as one string of several code points,
         or by their bytes where one cannot be read as characters
-        (Naming.text_of): the group then says it names a string by its
+        (text_token): the group then says it names a string by its
         bytes (names_bytes), whichever text holds them, and the report
         prints the note on names of several code points, which here
         nothing else calls for. table_pair_changes answers one chain, of
@@ -22616,12 +24662,13 @@ class TablePairsPrinted(Checks):
                 for p in patches:
                     stack.enter_context(p)
                 self.raw(*edits)
-            g, = got[-1]['groups']
+            g, = got[-1]
             self.assertEqual(sorted(g['locales']), ['de_DE.utf8'])
+            in_bytes = m.names_bytes(g['findings'])
             self.assertEqual(
                 step11_groups(self.kept)['de_DE.utf8']['names_bytes'],
-                g['names_bytes'])
-            return self.kept['data']['findings']['several'], g['names_bytes']
+                in_bytes)
+            return self.kept['findings']['several'], in_bytes
 
         # Without the chain, nothing calls for the note on names of
         # several code points (findings.several).
@@ -22644,19 +24691,19 @@ class TablePairsPrinted(Checks):
         import report_data as rd
         L, B, F, Q = m.LOCALE_KINDS['not from tables']
 
-        def file_row(d):
-            return [(m.NOT_FROM_TABLES, '-', d['data']['text'] + ' x', '-',
-                     '-', '-', '-')]
+        def file_row(x, how):
+            return [(m.NOT_FROM_TABLES, '-', x['text'] + ' x', '-', '-', '-',
+                     '-')]
 
-        def phrase(d):
-            return [f'{m.NOT_FROM_TABLES}: {d["data"]["text"]} x']
+        def phrase(x, how):
+            return [f'{m.NOT_FROM_TABLES}: {x["text"]} x']
         real = m.change_data
 
         def why_of_the_run(*a, **k):
             out = real(*a, **k)
             for x in out:
                 if x['kind'] == 'not from tables':
-                    x['why'] = 'code'
+                    x.update(why='code', text='x')
             return out
 
         def why_in_data(*a, **k):
@@ -22704,7 +24751,7 @@ class TablePairsPrinted(Checks):
     def test_the_readers_refuse_what_does_not_hang_together(self):
         """The readers of the outputs (parse_details, parse_brief,
         parse_characters, parse_report, parse_summary), each given an
-        output that describe_change or a run printed, with one thing
+        output of one change (described) or of a run, with one thing
         changed, refuse it for the reason named, each check with its own
         case: a group's why with nothing after it; pairs read both ways,
         or listed in both ways' words; why the tables were not read
@@ -22716,8 +24763,8 @@ class TablePairsPrinted(Checks):
         or twice."""
         fk = FindingKinds('test_every_table_state_is_held_to_the_text')
         *args, tables = fk.table_change('table 2', 'table 1')
-        tl = m.describe_change(*args, None, tables)[0]
-        ul, ub, urows = m.describe_change(
+        tl = described(*args, None, tables)[0]
+        ul, ub, urows = described(
             *fk.changes()['letters only'], None,
             m.TableUnfit('tables', 'old', 2))[:3]
         ub, uf = printed(ub), file_of(urows)
@@ -22882,7 +24929,7 @@ class Step11NamesHeldByName(Checks):
 
     def held(self, r, s, kept):
         _harness.step11_names_held(r, s, kept['verdicts'], kept['warnings'],
-                                   'data.json', 'this test')
+                                   'run.sqlite', 'this test')
 
     def test_each_name_and_also_line_held(self):
         out, r0, s0, kept0 = self.run_refused()
@@ -22968,21 +25015,15 @@ class Step11NamesHeldByName(Checks):
                 change(r, s, k)
                 with self.assertRaisesRegex(AssertionError, re.escape(msg)):
                     self.held(r, s, k)
-        # Without verdicts, those not on the new machine are held to the
-        # data of their `!!`.
-        r, s, k = self.added(copy.deepcopy(r0), copy.deepcopy(s0),
-                             copy.deepcopy(kept0))
-        k['verdicts'] = None
-        r['only_new'] = s['only_new'] = []
-        self.held(r, s, k)
-        r['not_on_new'] = ['nn']
-        with self.assertRaisesRegex(AssertionError, re.escape(
-                "the report lists ['nn'] as not on the new machine")):
-            self.held(r, s, k)
+                if name.endswith('another name in the report'):
+                    # With no summary written, the report is held alike.
+                    with self.assertRaisesRegex(AssertionError,
+                                                re.escape(msg)):
+                        self.held(r, None, k)
         # And from the text: an "also" line the run printed under one
         # refused locale moved to the other, read through the holder
-        # (step11_counts_held) as audit.sh's runs and every comparison of
-        # the suite are.
+        # (step11_counts_held) as audit.sh's runs and every comparison
+        # held_main or held_compare runs are.
         lines = out.split('\n')
         at = [i for i, x in enumerate(lines)
               if 'also, in PostgreSQL: database locale th_TH.TIS-620' in x]
@@ -22994,14 +25035,13 @@ class Step11NamesHeldByName(Checks):
         self.assertEqual(len(de), 1)
         lines[de[0] + 1:de[0] + 1] = also
         moved = '\n'.join(lines)
-        data = os.path.join(self.tmp, 'names.data.json')
-        with open(data, 'w', encoding='utf-8') as f:
-            json.dump(kept0['data'], f)
         with self.assertRaisesRegex(AssertionError, re.escape(
                 "the report says 'de_DE' is also")):
             _harness.step11_counts_held(
-                moved, None, data, 'moved', warnings=kept0['warnings'],
-                verdicts=kept0['verdicts'])
+                moved, None, kept0['data'], 'moved',
+                warnings=kept0['warnings'],
+                verdicts=kept0['verdicts'], counts=kept0['counts'],
+                findings=kept0['findings'], db='run.sqlite')
 
     def test_the_note_on_names_held_whole(self):
         """The note under the changes is what the data calls for, whole:
@@ -23009,9 +25049,9 @@ class Step11NamesHeldByName(Checks):
         the note of names in bytes printed, or the data saying a name of
         several code points is named, each refused."""
         out, r, s, kept = self.run_refused()
-        f = kept['data']['findings']
+        f = kept['findings']
         self.assertEqual((r.get('others_note'), f['several']), (None, False))
-        _harness.step11_groups_held(r, s, f, 'data.json', 'this test')
+        _harness.step11_groups_held(r, s, f, 'run.sqlite', 'this test')
         for name, change, msg in (
                 ('the bytes note printed', lambda r, s, f: r.update(
                     others_note=m.OTHER_STRINGS), 'the report notes'),
@@ -23023,7 +25063,7 @@ class Step11NamesHeldByName(Checks):
                 rr, ss, ff = (copy.deepcopy(x) for x in (r, s, f))
                 change(rr, ss, ff)
                 with self.assertRaisesRegex(AssertionError, re.escape(msg)):
-                    _harness.step11_groups_held(rr, ss, ff, 'data.json',
+                    _harness.step11_groups_held(rr, ss, ff, 'run.sqlite',
                                                 'this test')
 
 
@@ -23031,26 +25071,31 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
     """What a comparison wrote of step 11, kept for a test to read
     (_harness.held_compare's KEPT), and the holder's readers of the counts,
     the groups and the `!!` named by verdict, run on every comparison
-    (_harness.step11_counts_held), each refusing a verdict, a `!!`, a row
-    of the characters file or an entry no SQL file checks of the
+    held_main or held_compare runs (_harness.step11_counts_held), each
+    refusing a verdict, a `!!`, a row of the characters file, an entry no SQL
+    file checks or a count the report or its summary prints, of the
     first-format pair changed by hand."""
 
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix='pg-glibc-kept-')
-        cls.data = os.path.join(cls.tmp, 'data.json')
-        cls.vpath = os.path.join(cls.tmp, 'verdicts.json')
+        cls.db = os.path.join(cls.tmp, 'run.sqlite')
         cls.chars = os.path.join(cls.tmp, 'characters.tsv')
         cls.sql = os.path.join(cls.tmp, 'confirm')
+        cls.summ = os.path.join(cls.tmp, 'summary.txt')
         cls.kept = {}
         p = _harness.held_compare(
             [sys.executable, SCRIPT, '--compare', RHEL8_V1, RHEL9_V1,
-             '--verdicts-to', cls.vpath, '--characters-to', cls.chars,
-             '--sql-to', cls.sql], kept=cls.kept, data_to=cls.data,
+             '--characters-to', cls.chars, '--summary-to', cls.summ,
+             '--sql-to', cls.sql], kept=cls.kept, data_to=cls.db,
             env=dict(os.environ, PYTHONIOENCODING='utf-8'))
         cls.rc, cls.out = p.returncode, p.stdout.decode('utf-8')
+        # Its checks and SQL files as drawn from its database.
+        cls.data = cls.kept['data']
         with open(cls.chars, encoding='utf-8') as f:
             cls.characters = f.read()
+        with open(cls.summ, encoding='utf-8') as f:
+            cls.summary = f.read()
 
     @classmethod
     def tearDownClass(cls):
@@ -23059,10 +25104,10 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
     def test_kept_is_what_the_comparison_wrote(self):
         import report_data as rd
         self.assertEqual(self.rc, 0)
-        self.assertEqual(sorted(self.kept), ['data', 'verdicts', 'warnings'])
-        self.assertEqual(self.kept['data'], rd.step11_data(self.data))
-        self.assertEqual(self.kept['verdicts'],
-                         _harness._verdicts_of(self.vpath))
+        self.assertEqual(sorted(self.kept), ['counts', 'data', 'findings',
+                                             'measurements',
+                                             'verdicts', 'warnings'])
+        self.assertEqual(self.kept['data'], rd.step11_stored(self.db))
         self.assertEqual(self.kept['warnings']['state'], 'reported')
         self.assertEqual([i['text'] for i in self.kept['warnings']['items']],
                          _harness.step11_blocks(self.out))
@@ -23073,17 +25118,57 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
         self.assertEqual((tally['changed'], tally['far'], tally['only old']),
                          (14, 849, 2))
 
+    def test_the_old_machines_encodings_are_its_files(self):
+        """The encoding the run's database holds of each locale of the old
+        machine, the changed ones too, is the one its file gives."""
+        import run_store as rs
+        with open(RHEL8_V1, encoding='utf-8') as f:
+            locales = json.load(f)['locales']
+        got = rs.old_codesets(self.db)
+        self.assertEqual(got, {n: r['codeset'] for n, r in locales.items()})
+        self.assertGreater(len(set(got.values())), 20)
+
+    def test_the_names_that_close_a_group_are_held(self):
+        """_harness.step11_also_rows_held refuses a group of the characters
+        file closed with other names than the database's encodings give, or
+        with none; a locale of it that did not change written with another
+        encoding; and holds the file as it is."""
+        import sqlite3
+        held = _harness.step11_also_rows_held
+        held(self.characters, self.db, 'this test')
+        held(None, self.db, 'this test')
+        lines = self.characters.split('\n')
+        at = next(i for i, x in enumerate(lines)
+                  if '\talso in PostgreSQL\t' in x)
+        for text in (lines[:at] + lines[at + 1:],
+                     lines[:at] + [lines[at].replace('collation', 'x', 1)
+                                   .replace('locale', 'x')] + lines[at + 1:]):
+            with self.assertRaisesRegex(AssertionError, 'with the PostgreSQL '
+                                        'names'):
+                held('\n'.join(text), self.db, 'this test')
+        db = os.path.join(self.tmp, 'edited.sqlite')
+        shutil.copy(self.db, db)
+        c = sqlite3.connect(db)
+        self.assertEqual(c.execute(
+            "UPDATE verdict SET codeset_old = x'41' WHERE name = "
+            "CAST('en_US.utf8' AS BLOB)").rowcount, 1)
+        c.commit()
+        c.close()
+        with self.assertRaisesRegex(AssertionError, 'with the PostgreSQL '
+                                    'names'):
+            held(self.characters, db, 'this test')
+
     def test_kept_fails_where_nothing_was_written(self):
         kept = {'left': 'over'}
         with self.assertRaisesRegex(AssertionError,
-                                    'no step 11 data or verdicts to keep'):
+                                    'no step 11 data to keep'):
             _harness.held_compare(
                 [sys.executable, SCRIPT, '--compare', RHEL9_V1, RHEL9_V1],
                 kept=kept)
         self.assertEqual(kept, {'left': 'over'})
 
     def held(self, verdicts=None, warnings=None, characters=None,
-             data=None):
+             data=None, findings=None):
         """step11_counts_held of the run, with what is given in place of
         its own; CHARACTERS '' for none."""
         _harness.step11_counts_held(
@@ -23092,7 +25177,10 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
             unread='its verdicts or `!!` are changed by hand',
             characters=(self.characters if characters is None
                         else characters or None),
-            verdicts=verdicts or self.kept['verdicts'], sql_to=self.sql)
+            verdicts=verdicts or self.kept['verdicts'],
+            counts=self.kept['counts'],
+            findings=findings or self.kept['findings'], sql_to=self.sql,
+            db='run.sqlite')
 
     def test_the_holder_hands_the_groups_to_the_warnings(self):
         """_warned_held gets the groups of the run's findings: a changed
@@ -23104,23 +25192,78 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
         listed = {x for i in self.kept['warnings']['items']
                   if i['kind'] == 'tables_not_compared'
                   for g in i['data']['groups'] for x in g['names']}
-        with open(self.data, encoding='utf-8') as f:
-            d = json.load(f)
-        g = next(g for g in d['findings']['groups']
+        d = copy.deepcopy(self.kept['findings'])
+        g = next(g for g in d['groups']
                  if g['sort_table']['state'] == 'no line'
                  and not set(g['locales']) & listed)
         g['sort_table'] = {'state': 'changed', 'step11': 'changed',
                            'reason': 'no levels on one machine'}
-        p = os.path.join(self.tmp, 'a-line.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(d, f)
         with self.assertRaisesRegex(rd.ReportError,
                                     'tables_not_compared counts 863, more '
                                     'than the 862 it can name'):
-            self.held(data=p, characters='')
+            self.held(findings=d, characters='')
 
     def test_the_holder_reads_the_pair_as_written(self):
         self.held()
+
+    def test_the_holder_holds_what_is_printed_to_the_counts(self):
+        """The counts the report and its summary print, read back
+        (test_locale_order's readers) and held to the counts drawn from the
+        run's database: the old machine's locales printed one more in the
+        report, then in the summary, each refused by its own message."""
+        old = 'Old machine: glibc-2.28-251.el8_10.40.x86_64, 867 locale(s)\n'
+        total = '     Of the 867 locale(s) on the old machine:'
+        self.assertEqual((self.out.count(old), self.summary.count(total)),
+                         (1, 1))
+        cases = (
+            ('the report', self.out.replace(old, old.replace('867', '868')),
+             self.summary, "this test prints the counts .*, the run's "
+             'database gives'),
+            ('the summary', self.out,
+             self.summary.replace(total, total.replace('867', '868')),
+             "the summary of this test prints the counts .*, the run's "
+             'database gives'))
+        for name, report, summary, message in cases:
+            with self.subTest(printed=name), self.assertRaisesRegex(
+                    AssertionError, message):
+                _harness.step11_counts_held(
+                    report, summary, self.data, 'this test',
+                    warnings=self.kept['warnings'],
+                    verdicts=self.kept['verdicts'],
+                    counts=self.kept['counts'],
+                    findings=self.kept['findings'],
+                    characters=self.characters, sql_to=self.sql,
+                    db='run.sqlite')
+
+    def test_the_holder_refuses_an_unread_report_with_no_reason(self):
+        """A comparison whose report its readers cannot read given no
+        reason why: refused."""
+        with self.assertRaisesRegex(AssertionError,
+                                    'no reason why this test is not read'):
+            _harness.step11_counts_held(
+                self.out, None, self.data, 'this test',
+                warnings=self.kept['warnings'], unread='',
+                characters=self.characters,
+                verdicts=self.kept['verdicts'], counts=self.kept['counts'],
+                findings=self.kept['findings'], sql_to=self.sql,
+                db='run.sqlite')
+
+    def test_the_holder_refuses_verdicts_and_a_report_apart(self):
+        """Verdicts written into the run's database by a comparison that
+        printed no report, and a report printed with none: each refused."""
+        with self.assertRaisesRegex(AssertionError, 'wrote its verdicts '
+                                    'and printed no report'):
+            _harness.step11_counts_held(
+                '', None, self.data, 'this test',
+                warnings=self.kept['warnings'],
+                verdicts=self.kept['verdicts'], counts=self.kept['counts'],
+                findings=self.kept['findings'], db='run.sqlite')
+        with self.assertRaisesRegex(AssertionError, 'printed a report and '
+                                    'wrote no verdicts'):
+            _harness.step11_counts_held(
+                self.out, None, None, 'this test',
+                warnings=self.kept['warnings'], verdicts=None, counts=None,
+                findings=None, db='run.sqlite')
 
     def test_the_holder_refuses_what_is_changed_by_hand(self):
         import report_data as rd
@@ -23143,8 +25286,9 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
             self.assertEqual(found, 1)
             return w
         cases = [
-            # A changed one written as unchanged: the counts
-            # (_counts_held).
+            # A changed one written as unchanged: the counts drawn from the
+            # run's database against the verdicts (_counts_held, a second
+            # reading of the rule report_data.step11_counts draws with).
             ('a changed one unchanged', verdicts(**{changed[0]: v[far[0]]}),
              None, 'its verdicts count otherwise'),
             # A changed one and one unchanged as far as measured swapped:
@@ -23161,10 +25305,10 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                 with self.assertRaisesRegex(rd.ReportError, message):
                     self.held(vs, w)
 
-    def test_the_holder_refuses_a_row_or_an_entry_of_no_group(self):
+    def test_the_holder_refuses_a_row_or_a_second_entry_of_one_group(self):
         """A label row of a group of upper(), lower() and ILIKE that the run
-        has not (_ctype_labels_held), and an entry no SQL file checks
-        about the order of locales that are no group (_sql_groups_held):
+        has not (_ctype_labels_held), and a second entry no SQL file
+        checks about the order of one group (_sql_groups_held):
         each refused, on a comparison as on an audit.sh run."""
         import report_data as rd
         lines = self.characters.split('\n')
@@ -23177,19 +25321,17 @@ class Step11DataHeldOnEveryComparison(unittest.TestCase):
                                         'rows'):
                 self.held(characters='\n'.join(lines[:2] + [row]
                                                + lines[2:]))
-        with open(self.data, encoding='utf-8') as f:
-            d = json.load(f)
+        import locale_order as lo
+        d = copy.deepcopy(self.data)
         self.assertEqual(d['sql']['state'], 'written')
-        d['sql']['not_checked'].append(
-            {'names': ['zz'], 'why': 'x', 'about': 'order'})
-        p = os.path.join(self.tmp, 'entry.json')
-        with open(p, 'w', encoding='utf-8') as f:
-            json.dump(d, f)
+        names = [lo.ascii_name(x)
+                 for x in self.kept['findings']['groups'][0]['locales']]
+        d['sql']['not_checked'] += [
+            {'names': names, 'why': w, 'about': 'order'} for w in 'xy']
         with self.subTest(case='an SQL entry'):
             with self.assertRaisesRegex(rd.ReportError,
-                                        r"about the order of \['zz'\], "
-                                        'which is no group'):
-                self.held(data=p)
+                                        'is a second entry of group 0'):
+                self.held(data=d)
 
 
 if __name__ == '__main__':
