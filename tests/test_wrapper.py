@@ -3178,14 +3178,16 @@ class HeldRun:
         cls.new = node_file('new.tar', cut_few(RHEL9), MID, sources=False)
 
     # A program that says it is held, and ends with STEP_CODE a moment after a
-    # Ctrl-C comes to it.
+    # Ctrl-C comes to it. It sleeps a little at a time: a Ctrl-C that comes
+    # right before a sleep begins does not cut that sleep.
     OWN_CODE = ('import os, signal, time\n'
                 'def end(*_):\n'
                 '    time.sleep(0.2)\n'
                 '    os._exit(int(os.environ["STEP_CODE"]))\n'
                 'signal.signal(signal.SIGINT, end)\n'
                 'open(os.environ["HOLD_DIR"] + "/held", "w").close()\n'
-                'time.sleep(60)\n')
+                'while True:\n'
+                '    time.sleep(0.05)\n')
 
     def start(self, args, hold='^$', env_extra=None, folder=None,
               terminal=False, programs=None):
@@ -3319,7 +3321,8 @@ class WrapperKilledAlone(HeldRun, unittest.TestCase):
     after on_exit removed it (16.339), and stops latest-elN, which may
     wait on the mirror
     for minutes; either way it then ends by that signal (a SIGQUIT, with
-    131) and no process of the run is left. Once the
+    131), or with the code of a step that ended first, and no process of the
+    run is left. Once the
     database is there, a SIGTERM or a SIGHUP ends it at once, as before."""
 
     def test_while_each_machines_file_is_laid_out(self):
@@ -3371,6 +3374,84 @@ class WrapperKilledAlone(HeldRun, unittest.TestCase):
                 self.assertEndsBy(
                     p, sig, out, tmp, name='glibc-2.28..latest-el9',
                     codes=(131,) if sig == signal.SIGQUIT else None)
+
+    def end_and_signal(self, step, p, sig):
+        """STEP ends and SIG comes to audit.sh, before it runs again if that
+        can be had: on Linux it is left the processor this test keeps busy,
+        as a process that does not take it from another; elsewhere the one
+        goes right after the other."""
+        if not hasattr(os, 'sched_setaffinity'):
+            os.kill(step, signal.SIGTERM)
+            os.kill(p.pid, sig)
+            return
+        every = os.sched_getaffinity(0)
+        here = {sorted(every)[p.pid % len(every)]}
+        try:
+            os.sched_setaffinity(step, every - here or every)
+            os.sched_setscheduler(p.pid, os.SCHED_BATCH, os.sched_param(0))
+            os.sched_setaffinity(p.pid, here)
+            os.sched_setaffinity(0, here)
+            os.kill(step, signal.SIGTERM)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    with open(f'/proc/{step}/stat', encoding='utf-8') as f:
+                        if f.read().rpartition(')')[2].split()[0] == 'Z':
+                            break
+                except OSError:
+                    break  # audit.sh has run, and taken its end
+            os.kill(p.pid, sig)
+        finally:
+            os.sched_setaffinity(0, every)
+            with contextlib.suppress(ProcessLookupError):
+                os.sched_setaffinity(p.pid, every)
+                os.sched_setscheduler(p.pid, os.SCHED_OTHER,
+                                      os.sched_param(0))
+
+    def test_a_signal_right_as_latest_ends(self):
+        """bash can take the end of the step and forget it, and the run ends
+        all the same."""
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT,
+                    signal.SIGQUIT):
+            with self.subTest(signal=sig.name):
+                server = socket.socket()
+                self.addCleanup(server.close)
+                server.bind(('127.0.0.1', 0))
+                server.listen(1)
+                server.settimeout(120)
+                cache = tempfile.mkdtemp(prefix='pg-glibc-wrapper-killed-c-')
+                self.addCleanup(shutil.rmtree, cache, ignore_errors=True)
+                p, _, out, tmp = self.start(
+                    (OLD, 'latest-el9'), env_extra={
+                        'PG_GLIBC_BUILD_MIRROR': 'http://127.0.0.1:%d/'
+                        % server.getsockname()[1],
+                        'PG_GLIBC_BUILD_SOURCES_CACHE': cache})
+                conn, _ = server.accept()
+                self.addCleanup(conn.close)
+                ps = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='],
+                                    capture_output=True, text=True,
+                                    check=True).stdout
+                [step] = re.findall(
+                    r'(?m)^ *(\d+) +%d .*glibc_locale_data\.py latest '
+                    % p.pid, ps)
+                self.end_and_signal(int(step), p, sig)
+                try:
+                    p.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.fail('audit.sh waits for a step that has ended')
+                got = p.stdout.read().decode('utf-8', 'replace')
+                # By the signal, or with the step's own code where bash saw
+                # the step end first; and that code can be noted before the
+                # signal ends the run.
+                step_code = 128 + signal.SIGTERM
+                by = 131 if sig == signal.SIGQUIT else -sig
+                self.assertIn(p.returncode, (by, step_code), got)
+                state, code, _ = self.ended(os.path.join(
+                    out, 'run.stopped.glibc-2.28..latest-el9.sqlite'))
+                self.assertEqual(state, 'stopped', got)
+                self.assertIn(code, (p.returncode if p.returncode > 0
+                                     else None, step_code), got)
+                self.cleaned(tmp, got)
 
     def test_once_the_run_writes_a_kill_ends_it_at_once(self):
         """Past the stretch where it waits, audit.sh does not wait for the

@@ -467,8 +467,11 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   stop_latest() {
     trap - "$1"
     local pid=${LATEST:-$(jobs -p)}
-    if [ -n "$pid" ]; then
-      kill -TERM "$pid" 2>/dev/null || true
+    # Waited for only where kill finds it. Where the step ends right as the
+    # signal comes, bash can take its end and forget it (3.2, 4.4, 5.1 and
+    # 5.2), and a wait for it then goes on while bash has any other child: the
+    # process started at MARK, above, which waits for this script to end.
+    if [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null; then
       wait "$pid" 2>/dev/null || true
     fi
     [ "$1" != QUIT ] || stop 131
