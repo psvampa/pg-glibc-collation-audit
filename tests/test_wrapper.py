@@ -3320,7 +3320,7 @@ class WrapperKilledAlone(HeldRun, unittest.TestCase):
     wait on the mirror
     for minutes; either way it then ends by that signal (a SIGQUIT, with
     131) and no process of the run is left. Once the
-    database is there, a kill ends it at once, as before."""
+    database is there, a SIGTERM or a SIGHUP ends it at once, as before."""
 
     def test_while_each_machines_file_is_laid_out(self):
         for side, name, sig in (('old', 'old', signal.SIGTERM),
@@ -3908,7 +3908,8 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
 @needs_clone
 class WrapperCutAsItEnds(HeldRun, unittest.TestCase):
     """A run cut as it ends, or where on_exit does not run: nothing of it is
-    left in TMPDIR (29.43)."""
+    left in TMPDIR (29.43). And a step that ends with 0 or 1 on a Ctrl-C, or
+    with 1 on its own, refused nothing (29.45)."""
 
     # Read by bash before audit.sh: sends it SEND once, right before the first
     # command of on_exit, as a signal that comes late does.
@@ -3999,9 +4000,9 @@ class WrapperCutAsItEnds(HeldRun, unittest.TestCase):
                     self.assertNotIn('could not be used', text)
                     self.assertNotIn('could not compare', text)
 
-    # The step held gets the Ctrl-C and ends with a code of its own, as Python
-    # does where one comes as it starts (1) or ends (0); not at once, so that
-    # audit.sh has its own Ctrl-C by then.
+    # OWN_CODE runs in place of the step. HeldRun's ends with a code of its
+    # own on a Ctrl-C, as Python does where one comes as it starts (1) or
+    # ends (0); not at once, so that audit.sh has its own Ctrl-C by then.
     ITS_OWN_CODE = ('#!/bin/sh\n'
                     'if printf \'%s\\n\' "$*" | grep -qE -- "$HOLD_WHAT"; '
                     'then\n'
@@ -4010,7 +4011,7 @@ class WrapperCutAsItEnds(HeldRun, unittest.TestCase):
                     'exec "$REAL_PYTHON3" "$@"\n')
 
     def test_a_ctrl_c_is_the_runs_whatever_its_step_ends_with(self):
-        """A Ctrl-C ends the run, and is what its database says, where the
+        """A Ctrl-C ends the run, and its database holds no code, where the
         step under way ends with a code of its own: 0 is no reason to go on,
         and 1 refused nothing."""
         self.HOLD = self.ITS_OWN_CODE
