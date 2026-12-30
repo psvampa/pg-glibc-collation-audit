@@ -453,9 +453,9 @@ fi
 # here and nowhere else. A side that cannot be resolved stops the run.
 #
 # The mirror can take as long as it likes to answer, and a kill must not wait
-# for it: latest runs in the background, and a signal stops it, waits for it
-# and ends the run by that signal (Ctrl-\, with 131, as everywhere: its trap
-# above says why). A step in the background ignores SIGINT and SIGQUIT
+# for it: latest runs in the background, and a signal stops it and ends the
+# run by that signal (Ctrl-\, with 131, as everywhere: its trap above says
+# why). A step in the background ignores SIGINT and SIGQUIT
 # (Ctrl-C, Ctrl-\), so those are taken here too. The traps are set before
 # the step starts, and stop_latest takes the step from `jobs -p` when LATEST
 # is not set yet: it lists the step from the moment bash starts it, and

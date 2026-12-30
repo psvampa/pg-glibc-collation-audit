@@ -3186,7 +3186,7 @@ class HeldRun:
                 '    os._exit(int(os.environ["STEP_CODE"]))\n'
                 'signal.signal(signal.SIGINT, end)\n'
                 'open(os.environ["HOLD_DIR"] + "/held", "w").close()\n'
-                'while True:\n'
+                'for _ in range(1200):\n'
                 '    time.sleep(0.05)\n')
 
     def start(self, args, hold='^$', env_extra=None, folder=None,
