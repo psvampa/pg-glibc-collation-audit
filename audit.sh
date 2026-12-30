@@ -453,9 +453,9 @@ fi
 # here and nowhere else. A side that cannot be resolved stops the run.
 #
 # The mirror can take as long as it likes to answer, and a kill must not wait
-# for it: latest runs in the background, and a signal stops it, waits for it
-# and ends the run by that signal (Ctrl-\, with 131, as everywhere: its trap
-# above says why). A step in the background ignores SIGINT and SIGQUIT
+# for it: latest runs in the background, and a signal stops it and ends the
+# run by that signal (Ctrl-\, with 131, as everywhere: its trap above says
+# why). A step in the background ignores SIGINT and SIGQUIT
 # (Ctrl-C, Ctrl-\), so those are taken here too. The traps are set before
 # the step starts, and stop_latest takes the step from `jobs -p` when LATEST
 # is not set yet: it lists the step from the moment bash starts it, and
@@ -467,8 +467,11 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   stop_latest() {
     trap - "$1"
     local pid=${LATEST:-$(jobs -p)}
-    if [ -n "$pid" ]; then
-      kill -TERM "$pid" 2>/dev/null || true
+    # Waited for only where kill finds it. Where the step ends right as the
+    # signal comes, bash can take its end and forget it (3.2, 4.4, 5.1 and
+    # 5.2), and a wait for it then goes on while bash has any other child: the
+    # process started at MARK, above, which waits for this script to end.
+    if [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null; then
       wait "$pid" 2>/dev/null || true
     fi
     [ "$1" != QUIT ] || stop 131
