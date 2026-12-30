@@ -3908,8 +3908,7 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
 @needs_clone
 class WrapperCutAsItEnds(HeldRun, unittest.TestCase):
     """A run cut as it ends, or where on_exit does not run: nothing of it is
-    left in TMPDIR (29.43). And a step that ends with 0 or 1 on a Ctrl-C, or
-    with 1 on its own, refused nothing (29.45)."""
+    left in TMPDIR (29.43). And what a step's 0 or 1 is taken for (29.45)."""
 
     # Read by bash before audit.sh: sends it SEND once, right before the first
     # command of on_exit, as a signal that comes late does.

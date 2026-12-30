@@ -335,9 +335,9 @@ sys.stdin.buffer.read()
 left = glob.glob(glob.escape(sys.argv[1]) + "/pg-glibc-*." + sys.argv[2] + ".*")
 os.execvp("rm", ["rm", "-rf", "--", *left])' \
   "${TMPDIR:-/tmp}" "$MARK")
-# Taken for the whole run: where a Ctrl-C comes as Python starts or ends, a
-# step in the foreground can end with 1 or with 0, and bash, with no trap for
-# it, takes that code as the step's own answer and forgets the Ctrl-C.
+# Taken for the whole run: where a Ctrl-C comes as Python starts or ends, the
+# step can end with 1 or with 0, and bash, with no trap for it, can take that
+# code as the step's own answer and forget the Ctrl-C.
 trap 'trap - INT; kill -INT $$' INT
 trap 'trap - TERM; kill -TERM $$' TERM
 trap 'trap - HUP; kill -HUP $$' HUP
