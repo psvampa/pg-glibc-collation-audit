@@ -3177,6 +3177,16 @@ class HeldRun:
         cls.old = node_file('old.tar', cut_few(RHEL8), OLD, sources=False)
         cls.new = node_file('new.tar', cut_few(RHEL9), MID, sources=False)
 
+    # A program that says it is held, and ends with STEP_CODE a moment after a
+    # Ctrl-C comes to it.
+    OWN_CODE = ('import os, signal, time\n'
+                'def end(*_):\n'
+                '    time.sleep(0.2)\n'
+                '    os._exit(int(os.environ["STEP_CODE"]))\n'
+                'signal.signal(signal.SIGINT, end)\n'
+                'open(os.environ["HOLD_DIR"] + "/held", "w").close()\n'
+                'time.sleep(60)\n')
+
     def start(self, args, hold='^$', env_extra=None, folder=None,
               terminal=False, programs=None):
         """audit.sh in a process group of its own, a step held; the folders
@@ -3869,6 +3879,15 @@ class WrapperCutBesideAnEarlierRun(HeldRun, unittest.TestCase):
         self.assertEqual(self.ended(os.path.join(out, db))[:2],
                          ('stopped', 131))
 
+    def test_ctrl_c_once_latest_is_resolved(self):
+        """Ctrl-C is the run's again once latest-elN is resolved, even where
+        the program under way ends with 0."""
+        self.cut(signal.SIGINT, sides=(NEW, 'latest-el9'),
+                 env_extra={'PYTHONPATH': self.hook(self.LATEST),
+                            'OWN_CODE': self.OWN_CODE, 'STEP_CODE': '0'},
+                 programs={'rmdir': '#!/bin/sh\n/bin/rmdir "$@"\n'
+                                    'exec "$REAL_PYTHON3" -c "$OWN_CODE"\n'})
+
     def test_a_list_takes_its_name_whole(self):
         """write_list cut half way: nothing under the list's own name."""
         def items():
@@ -3980,6 +3999,61 @@ class WrapperCutAsItEnds(HeldRun, unittest.TestCase):
                     self.assertNotIn('could not be used', text)
                     self.assertNotIn('could not compare', text)
 
+    # The step held gets the Ctrl-C and ends with a code of its own, as Python
+    # does where one comes as it starts (1) or ends (0); not at once, so that
+    # audit.sh has its own Ctrl-C by then.
+    ITS_OWN_CODE = ('#!/bin/sh\n'
+                    'if printf \'%s\\n\' "$*" | grep -qE -- "$HOLD_WHAT"; '
+                    'then\n'
+                    '  exec "$REAL_PYTHON3" -c "$OWN_CODE"\n'
+                    'fi\n'
+                    'exec "$REAL_PYTHON3" "$@"\n')
+
+    def test_a_ctrl_c_is_the_runs_whatever_its_step_ends_with(self):
+        """A Ctrl-C ends the run, and is what its database says, where the
+        step under way ends with a code of its own: 0 is no reason to go on,
+        and 1 refused nothing."""
+        self.HOLD = self.ITS_OWN_CODE
+        machines = (OLD, MID, '--old-node', self.old, '--new-node', self.new)
+        for args, hold, code in (
+                (machines, r'locale_order\.py --remove-sql ', 0),
+                ((NEW, NEW), r'report_html\.py ', 0),
+                (machines, r'--unpack \S*/new\.tar ', 1),
+                (machines, r'locale_order\.py --compare ', 1)):
+            with self.subTest(hold=hold, code=code):
+                p, work, out, tmp = self.start(
+                    args, hold=hold, env_extra={'OWN_CODE': self.OWN_CODE,
+                                                'STEP_CODE': str(code)})
+                self.wait_held(p, work)
+                os.killpg(p.pid, signal.SIGINT)
+                self.stopped_unblamed(p, out, tmp, -signal.SIGINT, None)
+
+    def test_a_step_that_ends_with_1_refused_nothing(self):
+        """Python's own code, for a Ctrl-C as it starts or an error of its
+        own: the run stops with it, and blames no file and no measurement."""
+        self.HOLD = self.ITS_OWN_CODE
+        for hold in (r'--unpack \S*/old\.tar ', r'--unpack \S*/new\.tar ',
+                     r'locale_order\.py --compare '):
+            with self.subTest(hold):
+                p, _, out, tmp = self.start(
+                    (OLD, MID, '--old-node', self.old, '--new-node',
+                     self.new), hold=hold,
+                    env_extra={'OWN_CODE': 'raise SystemExit(1)'})
+                self.stopped_unblamed(p, out, tmp, 1, 1)
+
+    def stopped_unblamed(self, p, out, tmp, rc, code):
+        """The run stopped by RC, CODE in its database, with neither step's
+        refusal said."""
+        got = p.communicate(timeout=60)[0].decode('utf-8', 'replace')
+        self.assertEqual(p.returncode, rc, got)
+        [db] = [n for n in os.listdir(out) if n.endswith('.sqlite')]
+        state, stored, why = self.ended(os.path.join(out, db))
+        self.assertEqual((state, stored), ('stopped', code), got)
+        for text in (flat(got), flat(why)):
+            self.assertNotIn('could not be used', text)
+            self.assertNotIn('could not compare', text)
+        self.emptied(tmp)
+
     def test_killed_with_no_clean_up(self):
         """SIGKILL, which on_exit never sees, while the machines' files are
         read. To audit.sh alone: they stay while the step left is there,
@@ -4028,7 +4102,7 @@ class WrapperCutAsItEnds(HeldRun, unittest.TestCase):
         'set -T\n'
         "trap 'case ${forked:-}$BASH_COMMAND in "
         '"exec 4"*) forked=1 ;; '
-        '"1trap - INT"|1SAID=*) forked= ;; '
+        '"1trap "*|1SAID=*) forked= ;; '
         '1*) forked=; : > "$HOLD_DIR/held"; '
         'while [ ! -e "$HOLD_DIR/go" ]; do sleep 0.02; done ;; '
         "esac' DEBUG\n")

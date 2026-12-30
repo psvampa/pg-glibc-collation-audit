@@ -191,8 +191,10 @@ export PG_GLIBC_AUDIT_OUT="$OUT_DIR"
 # mirror, is stopped instead, below.
 # A signal to the whole group (Ctrl-C, a closed terminal) ends the step too,
 # as before, and the run ends by that signal or, where bash sees the step
-# ended before its own signal comes, with the step's code, 128 and the
-# signal's number; one ignored when the run started (nohup) stays ignored.
+# ended before its own signal comes, with the step's code: 128 and the
+# signal's number, or Python's own 1. One ignored when the run started
+# (nohup) stays ignored. The trap for Ctrl-C, below, says why it is taken for
+# the whole run.
 #
 # How the run ended goes into its database (run_store.py, outcome) from
 # two places alone: the script's last line writes that it ended, and this
@@ -218,10 +220,13 @@ WRITING=(); ORDER_SQL=""
 # and on_exit would not run.
 CODE=""
 stop() { trap '' INT TERM HUP QUIT PIPE; CODE=$1; exit "$1"; }
-# A step that failed, by its exit code: one that a signal ended (128 and its
-# number) refused nothing, and the run stops with that code.
+# A step that failed, by its exit code: every refusal of --unpack and of
+# --compare is a 2 (locale_order.die). Any other refused nothing, and the run
+# stops with it: a signal ended the step (128 and its number), or Python ended
+# with 1, as it does where a Ctrl-C comes as it starts, or on an error of its
+# own.
 FAILED=0
-not_cut() { [ "$1" -le 128 ] || stop "$1"; FAILED=$1; }
+not_cut() { [ "$1" = 2 ] || stop "$1"; FAILED=$1; }
 on_exit() {
   # A second signal (Ctrl-C twice, a terminal that closes, `timeout`), or a
   # reader that is gone, does not cut what is below, tenths of a second; the
@@ -330,7 +335,10 @@ sys.stdin.buffer.read()
 left = glob.glob(glob.escape(sys.argv[1]) + "/pg-glibc-*." + sys.argv[2] + ".*")
 os.execvp("rm", ["rm", "-rf", "--", *left])' \
   "${TMPDIR:-/tmp}" "$MARK")
-trap - INT
+# Taken for the whole run: where a Ctrl-C comes as Python starts or ends, the
+# step can end with 1 or with 0, and bash, with no trap for it, takes that
+# code as the step's own answer and forgets the Ctrl-C.
+trap 'trap - INT; kill -INT $$' INT
 trap 'trap - TERM; kill -TERM $$' TERM
 trap 'trap - HUP; kill -HUP $$' HUP
 # macOS's bash 3.2 does not run on_exit after a SIGQUIT (Ctrl-\) it has no
@@ -483,7 +491,7 @@ if [ -n "$OLD_LATEST$NEW_LATEST" ]; then
   LATEST=""
   trap 'trap - TERM; kill -TERM $$' TERM
   trap 'trap - HUP; kill -HUP $$' HUP
-  trap - INT
+  trap 'trap - INT; kill -INT $$' INT
   trap 'stop 131' QUIT
   OLD=$(sed -n 1p "$RESOLVED"); NEW=$(sed -n 2p "$RESOLVED")
   if [ -z "$OLD" ] || [ -z "$NEW" ]; then
