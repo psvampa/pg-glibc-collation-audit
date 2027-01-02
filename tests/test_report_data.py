@@ -8012,10 +8012,15 @@ class TheSummaryPage(_Folder):
                     'counts': {'marked': 1, 'old': 0, 'new': 0, 'flip': 0},
                     'items': [list(x) for x in items]}}
             f = {x['kind']: x for x in g['findings']}
-            f['reversed'].update(count=900, characters=900,
-                                 runs=[['U+0041', 'U+03C4']])
+            runs = [['U+0041', 'U+03C4']]
+            f['reversed'].update(count=900, characters=900, runs=runs)
+            f['moved'].update(count=900, characters=900, runs=runs,
+                              listed='runs')
+            f['did not move'].update(count=900, runs=runs)
             return self.page(r, load=False)
-        head = 'differently against at least one other '
+        heads = ('differently against at least one other ',
+                 'They now sort in another place. ',
+                 '900 string(s) that did not move ')
         for items, first, said in (
                 ([('marked', 'U+0041..U+007A')], 'A U+0041 B U+0042',
                  'A sample: the first 60 that draw as a character.'),
@@ -8033,8 +8038,9 @@ class TheSummaryPage(_Folder):
                  'sort table marks as changed.')):
             with self.subTest(items=items):
                 got = text(*items)
-                self.assertIn(head + first, got)
-                self.assertIn(said + ' and 840 more', got)
+                for head in heads:
+                    self.assertIn(head + first, got)
+                self.assertEqual(got.count(said + ' and 840 more'), 3)
 
     def test_no_character_moved(self):
         """A group none of whose characters moved says its order changes,
