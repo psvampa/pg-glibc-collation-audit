@@ -23,7 +23,7 @@ database's default from 14 or older.
 !! Not checked for ae37d06c7d127817ba43850f0f898b793d42aea7 and glibc-2.39:
    ae37d06c7d127817ba43850f0f898b793d42aea7 is an upstream commit and
    glibc-2.39 an upstream tag, which hold none of a distro's own locale files
-   or patches. Of the locale sources, this run read only what they hold. If
+   or patches. Of their locale sources, this run read only what they hold. If
    the machines run RHEL 8, 9 or 10, name each side as its build instead, as
    rpm -q glibc prints it on the machine without the architecture
    (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
@@ -134,7 +134,7 @@ Listed in the summary (2): th_TH, thai
 !! Not checked for ae37d06c7d127817ba43850f0f898b793d42aea7 and glibc-2.39:
    ae37d06c7d127817ba43850f0f898b793d42aea7 is an upstream commit and
    glibc-2.39 an upstream tag, which hold none of a distro's own locale files
-   or patches. Of the locale sources, this run read only what they hold. If
+   or patches. Of their locale sources, this run read only what they hold. If
    the machines run RHEL 8, 9 or 10, name each side as its build instead, as
    rpm -q glibc prints it on the machine without the architecture
    (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.

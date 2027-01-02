@@ -4340,7 +4340,7 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
                              'ask': 'build'})
         # The notice's fixed words, whole.
         notice = ("!! Not checked for %s: it is an upstream %s, which holds "
-                  "none of a distro's own locale files or patches. Of the locale sources, this run read only what that %s holds. If that machine runs "
+                  "none of a distro's own locale files or patches. Of its locale sources, this run read only what that %s holds. If that machine runs "
                   "RHEL 8, 9 or 10, name that side as its build instead, as "
                   "rpm -q glibc prints it on the machine without the "
                   "architecture (glibc-2.34-283.el9_8), or as latest-el8, "

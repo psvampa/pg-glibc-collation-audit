@@ -23,11 +23,11 @@ pointer):
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.39 and glibc-2.39: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Of the locale sources,
-   this run read only what the tags hold. If the machines run RHEL 8, 9 or 10,
-   name each side as its build instead, as rpm -q glibc prints it on the
-   machine without the architecture (glibc-2.34-283.el9_8), or as latest-el8,
-   latest-el9 or latest-el10.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold. If the machines run RHEL 8,
+   9 or 10, name each side as its build instead, as rpm -q glibc prints it on
+   the machine without the architecture (glibc-2.34-283.el9_8), or as
+   latest-el8, latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;
@@ -91,11 +91,11 @@ Character sets and transliterations: not compared, the two tags are one
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.39 and glibc-2.39: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Of the locale sources,
-   this run read only what the tags hold. If the machines run RHEL 8, 9 or 10,
-   name each side as its build instead, as rpm -q glibc prints it on the
-   machine without the architecture (glibc-2.34-283.el9_8), or as latest-el8,
-   latest-el9 or latest-el10.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold. If the machines run RHEL 8,
+   9 or 10, name each side as its build instead, as rpm -q glibc prints it on
+   the machine without the architecture (glibc-2.34-283.el9_8), or as
+   latest-el8, latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;

@@ -41,7 +41,7 @@ what was read; compare them against a source you trust
 (sourceware.org/git/glibc.git) if it matters.</pre></details><details class="card" data-w="warnings/step1/items#1" data-part="card:warnings/step1/items#1"><summary><span data-p="warnings/step1/items#1/title">The distro&#x27;s own locale files and patches (glibc-2.34 and ef321e23c20eebc6d6fb4044425c00e6df27b05f are an upstream tag and an upstream commit)</span></summary><pre data-p="warnings/step1/items#1/text">Not checked for glibc-2.34 and ef321e23c20eebc6d6fb4044425c00e6df27b05f:
 glibc-2.34 is an upstream tag and ef321e23c20eebc6d6fb4044425c00e6df27b05f
 an upstream commit, which hold none of a distro&#x27;s own locale files or
-patches. Of the locale sources, this run read only what they hold. If the
+patches. Of their locale sources, this run read only what they hold. If the
 machines run RHEL 8, 9 or 10, name each side as its build instead, as rpm
 -q glibc prints it on the machine without the architecture
 (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.</pre></details><details class="card" data-w="warnings/step1/items#2" data-part="card:warnings/step1/items#2"><summary><span data-p="warnings/step1/items#2/title">glibc&#x27;s code that compiles and compares the rules</span></summary><pre data-p="warnings/step1/items#2/text">Not compared on any route: the code that compiles and compares the rules

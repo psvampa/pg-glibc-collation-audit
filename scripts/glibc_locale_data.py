@@ -3506,8 +3506,8 @@ def tag_sides_text(tags, kinds, ask):
         read = "they hold"
     text = (f"Not checked for {' and '.join(tags)}: {what}"
             f", which hold{'s' if one else ''} none of a distro's own locale "
-            f"files or patches. Of the locale sources, this run read only "
-            f"what {read}.")
+            f"files or patches. Of {'its' if one else 'their'} locale "
+            f"sources, this run read only what {read}.")
     if ask == 'build':
         text += (f" If {'that machine runs' if one else 'the machines run'} "
                  f"RHEL 8, 9 or 10, name {'that side' if one else 'each side'} "

@@ -28,7 +28,7 @@ pointer):
 !! Not checked for glibc-2.39 and ef321e23c20eebc6d6fb4044425c00e6df27b05f:
    glibc-2.39 is an upstream tag and ef321e23c20eebc6d6fb4044425c00e6df27b05f
    an upstream commit, which hold none of a distro's own locale files or
-   patches. Of the locale sources, this run read only what they hold. If the
+   patches. Of their locale sources, this run read only what they hold. If the
    machines run RHEL 8, 9 or 10, name each side as its build instead, as rpm
    -q glibc prints it on the machine without the architecture
    (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
@@ -100,7 +100,7 @@ Character sets and transliterations: not compared, the two sides are one
 !! Not checked for glibc-2.39 and ef321e23c20eebc6d6fb4044425c00e6df27b05f:
    glibc-2.39 is an upstream tag and ef321e23c20eebc6d6fb4044425c00e6df27b05f
    an upstream commit, which hold none of a distro's own locale files or
-   patches. Of the locale sources, this run read only what they hold. If the
+   patches. Of their locale sources, this run read only what they hold. If the
    machines run RHEL 8, 9 or 10, name each side as its build instead, as rpm
    -q glibc prints it on the machine without the architecture
    (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.

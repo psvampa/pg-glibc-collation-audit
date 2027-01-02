@@ -32,8 +32,8 @@ pointer):
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.34 and glibc-2.34: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Of the locale sources,
-   this run read only what the tags hold.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;
@@ -205,8 +205,8 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.34 and glibc-2.34: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Of the locale sources,
-   this run read only what the tags hold.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;

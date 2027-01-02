@@ -51,7 +51,7 @@ localedata/ and locale/ from its source RPM, as one commit of the clone):
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.34: it is an upstream tag, which holds none of a
-   distro's own locale files or patches. Of the locale sources, this run read
+   distro's own locale files or patches. Of its locale sources, this run read
    only what that tag holds. If that machine runs RHEL 8, 9 or 10, name that
    side as its build instead, as rpm -q glibc prints it on the machine without
    the architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
@@ -153,7 +153,7 @@ Listed in the summary (0): none
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.34: it is an upstream tag, which holds none of a
-   distro's own locale files or patches. Of the locale sources, this run read
+   distro's own locale files or patches. Of its locale sources, this run read
    only what that tag holds. If that machine runs RHEL 8, 9 or 10, name that
    side as its build instead, as rpm -q glibc prints it on the machine without
    the architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
