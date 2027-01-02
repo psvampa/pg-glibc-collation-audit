@@ -1,9 +1,9 @@
 Old machine: glibc-2.34-275.el9_8.x86_64, 6 locale(s)
 New machine: glibc-2.39-128.el10_2.x86_64, 6 locale(s)
 !! Every locale's pairs were compared by the measured test pairs, not by the
-   sort tables: step 11 found a change in a locale whose sort table could not
-   be compared, so whether the two machines compare with the same code is not
-   known
+   sort tables: the measurement found a change in a locale whose sort table
+   could not be compared, so whether the two machines compare with the same
+   code is not known
 Control: C and POSIX measured as byte order on both machines, which is how
    glibc sorts them in every version.
 
@@ -25,10 +25,11 @@ Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_the_code_question_left_open_or_proved.tsv
 
 Unchanged: 5 locale(s).
-!! Not compared by their sort tables: 3 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
-  step 11 found a change in another locale whose sort table could not be
-    compared, so whether the two machines compare with the same code is not
+!! Not compared by their sort tables: 3 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
+  the measurement found a change in another locale whose sort table could not
+    be compared, so whether the two machines compare with the same code is not
     known: 3: en_US.utf8, ja_JP.utf8, sv_SE.utf8
 !! Unchanged only as far as measured: 1 of them. In each, the pairs of
    neighbours counted in brackets were not measured at every level, so a

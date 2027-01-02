@@ -5360,7 +5360,7 @@ def same_relation_words(before, now):
 # otherwise, for which no test text was found (table_pair_changes'
 # undecided), whatever route put it there. The words name no route: each
 # pair's reasons (REASON_WORDS) say why.
-NOT_DECIDED = ('step 11 could not show from the two sort tables that '
+NOT_DECIDED = ('this run could not show from the two sort tables that '
                'text beside them sorts them alike on both machines, and '
                'no test text found sorts them differently')
 # Why a pair read from the sort tables is not decided (ExactDecision): a
@@ -8858,8 +8858,8 @@ def euc_ascii_said(x, same):
            else 'compared for ASCII alone')
     return (f'{"!! " if same else ""}{EUC_LINE}: {how} in '
             f'{sum(len(g["names"]) for g in x["groups"])} locale(s), '
-            f'since {machine} convert their encoding; the line on '
-            'upper(), lower() and ILIKE above says what that does '
+            f'since {machine} convert their encoding; the warning on '
+            'upper(), lower() and ILIKE says what that does '
             'to the rest of the text. ' + codeset_said(x['groups']) + '.')
 
 
@@ -9331,13 +9331,13 @@ def whole_words(text, indent, more):
 
 TABLE_EARLIER = ('written by an earlier version of locale_order.py, which did '
                  'not read the sort tables')
-TABLE_CODE_DIFFERS = ('step 11 found a change in another locale whose sort '
-                      'table keeps every order on both machines, so the two '
-                      'machines compare with different code and the same '
+TABLE_CODE_DIFFERS = ('the measurement found a change in another locale '
+                      'whose sort table keeps every order on both machines, so '
+                      'the two machines compare with different code and the same '
                       'table does not prove the same order')
-TABLE_CODE_OPEN = ('step 11 found a change in another locale whose sort table '
-                   'could not be compared, so whether the two machines '
-                   'compare with the same code is not known')
+TABLE_CODE_OPEN = ('the measurement found a change in another locale whose '
+                   'sort table could not be compared, so whether the two '
+                   'machines compare with the same code is not known')
 
 
 def table_sides_why_not(old, new):
@@ -9396,7 +9396,7 @@ def table_levels_over(old, new, name):
 def levels_why(levels):
     """Why a locale of that many levels is not measured."""
     return (f'its sort table has {levels} levels, more than the '
-            f'{TABLE_LEVELS} step 11 reads')
+            f'{TABLE_LEVELS} this tool reads')
 
 
 def table_route(old, new, name):
@@ -9605,8 +9605,8 @@ def table_verdicts(old, new, both, refused, changed, same, unmeasured,
 TABLE_STEP11 = ('changed', 'same', 'unmeasured')
 TABLE_NAMED = ('named', 'record', 'numbering', 'unread', 'levels')
 TABLE_SAID = {'changed': None,
-              'same': 'step 11 saw no change in the strings it measured',
-              'unmeasured': 'step 11 could not measure it'}
+              'same': 'no change was seen in the strings measured',
+              'unmeasured': 'it could not be measured'}
 
 
 def table_named(data, items=()):
@@ -12529,9 +12529,10 @@ def tables_disagree_bangs(items, ctx):
 
 
 TABLES_NOT_USED = {
-    'differs': ('the two machines may compare with different code (the line '
-                'above says why)'),
-    'open': ('step 11 found a change in a locale whose sort table could not '
+    'differs': ('the two machines may compare with different code (another '
+                'warning says why)'),
+    'open': ('the measurement found a change in a locale whose sort table '
+             'could not '
              'be compared, so whether the two machines compare with the same '
              'code is not known')}
 
@@ -12792,7 +12793,8 @@ def not_on_new_machine_said(d):
 
 
 def tables_disagree_said(d):
-    return (f'!! Step 11 found a change in {len(d["names"]) + d["more"]} '
+    return ('!! The measurement found a change in '
+            f'{len(d["names"]) + d["more"]} '
             'locale(s) whose sort tables find no change of order. With the '
             'same glibc code that cannot happen, so the two machines compare '
             'with different code, and no locale is taken as unchanged by its '
@@ -12802,8 +12804,8 @@ def tables_disagree_said(d):
 def tables_not_compared_said(d):
     total = sum(len(g['names']) + g['more'] for g in d['groups'])
     return (f'!! Not compared by their sort tables: {total} locale(s). Each '
-            'keeps step 11\'s verdict, and an unchanged one is unchanged only '
-            'as far as step 11 measured:')
+            'keeps what the measurement says of it, and an unchanged one is '
+            'unchanged only as far as it was measured:')
 
 
 def tables_not_used_said(d):
@@ -14865,7 +14867,7 @@ def confirm_groups(groups, aliases, machines, unknown, ctype, why_none,
         if not kept:
             why = (f'none of its {unstorable:,} test pair(s) can be stored in '
                    f'a {encoding} database' if unstorable else
-                   'step 11 found no test pair for its change')
+                   'no test pair was found for its change')
             return why + ''.join(
                 f'; {count:,} {what}' if count is not None else f'; {what}'
                 for count, what in untested), None

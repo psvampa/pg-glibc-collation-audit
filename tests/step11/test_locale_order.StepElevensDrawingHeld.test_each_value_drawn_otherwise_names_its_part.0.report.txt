@@ -8,8 +8,7 @@ Sort order CHANGED in 1 locale(s):
     also, in PostgreSQL: collation "de_DE" where the database encoding is
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed in bytes its record of the sequences does
-      not keep, so none is named; step 11 saw no change in the strings it
-      measured.
+      not keep, so none is named; no change was seen in the strings measured.
 
 Pass --characters-to FILE for every character, other string and pair found.
 
@@ -20,20 +19,21 @@ Not checked in PostgreSQL by these files: ja_JP.utf8: step 11 could not
     also, in PostgreSQL: collation "ja_JP" where the database encoding is
       UTF-8; database locale ja_JP.UTF-8
 Not checked in PostgreSQL by these files: POSIX: it is not on the new machine.
-Not checked in PostgreSQL by these files: de_DE.utf8: step 11 found no test
-  pair for its change; its compiled sort table changed in bytes its record of
-  the sequences does not keep, so none is named; step 11 saw no change in the
-  strings it measured.
+Not checked in PostgreSQL by these files: de_DE.utf8: no test pair was found
+  for its change; its compiled sort table changed in bytes its record of the
+  sequences does not keep, so none is named; no change was seen in the strings
+  measured.
     also, in PostgreSQL: collation "de_DE" where the database encoding is
       UTF-8; database locale de_DE.UTF-8
 Not checked in PostgreSQL by these files: sv_SE.utf8: its character rules
-  (LC_CTYPE): step 11 could not compare them on both machines.
+  (LC_CTYPE): they could not be compared on both machines.
     also, in PostgreSQL: collation "sv_SE" where the database encoding is
       UTF-8; database locale sv_SE.UTF-8
 
 Unchanged: 3 locale(s).
-!! Not compared by their sort tables: 1 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+!! Not compared by their sort tables: 1 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
   not read on the old machine: no file: 1: ja_JP.utf8
 !! Could not be measured, so NOT known to be unchanged: 1 locale(s):
   ja_JP.utf8 (old machine): measuring failed: MemoryError()

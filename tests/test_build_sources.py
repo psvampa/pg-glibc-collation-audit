@@ -3009,7 +3009,7 @@ class ABuildIsASide(unittest.TestCase):
         self.assertEqual(out.count('    checked: ' + bs.TARBALL_IS_TAG % TAG),
                          2)
         self.assertIn("!! Not checked for these builds:", out)
-        self.assertIn("checked above against the upstream tag",
+        self.assertIn("checked against the upstream tag",
                       flat(out))
         self.assertNotIn('DIRECTION', out + p.stderr.decode())
         # A `!!` a build's check gave reaches the run, naming the build.
@@ -3268,7 +3268,7 @@ class AStepReadsABuild(_StepsOnBuilds, unittest.TestCase):
                 text = flat(out + err)
                 self.assertIn('%s and %s are two commits of one source tree'
                               % (B275, self.SAME), text)
-                self.assertIn('Step 2 compares nothing: it would compare '
+                self.assertIn('This run compares nothing: it would compare '
                               'that tree against itself. The two builds '
                               'hold the same locale sources and the same '
                               'code under locale/', text)
@@ -3279,8 +3279,7 @@ class AStepReadsABuild(_StepsOnBuilds, unittest.TestCase):
         rc, out, err, _ = self.run_step('filter_lc_collate_changes.py',
                                         B275, B275)
         self.assertEqual(rc, 0, err[-2000:])
-        self.assertIn('%s and %s are the same commit. Step 2 '
-                      'compares nothing: it would compare that commit '
+        self.assertIn('%s and %s are the same commit. This run compares nothing: it would compare that commit '
                       'against itself.' % (B275, B275),
                       flat(out + err))
         self.assertIn('the two builds are one commit.', flat(out))
@@ -3448,8 +3447,7 @@ REMOVED = '-- Removed: locale files the old side has and the new side does not'
 C_NOT_COMPARED = ("!! {} holds no localedata/locales/C, the file C.UTF-8 is "
                   "built from, and a distro's build can ship its own, so "
                   "C.UTF-8's sort rules were not compared. ")
-C_DIFFERS = ("!! C.UTF-8's sort rules differ, and it is listed in the "
-             "summary. ")
+C_DIFFERS = "!! C.UTF-8's sort rules differ. "
 MEASURED = '-- Measured order: NOT RUN'
 
 
@@ -4149,8 +4147,7 @@ class AuditShOnBuildsOfOneVersion(_AuditOnBuilds, unittest.TestCase):
         # which names the builds and what this tool does not read of one
         # (10.1 deleted the block that said it again in other words).
         self.assertEqual(summary_warnings(out).count(flat(
-            "!! %s and %s are two commits of one source tree. Step 2 "
-            "compares nothing: it would compare that tree against itself. "
+            "!! %s and %s are two commits of one source tree. This run compares nothing: it would compare that tree against itself. "
             % (d['old'], d['new']) + g._NOTHING_COMPARED_BUILDS.format(
                 noun=word, one={'builds': 'build'}[word]))), 1, out)
         self.assertEqual(summary_block(out, REINDEX),
@@ -4343,8 +4340,7 @@ class AuditShOnATagAndABuild(_AuditOnBuilds, unittest.TestCase):
                              'ask': 'build'})
         # The notice's fixed words, whole.
         notice = ("!! Not checked for %s: it is an upstream %s, which holds "
-                  "none of a distro's own locale files or patches. Step 2 "
-                  "reads only what that %s holds. If that machine runs "
+                  "none of a distro's own locale files or patches. This run read only what that %s holds. If that machine runs "
                   "RHEL 8, 9 or 10, name that side as its build instead, as "
                   "rpm -q glibc prints it on the machine without the "
                   "architecture (glibc-2.34-283.el9_8), or as latest-el8, "
@@ -4607,7 +4603,7 @@ class MachineSides(unittest.TestCase):
         self.assertEqual(said, flat(
             "!! The new machine's file names %s, which this run cannot read: "
             "it holds no locale sources, because /usr/share/i18n/locales "
-            "does not exist. So step 2 reads the tags glibc-2.28 and "
+            "does not exist. So this run reads the tags glibc-2.28 and "
             "glibc-2.34, which hold neither build's patches." % B275))
 
     def test_two_files_without_sources_are_both_named(self):
@@ -5040,7 +5036,7 @@ class AuditShReadsEachMachinesBuild(_AuditOnBuilds, unittest.TestCase):
         self.assertTrue(before.startswith(
             "!! The %s machine's file names %s, which this run cannot read: "
             "%s." % (u['side'], u['build'], u['why'])), before)
-        self.assertIn('So step 2 reads the tags %s and '
+        self.assertIn('So this run reads the tags %s and '
                       "%s, which hold neither build's patches." % (
                           *d['tags'],), before)
         self.assertIn('AUDIT SUMMARY  %s -> %s' % (r['pair']['old'],

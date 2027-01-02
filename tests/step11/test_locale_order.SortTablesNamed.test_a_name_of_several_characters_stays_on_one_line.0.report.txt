@@ -14,8 +14,8 @@ Sort order CHANGED in 1 locale(s):
       U+0061 U+0045, U+0061 U+0046, U+0061 U+0047, U+0061 U+0048,
       U+0061 U+0049, U+0061 U+004A, U+0061 U+004B, U+0061 U+004C,
       U+0061 U+004D, U+0061 U+004E, U+0061 U+004F, U+0061 U+0050,
-      U+0061 U+0051, U+0061 U+0052, U+0061 U+0053, U+0061 U+0054; step 11 saw
-      no change in the strings it measured.
+      U+0061 U+0051, U+0061 U+0052, U+0061 U+0053, U+0061 U+0054; no change
+      was seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_name_of_several_characters_stays_on_one_line.tsv

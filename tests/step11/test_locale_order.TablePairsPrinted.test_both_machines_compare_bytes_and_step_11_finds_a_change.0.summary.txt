@@ -3,8 +3,8 @@
         so the two machines compare with different glibc code and no locale is
         unchanged by its table alone: de_DE.utf8
      !! Every locale's pairs were compared by the measured test pairs, not by
-        the sort tables: the two machines may compare with different code (the
-        line above says why)
+        the sort tables: the two machines may compare with different code
+        (another warning says why)
      Control: C and POSIX measured as byte order on both machines, which is
         how glibc sorts them in every version.
      1 locale(s) sort differently:

@@ -14,9 +14,8 @@ pointer):
     NOT checked
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
     NOT checked
-!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
-   line under 'Tag provenance', in 'What was compared'). The commit ids
-   printed there are what was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.28, glibc-2.34. The commit ids this run
+   gives are what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 Machine provenance (each machine's own locale sources and charmaps, from its
 file, on its upstream tag above, as one commit of the clone; nothing
@@ -35,11 +34,11 @@ downloaded):
    as each machine's file holds them, with no check against the
    glibc-locale-source package they came from; localedata/SUPPORTED and
    intl/locale.alias are the upstream tag's, as a machine's file holds neither
-   (step 2 takes which locales each machine builds with each charmap from its
-   measurement instead); localedef's keyword tables are the tag's with what
-   Red Hat's patches are known to add for that RHEL major, and how localedef
-   reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the tag's
-   ancestry.
+   (this run takes which locales each machine builds with each charmap from
+   its measurement instead); localedef's keyword tables are the tag's with
+   what Red Hat's patches are known to add for that RHEL major, and how
+   localedef reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the
+   tag's ancestry.
 glibc 2.28 on the old side, 2.34 on the new: the version a PostgreSQL that
 runs it records for a libc collation, where it records one. PostgreSQL warns
 about a collation, and PostgreSQL 15 or later about a database's default
@@ -50,8 +49,8 @@ new side record 2.34 for every collation, and pg_upgrade there for those of
 pg_catalog, for every collation from PostgreSQL 12 or older, and for a
 database's default from 14 or older.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
@@ -96,12 +95,12 @@ Not compared, no file at glibc-2.34-275.el9_8 (1), listed under Removed in the
    On the new system, a database whose locale is one of these does not
    connect, and a collation of one gives an error when it is used.
 
-!! C.UTF-8's sort rules differ, and it is listed in the summary. PostgreSQL
-   records no collation version for a libc collation or database whose locale
-   is C, C.<anything> or POSIX, so no version mismatch warns about C.UTF-8;
-   step 11 measures how each machine's glibc sorts every locale its locale -a
-   lists, and sql/c_utf8_probe.sql, run on both machines, compares C.UTF-8's
-   order inside PostgreSQL.
+!! C.UTF-8's sort rules differ. PostgreSQL records no collation version for a
+   libc collation or database whose locale is C, C.<anything> or POSIX, so no
+   version mismatch warns about C.UTF-8; only measuring both machines shows
+   how each one's glibc sorts every locale its locale -a lists, and
+   sql/c_utf8_probe.sql, run on both machines, compares C.UTF-8's order inside
+   PostgreSQL.
 
 Character sets (localedata/charmaps/): 1 of the 30 that the 491 locale builds
 measured on both machines use differs between
@@ -242,7 +241,7 @@ Sort order CHANGED in 14 locale(s):
         U+0002, U+00DC, U+00F0, U+00FC, U+00FF, U+0178, U+018D, U+0378,
         U+07FF, U+082E, U+1DD9, U+1E7E, U+1E94, U+FF37, U+FF57, U+FFFF,
         U+1000C, U+10FFFF, bytes FF
-    12 more pair(s) not decided: step 11 could not show from the two sort
+    12 more pair(s) not decided: this run could not show from the two sort
       tables that text beside them sorts them alike on both machines, and no
       test text found sorts them differently; the characters file gives each
       pair's reason
@@ -416,9 +415,9 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    handles itself or asks of glibc's built-in locale, not of a locale file.
 !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW database:
    the same for ASCII, the only text compared, in 14 locale(s), since the new
-   machine's glibc cannot convert their encoding; the line on upper(), lower()
-   and ILIKE above says what that does to the rest of the text. EUC-JP: ja_JP,
-   ja_JP.eucjp, ja_JP.ujis, japanese, japanese.euc; EUC-KR: ko_KR,
+   machine's glibc cannot convert their encoding; the warning on upper(),
+   lower() and ILIKE says what that does to the rest of the text. EUC-JP:
+   ja_JP, ja_JP.eucjp, ja_JP.ujis, japanese, japanese.euc; EUC-KR: ko_KR,
    ko_KR.euckr, korean, korean.euc; EUC-TW: zh_TW.euctw; GB2312: zh_CN,
    zh_CN.gb2312, zh_SG, zh_SG.gb2312.
 !! Not measured in a database of another encoding: 10 locale(s) whose encoding
@@ -718,9 +717,9 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
         file.
      !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW
         database: the same for ASCII, the only text compared, in 14 locale(s),
-        since the new machine's glibc cannot convert their encoding; the line
-        on upper(), lower() and ILIKE above says what that does to the rest of
-        the text. EUC-JP: ja_JP, ja_JP.eucjp, ja_JP.ujis, japanese,
+        since the new machine's glibc cannot convert their encoding; the
+        warning on upper(), lower() and ILIKE says what that does to the rest
+        of the text. EUC-JP: ja_JP, ja_JP.eucjp, ja_JP.ujis, japanese,
         japanese.euc; EUC-KR: ko_KR, ko_KR.euckr, korean, korean.euc; EUC-TW:
         zh_TW.euctw; GB2312: zh_CN, zh_CN.gb2312, zh_SG, zh_SG.gb2312.
      !! Not measured in a database of another encoding: 10 locale(s) whose
@@ -760,30 +759,29 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
          sv_SE.utf8, swedish: the order changes, and so do its rules (step 2)
 
 -- Warnings the clean results above do NOT cover
-!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
-   line under 'Tag provenance', in 'What was compared'). The commit ids
-   printed there are what was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.28, glibc-2.34. The commit ids this run
+   gives are what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 !! Not checked for these machines: their locale sources and charmaps are read
    as each machine's file holds them, with no check against the
    glibc-locale-source package they came from; localedata/SUPPORTED and
    intl/locale.alias are the upstream tag's, as a machine's file holds neither
-   (step 2 takes which locales each machine builds with each charmap from its
-   measurement instead); localedef's keyword tables are the tag's with what
-   Red Hat's patches are known to add for that RHEL major, and how localedef
-   reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the tag's
-   ancestry.
+   (this run takes which locales each machine builds with each charmap from
+   its measurement instead); localedef's keyword tables are the tag's with
+   what Red Hat's patches are known to add for that RHEL major, and how
+   localedef reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the
+   tag's ancestry.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
-!! C.UTF-8's sort rules differ, and it is listed in the summary. PostgreSQL
-   records no collation version for a libc collation or database whose locale
-   is C, C.<anything> or POSIX, so no version mismatch warns about C.UTF-8;
-   step 11 measures how each machine's glibc sorts every locale its locale -a
-   lists, and sql/c_utf8_probe.sql, run on both machines, compares C.UTF-8's
-   order inside PostgreSQL.
+!! C.UTF-8's sort rules differ. PostgreSQL records no collation version for a
+   libc collation or database whose locale is C, C.<anything> or POSIX, so no
+   version mismatch warns about C.UTF-8; only measuring both machines shows
+   how each one's glibc sorts every locale its locale -a lists, and
+   sql/c_utf8_probe.sql, run on both machines, compares C.UTF-8's order inside
+   PostgreSQL.
 (see docs/limitations.md)
 

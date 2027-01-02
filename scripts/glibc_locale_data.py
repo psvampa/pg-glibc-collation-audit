@@ -946,16 +946,16 @@ def nothing_compared_machines(charmaps):
     both files hold charmaps this reads."""
     same = ("The two machines' files hold the same locale sources and "
             "charmaps, so no locale's sort rules can differ between them, "
-            "and step 2 has nothing to compare."
+            "and there are no rules to compare."
             if charmaps else
             "The two machines' files hold the same locale sources, so no "
-            "locale's sort rules can differ between them, and step 2 "
-            "has nothing to compare; their character sets were not "
+            "locale's sort rules can differ between them, and there "
+            "are no rules to compare; their character sets were not "
             "compared, as a file holds no charmaps this reads.")
-    return (same + " What can still differ is what no step reads of a "
-            "machine, which the run prints under 'Not checked for these "
-            "machines', and how each machine's glibc sorts, which step 11 "
-            "measures. sql/c_utf8_probe.sql and "
+    return (same + " What can still differ is what this run does not read "
+            "of a machine, which a warning of its own says, and how each "
+            "machine's glibc sorts, which this run measures. "
+            "sql/c_utf8_probe.sql and "
             "docs/confirming-on-a-real-system.md check the order on the "
             "machines themselves.")
 
@@ -979,16 +979,16 @@ def is_machine(s):
 # run's database, has no machine's side (machine_folders) and no step 11:
 # what it computes says step 11 did not compare (pair_facts,
 # compared_sides, filter_lc_collate_changes.print_c_utf8).
-STEP11_MEASURES = ("step 11 measures how each machine's glibc sorts every "
-                   "locale its locale -a lists")
+STEP11_MEASURES = ("only measuring both machines shows how each one's glibc "
+                   "sorts every locale its locale -a lists")
 
 
 _NOTHING_COMPARED_REST = (
     "A run on {on} says nothing about an intra-major upgrade "
     "(RHEL 8.1 -> 8.2, say): the distro's own "
     "builds are where such a change lives. With each machine's file "
-    "(--old-node and --new-node), step 11 measures how each machine "
-    "sorts, and step 2 compares the two machines' own locale "
+    "(--old-node and --new-node), a run measures how each machine "
+    "sorts, and compares the two machines' own locale "
     "sources, when the files hold them; "
     "sql/c_utf8_probe.sql checks C.UTF-8 on each "
     "machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the "
@@ -1059,21 +1059,21 @@ def order_text(kind, d, route, word, step11, charmaps):
             _NOTHING_COMPARED_BUILDS.format(noun=route, one=one))
     source = 'upstream source' if route == 'tags' else 'that commit'
     if kind == 'same_commit':
-        return (f"{old} and {new} are the same commit. Step 2 compares "
+        return (f"{old} and {new} are the same commit. This run compares "
                 f"nothing: it would compare {source} against itself. {rest}")
     if kind == 'same_tree_machines':
         return f"{old} and {new}: {rest[0].lower()}{rest[1:]}"
     if kind == 'same_tree':
-        return (f"{old} and {new} are two commits of one source tree. Step "
-                f"2 compares nothing: it would compare that tree against "
+        return (f"{old} and {new} are two commits of one source tree. This "
+                f"run compares nothing: it would compare that tree against "
                 f"itself. {rest}")
     if kind == 'direction_undetermined':
         # The summary repeats this block at its end, and it is all the
         # summary says of the direction: "below" would be false there.
         return (f"The DIRECTION of this pair could not be established: "
                 f"{d['detail']}. Nothing in this run has checked it: if the "
-                f"two arguments are the wrong way round, every step still "
-                f"runs, and step 2 reports a deleted locale as a harmless "
+                f"two arguments are the wrong way round, it still runs to "
+                f"its end, and gives a deleted locale as a harmless "
                 f"addition. Confirm which {one} is the older one.")
     die(f"pair_check gives no `!!` of kind {kind!r}")
 
@@ -1726,7 +1726,7 @@ def step0_draw(facts):
     tags = ['glibc-' + b.split('-', 2)[1] for b in builds]
     said = '; and '.join(f"the {side} machine's file names {b}, which this "
                          f"run cannot read: {why}" for side, b, why in unread)
-    block = bang_block(f"{said[0].upper()}{said[1:]}. So step 2 reads the "
+    block = bang_block(f"{said[0].upper()}{said[1:]}. So this run reads the "
                        f"tags {tags[0]} and {tags[1]}, which hold neither "
                        f"build's patches.", split_words=False)
     data = {'unread': [{'side': side, 'build': b, 'why': why}
@@ -2900,11 +2900,9 @@ def warning_text(kind, d, facts=None):
 
 def _signatures_text(d, _):
     return (f"Signatures NOT checked for "
-            f"{', '.join(r['ref'] for r in d['refs'])} (why is on each one's "
-            f"line under 'Tag provenance', in 'What was compared'). The "
-            f"commit ids printed there are what was read; compare them "
-            f"against a source you trust (sourceware.org/git/glibc.git) if "
-            f"it matters.")
+            f"{', '.join(r['ref'] for r in d['refs'])}. The commit ids this "
+            f"run gives are what was read; compare them against a source you "
+            f"trust (sourceware.org/git/glibc.git) if it matters.")
 
 
 def _skipped_text(d, _):
@@ -2940,7 +2938,7 @@ def _build_not_checked_text(d, _):
                                f"source metadata)" for x in u)
                 + f": {whose} sha256 is the file's as downloaded")
     items[tarball[0]] = ("localedata/SUPPORTED and locale/ are in no binary "
-                         "package: they are the SRPM's tarball, checked above "
+                         "package: they are the SRPM's tarball, checked "
                          "against the upstream tag, and its patches")
     return "Not checked for these builds: " + '; '.join(items) + '.'
 
@@ -3322,8 +3320,8 @@ def compared_record(path):
 CODE_NOT_COMPARED = (
     "Not compared on any route: the code that compiles and compares the "
     "rules (localedef's and strcoll's, each build's patches to it "
-    "included). Only step 11 sees what it does, when it measures both "
-    "machines; docs/confirming-on-a-real-system.md says how to confirm the "
+    "included). Only measuring both machines shows what it does; "
+    "docs/confirming-on-a-real-system.md says how to confirm the "
     "order on them. No route looks either for a function of a user or of "
     "an extension that calls glibc's locale functions itself.")
 
@@ -3506,7 +3504,7 @@ def tag_sides_text(tags, kinds, ask):
         read = "they hold"
     text = (f"Not checked for {' and '.join(tags)}: {what}"
             f", which hold{'s' if one else ''} none of a distro's own locale "
-            f"files or patches. Step 2 reads only what {read}.")
+            f"files or patches. This run read only what {read}.")
     if ask == 'build':
         text += (f" If {'that machine runs' if one else 'the machines run'} "
                  f"RHEL 8, 9 or 10, name {'that side' if one else 'each side'} "
@@ -3524,7 +3522,7 @@ MACHINE_NOT_CHECKED = (
     "read as each machine's file holds them, with no check against the "
     "glibc-locale-source package they came from; localedata/SUPPORTED and "
     "intl/locale.alias are the upstream tag's, as a machine's file holds "
-    "neither (step 2 takes which locales each machine builds with each "
+    "neither (this run takes which locales each machine builds with each "
     "charmap from its measurement instead); localedef's keyword tables are "
     "the tag's with what Red Hat's patches are known to add for that RHEL "
     "major, and how localedef reads the bytes 0x1A and 0xFF and UTF-8 input "

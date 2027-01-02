@@ -758,8 +758,8 @@ UNKNOWN_WHYS = ('glibc refuses it on at least one machine',
 # The verdict of the locales each of those reasons is about.
 UNKNOWN_VERDICTS = dict(zip(UNKNOWN_WHYS,
                             ('refused', 'unmeasured', 'only old')))
-CTYPE_UNKNOWN = ('its character rules (LC_CTYPE): step 11 could not '
-                 'compare them on both machines')
+CTYPE_UNKNOWN = ('its character rules (LC_CTYPE): they could not be '
+                 'compared on both machines')
 
 
 def _string(col):

@@ -63,7 +63,7 @@ class WhatTheWarningsAreTold(unittest.TestCase):
                     self.assertIn(words, text)
                 else:
                     self.assertTrue(text.endswith(
-                        'Step 2 reads only what that tag holds.'), text)
+                        'This run read only what that tag holds.'), text)
 
     def test_step_11_by_its_argument(self):
         """The C.UTF-8 `!!` says what step 11 measures as its STEP11 says

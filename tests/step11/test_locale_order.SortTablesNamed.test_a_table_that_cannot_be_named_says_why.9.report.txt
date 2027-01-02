@@ -9,8 +9,8 @@ Sort order CHANGED in 1 locale(s):
     also, in PostgreSQL: collation "de_DE" where the database encoding is
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed; its sequences cannot be named: on the old
-      machine, its table was not checked; step 11 saw no change in the strings
-      it measured.
+      machine, its table was not checked; no change was seen in the strings
+      measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_table_that_cannot_be_named_says_why.tsv

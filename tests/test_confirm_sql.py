@@ -1003,7 +1003,7 @@ class CtypeNotes(unittest.TestCase):
                     {'groups': [], 'why': None,
                      'unknown': ['ab_CD.utf8', 'ef_GH']}, sort=sort)
                 self.assertIn((['ab_CD.utf8', 'ef_GH'], 'its character rules '
-                               '(LC_CTYPE): step 11 could not compare them on '
+                               '(LC_CTYPE): they could not be compared on '
                                'both machines', 'ctype'), not_checked)
 
     def test_code_points_no_utf8_text_holds_are_counted(self):

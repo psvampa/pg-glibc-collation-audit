@@ -66,9 +66,8 @@
      !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW
         database: the same for ASCII, the only text compared, in 4 locale(s),
         since the old machine's glibc could not convert their encoding; the
-        line on upper(), lower() and ILIKE above says what that does to the
-        rest of the text. EUC-JP: ja_JP, ja_JP.eucjp; EUC-KR: ko_KR,
-        ko_KR.euckr.
+        warning on upper(), lower() and ILIKE says what that does to the rest
+        of the text. EUC-JP: ja_JP, ja_JP.eucjp; EUC-KR: ko_KR, ko_KR.euckr.
      !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW
         database: NOT checked in 1 locale(s). glibc's converter of GB2312
         could not be measured: checking failed: x (on the new machine):

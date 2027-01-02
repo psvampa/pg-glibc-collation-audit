@@ -12,7 +12,7 @@ Sort order CHANGED in 1 locale(s):
       appear only in the new machine's table, 1 only in the old machine's and
       2 more compare differently against one marked as changed; among them:
       U+0062..U+0064, g (U+0067), U+0063 U+0068, z (U+007A), bytes 80,
-      U+0065..U+0066; step 11 saw no change in the strings it measured.
+      U+0065..U+0066; no change was seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_the_marked_the_one_sided_and_those_that_sort_the_other_way.tsv

@@ -17,7 +17,7 @@ Sort order CHANGED in 1 locale(s):
     of the pairs told apart differently, 1 chain(s) of neighbours told apart
       differently for which no test text was found, each named by its first
       pair: { (U+007B) and | (U+007C)
-    1 more pair(s) not decided: step 11 could not show from the two sort
+    1 more pair(s) not decided: this run could not show from the two sort
       tables that text beside them sorts them alike on both machines, and no
       test text found sorts them differently; the characters file gives each
       pair's reason

@@ -975,8 +975,7 @@ class WrapperEmptyPair(_CodeNotComparedAndNoDeletedStep,
                          ({'old': NEW, 'new': NEW}, 'tags', 'tags',
                           'not run'))
         self.assertEqual(summary_warnings(self.out).count(flat(
-            f"!! {d['old']} and {d['new']} are the same commit. Step 2 "
-            f"compares nothing: it would compare upstream source against "
+            f"!! {d['old']} and {d['new']} are the same commit. This run compares nothing: it would compare upstream source against "
             f"itself. "
             f"{g._NOTHING_COMPARED_REST.format(on='the ' + r['run']['word'])}"
             )), 1, self.out)
@@ -2614,7 +2613,7 @@ class WrapperMachinesReadTheirOwnFiles(unittest.TestCase):
         self.assertFalse(i['data']['charmaps'])
         self.assertIn("the two machines' files hold the same locale sources, "
                       "so no locale's sort rules can differ between them, "
-                      "and step 2 has nothing to compare; their "
+                      "and there are no rules to compare; their "
                       "character sets were not compared, as a file holds no "
                       "charmaps this reads.", compared)
         self.assertIn("Rules: not compared, the two machines' files hold the "
@@ -3065,8 +3064,7 @@ class WrapperOneTagFromTheFiles(_PrintedHeldRefuses, unittest.TestCase):
         rest = g._NOTHING_COMPARED_REST_STEP11.format(
             On='The ' + r['run']['word'])
         self.assertEqual(summary_warnings(self.out).count(flat(
-            f"!! {d['old']} and {d['new']} are the same commit. Step 2 "
-            f"compares nothing: it would compare upstream source against "
+            f"!! {d['old']} and {d['new']} are the same commit. This run compares nothing: it would compare upstream source against "
             f"itself. {rest}")), 1, self.out)
         # Step 11 ran: the files were given, and nothing asks for them.
         self.assertNotIn('With each machine\'s file (--old-node',

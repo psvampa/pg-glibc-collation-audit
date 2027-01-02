@@ -5,8 +5,8 @@
        de_DE.utf8 (UTF-8)
          its compiled sort table changed: it marks 1 sequence(s) as changed
            and 1 more compare differently against one marked as changed; among
-           them: c (U+0063), e (U+0065); step 11 saw no change in the strings
-           it measured
+           them: c (U+0063), e (U+0065); no change was seen in the strings
+           measured
          also, in PostgreSQL: collation "de_DE" where the database encoding is
            UTF-8; database locale de_DE.UTF-8
        every character, other string and pair:

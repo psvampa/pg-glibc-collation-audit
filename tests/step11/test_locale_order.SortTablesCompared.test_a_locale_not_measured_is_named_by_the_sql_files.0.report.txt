@@ -13,8 +13,9 @@ Not checked in PostgreSQL by these files: ja_JP.utf8: step 11 could not
       UTF-8; database locale ja_JP.UTF-8
 
 Unchanged: 5 locale(s).
-!! Not compared by their sort tables: 1 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+!! Not compared by their sort tables: 1 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
   not read on the old machine: no file: 1: ja_JP.utf8
 !! Could not be measured, so NOT known to be unchanged: 1 locale(s):
   ja_JP.utf8 (old machine): measuring failed: MemoryError()

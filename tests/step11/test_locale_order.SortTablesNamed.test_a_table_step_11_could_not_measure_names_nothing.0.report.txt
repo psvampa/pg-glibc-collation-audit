@@ -9,7 +9,7 @@ Sort order CHANGED in 1 locale(s):
     also, in PostgreSQL: collation "de_DE" where the database encoding is
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed: the number of levels changed (1 to 2), so
-      its sequences are not compared one by one; step 11 could not measure it.
+      its sequences are not compared one by one; it could not be measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_table_step_11_could_not_measure_names_nothing.tsv

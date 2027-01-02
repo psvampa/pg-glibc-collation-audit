@@ -14,8 +14,8 @@ Sort order CHANGED in 3 locale(s):
       bytes E1 C5, bytes E1 C7..E1 CE, bytes E2 A1..E2 C3, bytes E2 C5,
       bytes E2 C7..E2 CE, bytes E3 A1..E3 C3, bytes E3 C5, bytes E3 C7..E3 CE,
       bytes E4 A1..E4 C3, bytes E4 C5, bytes E4 C7..E4 CE, bytes D2 ED,
-      bytes E0 C4, bytes E0 C6, bytes E1 C4, and 10 more; step 11 could not
-      measure it.
+      bytes E0 C4, bytes E0 C6, bytes E1 C4, and 10 more; it could not be
+      measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_charmap_names_00000000/error-old-latin1.tsv

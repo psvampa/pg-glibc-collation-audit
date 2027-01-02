@@ -146,8 +146,8 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    handles itself or asks of glibc's built-in locale, not of a locale file.
 !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW database:
    the same for ASCII, the only text compared, in 14 locale(s), since neither
-   machine's glibc can convert their encoding; the line on upper(), lower()
-   and ILIKE above says what that does to the rest of the text. EUC-JP: ja_JP,
+   machine's glibc can convert their encoding; the warning on upper(), lower()
+   and ILIKE says what that does to the rest of the text. EUC-JP: ja_JP,
    ja_JP.eucjp, ja_JP.ujis, japanese, japanese.euc; EUC-KR: ko_KR,
    ko_KR.euckr, korean, korean.euc; EUC-TW: zh_TW.euctw; GB2312: zh_CN,
    zh_CN.gb2312, zh_SG, zh_SG.gb2312.

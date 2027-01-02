@@ -930,8 +930,7 @@ def c_utf8_bang(kind, lacking, differs, step11):
         if lacking or not differs:
             return None
         return {}, warn_text(
-            f"C.UTF-8's sort rules differ, and it is listed in the "
-            f"summary. {said}", [])
+            f"C.UTF-8's sort rules differ. {said}", [])
     raise ValueError(f"C.UTF-8 gives no `!!` of kind {kind!r}")
 
 
@@ -1549,7 +1548,7 @@ def listed_bang(got, listed):
     return ({'groups': [{'names': [shown_name(n) for n in names], 'why': why}
                         for why, names in whys.items()]},
             warn_text(
-                f"Not compared, so listed in the summary ({len(listed)}): "
+                f"Sort rules not compared ({len(listed)}): "
                 f"the reader could not settle how localedef builds them, or "
                 f"LC_COLLATE is stored on one side only, or an alias does "
                 f"not resolve on both sides:",
