@@ -168,6 +168,10 @@ that machine's character sets, which a locale its sort table decides does not
 need; without it on the old machine, step 11 names the strings of a locale
 not in UTF-8 by their bytes.
 
+It is needed only while the machine is measured, and the README's last step
+removes it. Measured on Rocky Linux 8 and 9, that took out this package and no
+other, and left glibc at the same build.
+
 `sql/c_utf8_probe.sql` needs neither langpacks nor that package — `C.utf8`
 exists on every node regardless — and it stops, saying why, when the
 collation or the server is not one it can measure.

@@ -146,7 +146,8 @@ and checks each machine's processes against
 what was measured there.
 
 The README's install line names the exact glibc build the machine runs, so
-`dnf` installs the sources of that build and nothing else. A plain `dnf
+`dnf` installs the sources of that build and nothing else, and the README's
+last step removes them. A plain `dnf
 install glibc-locale-source` installs the newest sources instead, and on a
 machine that is behind it upgrades glibc itself to match. Measured on RHEL
 8.10, where it planned to take glibc from `2.28-251.el8_10.34` to
@@ -277,7 +278,8 @@ list.
 
 None of them touches your data or your indexes, and none of them decides for
 you. What they do change is small and named: 1.b installs one package on each
-machine, the locale sources of the build it already runs; command 3, run
+machine, the locale sources of the build it already runs, and the README's
+last step removes it; command 3, run
 as a superuser, first imports the system's collations into PostgreSQL's
 catalog; command 2 and the SQL files
 step 11 writes only read. Command 1 hands you a list,

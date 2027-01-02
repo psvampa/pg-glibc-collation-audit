@@ -41,10 +41,11 @@ which sorts real strings on real nodes, and there are others.
 
 **On each server, for the extended run of command 1:**
 
-- `ssh` access, and `sudo` for one package install and to run the
-  measurement as the user PostgreSQL runs as
+- `ssh` access, and `sudo` to install one package, to remove it at the end
+  and to run the measurement as the user PostgreSQL runs as
 - Python 3.6 or newer (on RHEL8, `/usr/libexec/platform-python`)
-- `glibc-locale-source`, of the exact glibc build the server runs
+- `glibc-locale-source`, of the exact glibc build the server runs, only
+  while it is measured
 - the language packs of the locales your databases use
 - no PostgreSQL, and no root for the measurement
 
@@ -131,6 +132,12 @@ What this form prints is in
 [examples/README.md, under Command 1 extended](examples/README.md#command-1-extended).
 
 ```sh
+# 0. see whether each machine already has the package step 1 installs. Where
+#    the answer is a version, not "is not installed", skip steps 1 and 4 for
+#    that machine
+ssh el8 rpm -q glibc-locale-source
+ssh el9 rpm -q glibc-locale-source
+
 # 1. the locale sources of the exact glibc build each machine runs, an
 #    official Red Hat package. Without the version, dnf installs the newest
 #    sources and upgrades glibc itself when the machine is behind.
@@ -149,6 +156,10 @@ ssh el9 sudo -n -u postgres python3 - --extract < scripts/locale_order.py > new.
 
 # 3. compare, wherever this checkout is
 ./audit.sh glibc-2.28 glibc-2.34 --old-node old.tar --new-node new.tar
+
+# 4. once that run has finished, remove the package step 1 installed
+ssh -t el8 'sudo dnf remove -y glibc-locale-source'
+ssh -t el9 'sudo dnf remove -y glibc-locale-source'
 ```
 
 - `el8` and `el9` are placeholders for your two machines, the old one and the
@@ -160,6 +171,10 @@ ssh el9 sudo -n -u postgres python3 - --extract < scripts/locale_order.py > new.
   on that machine.
 - You can also copy `scripts/locale_order.py` to the machine, run
   `python3 locale_order.py --extract > old.tar` there and bring the file back.
+  Then delete both from the machine: `rm locale_order.py old.tar`.
+- The measurement leaves no file on the machine. After step 4, what is left
+  there is what any `dnf` command leaves: its logs, its history and its lists
+  of packages. To measure a machine again after that, start from step 1.
 - If the repository no longer has the sources of that exact build, dnf says
   "No match for argument" and changes nothing. A machine without the sources
   still gives a file; step 2 then reads the tags, and the run says so
