@@ -2,10 +2,10 @@
 ================================================================
 == WHAT WAS COMPARED
 ================================================================
-!! glibc-2.39 and glibc-2.39 are the same commit. This run compares nothing:
-   it would compare upstream source against itself. A run on the tags says
-   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
-   own builds are where such a change lives. With each machine's file
+!! glibc-2.39 and glibc-2.39 are the same commit. Their sources are not
+   compared: that would compare upstream source against itself. A run on the
+   tags says nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the
+   distro's own builds are where such a change lives. With each machine's file
    (--old-node and --new-node), a run measures how each machine sorts, and
    compares the two machines' own locale sources, when the files hold them;
    sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order moved
@@ -22,11 +22,11 @@ pointer):
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.39 and glibc-2.39: they are upstream tags, which
-   hold none of a distro's own locale files or patches. This run read only
-   what the tags hold. If the machines run RHEL 8, 9 or 10, name each side as
-   its build instead, as rpm -q glibc prints it on the machine without the
-   architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
-   latest-el10.
+   hold none of a distro's own locale files or patches. Of the locale sources,
+   this run read only what the tags hold. If the machines run RHEL 8, 9 or 10,
+   name each side as its build instead, as rpm -q glibc prints it on the
+   machine without the architecture (glibc-2.34-283.el9_8), or as latest-el8,
+   latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;
@@ -37,10 +37,10 @@ pointer):
 ================================================================
 == STEP 2  Which locales' sort rules changed
 ================================================================
-!! glibc-2.39 and glibc-2.39 are the same commit. This run compares nothing:
-   it would compare upstream source against itself. A run on the tags says
-   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
-   own builds are where such a change lives. With each machine's file
+!! glibc-2.39 and glibc-2.39 are the same commit. Their sources are not
+   compared: that would compare upstream source against itself. A run on the
+   tags says nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the
+   distro's own builds are where such a change lives. With each machine's file
    (--old-node and --new-node), a run measures how each machine sorts, and
    compares the two machines' own locale sources, when the files hold them;
    sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order moved
@@ -74,10 +74,10 @@ Character sets and transliterations: not compared, the two tags are one
      (LC_CTYPE) answer.
 
 -- Warnings the clean results above do NOT cover
-!! glibc-2.39 and glibc-2.39 are the same commit. This run compares nothing:
-   it would compare upstream source against itself. A run on the tags says
-   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
-   own builds are where such a change lives. With each machine's file
+!! glibc-2.39 and glibc-2.39 are the same commit. Their sources are not
+   compared: that would compare upstream source against itself. A run on the
+   tags says nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the
+   distro's own builds are where such a change lives. With each machine's file
    (--old-node and --new-node), a run measures how each machine sorts, and
    compares the two machines' own locale sources, when the files hold them;
    sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order moved
@@ -90,11 +90,11 @@ Character sets and transliterations: not compared, the two tags are one
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.39 and glibc-2.39: they are upstream tags, which
-   hold none of a distro's own locale files or patches. This run read only
-   what the tags hold. If the machines run RHEL 8, 9 or 10, name each side as
-   its build instead, as rpm -q glibc prints it on the machine without the
-   architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
-   latest-el10.
+   hold none of a distro's own locale files or patches. Of the locale sources,
+   this run read only what the tags hold. If the machines run RHEL 8, 9 or 10,
+   name each side as its build instead, as rpm -q glibc prints it on the
+   machine without the architecture (glibc-2.34-283.el9_8), or as latest-el8,
+   latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;

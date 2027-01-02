@@ -3,14 +3,14 @@
 == WHAT WAS COMPARED
 ================================================================
 !! glibc-2.39 and ef321e23c20eebc6d6fb4044425c00e6df27b05f are the same
-   commit. This run compares nothing: it would compare upstream source against
-   itself. A run on upstream commits says nothing about an intra-major upgrade
-   (RHEL 8.1 -> 8.2, say): the distro's own builds are where such a change
-   lives. With each machine's file (--old-node and --new-node), a run measures
-   how each machine sorts, and compares the two machines' own locale sources,
-   when the files hold them; sql/c_utf8_probe.sql checks C.UTF-8 on each
-   machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the upstream tag
-   unchanged. See docs/results.md.
+   commit. Their sources are not compared: that would compare upstream source
+   against itself. A run on upstream commits says nothing about an intra-major
+   upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are where such a
+   change lives. With each machine's file (--old-node and --new-node), a run
+   measures how each machine sorts, and compares the two machines' own locale
+   sources, when the files hold them; sql/c_utf8_probe.sql checks C.UTF-8 on
+   each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the upstream
+   tag unchanged. See docs/results.md.
 Tag provenance (this audit reads a third-party mirror; a tag is a mutable
 pointer):
   UNCHECKED glibc-2.39 = ef321e23c20e  gpg is not installed; the signature was
@@ -28,10 +28,10 @@ pointer):
 !! Not checked for glibc-2.39 and ef321e23c20eebc6d6fb4044425c00e6df27b05f:
    glibc-2.39 is an upstream tag and ef321e23c20eebc6d6fb4044425c00e6df27b05f
    an upstream commit, which hold none of a distro's own locale files or
-   patches. This run read only what they hold. If the machines run RHEL 8, 9
-   or 10, name each side as its build instead, as rpm -q glibc prints it on
-   the machine without the architecture (glibc-2.34-283.el9_8), or as
-   latest-el8, latest-el9 or latest-el10.
+   patches. Of the locale sources, this run read only what they hold. If the
+   machines run RHEL 8, 9 or 10, name each side as its build instead, as rpm
+   -q glibc prints it on the machine without the architecture
+   (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;
@@ -43,14 +43,14 @@ pointer):
 == STEP 2  Which locales' sort rules changed
 ================================================================
 !! glibc-2.39 and ef321e23c20eebc6d6fb4044425c00e6df27b05f are the same
-   commit. This run compares nothing: it would compare upstream source against
-   itself. A run on upstream commits says nothing about an intra-major upgrade
-   (RHEL 8.1 -> 8.2, say): the distro's own builds are where such a change
-   lives. With each machine's file (--old-node and --new-node), a run measures
-   how each machine sorts, and compares the two machines' own locale sources,
-   when the files hold them; sql/c_utf8_probe.sql checks C.UTF-8 on each
-   machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the upstream tag
-   unchanged. See docs/results.md.
+   commit. Their sources are not compared: that would compare upstream source
+   against itself. A run on upstream commits says nothing about an intra-major
+   upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are where such a
+   change lives. With each machine's file (--old-node and --new-node), a run
+   measures how each machine sorts, and compares the two machines' own locale
+   sources, when the files hold them; sql/c_utf8_probe.sql checks C.UTF-8 on
+   each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the upstream
+   tag unchanged. See docs/results.md.
 Rules: not compared, the two sides are one commit.
 Character sets and transliterations: not compared, the two sides are one
    commit.
@@ -81,14 +81,14 @@ Character sets and transliterations: not compared, the two sides are one
 
 -- Warnings the clean results above do NOT cover
 !! glibc-2.39 and ef321e23c20eebc6d6fb4044425c00e6df27b05f are the same
-   commit. This run compares nothing: it would compare upstream source against
-   itself. A run on upstream commits says nothing about an intra-major upgrade
-   (RHEL 8.1 -> 8.2, say): the distro's own builds are where such a change
-   lives. With each machine's file (--old-node and --new-node), a run measures
-   how each machine sorts, and compares the two machines' own locale sources,
-   when the files hold them; sql/c_utf8_probe.sql checks C.UTF-8 on each
-   machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the upstream tag
-   unchanged. See docs/results.md.
+   commit. Their sources are not compared: that would compare upstream source
+   against itself. A run on upstream commits says nothing about an intra-major
+   upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are where such a
+   change lives. With each machine's file (--old-node and --new-node), a run
+   measures how each machine sorts, and compares the two machines' own locale
+   sources, when the files hold them; sql/c_utf8_probe.sql checks C.UTF-8 on
+   each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the upstream
+   tag unchanged. See docs/results.md.
 !! Signatures NOT checked for glibc-2.39,
    ef321e23c20eebc6d6fb4044425c00e6df27b05f. The commit ids this run gives are
    what was read; compare them against a source you trust
@@ -100,10 +100,10 @@ Character sets and transliterations: not compared, the two sides are one
 !! Not checked for glibc-2.39 and ef321e23c20eebc6d6fb4044425c00e6df27b05f:
    glibc-2.39 is an upstream tag and ef321e23c20eebc6d6fb4044425c00e6df27b05f
    an upstream commit, which hold none of a distro's own locale files or
-   patches. This run read only what they hold. If the machines run RHEL 8, 9
-   or 10, name each side as its build instead, as rpm -q glibc prints it on
-   the machine without the architecture (glibc-2.34-283.el9_8), or as
-   latest-el8, latest-el9 or latest-el10.
+   patches. Of the locale sources, this run read only what they hold. If the
+   machines run RHEL 8, 9 or 10, name each side as its build instead, as rpm
+   -q glibc prints it on the machine without the architecture
+   (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;

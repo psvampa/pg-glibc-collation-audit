@@ -51,11 +51,11 @@ localedata/ and locale/ from its source RPM, as one commit of the clone):
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for ae37d06c7d127817ba43850f0f898b793d42aea7: it is an upstream
-   commit, which holds none of a distro's own locale files or patches. This
-   run read only what that commit holds. If that machine runs RHEL 8, 9 or 10,
-   name that side as its build instead, as rpm -q glibc prints it on the
-   machine without the architecture (glibc-2.34-283.el9_8), or as latest-el8,
-   latest-el9 or latest-el10.
+   commit, which holds none of a distro's own locale files or patches. Of the
+   locale sources, this run read only what that commit holds. If that machine
+   runs RHEL 8, 9 or 10, name that side as its build instead, as rpm -q glibc
+   prints it on the machine without the architecture (glibc-2.34-283.el9_8),
+   or as latest-el8, latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;
@@ -158,11 +158,11 @@ Listed in the summary (0): none
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for ae37d06c7d127817ba43850f0f898b793d42aea7: it is an upstream
-   commit, which holds none of a distro's own locale files or patches. This
-   run read only what that commit holds. If that machine runs RHEL 8, 9 or 10,
-   name that side as its build instead, as rpm -q glibc prints it on the
-   machine without the architecture (glibc-2.34-283.el9_8), or as latest-el8,
-   latest-el9 or latest-el10.
+   commit, which holds none of a distro's own locale files or patches. Of the
+   locale sources, this run read only what that commit holds. If that machine
+   runs RHEL 8, 9 or 10, name that side as its build instead, as rpm -q glibc
+   prints it on the machine without the architecture (glibc-2.34-283.el9_8),
+   or as latest-el8, latest-el9 or latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
    (localedef's and strcoll's, each build's patches to it included). Only
    measuring both machines shows what it does;

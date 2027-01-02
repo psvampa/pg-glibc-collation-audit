@@ -1060,14 +1060,15 @@ def order_text(kind, d, route, word, step11, charmaps):
             _NOTHING_COMPARED_BUILDS.format(noun=route, one=one))
     source = 'upstream source' if route == 'tags' else 'that commit'
     if kind == 'same_commit':
-        return (f"{old} and {new} are the same commit. This run compares "
-                f"nothing: it would compare {source} against itself. {rest}")
+        return (f"{old} and {new} are the same commit. Their sources are "
+                f"not compared: that would compare {source} against itself. "
+                f"{rest}")
     if kind == 'same_tree_machines':
         return f"{old} and {new}: {rest[0].lower()}{rest[1:]}"
     if kind == 'same_tree':
-        return (f"{old} and {new} are two commits of one source tree. This "
-                f"run compares nothing: it would compare that tree against "
-                f"itself. {rest}")
+        return (f"{old} and {new} are two commits of one source tree. Their "
+                f"sources are not compared: that would compare that tree "
+                f"against itself. {rest}")
     if kind == 'direction_undetermined':
         # The summary repeats this block at its end, and it is all the
         # summary says of the direction: "below" would be false there.
@@ -3505,7 +3506,8 @@ def tag_sides_text(tags, kinds, ask):
         read = "they hold"
     text = (f"Not checked for {' and '.join(tags)}: {what}"
             f", which hold{'s' if one else ''} none of a distro's own locale "
-            f"files or patches. This run read only what {read}.")
+            f"files or patches. Of the locale sources, this run read only "
+            f"what {read}.")
     if ask == 'build':
         text += (f" If {'that machine runs' if one else 'the machines run'} "
                  f"RHEL 8, 9 or 10, name {'that side' if one else 'each side'} "

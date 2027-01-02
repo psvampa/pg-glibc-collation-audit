@@ -2,11 +2,11 @@
 ================================================================
 == WHAT WAS COMPARED
 ================================================================
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. This run
-   compares nothing: it would compare that commit against itself. The two
-   builds hold the same locale sources and the same code under locale/. What
-   can still differ is what this tool does not read of a build, which a
-   warning of its own says. sql/c_utf8_probe.sql and
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two builds hold the same locale sources and the same code under
+   locale/. What can still differ is what this tool does not read of a build,
+   which a warning of its own says. sql/c_utf8_probe.sql and
    docs/confirming-on-a-real-system.md check the order on the machines
    themselves.
 Tag provenance (this audit reads a third-party mirror; a tag is a mutable
@@ -70,11 +70,11 @@ localedata/ and locale/ from its source RPM, as one commit of the clone):
 ================================================================
 == STEP 2  Which locales' sort rules changed
 ================================================================
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. This run
-   compares nothing: it would compare that commit against itself. The two
-   builds hold the same locale sources and the same code under locale/. What
-   can still differ is what this tool does not read of a build, which a
-   warning of its own says. sql/c_utf8_probe.sql and
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two builds hold the same locale sources and the same code under
+   locale/. What can still differ is what this tool does not read of a build,
+   which a warning of its own says. sql/c_utf8_probe.sql and
    docs/confirming-on-a-real-system.md check the order on the machines
    themselves.
 Rules: not compared, the two builds are one commit.
@@ -106,11 +106,11 @@ Character sets and transliterations: not compared, the two builds are one
      (LC_CTYPE) answer.
 
 -- Warnings the clean results above do NOT cover
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. This run
-   compares nothing: it would compare that commit against itself. The two
-   builds hold the same locale sources and the same code under locale/. What
-   can still differ is what this tool does not read of a build, which a
-   warning of its own says. sql/c_utf8_probe.sql and
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two builds hold the same locale sources and the same code under
+   locale/. What can still differ is what this tool does not read of a build,
+   which a warning of its own says. sql/c_utf8_probe.sql and
    docs/confirming-on-a-real-system.md check the order on the machines
    themselves.
 !! Signatures NOT checked for glibc-2.34. The commit ids this run gives are

@@ -31,7 +31,8 @@ that a check can hold the page to its data, report_data.read()'s
     where a part says it in words the check rebuilds whole from the data
     (a group, step 2's parts, some entries of Not verified); a closed
     word of the data shown in the page's own words also carries the word
-    (data-v); a name a map is keyed by carries the map (data-k);
+    (data-v), but step 11 not run (state_words); a name a map is keyed
+    by carries the map (data-k);
   - a value the page works out of the data is marked data-d with its
     rule, and so is when the page was written, and the title of the
     warning that the character rules were not compared (data-d="ctype
@@ -1981,7 +1982,8 @@ def ctype_section(r):
     """The locales whose character rules (LC_CTYPE) changed: each group
     step 11 drew of them (ctype_group), in its order, and the cards of
     upper(), lower() and ILIKE (WARN_HOME 'ctype'); beside those, in how
-    many locales the rules of each byte were compared, where none changed;
+    many locales of one byte per character the rules of each byte were
+    compared (one_byte_compared), where none changed;
     where the character
     rules were compared with nothing in them, "(none)", or "(none among
     the locales compared)" where something of them was not compared

@@ -8,14 +8,15 @@ machine's own locale sources.
 Machines' files, as given:
   old  /tmp/pgconsXXXXXXXX/pg-glibc-machine-file-00000000/old.tar
   new  /tmp/pgconsXXXXXXXX/pg-glibc-machine-file-00000001/new.tar
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. This run
-   compares nothing: it would compare that commit against itself. The two
-   machines' files hold the same locale sources and charmaps, so no locale's
-   sort rules can differ between them, and there are no rules to compare. What
-   can still differ is what this run does not read of a machine, which a
-   warning of its own says, and how each machine's glibc sorts, which this run
-   measures. sql/c_utf8_probe.sql and docs/confirming-on-a-real-system.md
-   check the order on the machines themselves.
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two machines' files hold the same locale sources and charmaps, so no
+   locale's sort rules can differ between them, and there are no rules to
+   compare. What can still differ is what this run does not read of a machine,
+   which a warning of its own says, and how each machine's glibc sorts, which
+   this run measures. sql/c_utf8_probe.sql and
+   docs/confirming-on-a-real-system.md check the order on the machines
+   themselves.
 Tag provenance (this audit reads a third-party mirror; a tag is a mutable
 pointer):
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
@@ -63,14 +64,15 @@ downloaded):
 ================================================================
 == STEP 2  Which locales' sort rules changed
 ================================================================
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. This run
-   compares nothing: it would compare that commit against itself. The two
-   machines' files hold the same locale sources and charmaps, so no locale's
-   sort rules can differ between them, and there are no rules to compare. What
-   can still differ is what this run does not read of a machine, which a
-   warning of its own says, and how each machine's glibc sorts, which this run
-   measures. sql/c_utf8_probe.sql and docs/confirming-on-a-real-system.md
-   check the order on the machines themselves.
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two machines' files hold the same locale sources and charmaps, so no
+   locale's sort rules can differ between them, and there are no rules to
+   compare. What can still differ is what this run does not read of a machine,
+   which a warning of its own says, and how each machine's glibc sorts, which
+   this run measures. sql/c_utf8_probe.sql and
+   docs/confirming-on-a-real-system.md check the order on the machines
+   themselves.
 Rules: not compared, the two builds are one commit.
 Character sets and transliterations: not compared, the two builds are one
    commit.
@@ -202,14 +204,15 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
        the two builds are one commit.
 
 -- Warnings the clean results above do NOT cover
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. This run
-   compares nothing: it would compare that commit against itself. The two
-   machines' files hold the same locale sources and charmaps, so no locale's
-   sort rules can differ between them, and there are no rules to compare. What
-   can still differ is what this run does not read of a machine, which a
-   warning of its own says, and how each machine's glibc sorts, which this run
-   measures. sql/c_utf8_probe.sql and docs/confirming-on-a-real-system.md
-   check the order on the machines themselves.
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two machines' files hold the same locale sources and charmaps, so no
+   locale's sort rules can differ between them, and there are no rules to
+   compare. What can still differ is what this run does not read of a machine,
+   which a warning of its own says, and how each machine's glibc sorts, which
+   this run measures. sql/c_utf8_probe.sql and
+   docs/confirming-on-a-real-system.md check the order on the machines
+   themselves.
 !! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
    what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.

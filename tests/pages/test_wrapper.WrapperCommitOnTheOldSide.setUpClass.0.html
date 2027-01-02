@@ -40,10 +40,10 @@ glibc-2.39. The commit ids this run gives are what was read; compare them
 against a source you trust (sourceware.org/git/glibc.git) if it matters.</pre></details><details class="card" data-w="warnings/step1/items#1" data-part="card:warnings/step1/items#1"><summary><span data-p="warnings/step1/items#1/title">The distro&#x27;s own locale files and patches (ae37d06c7d127817ba43850f0f898b793d42aea7 and glibc-2.39 are an upstream commit and an upstream tag)</span></summary><pre data-p="warnings/step1/items#1/text">Not checked for ae37d06c7d127817ba43850f0f898b793d42aea7 and glibc-2.39:
 ae37d06c7d127817ba43850f0f898b793d42aea7 is an upstream commit and
 glibc-2.39 an upstream tag, which hold none of a distro&#x27;s own locale files
-or patches. This run read only what they hold. If the machines run RHEL 8,
-9 or 10, name each side as its build instead, as rpm -q glibc prints it on
-the machine without the architecture (glibc-2.34-283.el9_8), or as
-latest-el8, latest-el9 or latest-el10.</pre></details><details class="card" data-w="warnings/step1/items#2" data-part="card:warnings/step1/items#2"><summary><span data-p="warnings/step1/items#2/title">glibc&#x27;s code that compiles and compares the rules</span></summary><pre data-p="warnings/step1/items#2/text">Not compared on any route: the code that compiles and compares the rules
+or patches. Of the locale sources, this run read only what they hold. If
+the machines run RHEL 8, 9 or 10, name each side as its build instead, as
+rpm -q glibc prints it on the machine without the architecture
+(glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.</pre></details><details class="card" data-w="warnings/step1/items#2" data-part="card:warnings/step1/items#2"><summary><span data-p="warnings/step1/items#2/title">glibc&#x27;s code that compiles and compares the rules</span></summary><pre data-p="warnings/step1/items#2/text">Not compared on any route: the code that compiles and compares the rules
 (localedef&#x27;s and strcoll&#x27;s, each build&#x27;s patches to it included). Only
 measuring both machines shows what it does;
 docs/confirming-on-a-real-system.md says how to confirm the order on them.

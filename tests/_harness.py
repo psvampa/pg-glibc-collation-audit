@@ -2576,8 +2576,9 @@ PAGE_STATES_STORED = {'step11/checks/ctype': 'CTYPE_STATES'}
 # shows it, which.
 _LATER = 'not on the summary page'
 _TEXT = 'not on the summary page; the text and its warnings say it'
-_BY_STEP11 = ("'reported' exactly where step 11's rules_beside is 'set "
-              "beside', which the page reads; a group says their rules")
+_BY_STEP11 = ("wherever step 11 is reported, 'reported' exactly where its "
+              "rules_beside is 'set beside', which the page reads; a group "
+              'says their rules')
 _CLEAN = ("the page reads a machine's result, which only one checked has, "
           'and shows it where clean; the warnings say any other')
 _FILE = ("not on the summary page; the characters file gives each pair's "
@@ -8813,7 +8814,7 @@ def early_phrases(kind, d, r):
                               f'A run on {on} says nothing about an '
                               f'intra-major upgrade', True))
             if kind == 'same_commit':
-                out.append((None, 'it would compare upstream source against '
+                out.append((None, 'that would compare upstream source against '
                                   'itself.', True))
         else:
             if machines:
@@ -8828,7 +8829,7 @@ def early_phrases(kind, d, r):
                 out.append((None, f"The two {run['route']} hold the same "
                                   f"locale sources", True))
             if kind == 'same_commit':
-                out.append((None, 'it would compare that commit against '
+                out.append((None, 'that would compare that commit against '
                                   'itself.', True))
     elif kind == 'direction_undetermined':
         out += [(None, f"could not be established: {d['detail']}.", True),

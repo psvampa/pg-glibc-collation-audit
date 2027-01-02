@@ -1158,7 +1158,7 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn('!! ', out)
         self.assertIn('t1 and t1 are the same commit', flat(out))
-        self.assertIn('This run compares nothing: it would compare upstream '
+        self.assertIn('Their sources are not compared: that would compare upstream '
                       'source against itself. A run on upstream commits says '
                       'nothing about an intra-major upgrade', flat(out))
         # The fixture's tags are lightweight: git calls them commits, and
@@ -3219,7 +3219,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         self.assertEqual((status, nothing), ('forward', 'tree'))
         self.assertIn('!! t1 and t1b are two commits of one source tree.',
                       flat(out.getvalue()))
-        self.assertIn('This run compares nothing: it would compare that tree '
+        self.assertIn('Their sources are not compared: that would compare that tree '
                       'against itself.', flat(out.getvalue()))
         self.assertIn('A run on upstream commits says nothing about an '
                       'intra-major upgrade', flat(out.getvalue()))
