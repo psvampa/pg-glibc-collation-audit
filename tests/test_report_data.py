@@ -8122,6 +8122,11 @@ class TheSummaryPage(_Folder):
                  'byte are the same in the 2 locales compared.')
         r = self.on_every_kind()
         c = r['step11']['checks']['ctype']
+        c['lines'] = {'C': 'built in', 'xx_XX': 'other encoding'}
+        r['step11']['checks']['postgres_use']['lines'] = {
+            'C': 'one byte', 'xx_XX': 'one byte'}
+        # Bytes changed: never that they did not.
+        self.assertTrue(c['byte_groups'])
         self.assertNotIn('those of each byte', self.page(r, load=False))
         c['byte_groups'] = []
         r['warnings']['step11']['items'] = [
@@ -8144,7 +8149,13 @@ class TheSummaryPage(_Folder):
             del c['lines'][k], u['lines'][k]
         self.assertNotIn('those of each byte', self.page(r, load=False))
         # Nothing changed in the section: "(none)" says it of them all.
-        self.assertNotIn('those of each byte', self.page(self.on_machines()))
+        r = self.on_machines()
+        c = r['step11']['checks']
+        c['ctype']['lines']['sv_SE'] = 'other encoding'
+        c['postgres_use']['lines']['sv_SE'] = 'one byte'
+        text = self.page(r, load=False)
+        self.assertIn(self.CT + ' (none) Sort rule changes', text)
+        self.assertNotIn('those of each byte', text)
 
     def test_the_characters_file_by_its_name(self):
         """A warning that names the characters file by its whole path, which
