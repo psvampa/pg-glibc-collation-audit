@@ -13,8 +13,8 @@ Sort order CHANGED in 1 locale(s):
       A (U+0041), C (U+0043), E (U+0045), G (U+0047), I (U+0049), K (U+004B),
       M (U+004D), O (U+004F), Q (U+0051), S (U+0053), U (U+0055), W (U+0057),
       Y (U+0059), [ (U+005B), ] (U+005D), _ (U+005F), a (U+0061), c (U+0063),
-      e (U+0065), g (U+0067), and 10 more; step 11 saw no change in the
-      strings it measured.
+      e (U+0065), g (U+0067), and 10 more; no change was seen in the strings
+      measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_more_than_the_report_lists.tsv

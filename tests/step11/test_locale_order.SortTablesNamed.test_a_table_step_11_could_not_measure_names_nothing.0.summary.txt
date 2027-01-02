@@ -4,8 +4,8 @@
      1 locale(s) sort differently:
        de_DE.utf8 (UTF-8)
          its compiled sort table changed: the number of levels changed (1 to
-           2), so its sequences are not compared one by one; step 11 could not
-           measure it
+           2), so its sequences are not compared one by one; it could not be
+           measured
          also, in PostgreSQL: collation "de_DE" where the database encoding is
            UTF-8; database locale de_DE.UTF-8
        every character, other string and pair:

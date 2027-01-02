@@ -63,10 +63,11 @@ class WhatTheWarningsAreTold(unittest.TestCase):
                     self.assertIn(words, text)
                 else:
                     self.assertTrue(text.endswith(
-                        'Step 2 reads only what that tag holds.'), text)
+                        'Of its locale sources, this run read only what '
+                        'that tag holds.'), text)
 
     def test_step_11_by_its_argument(self):
-        """The C.UTF-8 `!!` says what step 11 measures as its STEP11 says
+        """The C.UTF-8 `!!` says what measuring shows as its STEP11 says
         step 11 compared (c_utf8_bang); a hand run of step 2 says it did
         not (print_c_utf8), of either kind."""
         said = lambda step11: flat(f.c_utf8_bang('c_utf8_differs', [], True,
@@ -87,7 +88,7 @@ class WhatTheWarningsAreTold(unittest.TestCase):
                                 out)
 
     def test_the_C_UTF_8_sentence_with_step_11_keeps_the_probe(self):
-        """With step 11 the sentence says what step 11 measures, never what
+        """With step 11 the sentence says what measuring shows, never what
         it found, and still names the probe, the one check of C.UTF-8 inside
         PostgreSQL where step 11's SQL tests none of it (16.210)."""
         self.assertIn(g.STEP11_MEASURES, f.C_NO_VERSION_STEP11)

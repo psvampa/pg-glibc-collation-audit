@@ -6,8 +6,9 @@ Control: C and POSIX measured as byte order on both machines, which is how
 Sort order CHANGED in 0 locale(s):
 
 Unchanged: 13 locale(s).
-!! Not compared by their sort tables: 11 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+!! Not compared by their sort tables: 11 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
   the OLD file was written by an earlier version of locale_order.py, which did
     not read the sort tables (locale_order/4); run --extract again on the old
     machine: 11: de_DE, de_DE.utf8, hy_AM.armscii8, ja_JP, ja_JP.eucjp, ko_KR,

@@ -6,8 +6,9 @@ Control: C and POSIX measured as byte order on both machines, which is how
 Sort order CHANGED in 0 locale(s):
 
 Unchanged: 13 locale(s).
-!! Not compared by their sort tables: 11 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+!! Not compared by their sort tables: 11 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
   not read on the old machine: built by a test; not read on the new machine:
     built by a test: 11: de_DE, de_DE.utf8, hy_AM.armscii8, ja_JP,
     ja_JP.eucjp, ko_KR, ko_KR.euckr, th_TH.tis620, zh_CN, zh_CN.gbk, zh_TW
@@ -71,9 +72,9 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    handles itself or asks of glibc's built-in locale, not of a locale file.
 !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW database:
    the same for ASCII, the only text compared, in 4 locale(s), since neither
-   machine's glibc can convert their encoding; the line on upper(), lower()
-   and ILIKE above says what that does to the rest of the text. EUC-JP:
-   ja_JP.eucjp; EUC-KR: ko_KR, ko_KR.euckr; GB2312: zh_CN.
+   machine's glibc can convert their encoding; the warning on upper(), lower()
+   and ILIKE says what that does to the rest of the text. EUC-JP: ja_JP.eucjp;
+   EUC-KR: ko_KR, ko_KR.euckr; GB2312: zh_CN.
 !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW database:
    NOT checked in 1 locale(s). Its encoding changed from EUC-JP on the old
    machine to EUC-KR on the new one (on both machines): EUC-JP: ja_JP.

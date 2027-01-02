@@ -1,7 +1,7 @@
 !! The new machine's file names glibc-2.34-275.el9_8, which this run cannot
    read: it holds no locale sources, because
    /nonexistent-pg-glibc-audit/locales does not exist; it comes with the
-   package glibc-locale-source. So step 2 reads the tags glibc-2.28 and
+   package glibc-locale-source. So this run reads the tags glibc-2.28 and
    glibc-2.34, which hold neither build's patches.
 
 ================================================================
@@ -16,9 +16,8 @@ pointer):
     NOT checked
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
     NOT checked
-!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
-   line under 'Tag provenance', in 'What was compared'). The commit ids
-   printed there are what was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.28, glibc-2.34. The commit ids this run
+   gives are what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 glibc 2.28 on the old side, 2.34 on the new: the version a PostgreSQL that
 runs it records for a libc collation, where it records one. PostgreSQL warns
@@ -30,11 +29,11 @@ new side record 2.34 for every collation, and pg_upgrade there for those of
 pg_catalog, for every collation from PostgreSQL 12 or older, and for a
 database's default from 14 or older.
 !! Not checked for glibc-2.28 and glibc-2.34: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Step 2 reads only what
-   the tags hold.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
@@ -72,9 +71,10 @@ Rules differ (5):
    built from, and a distro's build can ship its own, so C.UTF-8's sort rules
    were not compared. PostgreSQL records no collation version for a libc
    collation or database whose locale is C, C.<anything> or POSIX, so no
-   version mismatch warns about C.UTF-8; step 11 measures how each machine's
-   glibc sorts every locale its locale -a lists, and sql/c_utf8_probe.sql, run
-   on both machines, compares C.UTF-8's order inside PostgreSQL.
+   version mismatch warns about C.UTF-8; only measuring both machines shows
+   how each one's glibc sorts every locale its locale -a lists, and
+   sql/c_utf8_probe.sql, run on both machines, compares C.UTF-8's order inside
+   PostgreSQL.
 
 Character sets (localedata/charmaps/): 1 of the 30 that the 486 locale builds
 in SUPPORTED at both tags use differs between glibc-2.28 and glibc-2.34.
@@ -366,18 +366,17 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
 !! The new machine's file names glibc-2.34-275.el9_8, which this run cannot
    read: it holds no locale sources, because
    /nonexistent-pg-glibc-audit/locales does not exist; it comes with the
-   package glibc-locale-source. So step 2 reads the tags glibc-2.28 and
+   package glibc-locale-source. So this run reads the tags glibc-2.28 and
    glibc-2.34, which hold neither build's patches.
-!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
-   line under 'Tag provenance', in 'What was compared'). The commit ids
-   printed there are what was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.28, glibc-2.34. The commit ids this run
+   gives are what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 !! Not checked for glibc-2.28 and glibc-2.34: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Step 2 reads only what
-   the tags hold.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
@@ -392,8 +391,9 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    built from, and a distro's build can ship its own, so C.UTF-8's sort rules
    were not compared. PostgreSQL records no collation version for a libc
    collation or database whose locale is C, C.<anything> or POSIX, so no
-   version mismatch warns about C.UTF-8; step 11 measures how each machine's
-   glibc sorts every locale its locale -a lists, and sql/c_utf8_probe.sql, run
-   on both machines, compares C.UTF-8's order inside PostgreSQL.
+   version mismatch warns about C.UTF-8; only measuring both machines shows
+   how each one's glibc sorts every locale its locale -a lists, and
+   sql/c_utf8_probe.sql, run on both machines, compares C.UTF-8's order inside
+   PostgreSQL.
 (see docs/limitations.md)
 

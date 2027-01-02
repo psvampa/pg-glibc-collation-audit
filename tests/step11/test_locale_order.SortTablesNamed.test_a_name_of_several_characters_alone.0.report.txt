@@ -9,8 +9,7 @@ Sort order CHANGED in 1 locale(s):
     also, in PostgreSQL: collation "de_DE" where the database encoding is
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed: 1 appear only in the old machine's table;
-      among them: U+0063 U+0068; step 11 saw no change in the strings it
-      measured.
+      among them: U+0063 U+0068; no change was seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_name_of_several_characters_alone.tsv

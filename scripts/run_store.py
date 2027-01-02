@@ -753,13 +753,13 @@ CONTROL_STORED = tuple(x for x in CONTROL_STATES if x != 'not in the file')
 # compare (locale_order.confirm_groups).
 SQL_STATES = ('written', 'not asked')
 UNKNOWN_WHYS = ('glibc refuses it on at least one machine',
-                'step 11 could not measure it on both machines',
+                'it could not be measured on both machines',
                 'it is not on the new machine')
 # The verdict of the locales each of those reasons is about.
 UNKNOWN_VERDICTS = dict(zip(UNKNOWN_WHYS,
                             ('refused', 'unmeasured', 'only old')))
-CTYPE_UNKNOWN = ('its character rules (LC_CTYPE): step 11 could not '
-                 'compare them on both machines')
+CTYPE_UNKNOWN = ('its character rules (LC_CTYPE): they could not be '
+                 'compared on both machines')
 
 
 def _string(col):

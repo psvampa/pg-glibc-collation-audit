@@ -349,7 +349,7 @@ NOT_FROM_TABLES = ('pairs compared by the measured test pairs, not by the '
 # the clause that sends to it, where each row's how gives the relation and
 # the reasons, UNDECIDED_ROW).
 UNDECIDED_MEASURED = 'what was measured cannot decide'
-UNDECIDED_TABLES = ('not decided: step 11 could not show from the two sort '
+UNDECIDED_TABLES = ('not decided: this run could not show from the two sort '
                     'tables that text beside them sorts them alike on both '
                     'machines, and no test text found sorts them differently')
 UNDECIDED_FILED = "; the characters file gives each pair's reason"
@@ -986,7 +986,7 @@ def ctype_kind(text):
                       r'compared for ASCII alone) in (\d+) locale\(s\), since '
                       r'(neither machine\'s glibc can|the old machine\'s glibc '
                       r'could not|the new machine\'s glibc cannot) convert their '
-                      r'encoding; the line on upper\(\), lower\(\) and ILIKE above '
+                      r'encoding; the warning on upper\(\), lower\(\) and ILIKE '
                       rf'says what that does to the rest of the text\. ({GROUPS})\.',
                       text)
     if mt:
@@ -1633,8 +1633,8 @@ TABLE_PHRASE = (
     r'not compared one by one'
     r'|; its sequences cannot be named: (' + TABLE_REASON + r'(?:; '
     + TABLE_REASON + r')*)'
-    r')?(?:; (step 11 saw no change in the strings it measured|'
-    r'step 11 could not measure it))?')
+    r')?(?:; (no change was seen in the strings measured|'
+    r'it could not be measured))?')
 NAMED_HOW = {'marked by the table as changed': 'marked',
              'only in the old machine\'s table': 'old',
              'only in the new machine\'s table': 'new',
@@ -1696,7 +1696,8 @@ def named_head(counts):
                      'one marked as changed')
     return (', '.join(parts[:-1]) + ' and ' + parts[-1] if len(parts) > 1
             else parts[0] if parts else '')
-DISAGREE = (r'!! Step 11 found a change in (\d+) locale\(s\) whose sort tables '
+DISAGREE = (r'!! The measurement found a change in (\d+) locale\(s\) whose '
+            r'sort tables '
             r'find no change of order\. With the same glibc code that cannot '
             r'happen, so the two machines compare with different code, and no '
             r'locale is taken as unchanged by its sort table alone; they are '
@@ -1711,9 +1712,10 @@ DISAGREE_BRIEF = ('!! Step 11 found a change where the sort tables find no '
 TABLES_NOT_USED_HEAD = ("!! Every locale's pairs were compared by the measured "
                         'test pairs, not by the sort tables: ')
 TABLES_NOT_USED = {
-    'differs': ('the two machines may compare with different code (the line '
-                'above says why)'),
-    'open': ('step 11 found a change in a locale whose sort table could not '
+    'differs': ('the two machines may compare with different code (another '
+                'warning says why)'),
+    'open': ('the measurement found a change in a locale whose sort table '
+             'could not '
              'be compared, so whether the two machines compare with the same '
              'code is not known')}
 
@@ -1734,8 +1736,8 @@ TABLES_ONLY = (r'Unchanged by their sort tables although step 11 could not '
 TABLES_ONLY_BRIEF = ('unchanged by their sort tables, which step 11 could not '
                      'cross-check: ')
 NOT_COMPARED = (r"!! Not compared by their sort tables: (\d+) locale\(s\)\. Each "
-                r"keeps step 11's verdict, and an unchanged one is unchanged "
-                r"only as far as step 11 measured:")
+                r"keeps what the measurement says of it, and an unchanged one "
+                r"is unchanged only as far as it was measured:")
 NOT_COMPARED_BRIEF = (r"!! Not compared by their sort tables: (\d+) "
                       r"locale\(s\); each keeps step 11's verdict, and an "
                       r"unchanged one is unchanged only as far as step 11 "
@@ -2082,10 +2084,10 @@ def parse_report(text):
     mt = take(r'New machine: (.+), (\d+) locale\(s\)')
     r['new'] = (mt[1], int(mt[2]))
     r['warnings'] = []
-    while line().startswith('!! ') and not line().startswith(('Control: ', '!! Control ', '!! PostgreSQL on the ', '!! The glibc of the ', '!! Step 11 found a change in ', TABLES_NOT_USED_HEAD[:30])):
+    while line().startswith('!! ') and not line().startswith(('Control: ', '!! Control ', '!! PostgreSQL on the ', '!! The glibc of the ', '!! The measurement found a change in ', TABLES_NOT_USED_HEAD[:30])):
         r['warnings'].append(warning_kind(paragraph()))
     r['disagree'] = []
-    if line().startswith('!! Step 11 found a change in '):
+    if line().startswith('!! The measurement found a change in '):
         mt = re.fullmatch(DISAGREE, paragraph())
         if not mt:
             fail('unknown line on step 11 against the sort tables')
@@ -2095,7 +2097,7 @@ def parse_report(text):
     r['tables_not_used'] = None
     if line().startswith(TABLES_NOT_USED_HEAD[:30]):
         r['tables_not_used'] = tables_not_used_kind(paragraph())
-    # 'differs' points at the line above, which says why; and where the
+    # 'differs' points at the `!!` above, which says why; and where the
     # tables disagree, it is printed.
     if (r['tables_not_used'] == 'differs') != bool(r['disagree']):
         fail('pairs not read from the tables, said '
@@ -19418,14 +19420,14 @@ class SortTablesCompared(Checks):
                                [read_tables()], sql=True)
         self.assertIn('ja_JP.utf8', unmeasured_from(self.kept))
         self.assertIn('Not checked in PostgreSQL by these files: ja_JP.utf8: '
-                      'step 11 could not measure it on both machines.',
+                      'it could not be measured on both machines.',
                       sql_from(self.kept))
         # 16.327: and under it, what else PostgreSQL calls it, as the
         # report says it under the same name elsewhere.
         sql = r['sql']
         at = sql['not_checked'].index(
-            'Not checked in PostgreSQL by these files: ja_JP.utf8: step 11 '
-            'could not measure it on both machines.')
+            'Not checked in PostgreSQL by these files: ja_JP.utf8: it '
+            'could not be measured on both machines.')
         said, = [g for g in self.kept['data']['sql']['not_checked']
                  if g['names'] == ['ja_JP.utf8']]
         self.assertEqual(parse_also(flat(m.ALSO + said['also'])), {
@@ -19501,8 +19503,7 @@ class SortTablesCompared(Checks):
         self.assertEqual(changed_from(self.kept), {'de_DE.utf8'})
         g = step11_groups(self.kept)['de_DE.utf8']
         self.assertEqual(table_from(g),
-                         (None, 'step 11 saw no change in the strings it '
-                                'measured'))
+                         (None, 'no change was seen in the strings measured'))
         self.assertIsNone(moved_from(g))
         # The same digest under other items: the same record, which these
         # files do not even pack (SortTablesNamed has the other routes).
@@ -19511,7 +19512,7 @@ class SortTablesCompared(Checks):
         self.assertEqual(s['changes']['de_DE.utf8']['brief'],
                          'its compiled sort table changed in bytes its record '
                          'of the sequences does not keep, so none is named; '
-                         'step 11 saw no change in the strings it measured')
+                         'no change was seen in the strings measured')
         self.assertEqual([row['table'] for row in f[('de_DE.utf8',)]
                           if row['finding'] == 'sort table changed'],
                          [change['table']])
@@ -19539,10 +19540,9 @@ class SortTablesCompared(Checks):
         self.assertIn('No SQL file written to confirm a change in PostgreSQL',
                       self.printed)
         self.assertIn('Not checked in PostgreSQL by these files: de_DE.utf8: '
-                      'step 11 found no test pair for its change; its '
+                      'no test pair was found for its change; its '
                       'compiled sort table changed in bytes its record of '
-                      'the sequences does not keep, so none is named; step '
-                      '11 saw no change in the strings it measured.',
+                      'the sequences does not keep, so none is named; no change was seen in the strings measured.',
                       sql_from(self.kept))
 
     def test_no_levels_on_one_machine(self):
@@ -19556,7 +19556,7 @@ class SortTablesCompared(Checks):
                 self.assertEqual(
                     table_from(step11_groups(self.kept)['de_DE.utf8']),
                     (m.NO_LEVELS_ONE,
-                     'step 11 saw no change in the strings it measured'))
+                     'no change was seen in the strings measured'))
                 self.assertEqual(changed_from(self.kept), {'de_DE.utf8'})
 
     def test_step_11_finds_a_change_the_tables_do_not(self):
@@ -20076,8 +20076,7 @@ class SortTablesNamed(Checks):
         self.assertEqual(f.others_note, m.OTHER_STRINGS + ' '
                          + m.SEVERAL_CHARACTERS)
         self.assertEqual(table_from(self.group),
-                         (None, 'step 11 saw no change in the strings it '
-                                'measured'))
+                         (None, 'no change was seen in the strings measured'))
 
     def test_named_from_tables_packed_without_lzma(self):
         """Both machines' Python without lzma: the tables are packed with
@@ -20234,7 +20233,7 @@ class SortTablesNamed(Checks):
         self.assertEqual(named, {'counts': None, 'items': [], 'more': 0,
                                  'unnamed': (1, 2)})
         self.assertEqual(table_from(self.group),
-                         (None, 'step 11 could not measure it'))
+                         (None, 'it could not be measured'))
         self.assertIsNone(moved_from(self.group))
 
     def test_a_table_that_cannot_be_named_says_why(self):
@@ -24490,8 +24489,9 @@ class TablePairsPrinted(Checks):
         r, s, f = self.raw([read_tables()], [read_tables(), file_changed()])
         self.assert_run_bang(r, s, f, 'differs')
         # Under the line that says why, in the report and the summary.
-        for out in (r, s):
-            block = out[out.index('!! Step 11 found a change'):]
+        for out, head in ((r, '!! The measurement found a change'),
+                          (s, '!! Step 11 found a change')):
+            block = out[out.index(head):]
             self.assertLess(block.index("!! Every locale's pairs"),
                             block.index('\n\n') if '\n\n' in block
                             else len(block), out)
@@ -24782,7 +24782,7 @@ class TablePairsPrinted(Checks):
         parse_report(r)
         parse_summary(s)
         parse_characters(f)
-        dr = re.search(r"!! Step 11 found a change.*?\n  de_DE\.utf8\n", r,
+        dr = re.search(r"!! The measurement found a change.*?\n  de_DE\.utf8\n", r,
                        re.S)[0]
         ds = re.search(r"     !! Step 11 found a change.*?de_DE\.utf8\n", s,
                        re.S)[0]

@@ -70,7 +70,7 @@ Sort order CHANGED in 3 locale(s):
         U+0002, U+00DC, U+00F0, U+00FC, U+00FF, U+0178, U+018D, U+0378,
         U+07FF, U+082E, U+1DD9, U+1E7E, U+1E94, U+FF37, U+FF57, U+FFFF,
         U+1000C, U+10FFFF, bytes FF
-    12 more pair(s) not decided: step 11 could not show from the two sort
+    12 more pair(s) not decided: this run could not show from the two sort
       tables that text beside them sorts them alike on both machines, and no
       test text found sorts them differently
 

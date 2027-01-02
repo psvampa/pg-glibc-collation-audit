@@ -4,8 +4,8 @@
      1 locale(s) sort differently:
        de_DE.utf8 (UTF-8)
          its compiled sort table changed in bytes its record of the sequences
-           does not keep, so none is named; step 11 saw no change in the
-           strings it measured
+           does not keep, so none is named; no change was seen in the strings
+           measured
          also, in PostgreSQL: collation "de_DE" where the database encoding is
            UTF-8; database locale de_DE.UTF-8
        every character, other string and pair:

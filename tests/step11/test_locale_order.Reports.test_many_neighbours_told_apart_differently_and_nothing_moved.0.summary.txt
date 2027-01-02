@@ -5,8 +5,8 @@
         so the two machines compare with different glibc code and no locale is
         unchanged by its table alone: de_DE.utf8
      !! Every locale's pairs were compared by the measured test pairs, not by
-        the sort tables: the two machines may compare with different code (the
-        line above says why)
+        the sort tables: the two machines may compare with different code
+        (another warning says why)
      Control: C and POSIX measured as byte order on both machines, which is
         how glibc sorts them in every version.
      1 locale(s) sort differently:
@@ -17,13 +17,13 @@
      !! Not compared by their sort tables: 865 locale(s); each keeps step 11's
         verdict, and an unchanged one is unchanged only as far as step 11
         measured:
-       step 11 found a change in another locale whose sort table keeps every
-         order on both machines, so the two machines compare with different
-         code and the same table does not prove the same order: 865: aa_DJ,
-         aa_DJ.iso88591, aa_DJ.utf8, aa_ER, aa_ER.utf8, aa_ER.utf8@saaho,
-         aa_ER@saaho, aa_ET, aa_ET.utf8, af_ZA, af_ZA.iso88591, af_ZA.utf8,
-         agr_PE, agr_PE.utf8, ak_GH, ak_GH.utf8, am_ET, am_ET.utf8, an_ES,
-         an_ES.iso885915, and 845 more
+       the measurement found a change in another locale whose sort table keeps
+         every order on both machines, so the two machines compare with
+         different code and the same table does not prove the same order: 865:
+         aa_DJ, aa_DJ.iso88591, aa_DJ.utf8, aa_ER, aa_ER.utf8,
+         aa_ER.utf8@saaho, aa_ER@saaho, aa_ET, aa_ET.utf8, af_ZA,
+         af_ZA.iso88591, af_ZA.utf8, agr_PE, agr_PE.utf8, ak_GH, ak_GH.utf8,
+         am_ET, am_ET.utf8, an_ES, an_ES.iso885915, and 845 more
      !! Unchanged only as far as measured, because how some of their
         neighbours are told apart was not measured at every level: ja_JP,
         ja_JP.eucjp, ja_JP.ujis, ja_JP.utf8, japanese, japanese.euc, ko_KR,
@@ -85,11 +85,11 @@
         file.
      !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW
         database: the same for ASCII, the only text compared, in 14 locale(s),
-        since neither machine's glibc can convert their encoding; the line on
-        upper(), lower() and ILIKE above says what that does to the rest of
-        the text. EUC-JP: ja_JP, ja_JP.eucjp, ja_JP.ujis, japanese,
-        japanese.euc; EUC-KR: ko_KR, ko_KR.euckr, korean, korean.euc; EUC-TW:
-        zh_TW.euctw; GB2312: zh_CN, zh_CN.gb2312, zh_SG, zh_SG.gb2312.
+        since neither machine's glibc can convert their encoding; the warning
+        on upper(), lower() and ILIKE says what that does to the rest of the
+        text. EUC-JP: ja_JP, ja_JP.eucjp, ja_JP.ujis, japanese, japanese.euc;
+        EUC-KR: ko_KR, ko_KR.euckr, korean, korean.euc; EUC-TW: zh_TW.euctw;
+        GB2312: zh_CN, zh_CN.gb2312, zh_SG, zh_SG.gb2312.
      !! Not measured in a database of another encoding: 10 locale(s) whose
         encoding PostgreSQL does not know, so that CREATE DATABASE and CREATE
         COLLATION let a database of any encoding use one, with only a WARNING

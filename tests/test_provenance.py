@@ -158,8 +158,8 @@ class TagSignatures(unittest.TestCase):
                             break
                         block.append(ln)
                     self.assertTrue(flat(' '.join(block)).startswith(
-                        f'{SIGNATURES_UNCHECKED}{OLD}, {NEW} (why is on '
-                        f"each one's line under 'Tag provenance'"), block)
+                        f'{SIGNATURES_UNCHECKED}{OLD}, {NEW}. The commit ids '
+                        'this run gives are what was read; '), block)
                     self.assertIn('sourceware.org/git/glibc.git',
                                   flat(' '.join(block)))
             g.verify_tag = lambda repo, tag: ('good', 'signed')

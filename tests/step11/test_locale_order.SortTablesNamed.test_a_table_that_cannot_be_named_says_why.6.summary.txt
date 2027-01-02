@@ -5,7 +5,7 @@
        de_DE.utf8 (UTF-8)
          its compiled sort table changed; its sequences cannot be named: the
            record stored for its table in the OLD file has 1 level(s), its
-           table 2; step 11 saw no change in the strings it measured
+           table 2; no change was seen in the strings measured
          also, in PostgreSQL: collation "de_DE" where the database encoding is
            UTF-8; database locale de_DE.UTF-8
        every character, other string and pair:

@@ -512,8 +512,7 @@ def charmap_bang(kind, rec, tr, words, old, new):
                              'why': x['why']} for x in rec['unsettled']]},
                 warn_text(f"{len(rec['unsettled'])} locale build(s) could "
                           f"not be compared for what their character set "
-                          f"does to the characters their LC_COLLATE names, "
-                          f"so they are {w('listed_for')}:",
+                          f"does to the characters their LC_COLLATE names:",
                           [f"{_build(x)} ({x['new']}): {x['why']}"
                            for x in rec['unsettled']]))
     if kind == 'charmap_distro_buildable':
@@ -523,7 +522,7 @@ def charmap_bang(kind, rec, tr, words, old, new):
             f"!! {len(rec['distro'])} locale(s) that SUPPORTED never builds "
             f"in a charmap that changed name one of the characters it "
             f"changed. A distro can build them in it (Red Hat builds en_US "
-            f"in ISO-8859-15), so they are {w('listed_for')}:",
+            f"in ISO-8859-15):",
             width=78, subsequent_indent='   ')]
         for x in rec['distro']:
             lines.append(f"     {x['source']} ({x['new']}): "
@@ -562,8 +561,7 @@ def charmap_bang(kind, rec, tr, words, old, new):
                              'why': x['why']} for x in unsettled]},
                 warn_text(f"{len(unsettled)} locale build(s) could not be "
                           f"compared for the collating elements they build "
-                          f"out of transliterations, so they are "
-                          f"{w('listed_for')}:",
+                          f"out of transliterations:",
                           [f"{x['entry']} ({x['new']}): {x['why']}"
                            for x in unsettled]))
     raise ValueError(f"the character set check gives no `!!` of kind "

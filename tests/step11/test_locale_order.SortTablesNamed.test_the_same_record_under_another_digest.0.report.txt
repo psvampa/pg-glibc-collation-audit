@@ -9,15 +9,15 @@ Sort order CHANGED in 1 locale(s):
     also, in PostgreSQL: collation "de_DE" where the database encoding is
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed in bytes its record of the sequences does
-      not keep, so none is named; step 11 saw no change in the strings it
-      measured.
+      not keep, so none is named; no change was seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_the_same_record_under_another_digest.tsv
 
 Unchanged: 5 locale(s).
-!! Not compared by their sort tables: 3 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+!! Not compared by their sort tables: 3 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
   on the new machine, its table was not checked: 3: en_US.utf8, ja_JP.utf8,
     sv_SE.utf8
 !! Unchanged only as far as measured: 1 of them. In each, the pairs of

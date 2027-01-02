@@ -1158,7 +1158,7 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn('!! ', out)
         self.assertIn('t1 and t1 are the same commit', flat(out))
-        self.assertIn('Step 2 compares nothing: it would compare upstream '
+        self.assertIn('Their sources are not compared: that would compare upstream '
                       'source against itself. A run on upstream commits says '
                       'nothing about an intra-major upgrade', flat(out))
         # The fixture's tags are lightweight: git calls them commits, and
@@ -1189,8 +1189,8 @@ class TheStepsRefuseAReversedPair(unittest.TestCase):
         self.assertIn('the new commit unrelated against the old commit t1:',
                       flat(out))
         self.assertIn('Nothing in this run has checked it: if the two '
-                      'arguments are the wrong way round, every step still '
-                      'runs, and step 2 reports a deleted locale as a '
+                      'arguments are the wrong way round, it still runs to '
+                      'its end, and gives a deleted locale as a '
                       'harmless addition. Confirm which side is the older '
                       'one.', flat(out))
         self.assertNotIn('Nothing below', flat(out))
@@ -3219,7 +3219,7 @@ class NothingComparedIsNotTheOrder(unittest.TestCase):
         self.assertEqual((status, nothing), ('forward', 'tree'))
         self.assertIn('!! t1 and t1b are two commits of one source tree.',
                       flat(out.getvalue()))
-        self.assertIn('Step 2 compares nothing: it would compare that tree '
+        self.assertIn('Their sources are not compared: that would compare that tree '
                       'against itself.', flat(out.getvalue()))
         self.assertIn('A run on upstream commits says nothing about an '
                       'intra-major upgrade', flat(out.getvalue()))

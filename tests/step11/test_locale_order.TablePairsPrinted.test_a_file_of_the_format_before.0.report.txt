@@ -23,8 +23,9 @@ Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_file_of_the_format_before.tsv
 
 Unchanged: 5 locale(s).
-!! Not compared by their sort tables: 4 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+!! Not compared by their sort tables: 4 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
   the OLD file was written by an earlier version of locale_order.py, which did
     not read the sort tables (locale_order/6); run --extract again on the old
     machine: 4: de_DE.utf8, en_US.utf8, ja_JP.utf8, sv_SE.utf8

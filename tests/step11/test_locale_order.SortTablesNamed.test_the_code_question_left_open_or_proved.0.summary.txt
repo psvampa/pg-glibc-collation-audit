@@ -1,8 +1,8 @@
    (glibc-2.34-275.el9_8.x86_64 -> glibc-2.39-128.el10_2.x86_64)
      !! Every locale's pairs were compared by the measured test pairs, not by
-        the sort tables: step 11 found a change in a locale whose sort table
-        could not be compared, so whether the two machines compare with the
-        same code is not known
+        the sort tables: the measurement found a change in a locale whose sort
+        table could not be compared, so whether the two machines compare with
+        the same code is not known
      Control: C and POSIX measured as byte order on both machines, which is
         how glibc sorts them in every version.
      1 locale(s) sort differently:
@@ -18,9 +18,9 @@
      !! Not compared by their sort tables: 3 locale(s); each keeps step 11's
         verdict, and an unchanged one is unchanged only as far as step 11
         measured:
-       step 11 found a change in another locale whose sort table could not be
-         compared, so whether the two machines compare with the same code is
-         not known: 3: en_US.utf8, ja_JP.utf8, sv_SE.utf8
+       the measurement found a change in another locale whose sort table could
+         not be compared, so whether the two machines compare with the same
+         code is not known: 3: en_US.utf8, ja_JP.utf8, sv_SE.utf8
      !! Unchanged only as far as measured, because how some of their
         neighbours are told apart was not measured at every level: ja_JP.utf8
      !! NOT checked whether the character sets of either machine give a

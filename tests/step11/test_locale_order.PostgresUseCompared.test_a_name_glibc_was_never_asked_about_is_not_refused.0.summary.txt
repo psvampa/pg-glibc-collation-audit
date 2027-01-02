@@ -69,9 +69,9 @@
         machine): unsupported locale setting.
      !! Character rules (LC_CTYPE) in an EUC_JP, EUC_KR, EUC_CN or EUC_TW
         database: the same for ASCII, the only text compared, in 5 locale(s),
-        since the new machine's glibc cannot convert their encoding; the line
-        on upper(), lower() and ILIKE above says what that does to the rest of
-        the text. EUC-JP: ja_JP, ja_JP.eucjp; EUC-KR: ko_KR, ko_KR.euckr;
+        since the new machine's glibc cannot convert their encoding; the
+        warning on upper(), lower() and ILIKE says what that does to the rest
+        of the text. EUC-JP: ja_JP, ja_JP.eucjp; EUC-KR: ko_KR, ko_KR.euckr;
         GB2312: zh_CN.
      !! Not measured in a database of another encoding: 2 locale(s) whose
         encoding PostgreSQL does not know, so that CREATE DATABASE and CREATE

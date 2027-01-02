@@ -8,9 +8,8 @@ pointer):
     NOT checked
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
     NOT checked
-!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
-   line under 'Tag provenance', in 'What was compared'). The commit ids
-   printed there are what was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.28, glibc-2.34. The commit ids this run
+   gives are what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 Build provenance (each build is rebuilt here: its upstream tag above, with
 localedata/ and locale/ from its source RPM, as one commit of the clone):
@@ -39,7 +38,7 @@ localedata/ and locale/ from its source RPM, as one commit of the clone):
    table of patches (rpm.define, posix.setenv and the like), and the build is
    refused when it holds one; a way that search does not list goes unseen;
    localedata/SUPPORTED and locale/ are in no binary package: they are the
-   SRPM's tarball, checked above against the upstream tag, and its patches.
+   SRPM's tarball, checked against the upstream tag, and its patches.
 glibc 2.28 on the old side, 2.34 on the new: the version a PostgreSQL that
 runs it records for a libc collation, where it records one. PostgreSQL warns
 about a collation, and PostgreSQL 15 or later about a database's default
@@ -50,13 +49,14 @@ new side record 2.34 for every collation, and pg_upgrade there for those of
 pg_catalog, for every collation from PostgreSQL 12 or older, and for a
 database's default from 14 or older.
 !! Not checked for glibc-2.34: it is an upstream tag, which holds none of a
-   distro's own locale files or patches. Step 2 reads only what that tag
-   holds. If that machine runs RHEL 8, 9 or 10, name that side as its build
-   instead, as rpm -q glibc prints it on the machine without the architecture
-   (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
+   distro's own locale files or patches. Of its locale sources, this run read
+   only what that tag holds. If that machine runs RHEL 8, 9 or 10, name that
+   side as its build instead, as rpm -q glibc prints it on the machine without
+   the architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
+   latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
@@ -150,9 +150,8 @@ Listed in the summary (5): or_IN, sv_FI, sv_FI@euro, sv_SE, swedish
      (LC_CTYPE) answer.
 
 -- Warnings the clean results above do NOT cover
-!! Signatures NOT checked for glibc-2.28, glibc-2.34 (why is on each one's
-   line under 'Tag provenance', in 'What was compared'). The commit ids
-   printed there are what was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.28, glibc-2.34. The commit ids this run
+   gives are what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 !! Not checked for these builds: the compiler that built the binary packages,
    and the build's patches to code, such as those to the strcmp that strcoll
@@ -167,15 +166,16 @@ Listed in the summary (5): or_IN, sv_FI, sv_FI@euro, sv_SE, swedish
    table of patches (rpm.define, posix.setenv and the like), and the build is
    refused when it holds one; a way that search does not list goes unseen;
    localedata/SUPPORTED and locale/ are in no binary package: they are the
-   SRPM's tarball, checked above against the upstream tag, and its patches.
+   SRPM's tarball, checked against the upstream tag, and its patches.
 !! Not checked for glibc-2.34: it is an upstream tag, which holds none of a
-   distro's own locale files or patches. Step 2 reads only what that tag
-   holds. If that machine runs RHEL 8, 9 or 10, name that side as its build
-   instead, as rpm -q glibc prints it on the machine without the architecture
-   (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or latest-el10.
+   distro's own locale files or patches. Of its locale sources, this run read
+   only what that tag holds. If that machine runs RHEL 8, 9 or 10, name that
+   side as its build instead, as rpm -q glibc prints it on the machine without
+   the architecture (glibc-2.34-283.el9_8), or as latest-el8, latest-el9 or
+   latest-el10.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.

@@ -6,8 +6,9 @@ Control: C and POSIX measured as byte order on both machines, which is how
 Sort order CHANGED in 0 locale(s):
 
 Unchanged: 14 locale(s).
-!! Not compared by their sort tables: 12 locale(s). Each keeps step 11's
-   verdict, and an unchanged one is unchanged only as far as step 11 measured:
+!! Not compared by their sort tables: 12 locale(s). Each keeps what the
+   measurement says of it, and an unchanged one is unchanged only as far as it
+   was measured:
   not read on the old machine: built by a test; not read on the new machine:
     built by a test: 12: de_DE, de_DE.utf8, hy_AM.armscii8, ja_JP,
     ja_JP.eucjp, ko_KR, ko_KR.euckr, th_TH.tis620, zh_CN, zh_CN.gbk, zh_TW,

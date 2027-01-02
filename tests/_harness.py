@@ -11,6 +11,7 @@ import functools
 import glob
 import gzip
 import io
+import itertools
 import json
 import os
 import random
@@ -1422,11 +1423,92 @@ def page_unsettled(g):
     st = g['sort_table']
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
         out.append((last, 'what its compiled sort table changed NOT '
-                          'MEASURED by step 11'))
+                          'MEASURED'))
     if st.get('naming', {}).get('state') in ('unread', 'levels'):
         out.append((last + 1, 'which sequences its compiled sort table '
                               'changed NOT NAMED'))
     return [w for _, w in sorted(out, key=lambda kw: kw[0])]
+
+
+def page_marked(g):
+    """The code points past ASCII that group G's sort table names as marked
+    as changed, each one a sequence of its own."""
+    out = set()
+    for kind, tok in g['sort_table'].get('naming', {}).get('items', []):
+        m = re.fullmatch(r'U\+([0-9A-F]+)(?:\.\.U\+([0-9A-F]+))?', tok)
+        if kind == 'marked' and m:
+            out |= {c for c in range(int(m[1], 16),
+                                     int(m[2] or m[1], 16) + 1) if c > 127}
+    return out
+
+
+# What a group says of its locales' sort rules in glibc's locale files, by
+# step 2's answer on the rules and on what they take from the character set.
+_RULES_LEAD = "Its sort rules in glibc's locale files "
+PAGE_RULES_SAID = {
+    ('differs', '-'): 'changed too.',
+    ('differs', 'changed'): 'changed too, and so did a character they name, '
+                            'in its character set.',
+    ('differs', 'transliteration'): 'changed too, and so did a sequence they '
+                                    'build out of a transliteration.',
+    ('differs', 'not compared'): 'changed too. Its character set was not '
+                                 'compared.',
+    ('differs', 'transliteration not compared'):
+        'changed too. The sequences they build out of transliterations were '
+        'not compared.',
+    ('same', '-'): 'did not change, so they do not explain the new order.',
+    ('same', 'changed'): 'did not change, but a character they name did, in '
+                         'its character set.',
+    ('same', 'transliteration'): 'did not change, but a sequence they build '
+                                 'out of a transliteration did.',
+    ('same', 'not compared'): 'did not change. Its character set was not '
+                              'compared.',
+    ('same', 'transliteration not compared'):
+        'did not change. The sequences they build out of transliterations '
+        'were not compared.'}
+
+
+def page_rules_beside(r, g):
+    """The sentences of group G on its locales' sort rules: one where step
+    2 answers them alike, else one per answer with its locales. Not known
+    where step 2 did not compare the two machines' own files; where it
+    found them one tree, that they are the same."""
+    by = r['step2']['rules_by_name']
+    own = by['state'] == 'reported' and by['machines']
+    if not own:
+        return ["Whether its sort rules in glibc's locale files changed is "
+                "not known: this run did not compare the two machines' own "
+                'locale files.']
+    if by['nothing']['state'] != 'something compared':
+        # One tree: what it holds is the same, whatever file each locale
+        # was built from.
+        return ['The locale files read from the two machines are the same, so '
+                'no change in them explains the new order.'
+                + (' Its character set was not compared.'
+                   if by['charmaps']['state'] == 'not read' else '')]
+    unread = by['charmaps']['state'] in ('not run', 'not read')
+
+    def said(name):
+        x = by['locales']['by_name'][name]
+        if x['rules'] == 'built in':
+            return ('It has no sort rules in a locale file: it is built into '
+                    'glibc.')
+        if x['rules'] == 'not compared':
+            tail = PAGE_RULES_SAID['same', 'not compared' if unread
+                                   else x['charmap']].partition('. ')[2] \
+                if unread or 'not compared' in x['charmap'] else ''
+            return (_RULES_LEAD + f"were not compared: {x['why']}."
+                    + (' ' + tail if tail else ''))
+        return _RULES_LEAD + PAGE_RULES_SAID[
+            x['rules'], 'not compared' if unread and x['charmap'] == '-'
+            else x['charmap']]
+    out = {}
+    for k in g['locales']:
+        out.setdefault(said(k), []).append(k)
+    if len(out) == 1:
+        return list(out)
+    return [', '.join(v) + ': ' + k[0].lower() + k[1:]
+            for k, v in out.items()]
 
 
 def page_group_tree(r, i):
@@ -1460,30 +1542,46 @@ def page_group_tree(r, i):
         m = rd.STRING.fullmatch(tok)
         return _cell(int(m[1], 16) if m[1] else None, tok, named)
 
+    marked = page_marked(g)
+
     def drawn(runs, count, named=False):
-        # Every string while there are no more than `cap`; past that, the
-        # first `cap` code points that draw, as a sample; then how many
-        # more and the file that holds them all.
+        # Every string while there are no more than `cap`; past that, a
+        # sample of `cap` code points that draw, those past ASCII the
+        # group's sort table marks as changed first; then how many more
+        # and the file that holds them all.
         sample, cells, stands = count > cap, [], 0
-        for a, b in runs:
+        for a, b in () if sample else runs:
             ka, kb = rd.STRING.fullmatch(a), rd.STRING.fullmatch(b)
             if not ka[1]:
-                if not sample:
-                    cells.append(one(a, named) if a == b else _e(
-                        'span', _e('code', a + '..' + b[len('bytes '):]),
-                        c='ch'))
-                    stands += rd._run_size('run', [a, b])
+                cells.append(one(a, named) if a == b else _e(
+                    'span', _e('code', a + '..' + b[len('bytes '):]),
+                    c='ch'))
+                stands += rd._run_size('run', [a, b])
                 continue
             for cp in range(int(ka[1], 16), int(kb[1], 16) + 1):
-                if len(cells) == cap:
-                    break
-                if not sample or _glyph_of(cp):
-                    cells.append(one(f'U+{cp:04X}', named))
-                    stands += 1
+                cells.append(one(f'U+{cp:04X}', named))
+                stands += 1
+        if sample:
+            def points(want):
+                return itertools.islice((
+                    cp for a, b in runs if a.startswith('U+')
+                    for cp in range(int(a[2:], 16), int(b[2:], 16) + 1)
+                    if (cp in marked) == want and _glyph_of(cp)), cap)
+            own = list(points(True))
+            got = (own + list(points(False)))[:cap]
+            cells = [one(f'U+{cp:04X}', named) for cp in got]
+            stands = len(got)
         out = [_e('div', *cells, c='chars named' if named else 'chars')]
         if sample:
-            out.append(_e('p', f'A sample: the first {len(cells)} that draw '
-                          'as a character.', c='hint'))
+            out.append(_e('p', (
+                f'A sample: the first {len(cells)} that draw as a character.'
+                if not own else
+                f"A sample: the first {len(cells)} outside ASCII that this "
+                "locale's sort table marks as changed."
+                if len(own) == len(cells) else
+                "A sample: first the ones outside ASCII that this locale's "
+                'sort table marks as changed, then the first others that '
+                'draw as a character.'), c='hint'))
         if count > stands:
             out.append(_e('p', f'and {count - stands:,} more', *all_in(),
                           c='more'))
@@ -1508,10 +1606,14 @@ def page_group_tree(r, i):
         head.append(f'{m["characters"]:,} character(s)'
                     + (f' and {m["other_strings"]:,} other string(s)'
                        if m['other_strings'] else '') + ' moved'
-                    if m['count'] else 'no character moved')
+                    if m['count'] else
+                    'the order changes, though no character moved')
     if 'told apart' in f:
-        head.append(f'{f["told apart"]["count"]:,} pair(s) told apart '
-                    'differently')
+        told = f'{f["told apart"]["count"]:,} pair(s) told apart differently'
+        if 'moved' in f and f['moved']['count'] == 0:
+            head.append(head.pop() + ': ' + told)
+        else:
+            head.append(told)
     summary = _e(
         'summary', _e('span', ', '.join(names), c='loc'),
         _e('span', '(' + ', '.join(encs) + ')', c='enc'),
@@ -1524,8 +1626,10 @@ def page_group_tree(r, i):
     also = []
     for v in g['locales'].values():
         q = v['postgres']
-        if q['alias'] != 'none' and f'collation "{q["alias"]}"' not in also:
-            also.append(f'collation "{q["alias"]}"')
+        named = (f'collation "{q["alias"]}" where the database encoding is '
+                 + v['codeset']['old'])
+        if q['alias'] != 'none' and named not in also:
+            also.append(named)
         if q['spelling'] != 'none' and \
                 f'database locale {q["spelling"]}' not in also:
             also.append(f'database locale {q["spelling"]}')
@@ -1535,6 +1639,7 @@ def page_group_tree(r, i):
     if g['sort_table']['state'] == 'changed':
         t = lo.table_change_lines(g['sort_table'])[2]
         body.append(_e('p', t[:1].upper() + t[1:] + '.', c='hint'))
+    body += [_e('p', x, c='hint') for x in page_rules_beside(r, g)]
     if 'not from tables' in f:
         body.append(_e('p', 'Pairs compared by the measured test pairs, not '
                        'by the sort tables: '
@@ -1618,7 +1723,7 @@ def page_group_tree(r, i):
         u = f['undecided']
         gaps.append(pairs_gap(
             f'{u["count"]:,} more pair(s) ' + (
-                'not decided: step 11 could not show from the two sort '
+                'not decided: this run could not show from the two sort '
                 'tables that text beside them sorts them alike on both '
                 'machines, and no test text found sorts them differently:'
                 if u['why'] == 'tables' else 'may be told apart '
@@ -1626,7 +1731,7 @@ def page_group_tree(r, i):
     st = g['sort_table']
     if st['state'] == 'changed' and st['step11'] == 'unmeasured':
         gaps.append(_e('li', 'What its compiled sort table changed:',
-                       _e('b', 'NOT MEASURED'), 'by step 11.'))
+                       _e('b', 'NOT MEASURED'), '.'))
     if st.get('naming', {}).get('state') in ('unread', 'levels'):
         gaps.append(_e('li', 'Which sequences its compiled sort table '
                        'changed:', _e('b', 'NOT NAMED'), '(the line "Its '
@@ -2136,6 +2241,8 @@ HOME = {
     'data-f': {'disc': None, 'nothing': None, 'sub measured': None,
                'sub sources': None, 'sub unreported': None,
                'changed': _CHANGED, 'changed not run': _CHANGED,
+               'changed yours': _CHANGED, 'step2 yours': STEP2_SECTION,
+               'psql read': _CONFIRM,
                'step2 not here': STEP2_SECTION, 'step2 heads': STEP2_SECTION,
                'nv': _NV, 'nd-list': _NV, 'block step0': _NV,
                'other step0': _OTHER, 'other step1': _OTHER,
@@ -2150,7 +2257,8 @@ HOME = {
         **{k: _ADDED for k in ('gone', 'new', 'only new', 'only old')},
         **{k: _HOW for k in ('build', 'charmaps', 'commit', 'cv new',
                              'cv old', 'cv same', 'latest', 'locales',
-                             'machine new', 'machine old', 'tag', 'word')},
+                             'machine new', 'machine old', 'postgres runs',
+                             'tag', 'word')},
         **{'characters file': _CHANGED, 'rules file': STEP2_SECTION,
            'nv not checked': _NV, 'not checked': _CONFIRM,
            'sql': _CONFIRM}),
@@ -2343,6 +2451,20 @@ PAGE_STATES = {
     'step11': {'reported': 'done', 'not run': ['why', 'not_done'],
                'not reported': ['why']},
     'step11/characters': {'reported': 'done', 'not reported': ['why']},
+    'step2/rules_by_name': {'reported': 'done', 'not reported': []},
+    # What a group of step 11 says of its locales' sort rules
+    # (page_rules_beside): that they are not known or not compared, there.
+    'step11/rules_beside': {'set beside': 'done', 'not set beside': [],
+                            'not reported': []},
+    'step2/rules_by_name/nothing': {'something compared': 'done',
+                                    'commit': 'done', 'tree': 'done'},
+    'step2/rules_by_name/charmaps': {
+        'compared': 'done', 'one commit': 'done', 'one tree': 'done',
+        'not run': [], 'not read': []},
+    # A machine's line of PostgreSQL, only where clean: a warning says any
+    # other result.
+    'step11/checks/postgres_libc#/result': {
+        'clean': 'done', 'no process found': [], 'flagged': []},
     # Read since 24.4-3b-2 (the LC_CTYPE section).
     'step11/checks/ctype': {'compared': 'done', 'earlier format': []},
     'step11/findings/groups#/findings#/probes#': {
@@ -2359,7 +2481,7 @@ PAGE_STATES = {
     'step2/removed/rows#/how': {'deleted': 'done', 'renamed': 'done'},
     'step11/verdicts#/verdict': {
         'changed': 'done', 'firm': 'done', 'far': [],
-        'unmeasured': ['words'], 'refused': 'done', 'only old': 'done',
+        'unmeasured': [], 'refused': 'done', 'only old': 'done',
         'only new': 'done'},
     'step11/findings/groups#/found_by': {'step 11': 'done',
                                          'its sort table alone': 'done'},
@@ -2416,6 +2538,11 @@ PAGE_STATE_SITES = {
     'step2/rules_characters': ('held', "'step2.rules_characters'"),
     'step11': ('held', "'step11'"),
     'step11/characters': ('s11', "f'{where}.characters'"),
+    'step11/rules_beside': ('s11', "f'{where}.rules_beside'"),
+    'step2/rules_by_name': ('held', "'step2.rules_by_name'"),
+    'step2/rules_by_name/nothing': ('by_name', "f'{where}.nothing'"),
+    'step2/rules_by_name/charmaps': ('by_name', "f'{where}.charmaps'"),
+    'step11/checks/postgres_libc#/result': ('libc', "f'{at}.result'"),
     'step11/verdicts#/verdict': ('s11',
                                  "f'{where}.verdicts[{name!r}].verdict'"),
     'step11/findings/groups#/findings#/probes#': ('_probes', "f'{w}.state'"),
@@ -2443,12 +2570,17 @@ PAGE_STATE_SITES = {
 PAGE_STATES_STORED = {'step11/checks/ctype': 'CTYPE_STATES'}
 # Every other _stated/_one_of of report_data: a record the summary page does
 # not read (measured: no render of the pages of
-# test_the_state_table_is_closed reads it, and report_html names none of
-# them but step 11's counts and findings, whose values it shows and whose
-# one state it never reads), and, where the text or the characters file
+# test_the_state_table_is_closed reads it; of step 11's counts and
+# findings, step 2's rules by name and a machine's PostgreSQL processes the
+# page shows values, and never reads the state), and, where the text or the characters file
 # shows it, which.
 _LATER = 'not on the summary page'
 _TEXT = 'not on the summary page; the text and its warnings say it'
+_BY_STEP11 = ("wherever step 11 is reported, 'reported' exactly where its "
+              "rules_beside is 'set beside', which the page reads; a group "
+              'says their rules')
+_CLEAN = ("the page reads a machine's result, which only one checked has, "
+          'and shows it where clean; the warnings say any other')
 _FILE = ("not on the summary page; the characters file gives each pair's "
          'relation and reasons')
 _ONE = ("one state, 'reported', wherever step 11 is: its counts are drawn "
@@ -2460,11 +2592,8 @@ PAGE_NOT_READ = {
     ('held', 'run.route'): _TEXT,
     ('held', 'run.order'): _TEXT,
     ('held', "'step2.listed'"): _TEXT,
-    ('held', "'step2.rules_by_name'"): _TEXT,
     ('by_name', "f'{where}.compared'"): _TEXT,
-    ('by_name', "f'{where}.nothing'"): _TEXT,
-    ('by_name', "f'{where}.charmaps'"): _TEXT,
-    ('by_name', "f'{where}.locales'"): _TEXT,
+    ('by_name', "f'{where}.locales'"): _BY_STEP11,
     ('removed', "f'{where}.between'"): _TEXT,
     ('_rules', "f'{where}.unbuilt'"): _TEXT,
     ('_character_sets', "f'{where}.state'"): _LATER,
@@ -2474,12 +2603,10 @@ PAGE_NOT_READ = {
     ('_transliteration', "f'{where}.state'"): _LATER,
     ('_transliteration', "f'{where}.line'"): _LATER,
     ('_transliteration', 'at'): _LATER,
-    ('s11', "f'{where}.rules_beside'"): _TEXT,
     ('s11', "f'{where}.counts'"): _ONE,
     ('s11', "f'{where}.findings'"): _GROUPS,
     ('_checks', "f'{w}.side'"): _LATER,
-    ('_checks', "f'{w}.{side}'"): _LATER,
-    ('libc', "f'{at}.result'"): _LATER,
+    ('_checks', "f'{w}.{side}'"): _CLEAN,
     ('_use_shape', "f'{where}.earlier'"): _LATER,
     ('_use_shape', "f'{at}.kind'"): _LATER,
     ('_finding', "f'{where}.listed'", ('runs', 'too many')): _TEXT,
@@ -2704,16 +2831,15 @@ def page_not_done(r):
 # What an entry of Not verified of its own calls each record, in this
 # check's words.
 PAGE_ND_WORDS = {
-    'step11/characters': "Step 11's file of every character found",
-    'step11/checks/ctype': 'Which character rules (LC_CTYPE) changed '
-                           '(step 11)',
-    'step2/removed': "Step 2's list of the locale files gone",
-    'step2/rules': "Step 2's sort rules of the locale sources",
+    'step11/characters': 'The file of every character found',
+    'step11/checks/ctype': 'Which character rules (LC_CTYPE) changed',
+    'step2/removed': 'The list of the locale files gone',
+    'step2/rules': 'The sort rules of the locale sources',
     'step2/rules/differ': 'The characters of the changed rules of',
-    'step2/rules_characters': "Step 2's file of the characters of the "
-                              'changed rules',
+    'step2/rules_characters': 'The file of the characters of the changed '
+                              'rules',
     'compared': 'How this was compared',
-    'compared/note': "Step 0's note on what each machine was compared as",
+    'compared/note': 'The note on what each machine was compared as',
     'compared/machines': 'The charmaps of the',
     'compared/latest': 'Which build each latest-elN names',
     'compared/latest/resolved': 'The date of the build of',
@@ -2722,10 +2848,11 @@ PAGE_ND_WORDS = {
                                   'records',
     'run/machines': "The machines' files",
     'warnings/step0': "The warnings of the machines' files",
-    'warnings/step11': 'The warnings of step 11',
+    'warnings/step11': 'The warnings of the measured order',
 }
 _BLOCK_WORDS = {'step0': "the machines' files", 'step1': 'the two sides',
-                'step2': 'step 2', 'step11': 'step 11'}
+                'step2': 'the comparison of the sort rules',
+                'step11': 'the measured order'}
 
 
 # 24.4-3a-2: each part of the summary page as a tree, its
@@ -2826,8 +2953,8 @@ def page_nv_called_for(r):
             out.append((f'nv:block {st}', entry(
                 _e('b', 'The warnings of', _e('span', _BLOCK_WORDS[st])),
                 _nd_box(r, f'warnings/{st}'),
-                _e('p', 'Whatever that step warned about is not on this '
-                   'page.', c='hint'))))
+                _e('p', 'Whatever they say is not on this page.',
+                   c='hint'))))
     s11 = r['step11']
     if s11['state'] != 'reported':
         nd = s11.get('not_done') or []
@@ -2860,10 +2987,10 @@ def page_nv_called_for(r):
         base = re.sub(r'#\d+.*', '', place)
         if table == 'step11/verdicts#/verdict':
             out.append((f'nv:nd:{place}', entry(
-                _e('b', 'Whether this locale sorts differently (step 11):',
+                _e('b', 'Whether this locale sorts differently:',
                    _e('span', place.split('/')[2], c='loc')),
-                _e('div', _e('b', p=place + '/verdict'), '\u2014',
-                   _e('span', p=place + '/words'), c='nd'))))
+                _e('div', _e('b', p=place + '/verdict'), '\u2014 it could '
+                   'not be measured', c='nd'))))
             continue
         if table == 'step2/removed/source':
             out.append((f'nv:nd:{place}', entry(
@@ -3053,6 +3180,139 @@ def _joined(places, sep=','):
     return out
 
 
+def page_sides_tree(r):
+    """The head of a summary page with no machine's files: the two sides,
+    old first, and where each one's sources come from."""
+    of = {'tag': "glibc's published sources",
+          'commit': "glibc's published sources",
+          'build': "its package's sources"}
+    run = r['run']
+    old, new = _e('span', p='pair/old'), _e('span', p='pair/new')
+    a, b = run['old_class'], run['new_class']
+    end = "; no machine's files given."
+    if 'build' in (a, b) and a != b:
+        return _e('p', 'Compared', old, f'(old, from {of[a]}) with', new,
+                  f'(new, from {of[b]})' + end, c='sub0')
+    whence = (', from ' + ("their packages' sources" if a == 'build'
+                           else of[a]) + end)
+    if run['nothing_compared'] != 'none':
+        return _e('p', 'The two sides:', old, '(old) and', new,
+                  '(new)' + whence, c='sub0')
+    return _e('p', 'Compared', old, '(old) with', new, '(new)' + whence,
+              c='sub0')
+
+
+def page_rules_left(r):
+    """How many locales' sort rules step 2 could not compare, by its
+    warning that names them."""
+    return sum(len(g['names']) for w in r['warnings']['step2']['items']
+               if w['kind'] == 'rules_not_compared'
+               for g in w['data']['groups'])
+
+
+def page_answer_tree(r):
+    """The line under the sides, where step 2 compared the rules and no
+    machine was measured: the locales whose rules changed, by name up to
+    20 and else where they are; then those that could not be compared,
+    and C.UTF-8 where a side has no file of it."""
+    names = sorted(n for d in r['step2']['rules']['differ']
+                   for n in d['names'])
+    n = len(names)
+    if not n:
+        kids = [_e('b', 'No sort rules changed.'),
+                'Whether a locale sorts differently was not measured.']
+    else:
+        what = 'locale' + 's' * (n != 1)
+        few = n <= 20
+        kids = [_e('b', 'Sort rules changed in', _e('span', d='rules changed'),
+                   what + (': ' + ', '.join(names) if few else '') + '.')]
+        if not few:
+            kids.append("They are under Sort rule changes in glibc's locale "
+                        'files.')
+    left = page_rules_left(r)
+    c = 'c_utf8_no_source' in {w['kind']
+                               for w in r['warnings']['step2']['items']}
+    end = 'could not be compared: see Not verified.'
+    if left:
+        kids += [_e('span', d='rules left'), 'locale' + 's' * (left != 1)
+                 + (' and C.UTF-8 ' if c else ' ') + end]
+    elif c:
+        kids.append('C.UTF-8 ' + end)
+    # Two sentences side by side are one run of words.
+    if len(kids) > 2 and not left:
+        kids[1:] = [' '.join(kids[1:])]
+    return _e('p', *kids, c='sub0')
+
+
+def page_version_tree(r):
+    """When PostgreSQL warns about a collation's version, where the two
+    sides' versions differ; None where they do not, or one is not
+    known."""
+    c = r['compared']
+    if c['state'] != 'reported' or \
+            c['collation_version']['state'] != 'differ':
+        return None
+    q = 'compared/collation_version/'
+    return _e(
+        'p', _e('b', 'PostgreSQL does not tell you which locales changed.'),
+        'It only compares glibc versions. On the new server it warns about a '
+        'collation recorded with', _e('span', p=q + 'old'),
+        '(from PostgreSQL 15 also about the default collation of a '
+        'database), whether its order changed or not. It does not warn about '
+        'one recorded with', _e('span', p=q + 'new'),
+        ', even if its order changed: initdb and a restore on the new server '
+        'record', _e('span', p=q + 'new'),
+        'for every collation, and pg_upgrade does it for the ones that come '
+        'with PostgreSQL and for the default collation of a database that '
+        'comes from PostgreSQL 14 or older. It never warns about C.UTF-8.',
+        c='hint')
+
+
+# How a reader finds a collation's locale in each section, whole.
+PAGE_YOURS = {
+    'changed yours': 'To find yours here, look at the locale of your '
+                     'databases and collations of the libc provider. The '
+                     'encoding can be spelled in more than one way: '
+                     'sv_SE.UTF-8 and sv_SE.utf8 are the same locale. One '
+                     'named exactly C or POSIX is never here, because '
+                     'PostgreSQL sorts it without glibc; C.UTF-8 is not one '
+                     'of those.',
+    'step2 yours': 'To find yours here, take the locale of your databases '
+                   'and collations of the libc provider without what goes '
+                   'from the dot to the @: sv_SE.UTF-8, sv_SE.utf8 and '
+                   'sv_SE.iso885915 are all sv_SE. One named exactly C or '
+                   'POSIX is never here, because PostgreSQL sorts it without '
+                   'glibc; C.UTF-8 is not one of those.'}
+
+
+def page_yours_tree(key):
+    lead = 'To find yours here'
+    return _e('p', _e('b', lead), PAGE_YOURS[key][len(lead):], c='hint')
+
+
+def page_bytes_same(r):
+    """In how many locales of one byte per character (_use_shape's line
+    'one byte') step 11 compared the character rules of each byte, where no
+    group of them changed; 0 where one did, none was compared, or which
+    are of one byte was not checked on both machines."""
+    c, u = (r['step11']['checks'][k] for k in ('ctype', 'postgres_use'))
+    if c['state'] != 'compared' or c['byte_groups'] or \
+            u['state'] != 'checked':
+        return 0
+    left = {k for k, v in c['lines'].items()
+            if v in ('refused', 'not checked', 'built in')}
+    return len({k for k, v in u['lines'].items() if v == 'one byte'} - left)
+
+
+def page_clean_postgres(r, side):
+    """How many PostgreSQL processes ran the glibc measured on SIDE, where
+    step 11 read them all and no other ran there; else 0."""
+    if r['step11']['state'] != 'reported':
+        return 0
+    x = r['step11']['checks']['postgres_libc'][side]
+    return x['processes'] if x.get('result') == 'clean' else 0
+
+
 def parts_called_for(r):
     """Every part the summary page of `r` must show, in page order, as
     (part id, its section (None above every section), its tree): its
@@ -3083,6 +3343,7 @@ def parts_called_for(r):
     counts = s11.get('counts', {})
     measured = s11['state'] == 'reported'
     w_home = want_w_of(r)
+    ru = r['step2']['rules']
 
     def card(p):
         return _e('details', _e('summary', _e('span', p=p + '/title')),
@@ -3114,9 +3375,9 @@ def parts_called_for(r):
                             'they measured is not reported (see below).',
                             c='sub0'))
     else:
-        add('sub', None, _e('p', 'Compared as', _e('span', p='run/word'),
-                            "from their glibc sources; no machine's files "
-                            'given.', c='sub0'))
+        add('sub', None, page_sides_tree(r))
+        if ru['state'] == 'reported':
+            add('answer', None, page_answer_tree(r))
     if run['nothing_compared'] != 'none':
         add('nothing', None, _e('div', _e('b', 'Nothing was compared'),
                                 ': the two sides are one',
@@ -3163,10 +3424,10 @@ def parts_called_for(r):
             _e('span', p=c + 'only_new'), 'locales new on the new machine',
             yellow_or_green(counts['only_new'])))
         add('tile:unchanged', None, tile(
-            _e('span', p=c + 'unchanged'), 'locales unchanged', 'green'))
+            _e('span', p=c + 'unchanged'), 'locales sort the same', 'green'))
         add('tile:far', None, tile(
             _e('span', p=c + 'unchanged_as_far_as_measured'),
-            'unchanged locales not fully confirmed', yellow_or_green(far)))
+            'of those, not fully confirmed', yellow_or_green(far)))
         add('tile:not compared', None, tile(
             _e('span', d='not_measured+refused'),
             'locales cannot be compared', red_or_green(nc)))
@@ -3282,7 +3543,7 @@ def parts_called_for(r):
                 ('refused', 'changed:refused', 'Refused by glibc,',
                  '. See Locales added and removed.'),
                 ('far', 'changed:far',
-                 'Unchanged only as far as step 11 measured,', '.')):
+                 'Unchanged only as far as was measured,', '.')):
             names = []
             for i, k in enumerate(unknown[w]):
                 names += ([','] if i else []) + [
@@ -3294,7 +3555,11 @@ def parts_called_for(r):
         add('changed:nd:step11', sec, _nd_box(r, 'step11'))
         add('changed:not run hint', sec, _e(
             'p', 'Only the measurements of the two machines show which '
-            "locales sort differently. The sort rule changes in glibc's "
+            'locales sort differently: a locale whose rules did not change '
+            'can still do it. To measure them, run scripts/locale_order.py '
+            '--extract on each server, as the README shows in 1.b, and give '
+            'both files to audit.sh with --old-node and --new-node. '
+            "The sort rule changes in glibc's "
             'locale files are under their own heading below.', c='hint'))
     elif not s11['findings']['groups']:
         add('changed:none', sec, none(
@@ -3311,6 +3576,9 @@ def parts_called_for(r):
             'rows written after it can break unique and exclusion '
             'constraints and stay that way. Open a group for its '
             'characters.', c='hint'))
+        if page_version_tree(r):
+            add('changed:version', sec, page_version_tree(r))
+        add('changed:yours', sec, page_yours_tree('changed yours'))
         add('changed:characters file', sec, file_line(
             'Every character, other string and pair found:',
             'characters file', 'step11/characters', s11['characters']))
@@ -3340,13 +3608,21 @@ def parts_called_for(r):
             add(f'ctype#{i}', sec, page_ctype_tree(r, i))
         n = len(out)
         cards(sec)
-        if (drawn_w or len(out) > n) and page_ctype_left(r) and \
+        m = len(out)
+        if (drawn_w or m > n) and page_bytes_same(r):
+            add('ctype:bytes', sec, _e(
+                'p', 'In a database of one byte per character (LATIN1, LATIN9 '
+                'and the like) the character rules did not change: those of '
+                'each byte are the same in the',
+                _e('span', d='bytes compared'), 'locales compared.',
+                c='hint'))
+        if (drawn_w or m > n) and page_ctype_left(r) and \
                 route == 'compared':
             add('ctype:left', sec, _e(
                 'p', "Some locales' character rules or upper(), lower() and "
                 'ILIKE were not compared in full: see '
                 + ' and '.join(page_ctype_left_at(r)) + '.', c='hint'))
-        if route == 'compared' and not drawn_w and len(out) == n:
+        if route == 'compared' and not drawn_w and m == n:
             add('ctype:none', sec, none(
                 '(none among the locales compared)' if page_ctype_left(r)
                 else '(none)'))
@@ -3360,9 +3636,13 @@ def parts_called_for(r):
         if 'not compared' in said:
             add('s2:not compared', sec, said['not compared'])
         add('s2:not here', sec, _e(
-            'p', flc.CODE_NOT_COMPARED_HERE + "; of step 2's comparison of "
+            'p', flc.CODE_NOT_COMPARED_HERE + '; of the comparison of '
             'the character sets, only its warnings are on this page.',
             c='hint'))
+        if s11['state'] == 'not run':
+            add('s2:yours', sec, page_yours_tree('step2 yours'))
+            if page_version_tree(r):
+                add('s2:version', sec, page_version_tree(r))
         if ru['differ']:
             # Reported with the rules (report_data.held).
             add('s2:rules file', sec, _e(
@@ -3391,6 +3671,15 @@ def parts_called_for(r):
     cards(sec)
     if not nd and len(out) == n:
         add('other:none', sec, none())
+    money = s11['checks']['money'] if measured else {'state': None}
+    if money['state'] == 'compared' and not money['changed'] and \
+            money['compared'] > 0:
+        add('other:money', sec, _e(
+            'p', 'Checked, and the same on both machines: the decimals of '
+            'the money type, in the',
+            _e('span', p='step11/checks/money/compared'),
+            'locales that could be read on both.' if money['not_checked']
+            else 'locales measured on both.', c='hint'))
     # Not verified.
     sec = _NV
     add('nv:hint', sec, _e('p', 'What this run could not check. None of it '
@@ -3422,6 +3711,7 @@ def parts_called_for(r):
             for i, x in enumerate(c['machines']):
                 q = f'compared/machines#{i}/'
                 ch = x['charmaps']['state'] == 'counted'
+                runs = page_clean_postgres(r, ('old', 'new')[i])
 
                 def item(words, *kids):
                     return _e('li', _e('span', words), *kids)
@@ -3436,6 +3726,12 @@ def parts_called_for(r):
                              'charmaps on' if ch else 'its locale sources '
                              'on', _e('span', p=q + 'tag'), ', as commit',
                              _e('code', _e('span', p=q + 'commit'))),
+                        item('PostgreSQL:', _e(
+                            'span', p='step11/checks/postgres_libc/'
+                            + ('old', 'new')[i] + '/processes'),
+                            'process, running the glibc measured here'
+                            if runs == 1 else 'processes, all running the '
+                            'glibc measured here') if runs else None,
                         c='plain'), c='side'))
         if c['builds']['state'] == 'rebuilt':
             add('how:builds head', sec, _e('h4', 'Builds rebuilt from their '
@@ -3505,13 +3801,27 @@ def parts_called_for(r):
         if not s11['sql']['files']:
             add('confirm:files none', sec, none('(no SQL file was written)'))
         else:
+            add('confirm:what', sec, _e(
+                'p', 'Each SQL file below asks PostgreSQL about changes this '
+                'report found, such as which of two strings sorts first, so '
+                'that you can confirm them on your own servers. The files '
+                'only read. They are in the output folder of this run, beside '
+                'this report.'))
             add('confirm:run each', sec, _e(
-                'p', 'Run each file unchanged on both servers, in a database '
-                'of its encoding, then compare the two outputs:'))
+                'p', _e('b', '1.'), "On each server, run the file of your "
+                "database's encoding, unchanged. FILE is its name in the "
+                'list below:'))
             add('confirm:psql', sec, _e(
-                'pre', 'psql -X -d DATABASE -f FILE > old.out 2>&1 # and '
-                'new.out on the new server python3 scripts/confirm_sql.py '
-                'read FILE old.out new.out'))
+                'pre', 'psql -X -d DATABASE -f FILE > old.out 2>&1 # on the '
+                'old server psql -X -d DATABASE -f FILE > new.out 2>&1 # on '
+                'the new server'))
+            add('confirm:read', sec, _e(
+                'p', _e('b', '2.'), 'Bring both outputs together and read '
+                'them, with the same FILE, from the folder where you have '
+                'pg-glibc-collation-audit:'))
+            add('confirm:psql read', sec, _e(
+                'pre', 'python3 scripts/confirm_sql.py read FILE old.out '
+                'new.out'))
             for i in range(len(s11['sql']['files'])):
                 q = f'step11/sql/files#{i}/'
                 add(f'confirm:sql#{i}', sec, _e(
@@ -3602,8 +3912,9 @@ def report_page_held(path, r):
       with (PAGE_ATTRS, PAGE_CLASSES), and the <title> is the tool's name.
     - Every value marked data-p in the body is the value at its place in
       `r`, in the page's spelling: a whole number with thousands
-      separators; a state in capitals; step 2's file C as C.UTF-8; a
-      warning's text without its `!!` margin; a closed word (data-v) in
+      separators; a state in capitals, but step 11 not run as NOT
+      MEASURED; step 2's file C as C.UTF-8; a warning's text without its
+      `!!` margin and with the characters file by its name alone; a closed word (data-v) in
       the words this check gives it, but a tag's signature, held by the
       colour of its badge in the list of tags and by the words NOT
       VERIFIED in its entry of Not verified; a name a map is keyed by
@@ -3672,6 +3983,8 @@ def report_page_held(path, r):
       a section's body, or a list folded in a group, and every <summary>
       has words. Step 2's table heads are its first row, of two cells,
       and each of its rows has two cells.
+    - No sentence names a step of the run or a heading of the text, but
+      why a record a run cut short did not write is missing.
     - Every <details> has one <summary>; a list folded in a group sits in
       the group's own body; no element carries a hidden or a style
       attribute; the page has one <style>, with no attribute, and it is
@@ -3693,6 +4006,7 @@ def report_page_held(path, r):
       data-f, data-part, <title> and <style> is in a section's heading, so a
       sentence the data does not call for is refused; a label whose words
       are its first value says that value and this check's word after it."""
+    import html
     import html.parser
     if not os.path.exists(path):
         raise AssertionError(f'{path}: no page')
@@ -4048,6 +4362,21 @@ def report_page_held(path, r):
     p.close()
     if p.stack:
         fail(f'{p.stack[-1]["tag"]} never closed')
+    # No sentence sends a reader to a step of the run or to a heading of
+    # the text, which the page has none of; but why a record a run cut
+    # short did not write, 'not reported', is missing.
+    def but_cut_short(m):
+        return '' if _place_value(r, html.unescape(m[2])).get(
+            'state') == 'not reported' else m[0]
+    said = html.unescape(re.sub(r'<[^>]+>', ' ', re.sub(
+        r'<(\w+) data-p="([^"]*)/why(?:#\d+)?">.*?</\1>', but_cut_short,
+        re.sub(r'<style>.*?</style>', '', page, flags=re.S), flags=re.S)))
+    named = re.search(r"\b[Ss]teps?\s+\d+|Tag\s+provenance|What\s+was\s+"
+                      r'compared|in\s+the\s+summary|the\s+run\s+prints',
+                      said)
+    if named:
+        fail('a part of the text, not of the page: '
+             + repr(said[max(0, named.start() - 60):named.end() + 40]))
     # Every section, once, in its order: "under their own heading below"
     # says where step 2's is.
     order = ['Locales added and removed', _CHANGED, _CTYPE,
@@ -4103,6 +4432,12 @@ def report_page_held(path, r):
                 else str(v))
 
     def body(t):
+        # The characters file by its name: the page sits beside it.
+        name = 'measured_order_characters.' + r['pair']['slug'] + '.tsv'
+        t = re.split(r'(\bis in:?\s+)', t)
+        t = ''.join(x[x.index('/' + name) + 1:]
+                    if i and i % 2 == 0 and '/' + name in x else x
+                    for i, x in enumerate(t))
         lines = t.split('\n')
         return '\n'.join([lines[0][3:]] + [ln[3:] if ln.startswith('   ')
                                            else ln for ln in lines[1:]])
@@ -4175,7 +4510,10 @@ def report_page_held(path, r):
             if t != words:
                 fail(f'{place} {v!r} shown as {t!r}')
             continue
-        if place.endswith('/state'):
+        if (place, v) == ('step11/state', 'not run'):
+            # Only the machines' files not given: nothing failed.
+            want = 'NOT MEASURED'
+        elif place.endswith('/state'):
             want = v.upper()
         elif place.endswith('/text'):
             want = body(v)
@@ -4203,8 +4541,8 @@ def report_page_held(path, r):
                           r'step11/counts/only_old$'),
         'tile only new': ('locales new on the new machine',
                           r'step11/counts/only_new$'),
-        'unchanged': ('locales unchanged', r'step11/counts/unchanged$'),
-        'far': ('unchanged locales not fully confirmed',
+        'unchanged': ('locales sort the same', r'step11/counts/unchanged$'),
+        'far': ('of those, not fully confirmed',
                 r'step11/counts/unchanged_as_far_as_measured$'),
         'not compared': ('locales cannot be compared',
                          r'd:not_measured\+refused$'),
@@ -4220,12 +4558,16 @@ def report_page_held(path, r):
         'new': ('New at ' + new_at,
                 r'pair/new$|run/old_class$|step2/rules/(state|why|added/)'
                 r'|d:unread$'),
-        'machine old': ('old', r'compared/machines#0/'),
-        'machine new': ('new', r'compared/machines#1/'),
+        'machine old': ('old', r'compared/machines#0/|step11/checks/'
+                               r'postgres_libc/old/processes$'),
+        'machine new': ('new', r'compared/machines#1/|step11/checks/'
+                               r'postgres_libc/new/processes$'),
         'word': ('rpm -q glibc:', r'compared/machines#\d+/word$'),
         'locales': ('locale sources:', r'compared/machines#\d+/locales$'),
         'charmaps': ('charmaps:', r'compared/machines#\d+/charmaps/'),
         'commit': ('compared as:', r'compared/machines#\d+/(tag|commit)$'),
+        'postgres runs': ('PostgreSQL:', r'step11/checks/postgres_libc/'
+                                         r'(old|new)/processes$'),
         'build': (None, r'compared/builds/entries#(\d+)/'),
         'latest': (None, r'compared/latest/resolved#(\d+)/'),
         'tag': (None, r'compared/tags#(\d+)/'),
@@ -4372,6 +4714,12 @@ def report_page_held(path, r):
                                 + r['pair']['slug'] + '.tsv',
              'rules file': 'step2_rules_characters.' + r['pair']['slug']
                            + '.tsv'}
+    if r['step2']['rules']['state'] == 'reported':
+        rules['rules changed'] = sum(
+            len(d['names']) for d in r['step2']['rules']['differ'])
+        rules['rules left'] = page_rules_left(r)
+    if s11['state'] == 'reported':
+        rules['bytes compared'] = page_bytes_same(r)
     early = page_ctype_route(r) == 'earlier format'
     if early:
         rules['ctype earlier format'] = next(
@@ -4409,6 +4757,8 @@ def report_page_held(path, r):
             for i, _ in enumerate(c['machines']):
                 need += ['machine ' + ('old', 'new')[i], 'word', 'locales',
                          'charmaps', 'commit']
+                if page_clean_postgres(r, ('old', 'new')[i]):
+                    need.append('postgres runs')
         need += ['tag'] * len(c['tags'])
         need += ['build'] * len(c['builds'].get('entries', []))
         if c['latest']['state'] == 'reported':
@@ -4540,13 +4890,16 @@ def report_page_held(path, r):
                        and s11.get('not_done') else [])
                     + (['changed not run'] if s11['state'] != 'reported'
                        else [])
-                    + (['changed'] if groups else [])
+                    + (['changed', 'changed yours'] if groups else [])
+                    + (['step2 yours'] if s11['state'] == 'not run'
+                       and r['step2']['rules']['state'] == 'reported'
+                       else [])
                     + (['ctype'] if drawn_w else [])
                     + (['ctype left'] if page_ctype_left(r)
                        and page_ctype_route(r) == 'compared' and (
                         drawn_w or any(s == _CTYPE
                                        for _, s in want_w_of(r))) else [])
-                    + (['psql'] if s11['state'] == 'reported'
+                    + (['psql', 'psql read'] if s11['state'] == 'reported'
                        and s11['sql']['files'] else [])
                     + ['block ' + st for st in ('step0', 'step1', 'step2',
                                                 'step11')
@@ -4562,19 +4915,26 @@ def report_page_held(path, r):
               'change\u201d.',
         'nothing': 'Nothing was compared',
         'nd-list': 'So none of these was checked:',
-        'psql': 'psql -X -d DATABASE -f FILE > old.out 2>&1 # and new.out '
-                'on the new server python3 scripts/confirm_sql.py read FILE '
-                'old.out new.out',
+        'psql': 'psql -X -d DATABASE -f FILE > old.out 2>&1 # on the old '
+                'server psql -X -d DATABASE -f FILE > new.out 2>&1 # on the '
+                'new server',
         'block step0': "the machines' files", 'block step1': 'the two sides',
-        'block step2': 'step 2', 'block step11': 'step 11',
+        'block step2': 'the comparison of the sort rules',
+        'block step11': 'the measured order',
         'other step0': "the machines' files", 'other step1': 'the two sides',
-        'other step2': 'step 2', 'other step11': 'step 11',
+        'other step2': 'the comparison of the sort rules',
+        'other step11': 'the measured order',
         'changed not run': 'Only the measurements of the two machines show '
-                           'which locales sort differently. The sort rule '
+                           'which locales sort differently: a locale whose '
+                           'rules did not change can still do it. To measure '
+                           'them, run scripts/locale_order.py --extract on '
+                           'each server, as the README shows in 1.b, and '
+                           'give both files to audit.sh with --old-node and '
+                           '--new-node. The sort rule '
                            "changes in glibc's locale files are under their "
                            'own heading below.',
         'step2 not here': __import__('filter_lc_collate_changes')
-                          .CODE_NOT_COMPARED_HERE + "; of step 2's "
+                          .CODE_NOT_COMPARED_HERE + '; of the '
                           'comparison of the character sets, only its '
                           'warnings are on this page.',
         'step2 heads': 'locales whose rules differ characters in the '
@@ -4597,8 +4957,14 @@ def report_page_held(path, r):
                  'upgrade for text that holds these characters, and so can '
                  'indexes, CHECK constraints and generated columns built on '
                  'them. Open a group to see what changes.',
-        'sub sources': 'Compared as ' + run['word'] + ' from their glibc '
-                       "sources; no machine's files given."}
+        **PAGE_YOURS,
+        'psql read': 'python3 scripts/confirm_sql.py read FILE old.out '
+                     'new.out'}
+    if sub == 'sub sources':
+        # Its values are held to the data by their marks.
+        said_f[sub] = _tree_words(page_sides_tree(r)).replace(
+            '{pair/old}', r['pair']['old']).replace(
+            '{pair/new}', r['pair']['new'])
     if measured:
         m2 = counts['machines']
         said_f['sub measured'] = (
@@ -5078,8 +5444,9 @@ def _closed_words(kind, data, lo, on):
         # (locale_order.TABLES_NOT_USED): the block says its own, whole,
         # and not the other.
         said = {'differs': 'the two machines may compare with different '
-                           'code (the line above says why)',
-                'open': 'step 11 found a change in a locale whose sort table '
+                           'code (another warning says why)',
+                'open': 'the measurement found a change in a locale whose '
+                        'sort table '
                         'could not be compared, so whether the two machines '
                         'compare with the same code is not known'}
         return [("!! Every locale's pairs were compared by the measured test "
@@ -8447,7 +8814,7 @@ def early_phrases(kind, d, r):
                               f'A run on {on} says nothing about an '
                               f'intra-major upgrade', True))
             if kind == 'same_commit':
-                out.append((None, 'it would compare upstream source against '
+                out.append((None, 'that would compare upstream source against '
                                   'itself.', True))
         else:
             if machines:
@@ -8462,7 +8829,7 @@ def early_phrases(kind, d, r):
                 out.append((None, f"The two {run['route']} hold the same "
                                   f"locale sources", True))
             if kind == 'same_commit':
-                out.append((None, 'it would compare that commit against '
+                out.append((None, 'that would compare that commit against '
                                   'itself.', True))
     elif kind == 'direction_undetermined':
         out += [(None, f"could not be established: {d['detail']}.", True),
@@ -8474,7 +8841,8 @@ def early_phrases(kind, d, r):
             out.append((None, f"{' and '.join(s)} "
                               f"{'holds' if len(s) == 1 else 'hold'} no "
                               f"localedata/locales/C", True))
-        out += [(None, "step 11 measures how each machine's glibc sorts "
+        out += [(None, "only measuring both machines shows how each one's "
+                       "glibc sorts "
                        "every locale its locale -a lists, and "
                        "sql/c_utf8_probe.sql", step11),
                 (None, 'C.UTF-8; sql/c_utf8_probe.sql, run on both machines, '
@@ -8509,7 +8877,7 @@ def early_phrases(kind, d, r):
                               for x in d['charmaps']], True))
     elif kind == 'rules_not_compared':
         n = sum(len(x['names']) for x in d['groups'])
-        out += [(None, f"Not compared, so listed in the summary ({n}):",
+        out += [(None, f"Sort rules not compared ({n}):",
                  True),
                 (ENTRIES, [f"{', '.join(x['names'])}: {x['why']}"
                            for x in d['groups']], True)]
@@ -9298,7 +9666,7 @@ STEP2_LISTED = 'Listed in the summary'
 # How step 2 prints the locale built from glibc's file C, everywhere it
 # names it (filter_lc_collate_changes.shown_name); its files keep "C".
 STEP2_C = 'C.UTF-8'
-STEP2_NOT_COMPARED = '!! Not compared, so listed in the summary ('
+STEP2_NOT_COMPARED = '!! Sort rules not compared ('
 # Step 2's `!!` for the files only the new side has, when the old side is an
 # upstream tag (16.123); with a build or a machine there it is a plain
 # heading, without the `!! `.

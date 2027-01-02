@@ -1950,8 +1950,8 @@ def _fallback_title(d):
     u = d['unread']
     if len(u) == 1:
         return (f"The {u[0]['side']} machine's build {u[0]['build']} could "
-                f"not be read; step 2 read the tags")
-    return "Neither machine's build could be read; step 2 read the tags"
+                f"not be read; this run read the tags")
+    return "Neither machine's build could be read; this run read the tags"
 
 
 def _tags_title(d):
@@ -2744,7 +2744,7 @@ KINDS = {
         {'groups': _objects(names=_is_strs, why=_is_str)},
         lambda d: "Sort rules of " + _n(
             sum(len(x['names']) for x in d['groups']), 'locale', 'locales')
-        + ", listed in the summary"),
+        + " not compared"),
     'names_untraced': (
         'not checked',
         {'machine': _is_str, 'names': _objects(name=_is_str, why=_is_str)},
@@ -2759,14 +2759,12 @@ KINDS = {
         'not checked',
         {'builds': _objects(build=_is_str, charmap=_is_str, why=_is_str)},
         lambda d: f"What the character set does to "
-                  f"{_n(len(d['builds']), 'locale build', 'locale builds')}"
-                  f", listed in the summary"),
+                  f"{_n(len(d['builds']), 'locale build', 'locale builds')}"),
     'charmap_distro_buildable': (
         'change',
         {'locales': _objects(source=_is_str, charmap=_is_str)},
         lambda d: f"{_n(len(d['locales']), 'locale', 'locales')} a distro "
-                  f"can build in a changed character set, listed in the "
-                  f"summary"),
+                  f"can build in a changed character set"),
     'charmap_search_not_run': (
         'not checked',
         {'charmaps': _objects(charmap=_is_str, why=_is_str)},
@@ -2786,8 +2784,7 @@ KINDS = {
         'not checked',
         {'builds': _objects(build=_is_str, charmap=_is_str, why=_is_str)},
         lambda d: f"Collating elements built out of transliterations, of "
-                  f"{_n(len(d['builds']), 'locale build', 'locale builds')}"
-                  f", listed in the summary"),
+                  f"{_n(len(d['builds']), 'locale build', 'locale builds')}"),
     # Step 11's (locale_order.py, its report's head, its lists of locales
     # and its closing).
     'tag_names_no_release': (

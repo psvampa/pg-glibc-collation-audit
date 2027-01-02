@@ -7,7 +7,7 @@
            appear only in the new machine's table, 1 only in the old machine's
            and 2 more compare differently against one marked as changed; among
            them: U+0062..U+0064, g (U+0067), U+0063 U+0068, z (U+007A),
-           bytes 80, U+0065..U+0066; step 11 saw no change in the strings it
+           bytes 80, U+0065..U+0066; no change was seen in the strings
            measured
          also, in PostgreSQL: collation "de_DE" where the database encoding is
            UTF-8; database locale de_DE.UTF-8

@@ -6,9 +6,8 @@ Tag provenance (this audit reads a third-party mirror; a tag is a mutable
 pointer):
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
     NOT checked
-!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
-   provenance', in 'What was compared'). The commit ids printed there are what
-   was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
+   what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 Build provenance (each build is rebuilt here: its upstream tag above, with
 localedata/ and locale/ from its source RPM, as one commit of the clone):
@@ -49,14 +48,14 @@ localedata/ and locale/ from its source RPM, as one commit of the clone):
    table of patches (rpm.define, posix.setenv and the like), and the build is
    refused when it holds one; a way that search does not list goes unseen;
    localedata/SUPPORTED and locale/ are in no binary package: they are the
-   SRPM's tarball, checked above against the upstream tag, and its patches.
+   SRPM's tarball, checked against the upstream tag, and its patches.
 !! PostgreSQL warns about no libc collation between these two sides: both are
    glibc 2.34, the version a PostgreSQL that runs it records for a collation
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
@@ -108,9 +107,8 @@ Listed in the summary (0): none
      (LC_CTYPE) answer.
 
 -- Warnings the clean results above do NOT cover
-!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
-   provenance', in 'What was compared'). The commit ids printed there are what
-   was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
+   what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 !! Not checked for these builds: the compiler that built the binary packages,
    and the build's patches to code, such as those to the strcmp that strcoll
@@ -125,14 +123,14 @@ Listed in the summary (0): none
    table of patches (rpm.define, posix.setenv and the like), and the build is
    refused when it holds one; a way that search does not list goes unseen;
    localedata/SUPPORTED and locale/ are in no binary package: they are the
-   SRPM's tarball, checked above against the upstream tag, and its patches.
+   SRPM's tarball, checked against the upstream tag, and its patches.
 !! PostgreSQL warns about no libc collation between these two sides: both are
    glibc 2.34, the version a PostgreSQL that runs it records for a collation
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.

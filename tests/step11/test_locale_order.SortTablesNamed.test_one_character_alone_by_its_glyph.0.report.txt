@@ -10,8 +10,7 @@ Sort order CHANGED in 1 locale(s):
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed: it marks 1 sequence(s) as changed and 1
       more compare differently against one marked as changed; among them:
-      c (U+0063), e (U+0065); step 11 saw no change in the strings it
-      measured.
+      c (U+0063), e (U+0065); no change was seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_one_character_alone_by_its_glyph.tsv

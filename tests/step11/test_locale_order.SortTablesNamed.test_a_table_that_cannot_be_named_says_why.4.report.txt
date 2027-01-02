@@ -10,8 +10,7 @@ Sort order CHANGED in 1 locale(s):
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed; its sequences cannot be named: the packed
       tables of the OLD file cannot be opened (ValueError('a record runs past
-      the end of the tables')); step 11 saw no change in the strings it
-      measured.
+      the end of the tables')); no change was seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_a_table_that_cannot_be_named_says_why.tsv

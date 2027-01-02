@@ -8,22 +8,21 @@ machine's own locale sources.
 Machines' files, as given:
   old  /tmp/pgconsXXXXXXXX/pg-glibc-machine-file-00000000/old.tar
   new  /tmp/pgconsXXXXXXXX/pg-glibc-machine-file-00000001/new.tar
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Step 2
-   compares nothing: it would compare that commit against itself. The two
-   machines' files hold the same locale sources and charmaps, so no locale's
-   sort rules can differ between them, and step 2 has nothing to compare. What
-   can still differ is what no step reads of a machine, which the run prints
-   under 'Not checked for these machines', and how each machine's glibc sorts,
-   which step 11 measures. sql/c_utf8_probe.sql and
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two machines' files hold the same locale sources and charmaps, so no
+   locale's sort rules can differ between them, and there are no rules to
+   compare. What can still differ is what this run does not read of a machine,
+   which a warning of its own says, and how each machine's glibc sorts, which
+   this run measures. sql/c_utf8_probe.sql and
    docs/confirming-on-a-real-system.md check the order on the machines
    themselves.
 Tag provenance (this audit reads a third-party mirror; a tag is a mutable
 pointer):
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
     NOT checked
-!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
-   provenance', in 'What was compared'). The commit ids printed there are what
-   was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
+   what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 Machine provenance (each machine's own locale sources and charmaps, from its
 file, on its upstream tag above, as one commit of the clone; nothing
@@ -46,18 +45,18 @@ downloaded):
    as each machine's file holds them, with no check against the
    glibc-locale-source package they came from; localedata/SUPPORTED and
    intl/locale.alias are the upstream tag's, as a machine's file holds neither
-   (step 2 takes which locales each machine builds with each charmap from its
-   measurement instead); localedef's keyword tables are the tag's with what
-   Red Hat's patches are known to add for that RHEL major, and how localedef
-   reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the tag's
-   ancestry.
+   (this run takes which locales each machine builds with each charmap from
+   its measurement instead); localedef's keyword tables are the tag's with
+   what Red Hat's patches are known to add for that RHEL major, and how
+   localedef reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the
+   tag's ancestry.
 !! PostgreSQL warns about no libc collation between these two sides: both are
    glibc 2.34, the version a PostgreSQL that runs it records for a collation
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
@@ -65,13 +64,13 @@ downloaded):
 ================================================================
 == STEP 2  Which locales' sort rules changed
 ================================================================
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Step 2
-   compares nothing: it would compare that commit against itself. The two
-   machines' files hold the same locale sources and charmaps, so no locale's
-   sort rules can differ between them, and step 2 has nothing to compare. What
-   can still differ is what no step reads of a machine, which the run prints
-   under 'Not checked for these machines', and how each machine's glibc sorts,
-   which step 11 measures. sql/c_utf8_probe.sql and
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two machines' files hold the same locale sources and charmaps, so no
+   locale's sort rules can differ between them, and there are no rules to
+   compare. What can still differ is what this run does not read of a machine,
+   which a warning of its own says, and how each machine's glibc sorts, which
+   this run measures. sql/c_utf8_probe.sql and
    docs/confirming-on-a-real-system.md check the order on the machines
    themselves.
 Rules: not compared, the two builds are one commit.
@@ -205,18 +204,17 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
        the two builds are one commit.
 
 -- Warnings the clean results above do NOT cover
-!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Step 2
-   compares nothing: it would compare that commit against itself. The two
-   machines' files hold the same locale sources and charmaps, so no locale's
-   sort rules can differ between them, and step 2 has nothing to compare. What
-   can still differ is what no step reads of a machine, which the run prints
-   under 'Not checked for these machines', and how each machine's glibc sorts,
-   which step 11 measures. sql/c_utf8_probe.sql and
+!! glibc-2.34-275.el9_8 and glibc-2.34-275.el9_8 are the same commit. Their
+   sources are not compared: that would compare that commit against itself.
+   The two machines' files hold the same locale sources and charmaps, so no
+   locale's sort rules can differ between them, and there are no rules to
+   compare. What can still differ is what this run does not read of a machine,
+   which a warning of its own says, and how each machine's glibc sorts, which
+   this run measures. sql/c_utf8_probe.sql and
    docs/confirming-on-a-real-system.md check the order on the machines
    themselves.
-!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
-   provenance', in 'What was compared'). The commit ids printed there are what
-   was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
+   what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 !! glibc-2.34-275.el9_8: 1 entry of the machine's files was not read, so a
    locale that is, or copies, one of them is not compared: de_IT (symlink).
@@ -224,18 +222,18 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    as each machine's file holds them, with no check against the
    glibc-locale-source package they came from; localedata/SUPPORTED and
    intl/locale.alias are the upstream tag's, as a machine's file holds neither
-   (step 2 takes which locales each machine builds with each charmap from its
-   measurement instead); localedef's keyword tables are the tag's with what
-   Red Hat's patches are known to add for that RHEL major, and how localedef
-   reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the tag's
-   ancestry.
+   (this run takes which locales each machine builds with each charmap from
+   its measurement instead); localedef's keyword tables are the tag's with
+   what Red Hat's patches are known to add for that RHEL major, and how
+   localedef reads the bytes 0x1A and 0xFF and UTF-8 input is answered by the
+   tag's ancestry.
 !! PostgreSQL warns about no libc collation between these two sides: both are
    glibc 2.34, the version a PostgreSQL that runs it records for a collation
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.

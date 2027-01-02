@@ -10,8 +10,7 @@ Sort order CHANGED in 4 locale(s):
       the database encoding is UTF-8; database locales de_DE.UTF-8,
       en_US.UTF-8, ja_JP.UTF-8, sv_SE.UTF-8
     its compiled sort table changed in bytes its record of the sequences does
-      not keep, so none is named; step 11 saw no change in the strings it
-      measured.
+      not keep, so none is named; no change was seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_only_c_and_posix_unchanged.tsv

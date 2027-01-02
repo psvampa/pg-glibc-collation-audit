@@ -4,7 +4,7 @@
    package glibc-locale-source; and the new machine's file names
    glibc-2.34-275.el9_8, which this run cannot read: it holds no locale
    sources, because /nonexistent-pg-glibc-audit/locales does not exist; it
-   comes with the package glibc-locale-source. So step 2 reads the tags
+   comes with the package glibc-locale-source. So this run reads the tags
    glibc-2.34 and glibc-2.34, which hold neither build's patches.
 
 ================================================================
@@ -13,31 +13,30 @@
 Machines' files, as given:
   old  /tmp/pgconsXXXXXXXX/pg-glibc-node-file-00000000/one-old.tar
   new  /tmp/pgconsXXXXXXXX/pg-glibc-node-file-00000001/one-new.tar
-!! glibc-2.34 and glibc-2.34 are the same commit. Step 2 compares nothing: it
-   would compare upstream source against itself. The tags say nothing about an
-   intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are
-   where such a change lives. Step 11 measures how each machine's glibc sorts
-   every locale its locale -a lists, and sql/c_utf8_probe.sql checks C.UTF-8
-   on each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the
-   upstream tag unchanged. See docs/results.md.
+!! glibc-2.34 and glibc-2.34 are the same commit. Their sources are not
+   compared: that would compare upstream source against itself. The tags say
+   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
+   own builds are where such a change lives. Only measuring both machines
+   shows how each one's glibc sorts every locale its locale -a lists, and
+   sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order moved
+   in glibc-2.28-93.el8 with the upstream tag unchanged. See docs/results.md.
 Tag provenance (this audit reads a third-party mirror; a tag is a mutable
 pointer):
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
     NOT checked
-!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
-   provenance', in 'What was compared'). The commit ids printed there are what
-   was read; compare them against a source you trust
+!! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
+   what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 !! PostgreSQL warns about no libc collation between these two sides: both are
    glibc 2.34, the version a PostgreSQL that runs it records for a collation
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.34 and glibc-2.34: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Step 2 reads only what
-   the tags hold.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.
@@ -45,13 +44,13 @@ pointer):
 ================================================================
 == STEP 2  Which locales' sort rules changed
 ================================================================
-!! glibc-2.34 and glibc-2.34 are the same commit. Step 2 compares nothing: it
-   would compare upstream source against itself. The tags say nothing about an
-   intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are
-   where such a change lives. Step 11 measures how each machine's glibc sorts
-   every locale its locale -a lists, and sql/c_utf8_probe.sql checks C.UTF-8
-   on each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the
-   upstream tag unchanged. See docs/results.md.
+!! glibc-2.34 and glibc-2.34 are the same commit. Their sources are not
+   compared: that would compare upstream source against itself. The tags say
+   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
+   own builds are where such a change lives. Only measuring both machines
+   shows how each one's glibc sorts every locale its locale -a lists, and
+   sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order moved
+   in glibc-2.28-93.el8 with the upstream tag unchanged. See docs/results.md.
 Rules: not compared, the two tags are one commit.
 Character sets and transliterations: not compared, the two tags are one
    commit.
@@ -189,29 +188,28 @@ Character rules (LC_CTYPE): not compared in C and POSIX, which PostgreSQL
    package glibc-locale-source; and the new machine's file names
    glibc-2.34-275.el9_8, which this run cannot read: it holds no locale
    sources, because /nonexistent-pg-glibc-audit/locales does not exist; it
-   comes with the package glibc-locale-source. So step 2 reads the tags
+   comes with the package glibc-locale-source. So this run reads the tags
    glibc-2.34 and glibc-2.34, which hold neither build's patches.
-!! glibc-2.34 and glibc-2.34 are the same commit. Step 2 compares nothing: it
-   would compare upstream source against itself. The tags say nothing about an
-   intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's own builds are
-   where such a change lives. Step 11 measures how each machine's glibc sorts
-   every locale its locale -a lists, and sql/c_utf8_probe.sql checks C.UTF-8
-   on each machine. C.UTF-8's order moved in glibc-2.28-93.el8 with the
-   upstream tag unchanged. See docs/results.md.
-!! Signatures NOT checked for glibc-2.34 (why is on each one's line under 'Tag
-   provenance', in 'What was compared'). The commit ids printed there are what
-   was read; compare them against a source you trust
+!! glibc-2.34 and glibc-2.34 are the same commit. Their sources are not
+   compared: that would compare upstream source against itself. The tags say
+   nothing about an intra-major upgrade (RHEL 8.1 -> 8.2, say): the distro's
+   own builds are where such a change lives. Only measuring both machines
+   shows how each one's glibc sorts every locale its locale -a lists, and
+   sql/c_utf8_probe.sql checks C.UTF-8 on each machine. C.UTF-8's order moved
+   in glibc-2.28-93.el8 with the upstream tag unchanged. See docs/results.md.
+!! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
+   what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.
 !! PostgreSQL warns about no libc collation between these two sides: both are
    glibc 2.34, the version a PostgreSQL that runs it records for a collation
    and compares. Whatever this run finds changed between them, PostgreSQL does
    not report.
 !! Not checked for glibc-2.34 and glibc-2.34: they are upstream tags, which
-   hold none of a distro's own locale files or patches. Step 2 reads only what
-   the tags hold.
+   hold none of a distro's own locale files or patches. Of their locale
+   sources, this run read only what the tags hold.
 !! Not compared on any route: the code that compiles and compares the rules
-   (localedef's and strcoll's, each build's patches to it included). Only step
-   11 sees what it does, when it measures both machines;
+   (localedef's and strcoll's, each build's patches to it included). Only
+   measuring both machines shows what it does;
    docs/confirming-on-a-real-system.md says how to confirm the order on them.
    No route looks either for a function of a user or of an extension that
    calls glibc's locale functions itself.

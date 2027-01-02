@@ -9,8 +9,8 @@ Sort order CHANGED in 1 locale(s):
     also, in PostgreSQL: collation "de_DE" where the database encoding is
       UTF-8; database locale de_DE.UTF-8
     its compiled sort table changed only in its numbering: every sequence
-      keeps its order against every other, so none is named; step 11 saw no
-      change in the strings it measured.
+      keeps its order against every other, so none is named; no change was
+      seen in the strings measured.
 
 Every character, other string and pair found, by locale:
   /tmp/pgconsXXXXXXXX/locale_order_test_00000000/test_renumbered_names_nothing_and_stays_changed.tsv

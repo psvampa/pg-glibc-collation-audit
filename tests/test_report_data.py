@@ -504,8 +504,7 @@ SAMPLES = {
     'machine_falls_back_to_tags': (
         {'unread': [{'side': 'old', 'build': 'glibc-2.28-1.el8',
                      'why': 'w'}], 'tags': ['glibc-2.28', 'glibc-2.34']},
-        "The old machine's build glibc-2.28-1.el8 could not be read; step 2 "
-        "read the tags"),
+        "The old machine's build glibc-2.28-1.el8 could not be read; this run read the tags"),
     'sides_read_as_tags': (
         {'refs': ['glibc-2.28', 'glibc-2.34'], 'classes': ['tag', 'tag'],
          'ask': 'build'},
@@ -548,7 +547,7 @@ SAMPLES = {
     'rules_not_compared': (
         {'groups': [{'names': ['a', 'b'], 'why': 'w'},
                     {'names': ['c'], 'why': 'v'}]},
-        'Sort rules of 3 locales, listed in the summary'),
+        'Sort rules of 3 locales not compared'),
     'names_untraced': (
         {'machine': 'm', 'names': [{'name': 'x', 'why': 'w'},
                                    {'name': 'y', 'why': 'w'}]},
@@ -559,13 +558,11 @@ SAMPLES = {
     'charmap_builds_unsettled': (
         {'builds': [{'build': 'x', 'charmap': 'UTF-8', 'why': 'w'},
                     {'build': 'y', 'charmap': 'UTF-8', 'why': 'w'}]},
-        'What the character set does to 2 locale builds, listed in the '
-        'summary'),
+        'What the character set does to 2 locale builds'),
     'charmap_distro_buildable': (
         {'locales': [{'source': 'x', 'charmap': 'ISO-8859-15'},
                      {'source': 'y', 'charmap': 'ISO-8859-15'}]},
-        '2 locales a distro can build in a changed character set, listed '
-        'in the summary'),
+        '2 locales a distro can build in a changed character set'),
     'charmap_search_not_run': (
         {'charmaps': [{'charmap': 'A', 'why': 'w'},
                       {'charmap': 'B', 'why': 'w'}]},
@@ -578,7 +575,7 @@ SAMPLES = {
         {'builds': [{'build': 'x', 'charmap': 'UTF-8', 'why': 'w'},
                     {'build': 'y', 'charmap': 'UTF-8', 'why': 'w'}]},
         'Collating elements built out of transliterations, of 2 locale '
-        'builds, listed in the summary'),
+        'builds'),
     # Step 11's.
     'tag_names_no_release': (
         {'side': 'old', 'tag': 'abc'},
@@ -1675,7 +1672,7 @@ class Warnings(_Folder):
             'unread': [{'side': 'old', 'build': 'x', 'why': 'w'},
                        {'side': 'new', 'build': 'y', 'why': 'w'}],
             'tags': ['a', 'b']}),
-            "Neither machine's build could be read; step 2 read the tags")
+            "Neither machine's build could be read; this run read the tags")
         self.assertEqual(t('sides_read_as_tags', {
             'refs': ['abc'], 'classes': ['commit'], 'ask': 'none'}),
             "The distro's own locale files and patches (abc is an upstream "
@@ -1698,7 +1695,7 @@ class Warnings(_Folder):
                          "glibc-2.34)")
         self.assertEqual(t('rules_not_compared', {
             'groups': [{'names': ['a'], 'why': 'w'}]}),
-            'Sort rules of 1 locale, listed in the summary')
+            'Sort rules of 1 locale not compared')
         self.assertEqual(t('charmap_sources_missing', {
             'entries': ['x'], 'basis': 'measured'}),
             'Character sets of 1 locale build whose source file is not on '
@@ -2057,8 +2054,8 @@ class ThePrintedAgainstTheFile(_Folder):
         head = ("!! Every locale's pairs were compared by the measured "
                 'test pairs, not by the sort tables: ')
         why = {'differs': 'the two machines may compare with different '
-                          'code (the line above says why)',
-               'open': 'step 11 found a change in a locale whose sort '
+                          'code (another warning says why)',
+               'open': 'the measurement found a change in a locale whose sort '
                        'table could not be compared, so whether the two '
                        'machines compare with the same code is not known'}
         for code, other in (('open', 'differs'), ('differs', 'open')):
@@ -7791,17 +7788,415 @@ class TheSummaryPage(_Folder):
         have counted, with the reason, and no count of step 11."""
         text = self.page(self.on_machines())
         self.assertIn('1 locales sort differently', text)
-        self.assertIn('1 locales unchanged 0 unchanged locales not fully '
+        self.assertIn('1 locales sort the same 0 of those, not fully '
                       'confirmed 0 locales cannot be compared 0 locales a '
                       'machine could not measure 0 locales glibc cannot '
                       'load on a machine', text)
         self.assertNotIn('how many locales sort differently', text)
         text = self.page(self.on_tags())
-        self.assertIn('NOT RUN how many locales sort differently, are gone '
-                      "or new: no machines' files", text)
+        self.assertIn('NOT MEASURED how many locales sort differently, are '
+                      "gone or new: no machines' files", text)
         self.assertNotIn('locales sort differently 0', text)
         self.assertIn('en_US@ampm deleted', text)
         self.assertIn('xx renamed to yy', text)
+
+    @staticmethod
+    def version(old, new):
+        """What the page says of when PostgreSQL warns, between two
+        versions of glibc."""
+        return (
+            'PostgreSQL does not tell you which locales changed. It only '
+            'compares glibc versions. On the new server it warns about a '
+            f'collation recorded with {old} (from PostgreSQL 15 also about '
+            'the default collation of a database), whether its order changed '
+            f'or not. It does not warn about one recorded with {new}, even if '
+            'its order changed: initdb and a restore on the new server '
+            f'record {new} for every collation, and pg_upgrade does it for '
+            'the ones that come with PostgreSQL and for the default collation '
+            'of a database that comes from PostgreSQL 14 or older. It never '
+            'warns about C.UTF-8.')
+
+    def test_when_postgresql_warns_only_between_two_versions(self):
+        """Said beside the locales that changed, or, with no machine's
+        file, the rules that did, where the two versions differ; not where
+        they are one, whose warning says PostgreSQL warns of none, nor
+        where one is not known, which Not verified says."""
+        lead = 'PostgreSQL does not tell you which locales changed.'
+        for base in ('on_machines', 'on_tags'):
+            for cv, said in (
+                    ({'state': 'differ', 'old': '2.17', 'new': '2.28'},
+                     self.version('2.17', '2.28')),
+                    ({'state': 'same', 'version': '2.28'}, None),
+                    ({'state': 'unknown', 'sides': ['x']}, None)):
+                with self.subTest(base=base, cv=cv):
+                    r = getattr(self, base)()
+                    r['compared']['collation_version'] = cv
+                    text = self.page(r, load=False)
+                    self.assertEqual(text.count(lead), said is not None)
+                    if said:
+                        self.assertIn(said, text)
+
+    def test_what_was_compared_with_no_machine(self):
+        """The two sides, old first, and where each one's sources come
+        from, by their classes; where nothing was compared, that they are
+        the two sides, never that they were compared."""
+        pub, pack = "glibc's published sources", "its package's sources"
+        none = "; no machine's files given."
+        for old, new, said in (
+                ('tag', 'tag', f'(old) with B (new), from {pub}'),
+                ('commit', 'tag', f'(old) with B (new), from {pub}'),
+                ('build', 'build',
+                 "(old) with B (new), from their packages' sources"),
+                ('tag', 'build',
+                 f'(old, from {pub}) with B (new, from {pack})'),
+                ('build', 'commit',
+                 f'(old, from {pack}) with B (new, from {pub})')):
+            with self.subTest(old=old, new=new):
+                r = self.on_tags()
+                r['run'].update(old_class=old, new_class=new)
+                r['pair'].update(old='A', new='B')
+                self.assertIn('Compared A ' + said + none,
+                              self.page(r, load=False))
+        text = self.page(self.on_one_commit())
+        self.assertIn('The two sides: glibc-2.28 (old) and glibc-2.34 (new), '
+                      f'from {pub}{none}', text)
+        self.assertNotIn('Compared glibc', text)
+        self.assertNotIn('ort rules changed', text)
+
+    def test_the_answer_with_no_machine(self):
+        """Under the two sides, the locales whose rules changed, by name up
+        to 20 and how many past it, how many could not be compared and
+        C.UTF-8 by its name; no such line with the machines' files."""
+        def text(n, left, c):
+            r = self.on_tags()
+            ru = r['step2']['rules']
+            names = [f'l{i:02d}' for i in range(n)]
+            d = copy.deepcopy(ru['differ'][0])
+            ru['differ'] = [dict(copy.deepcopy(d), names=names[i:i + 15])
+                            for i in range(0, n, 15)][::-1]
+            w = r['warnings']['step2']['items']
+            w[:] = [x for x in w if x['kind'] != 'c_utf8_no_source']
+            if c:
+                w.append(rd.warning_item('x', 'c_utf8_no_source',
+                                         {'sides': [PAIR]}, '!! No C.'))
+            if left:
+                w.append(rd.warning_item(
+                    'x', 'rules_not_compared', {'groups': [
+                        {'names': [f'x{i}' for i in range(left)],
+                         'why': 'w'}]}, '!! Not compared.'))
+            ru['totals']['not_compared'] = (
+                left + len(ru['added']['rows']) + len(ru['removed']))
+            return self.page(r, load=False)
+        twenty = ', '.join(f'l{i:02d}' for i in range(20))
+        see = ' could not be compared: see Not verified.'
+        for n, left, c, said in (
+                (0, 0, False, 'No sort rules changed. Whether a locale sorts '
+                              'differently was not measured. This report'),
+                (1, 0, True, 'Sort rules changed in 1 locale: l00. '
+                             f'C.UTF-8{see}'),
+                (2, 1, False, 'Sort rules changed in 2 locales: l00, l01. '
+                              f'1 locale{see}'),
+                (20, 2, True, f'Sort rules changed in 20 locales: {twenty}. '
+                              f'2 locales and C.UTF-8{see}'),
+                (21, 0, False, 'Sort rules changed in 21 locales. They are '
+                               "under Sort rule changes in glibc's locale "
+                               'files. This report')):
+            with self.subTest(n=n, left=left, c=c):
+                self.assertIn(said, text(n, left, c))
+        text = self.page(self.on_machines())
+        self.assertNotIn('Sort rules changed in', text)
+        self.assertNotIn('No sort rules changed', text)
+
+    def test_whether_the_rules_changed_too(self):
+        """Each group says of its locales' sort rules what step 2 found of
+        them and of the character set they are built with, each answer with
+        its locales where they differ; that they are not known where step 2
+        did not compare the two machines' own files, and that those are the
+        same where they are one tree, which says nothing of the file one
+        locale was built from."""
+        lead = "Its sort rules in glibc's locale files "
+        seqs = 'a sequence they build out of a transliteration'
+        seqs_left = (' The sequences they build out of transliterations were '
+                     'not compared.')
+        cs_left = ' Its character set was not compared.'
+        end = ' Pairs compared by'
+
+        def with_rules(rules, charmap, check='compared'):
+            r = self.on_machines()
+            by = r['step2']['rules_by_name']
+            by['locales']['by_name']['sv_SE'].update(
+                rules=rules, charmap=charmap,
+                why='its reason' if rules == 'not compared' else '')
+            by['charmaps'] = ({'state': check} if check == 'compared' else
+                              {'state': check, 'why': 'w'})
+            return r
+        same = 'did not change'
+        for rules, charmap, check, said in (
+                ('differs', '-', 'compared', 'changed too.'),
+                ('differs', 'changed', 'compared', 'changed too, and so did a '
+                 'character they name, in its character set.'),
+                ('differs', 'transliteration', 'compared',
+                 f'changed too, and so did {seqs}.'),
+                ('differs', 'not compared', 'compared',
+                 'changed too.' + cs_left),
+                ('differs', 'transliteration not compared', 'compared',
+                 'changed too.' + seqs_left),
+                ('differs', '-', 'not run', 'changed too.' + cs_left),
+                ('same', '-', 'compared',
+                 f'{same}, so they do not explain the new order.'),
+                ('same', 'changed', 'compared', f'{same}, but a character they '
+                 'name did, in its character set.'),
+                ('same', 'transliteration', 'compared',
+                 f'{same}, but {seqs} did.'),
+                ('same', 'not compared', 'compared', same + '.' + cs_left),
+                ('same', 'transliteration not compared', 'compared',
+                 same + '.' + seqs_left),
+                ('same', '-', 'not run', same + '.' + cs_left),
+                ('not compared', '-', 'compared',
+                 'were not compared: its reason.'),
+                ('not compared', 'not compared', 'compared',
+                 'were not compared: its reason.' + cs_left),
+                ('not compared', '-', 'not read',
+                 'were not compared: its reason.' + cs_left)):
+            with self.subTest(rules=rules, charmap=charmap, check=check):
+                self.assertIn(lead + said + end, self.page(
+                    with_rules(rules, charmap, check), load=False))
+        self.assertIn('It has no sort rules in a locale file: it is built '
+                      'into glibc.' + end, self.page(
+                          with_rules('built in', '-'), load=False))
+        # Two answers in one group, each with its locales.
+        r = with_rules('same', '-')
+        ls = r['step11']['findings']['groups'][0]['locales']
+        by = r['step2']['rules_by_name']['locales']['by_name']
+        for k in ('sv_FI', 'swedish'):
+            ls[k] = copy.deepcopy(ls['sv_SE'])
+            by[k] = dict(by['sv_SE'], rules='differs')
+        self.assertIn(
+            "sv_SE: its sort rules in glibc's locale files did not change, so "
+            'they do not explain the new order. sv_FI, swedish: its sort '
+            "rules in glibc's locale files changed too." + end,
+            self.page(r, load=False))
+        # The two machines' own files: not compared, or one tree.
+        one = ('The locale files read from the two machines are the same, so '
+               'no change in them explains the new order.')
+        unknown = ("Whether its sort rules in glibc's locale files changed is "
+                   "not known: this run did not compare the two machines' own "
+                   'locale files.')
+        for change, said in (
+                ({'machines': False}, unknown),
+                ({'machines': False, 'nothing': {'state': 'commit',
+                                                 'what': 'w'}}, unknown),
+                ({'nothing': {'state': 'tree', 'what': 'w'},
+                  'charmaps': {'state': 'one tree'}},
+                 one),
+                ({'nothing': {'state': 'tree', 'what': 'w'},
+                  'charmaps': {'state': 'not read', 'why': ['w']}},
+                 one + cs_left)):
+            with self.subTest(change=change):
+                r = self.on_machines()
+                r['step2']['rules_by_name'].update(
+                    change, locales={'state': 'not applicable', 'why': 'w'})
+                r['step11']['rules_beside'] = {'state': 'not set beside',
+                                               'why': 'w'}
+                self.assertIn(said + end, self.page(r, load=False))
+
+    def test_a_sample_opens_with_what_its_table_marks(self):
+        """A list too long for the page opens with the characters past
+        ASCII that the group's own sort table marks as changed, each alone
+        or in a run, not those only in a string of several, by their bytes
+        or of another kind; the first that draw where there are none."""
+        def text(*items):
+            r = self.on_machines()
+            g = r['step11']['findings']['groups'][0]
+            g['sort_table'] = {
+                'state': 'changed', 'step11': 'changed',
+                'reason': 'items differ', 'naming': {
+                    'state': 'named', 'more': 0, 'others': False,
+                    'counts': {'marked': 1, 'old': 0, 'new': 0, 'flip': 0},
+                    'items': [list(x) for x in items]}}
+            f = {x['kind']: x for x in g['findings']}
+            runs = [['U+0041', 'U+03C4']]
+            f['reversed'].update(count=900, characters=900, runs=runs)
+            f['moved'].update(count=900, characters=900, runs=runs,
+                              listed='runs')
+            f['did not move'].update(count=900, runs=runs)
+            return self.page(r, load=False)
+        heads = ('differently against at least one other ',
+                 'They now sort in another place. ',
+                 '900 string(s) that did not move ')
+        for items, first, said in (
+                ([('marked', 'U+0041..U+007A')], 'A U+0041 B U+0042',
+                 'A sample: the first 60 that draw as a character.'),
+                ([('marked', 'U+0061 U+0301'), ('marked', 'bytes E9'),
+                  ('new', 'U+0107')], 'A U+0041 B U+0042',
+                 'A sample: the first 60 that draw as a character.'),
+                ([('marked', 'U+0041..U+007A'), ('marked', 'U+00E9'),
+                  ('marked', 'U+0105..U+0106')],
+                 '\u00e9 U+00E9 \u0105 U+0105 \u0106 U+0106 A U+0041',
+                 "A sample: first the ones outside ASCII that this locale's "
+                 'sort table marks as changed, then the first others that '
+                 'draw as a character.'),
+                ([('marked', 'U+0001..U+0200')], '\u00a1 U+00A1 \u00a2 U+00A2',
+                 "A sample: the first 60 outside ASCII that this locale's "
+                 'sort table marks as changed.')):
+            with self.subTest(items=items):
+                got = text(*items)
+                for head in heads:
+                    self.assertIn(head + first, got)
+                self.assertEqual(got.count(said + ' and 840 more'), 3)
+
+    def test_no_character_moved(self):
+        """A group none of whose characters moved says its order changes,
+        with what does where there is something to say."""
+        r = self.on_machines()
+        g = r['step11']['findings']['groups'][0]
+        m = next(x for x in g['findings'] if x['kind'] == 'moved')
+        m.update(count=0, characters=0, other_strings=0, runs=[],
+                 listed='none')
+        said = 'the order changes, though no character moved'
+        self.assertIn(said + ': 2 pair(s) told apart differently Its',
+                      self.page(r, load=False))
+        g['findings'] = [x for x in g['findings']
+                         if x['kind'] not in ('told apart', 'did not move')]
+        self.assertIn(said + ' Its', self.page(r, load=False))
+
+    def test_a_collation_of_one_encoding(self):
+        """The name PostgreSQL gives a locale's collation with the encoding
+        of the database it is that locale in: two locales of one name are
+        two."""
+        r = self.on_machines()
+        ls = r['step11']['findings']['groups'][0]['locales']
+        v = ls['sv_SE']
+        v['postgres'].update(alias='sv_SE', spelling='none')
+        v['codeset'] = {'old': 'ISO-8859-1', 'new': 'unknown'}
+        ls['sv_SE.utf8'] = dict(copy.deepcopy(v), codeset={
+            'old': 'UTF-8', 'new': 'UTF-8'})
+        by = r['step2']['rules_by_name']['locales']['by_name']
+        by['sv_SE.utf8'] = dict(by['sv_SE'])
+        self.assertIn(
+            'Also, in PostgreSQL: collation "sv_SE" where the database '
+            'encoding is ISO-8859-1; collation "sv_SE" where the database '
+            'encoding is UTF-8.', self.page(r, load=False))
+
+    def test_what_was_checked_and_is_the_same(self):
+        """The decimals of money, the C library PostgreSQL runs on each
+        machine and the character rules of each byte, each said only where
+        it was checked and found alike, or clean."""
+        money = ('Checked, and the same on both machines: the decimals of the '
+                 'money type, in the ')
+        for change, said in (
+                ({}, money + '2 locales measured on both.'),
+                ({'compared': 1, 'not_checked': [
+                    {'name': 'sv_SE', 'side': 'old', 'why': 'w'}]},
+                 money + '1 locales that could be read on both.'),
+                ({'compared': 0, 'not_checked': [
+                    {'name': 'sv_SE', 'side': 'old', 'why': 'w'}]}, None),
+                ({'changed': [{'name': 'sv_SE', 'old': 2, 'new': 0}]}, None),
+                (None, None)):
+            with self.subTest(money=change):
+                r = self.on_machines()
+                c = r['step11']['checks']
+                if change is None:
+                    c['money'] = {'state': 'earlier format', 'side': 'old'}
+                else:
+                    c['money'].update(change)
+                text = self.page(r, load=False)
+                self.assertEqual(text.count('decimals of the money type'),
+                                 said is not None)
+                if said:
+                    self.assertIn(said, text)
+        r = self.on_machines()
+        lc = r['step11']['checks']['postgres_libc']
+        lc['old']['processes'] = 12
+        text = self.page(r, load=False)
+        self.assertEqual(text.count('the glibc measured here'), 2)
+        self.assertIn('PostgreSQL: 12 processes, all running the glibc '
+                      'measured here new ', text)
+        self.assertIn('PostgreSQL: 1 process, running the glibc measured here',
+                      text)
+        lc['old'].update(result='flagged', stale=1)
+        lc['new'] = {'state': 'earlier format'}
+        self.assertNotIn('the glibc measured here', self.page(r, load=False))
+        rules = ('In a database of one byte per character (LATIN1, LATIN9 and '
+                 'the like) the character rules did not change: those of each '
+                 'byte are the same in the 2 locales compared.')
+        r = self.on_every_kind()
+        c = r['step11']['checks']['ctype']
+        c['lines'] = {'C': 'built in', 'xx_XX': 'other encoding'}
+        r['step11']['checks']['postgres_use']['lines'] = {
+            'C': 'one byte', 'xx_XX': 'one byte'}
+        # Bytes changed: never that they did not.
+        self.assertTrue(c['byte_groups'])
+        self.assertNotIn('those of each byte', self.page(r, load=False))
+        c['byte_groups'] = []
+        r['warnings']['step11']['items'] = [
+            x for x in r['warnings']['step11']['items']
+            if x['kind'] != 'ctype_bytes_changed']
+        # Only the locales of one byte: not one of UTF-8, of EUC or of
+        # GBK, which no such database uses, nor one not compared.
+        c['lines'] = {'C': 'built in', 'a': 'utf8', 'b': 'other encoding',
+                      'b2': 'other encoding', 'c': 'euc', 'd': 'refused',
+                      'e': 'not checked', 'f': 'other encoding'}
+        u = r['step11']['checks']['postgres_use']
+        u['lines'] = {'C': 'one byte', 'a': 'converts', 'b': 'one byte',
+                      'b2': 'one byte', 'c': 'error', 'd': 'one byte',
+                      'e': 'one byte', 'f': 'left out'}
+        self.assertIn(rules, self.page(r, load=False))
+        u['state'] = 'partly'
+        self.assertNotIn('those of each byte', self.page(r, load=False))
+        u['state'] = 'checked'
+        for k in ('b', 'b2'):
+            del c['lines'][k], u['lines'][k]
+        self.assertNotIn('those of each byte', self.page(r, load=False))
+        # Nothing changed in the section: "(none)" says it of them all.
+        r = self.on_machines()
+        c = r['step11']['checks']
+        c['ctype']['lines']['sv_SE'] = 'other encoding'
+        c['postgres_use']['lines']['sv_SE'] = 'one byte'
+        text = self.page(r, load=False)
+        self.assertIn(self.CT + ' (none) Sort rule changes', text)
+        self.assertNotIn('those of each byte', text)
+
+    def test_the_characters_file_by_its_name(self):
+        """A warning that names the characters file by its whole path, which
+        the text gives to copy, names it on the page by its name alone,
+        beside which it is: every place, in a folder whose name holds
+        blanks and breaks at them; no other path is touched."""
+        name = f'measured_order_characters.{PAIR}.tsv'
+        r = self.on_machines()
+        r['pair']['slug'] = PAIR
+        w = r['warnings']['step11']['items'][-1]
+        w['text'] = (f'!! In /a/b.tsv. Every such byte is in /o/{name}. Every '
+                     'such\n   sequence is in:\n  /my out/run of\n   today/'
+                     f'{name}')
+        text = self.page(r, load=False)
+        self.assertIn(f'In /a/b.tsv. Every such byte is in {name}. Every '
+                      f'such sequence is in: {name}', text)
+
+    def test_no_sentence_names_a_step(self):
+        """A page that sends its reader to a step of the run, or to a
+        heading of the text, is refused, in a warning or in the reason of a
+        locale no SQL file checks; but not why a record a run cut short did
+        not write is missing."""
+        r = self.on_machines()
+        w = r['warnings']['step11']['items'][-1]
+        for words in ('step 11 says', 'Step 2 reads', "'Tag provenance'",
+                      'What was compared', 'listed in the summary'):
+            with self.subTest(words=words):
+                w['text'] = f'!! It is so: {words}.'
+                with self.assertRaisesRegex(AssertionError, 'a part of the '
+                                            'text, not of the page'):
+                    self.page(r, load=False)
+        r = self.on_machines()
+        r['step11']['sql']['not_checked'].append({
+            'names': ['sv_SE'], 'why': 'step 11 says', 'about': 'order'})
+        with self.assertRaisesRegex(AssertionError, 'a part of the text, not '
+                                    'of the page'):
+            self.page(r, load=False)
+        r = self.on_machines()
+        r['step11'] = {'state': 'not reported', 'why': 'step 11 wrote nothing'}
+        self.assertIn('NOT REPORTED - step 11 wrote nothing',
+                      self.page(r, load=False))
 
     def test_parts_not_done(self):
         """A part the run did not do or could not know, in the states no
@@ -7841,7 +8236,8 @@ class TheSummaryPage(_Folder):
                  'state': 'not reported', 'why': 'no notes'})],
              ['Gone at glibc-2.34 NOT REPORTED - no rules',
               'New at glibc-2.34 NOT REPORTED - no rules',
-              'The warnings of step 2 NOT REPORTED - no notes']),
+              'The warnings of the comparison of the sort rules NOT '
+              'REPORTED - no notes']),
             ('on_tags', lambda r: self.no_version(r, 'glibc-2.34'),
              ['UNKNOWN - no glibc version for glibc-2.34']),
             ('on_tags', lambda r: r['compared'].__setitem__('latest', {
@@ -7914,7 +8310,7 @@ class TheSummaryPage(_Folder):
         r = self.on_machines()
         self.c_far(r)
         text = self.page(r)
-        self.assertIn('1 locales unchanged 1 unchanged locales not fully '
+        self.assertIn('1 locales sort the same 1 of those, not fully '
                       'confirmed', text)  # each count, then its words
 
     def test_each_box_takes_the_colour_of_its_count(self):
@@ -7981,7 +8377,7 @@ class TheSummaryPage(_Folder):
             'differently, 1 chain(s) of neighbours told apart differently '
             'for which no test text was found, each named by its first '
             'pair: \u00e5 U+00E5 and \u00e4 U+00E4 1 more pair(s) not '
-            'decided: step 11 could not show from the two sort tables that '
+            'decided: this run could not show from the two sort tables that '
             'text beside them sorts them alike on both machines, and no '
             'test text found sorts them differently: a U+0061 and b U+0062',
             text)
@@ -8083,12 +8479,19 @@ class TheSummaryPage(_Folder):
             'compare text, ORDER BY and keyset pagination; and rows written '
             'after it can break unique and exclusion constraints and stay '
             'that way. Open a group for its characters. '
+            + self.version('2.28', '2.34') +
+            ' To find yours here, look at the locale of your databases and '
+            'collations of the libc provider. The encoding can be spelled in '
+            'more than one way: sv_SE.UTF-8 and sv_SE.utf8 are the same '
+            'locale. One named exactly C or POSIX is never here, because '
+            'PostgreSQL sorts it without glibc; C.UTF-8 is not one of those. '
             'Every character, other string and pair found: '
             f'measured_order_characters.{BPAIR}.tsv sv_SE (ISO-8859-1) NOT '
             'SETTLED in part 1 character(s) moved; 2 pair(s) told apart '
             'differently Its '
             'compiled sort table changed: on one machine it has no levels, so '
-            'glibc compares bytes there. Pairs compared by the measured test '
+            "glibc compares bytes there. Its sort rules in glibc's locale "
+            'files changed too. Pairs compared by the measured test '
             'pairs, not by the sort tables: its locales use 2 sort tables on '
             'the old machine. Moved: 1 They now sort in another '
             'place. \u00e5 U+00E5 LATIN SMALL LETTER A WITH RING ABOVE Pairs '
@@ -8232,9 +8635,14 @@ class TheSummaryPage(_Folder):
         did not give, in capitals, and one that changed, old to new."""
         text = self.page(self.on_tags())
         self.assertIn('Locales that sort differently (measured on both '
-                      "machines) NOT RUN - no machines' files Only the "
+                      "machines) NOT MEASURED - no machines' files Only the "
                       'measurements of the two machines show which locales '
-                      "sort differently. The sort rule changes in glibc's "
+                      'sort differently: a locale whose rules did not change '
+                      'can still do it. To measure them, run '
+                      'scripts/locale_order.py --extract on each server, as '
+                      'the README shows in 1.b, and give both files to '
+                      'audit.sh with --old-node and --new-node. '
+                      "The sort rule changes in glibc's "
                       'locale files are under their own heading below. '
                       'Locales whose character rules changed (LC_CTYPE, '
                       'measured on both machines)', text)
@@ -8323,9 +8731,14 @@ class TheSummaryPage(_Folder):
             'files and locale.alias aliases: 10 the same, 1 differ, 2 not '
             'compared. Of the 2 not compared: 2 only at glibc-2.28. '
             "Not compared here: the code that compiles and "
-            "compares the rules (localedef's and strcoll's); of step 2's "
+            "compares the rules (localedef's and strcoll's); of the "
             'comparison of the character sets, only its warnings are on '
-            'this page. Every character'
+            'this page. To find yours here, take the locale of your databases '
+            'and collations of the libc provider without what goes from the '
+            'dot to the @: sv_SE.UTF-8, sv_SE.utf8 and sv_SE.iso885915 are '
+            'all sv_SE. One named exactly C or POSIX is never here, because '
+            'PostgreSQL sorts it without glibc; C.UTF-8 is not one of those. '
+            + self.version('2.28', '2.34') + ' Every character'
             f' of the changed rules: {f} locales '
             'whose rules differ characters in the changed rules or_IN 2 '
             'character(s) named by the lines that changed or are read '
@@ -8369,9 +8782,8 @@ class TheSummaryPage(_Folder):
         self.assertNotIn('1,234 character(s)', text)
         r = self.on_tags()
         self.with_rules(r, [], [])
-        self.assertIn('are on this page. Rules differ: none. Other changes '
-                      'the run found',
-                      self.page(r))
+        self.assertIn('It never warns about C.UTF-8. Rules differ: none. '
+                      'Other changes the run found', self.page(r))
         self.assertIn("Sort rule changes in glibc's locale files (likely "
                       'cause, not measured) NOT '
                       'COMPARED - the two tags are one commit Other changes '
@@ -8582,7 +8994,7 @@ class TheSummaryPage(_Folder):
         there, leaves the line out, or renames a name."""
         import report_html
         head = 'Locales that sort differently (measured on both machines) '
-        line = ('Unchanged only as far as step 11 measured, so NOT known to '
+        line = ('Unchanged only as far as was measured, so NOT known to '
                 'be unchanged: yy_YY. ')
         r = self.on_machines()
         self.no_group(r)
@@ -8826,7 +9238,7 @@ class TheSummaryPage(_Folder):
             ('on_machines', r'Not on the new machine',
              lambda m: 'Only on the new machine', 'label'),
             ('on_machines', r'locales sort differently',
-             lambda m: 'locales unchanged', 'label'),
+             lambda m: 'locales sort the same', 'label'),
             ('on_machines', r'<b data-t="">old</b>',
              lambda m: '<b data-t="">new</b>', 'label'),
             ('on_machines', r'(data-d="not_verified">)(\d+)',
@@ -8850,9 +9262,9 @@ class TheSummaryPage(_Folder):
             ('on_tags', r'<div class="tile yellow" data-l="not measured"'
              r'.*?</div>',
              lambda m: '<div class="tile"><b>0</b></div>', 'outside'),
-            ('on_tags', r'(<b data-p="step11/state">)NOT RUN(</b>)',
+            ('on_tags', r'(<b data-p="step11/state">)NOT MEASURED(</b>)',
              lambda m: m.group(1) + '(none)' + m.group(2), 'shows'),
-            ('on_tags', r'<div class="nd"><b data-p="step11/state">NOT RUN'
+            ('on_tags', r'<div class="nd"><b data-p="step11/state">NOT MEASURED'
              r'</b>[^<]*<span[^>]*>[^<]*</span></div>(<h3>)',
              lambda m: m.group(1), 'not shown once'),
             ('on_tags', r'Gone at', lambda m: 'New at', 'label'),
@@ -8915,8 +9327,8 @@ class TheSummaryPage(_Folder):
             ('on_machines', r'(data-e="step11/verdicts:only old">)\(none\)',
              lambda m: m.group(1) + 'no change', 'empty, said'),
             ("tags, not reported: step 2's rules",
-             r'(data-f="block step2">)step 2',
-             lambda m: m.group(1) + 'step 11', 'fixed sentence'),
+             r'(data-f="block step2">)the comparison of the sort rules',
+             lambda m: m.group(1) + 'the measured order', 'fixed sentence'),
             ('on_builds', r', by its metadata of', lambda m: ', and its '
              'metadata gives', 'latest-elN said'),
             # 16.408: each file's tests and each entry no file checks,
@@ -8970,7 +9382,7 @@ class TheSummaryPage(_Folder):
              m.group(1).replace('13', '14'), 'step 2 totals said'),
             ('on_rules', r'1,234 character', lambda m: '1,235 character',
              r'step 2 differ#0 said'),
-            ('on_rules', r'C.UTF-8, or_IN', lambda m: 'or_IN',
+            ('on_rules', r'<td>C.UTF-8, or_IN', lambda m: '<td>or_IN',
              r'step 2 differ#0 said'),
             ('on_rules', r'(<tr data-s2="differ#0">.*?</tr>)'
              r'(<tr data-s2="differ#1">.*?</tr>)',
@@ -9135,10 +9547,10 @@ class TheSummaryPage(_Folder):
             ('on_tags', r'<div class="nd-card">The warnings of <span '
              r'data-f="other step11">.*?</div></div>', lambda m: '',
              'fixed sentences'),
-            ('on_tags', r'(data-f="other step11">step 11</span> <div '
+            ('on_tags', r'(data-f="other step11">the measured order</span> <div '
              r'class="nd">)<b data-p="warnings/step11/state">NOT RUN</b>',
              lambda m: m.group(1), 'warnings/step11/state not shown once'),
-            ('on_tags', r'(data-f="other step11">step 11</span> <div '
+            ('on_tags', r'(data-f="other step11">the measured order</span> <div '
              r'class="nd"><b data-p="warnings/step11/state">NOT RUN</b>) '
              r'&mdash; <span data-p="warnings/step11/why">[^<]*</span>',
              lambda m: m.group(1), 'warnings/step11/why not shown once'),
@@ -9600,7 +10012,7 @@ class TheSummaryPage(_Folder):
         step 11's warnings are there, the warnings it would draw and the
         cards of upper(), lower() and ILIKE are there as their cards."""
         nxt = " Sort rule changes in glibc's locale files"
-        self.assertIn(self.CT + " NOT RUN - no machines' files" + nxt,
+        self.assertIn(self.CT + " NOT MEASURED - no machines' files" + nxt,
                       self.page(self.on_tags()))
         r = self.on_machines()
         r['warnings']['step11'] = {
@@ -9639,7 +10051,7 @@ class TheSummaryPage(_Folder):
         self.assertNotIn('Which character rules (LC_CTYPE) changed', text)
         r['warnings']['step11'] = {'state': 'not reported', 'why': 'gone'}
         text = self.page(r, load=False)
-        self.assertIn('Which character rules (LC_CTYPE) changed (step 11) '
+        self.assertIn('Which character rules (LC_CTYPE) changed '
                       'EARLIER FORMAT', text)
         # Nothing changed.
         r = self.on_machines()
@@ -9856,13 +10268,16 @@ class TheSummaryPage(_Folder):
             'files NOT RUN - no --old-node and --new-node The warnings of '
             'the two sides NOT REPORTED - step 1 wrote none of its `!!` in '
             f'run.{PAIR}.sqlite', text)
-        self.assertIn("The warnings of step 11 NOT RUN - no machines' files "
+        self.assertIn('The warnings of the measured order NOT RUN - no '
+                      "machines' files "
                       'Not verified', text)
         r = self.on_every_kind()
         r['warnings']['step11']['items'] = [
             x for x in r['warnings']['step11']['items']
             if x['class'] == 'not checked']
-        self.assertIn('Other changes the run found (none) Not verified',
+        self.assertIn('Other changes the run found (none) Checked, and the '
+                      'same on both machines: the decimals of the money type, '
+                      'in the 2 locales measured on both. Not verified',
                       self.page(r, load=False))
         import report_html
         page = report_html.render(self.on_tags())
@@ -9885,14 +10300,14 @@ class TheSummaryPage(_Folder):
         # As held() holds it: step 2's warnings name the one left.
         r['warnings']['step2'] = {'state': 'reported', 'items': [
             {'kind': 'rules_not_compared', 'class': 'not checked',
-             'title': 'Sort rules of 1 locale, listed in the summary',
+             'title': 'Sort rules of 1 locale not compared',
              'data': {'groups': [{'names': ['xx_YY'], 'why': 'w'}]},
              'text': '!! Sort rules not compared: xx_YY (w).'}]}
         text = self.page(r, load=False)
         self.assertIn('Of the 3 not compared: 2 only at glibc-2.28; 1 not '
                       'compared, each with its reason under Not verified. '
                       'Not compared here', text)
-        self.assertIn('Sort rules of 1 locale, listed in the summary Sort '
+        self.assertIn('Sort rules of 1 locale not compared Sort '
                       'rules not compared: xx_YY (w).',
                       text[text.index('Not verified What this run'):])
 
@@ -10042,6 +10457,8 @@ class TheSummaryPage(_Folder):
         gs = r['step11']['findings']['groups']
         g = copy.deepcopy(gs[0])
         g['locales'] = {'xx_YY': g['locales'].pop('sv_SE')}
+        by = r['step2']['rules_by_name']['locales']['by_name']
+        by['xx_YY'] = copy.deepcopy(by['sv_SE'])
         g['findings'] = g['findings'][:1]
         gs.append(g)
         change(r)
@@ -10079,17 +10496,13 @@ class TheSummaryPage(_Folder):
                  'Which sequences its compiled sort table changed: NOT NAMED '
                  '(the line "Its compiled sort table changed" says why).'),
                 (dict(step11='unmeasured', naming={'state': 'record'}),
-                 'what its compiled sort table changed NOT MEASURED by step '
-                 '11',
-                 'What its compiled sort table changed: NOT MEASURED by step '
-                 '11.'),
+                 'what its compiled sort table changed NOT MEASURED',
+                 'What its compiled sort table changed: NOT MEASURED.'),
                 (dict(step11='unmeasured', naming={'state': 'unread',
                                                    'reasons': ['no record']}),
-                 'what its compiled sort table changed NOT MEASURED by step '
-                 '11; which sequences its compiled sort table changed NOT '
-                 'NAMED',
-                 'What its compiled sort table changed: NOT MEASURED by step '
-                 '11. Which sequences its compiled sort table changed: NOT '
+                 'what its compiled sort table changed NOT MEASURED; which '
+                 'sequences its compiled sort table changed NOT NAMED',
+                 'What its compiled sort table changed: NOT MEASURED. Which sequences its compiled sort table changed: NOT '
                  'NAMED (the line "Its compiled sort table changed" says '
                  'why).')]):
             with self.subTest(n=n):
@@ -10133,8 +10546,8 @@ class TheSummaryPage(_Folder):
                             'why': 'w'}], 'postgres': pg_of(card)},
                             f'!! Could not be measured: {card}'))
             return f
-        entry = ('Whether this locale sorts differently (step 11): zz_ZZ NOT '
-                 'MEASURED - step 11 could not measure it')
+        entry = ('Whether this locale sorts differently: zz_ZZ NOT '
+                 'MEASURED - it could not be measured')
         self.assertIn(entry, nv(self.page(self.on_states(unmeasured(None)),
                                           load=False)))
         self.assertIn(entry, nv(self.page(self.on_states(
@@ -10204,6 +10617,19 @@ class TheSummaryPage(_Folder):
                      'on_cv_unknown', 'on_rules', 'on_rules_unlisted',
                      'on_unread', 'on_unread_none_gone'):
             add(base, base)
+
+        def one_byte(r):
+            # The rules of each byte compared in one locale and the same,
+            # beside what else changed.
+            c = r['step11']['checks']
+            c['ctype']['byte_groups'] = []
+            c['ctype']['lines']['sv_SE'] = 'other encoding'
+            c['postgres_use']['lines']['sv_SE'] = 'one byte'
+            w = r['warnings']['step11']
+            w['items'] = [x for x in w['items']
+                          if x['kind'] != 'ctype_bytes_changed']
+        add('machines, each byte the same', 'on_every_kind', one_byte,
+            load=False)
         add('on_every_kind', 'on_every_kind', load=False)
         for what, path in (('step11', ['step11']),
                            ('characters', ['step11', 'characters']),
@@ -10397,6 +10823,8 @@ class TheSummaryPage(_Folder):
             v = copy.deepcopy(g['locales']['sv_SE'])
             v['codeset'] = {'old': 'UTF-8', 'new': 'UTF-8'}
             g['locales']['sv_SE.utf8'] = v
+            by = r['step2']['rules_by_name']['locales']['by_name']
+            by['sv_SE.utf8'] = copy.deepcopy(by['sv_SE'])
         add('machines, a group of two encodings', 'on_machines',
             two_encodings, load=False)
 
@@ -10683,8 +11111,11 @@ class EachPartOfThePageBroken(_Folder):
         # from what it wrote into the run's database with its verdicts
         # (29.6c: four kinds, 16 elements, 82 cases); and two more, of
         # elements the pages with no card of steps 1 and 11 draw beside
-        # another (29.10f).
-        self.assertEqual((len(kinds), len(seen), cases), (104, 465, 2243))
+        # another (29.10f); and ten kinds more, 20 elements and 114 cases,
+        # with the texts of 24.26: what was compared and its answer, when
+        # PostgreSQL warns, how to find one's own locale, what was checked
+        # and is the same, and the steps of reading the SQL files.
+        self.assertEqual((len(kinds), len(seen), cases), (114, 485, 2357))
 
 
 
@@ -10862,7 +11293,7 @@ class EarlyWarningsHeld(unittest.TestCase):
                        'zz_ZZ: unread\n     xx_YY: no file', 'entries')])
 
     def test_rules_not_compared(self):
-        text = _block('Not compared, so listed in the summary (3): the '
+        text = _block('Sort rules not compared (3): the '
                       'reader could not settle how localedef builds them, '
                       'or LC_COLLATE is stored on one side only, or an alias '
                       'does not resolve on both sides:',
@@ -10892,7 +11323,7 @@ class EarlyWarningsHeld(unittest.TestCase):
         text = ('!! 2 locale(s) that SUPPORTED never builds in a charmap '
                 'that changed name one of the characters it changed. A '
                 'distro can build them in it (Red Hat builds en_US in '
-                'ISO-8859-15), so they are listed in the summary:\n'
+                'ISO-8859-15):\n'
                 '     en_US (ISO-8859-15): one character\n'
                 '       U+20AC\n'
                 '     de_DE (ISO-8859-15): one character\n'
