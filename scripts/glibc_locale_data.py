@@ -927,8 +927,8 @@ def nothing_compared(repo, old, new, commits=None):
 _NOTHING_COMPARED_BUILDS = (
     "The two {noun} hold the same locale "
     "sources and the same code under locale/. What can still differ is "
-    "what this tool does not read of a build, which the run prints under "
-    "'Not checked for these builds'. sql/c_utf8_probe.sql and "
+    "what this tool does not read of a build, which a warning of its own "
+    "says. sql/c_utf8_probe.sql and "
     "docs/confirming-on-a-real-system.md check the order on the machines "
     "themselves.")
 
@@ -971,7 +971,8 @@ def is_machine(s):
             and bool(s.prov.get('machine')))
 
 
-# What step 11 does, said in one sentence for every `!!` that names it.
+# What only the machines' measurements (step 11) show, said in one sentence
+# for every `!!` that points at them.
 # Whether step 11 compared in this run, the `!!` of steps 1 and 2 under
 # audit.sh draw from the run's facts: step 11 compares, or ends the run,
 # exactly when the machines' files were given (step1_data,

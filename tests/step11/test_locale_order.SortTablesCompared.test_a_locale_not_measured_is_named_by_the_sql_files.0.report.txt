@@ -7,8 +7,8 @@ Sort order CHANGED in 0 locale(s):
 
 No SQL file written to confirm a change in PostgreSQL: no change has a test
 that a database can store and use.
-Not checked in PostgreSQL by these files: ja_JP.utf8: step 11 could not
-  measure it on both machines.
+Not checked in PostgreSQL by these files: ja_JP.utf8: it could not be measured
+  on both machines.
     also, in PostgreSQL: collation "ja_JP" where the database encoding is
       UTF-8; database locale ja_JP.UTF-8
 

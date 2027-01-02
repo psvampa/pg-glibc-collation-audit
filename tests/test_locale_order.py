@@ -2097,7 +2097,7 @@ def parse_report(text):
     r['tables_not_used'] = None
     if line().startswith(TABLES_NOT_USED_HEAD[:30]):
         r['tables_not_used'] = tables_not_used_kind(paragraph())
-    # 'differs' points at the line above, which says why; and where the
+    # 'differs' points at the `!!` above, which says why; and where the
     # tables disagree, it is printed.
     if (r['tables_not_used'] == 'differs') != bool(r['disagree']):
         fail('pairs not read from the tables, said '
@@ -19420,14 +19420,14 @@ class SortTablesCompared(Checks):
                                [read_tables()], sql=True)
         self.assertIn('ja_JP.utf8', unmeasured_from(self.kept))
         self.assertIn('Not checked in PostgreSQL by these files: ja_JP.utf8: '
-                      'step 11 could not measure it on both machines.',
+                      'it could not be measured on both machines.',
                       sql_from(self.kept))
         # 16.327: and under it, what else PostgreSQL calls it, as the
         # report says it under the same name elsewhere.
         sql = r['sql']
         at = sql['not_checked'].index(
-            'Not checked in PostgreSQL by these files: ja_JP.utf8: step 11 '
-            'could not measure it on both machines.')
+            'Not checked in PostgreSQL by these files: ja_JP.utf8: it '
+            'could not be measured on both machines.')
         said, = [g for g in self.kept['data']['sql']['not_checked']
                  if g['names'] == ['ja_JP.utf8']]
         self.assertEqual(parse_also(flat(m.ALSO + said['also'])), {

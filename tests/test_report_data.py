@@ -7911,8 +7911,9 @@ class TheSummaryPage(_Folder):
         """Each group says of its locales' sort rules what step 2 found of
         them and of the character set they are built with, each answer with
         its locales where they differ; that they are not known where step 2
-        did not compare the two machines' own files, and that they did not
-        change where those are one tree."""
+        did not compare the two machines' own files, and that those are the
+        same where they are one tree, which says nothing of the file one
+        locale was built from."""
         lead = "Its sort rules in glibc's locale files "
         seqs = 'a sequence they build out of a transliteration'
         seqs_left = (' The sequences they build out of transliterations were '
@@ -7976,6 +7977,8 @@ class TheSummaryPage(_Folder):
             "rules in glibc's locale files changed too." + end,
             self.page(r, load=False))
         # The two machines' own files: not compared, or one tree.
+        one = ('The locale files read from the two machines are the same, so '
+               'no change in them explains the new order.')
         unknown = ("Whether its sort rules in glibc's locale files changed is "
                    "not known: this run did not compare the two machines' own "
                    'locale files.')
@@ -7985,10 +7988,10 @@ class TheSummaryPage(_Folder):
                                                  'what': 'w'}}, unknown),
                 ({'nothing': {'state': 'tree', 'what': 'w'},
                   'charmaps': {'state': 'one tree'}},
-                 f'{lead}{same}, so they do not explain the new order.'),
+                 one),
                 ({'nothing': {'state': 'tree', 'what': 'w'},
                   'charmaps': {'state': 'not read', 'why': ['w']}},
-                 f'{lead}{same}.{cs_left}')):
+                 one + cs_left)):
             with self.subTest(change=change):
                 r = self.on_machines()
                 r['step2']['rules_by_name'].update(
@@ -8116,7 +8119,7 @@ class TheSummaryPage(_Folder):
         self.assertNotIn('the glibc measured here', self.page(r, load=False))
         rules = ('In a database of one byte per character (LATIN1, LATIN9 and '
                  'the like) the character rules did not change: those of each '
-                 'byte are the same in the 3 locales compared.')
+                 'byte are the same in the 2 locales compared.')
         r = self.on_every_kind()
         c = r['step11']['checks']['ctype']
         self.assertNotIn('those of each byte', self.page(r, load=False))
@@ -8124,10 +8127,21 @@ class TheSummaryPage(_Folder):
         r['warnings']['step11']['items'] = [
             x for x in r['warnings']['step11']['items']
             if x['kind'] != 'ctype_bytes_changed']
+        # Only the locales of one byte: not one of UTF-8, of EUC or of
+        # GBK, which no such database uses, nor one not compared.
         c['lines'] = {'C': 'built in', 'a': 'utf8', 'b': 'other encoding',
-                      'c': 'euc', 'd': 'refused', 'e': 'not checked'}
+                      'b2': 'other encoding', 'c': 'euc', 'd': 'refused',
+                      'e': 'not checked', 'f': 'other encoding'}
+        u = r['step11']['checks']['postgres_use']
+        u['lines'] = {'C': 'one byte', 'a': 'converts', 'b': 'one byte',
+                      'b2': 'one byte', 'c': 'error', 'd': 'one byte',
+                      'e': 'one byte', 'f': 'left out'}
         self.assertIn(rules, self.page(r, load=False))
-        c['lines'] = {'C': 'built in', 'd': 'refused'}
+        u['state'] = 'partly'
+        self.assertNotIn('those of each byte', self.page(r, load=False))
+        u['state'] = 'checked'
+        for k in ('b', 'b2'):
+            del c['lines'][k], u['lines'][k]
         self.assertNotIn('those of each byte', self.page(r, load=False))
         # Nothing changed in the section: "(none)" says it of them all.
         self.assertNotIn('those of each byte', self.page(self.on_machines()))
@@ -8150,8 +8164,9 @@ class TheSummaryPage(_Folder):
 
     def test_no_sentence_names_a_step(self):
         """A page that sends its reader to a step of the run, or to a
-        heading of the text, is refused, but for why a run cut short
-        did not write a record."""
+        heading of the text, is refused, in a warning or in the reason of a
+        locale no SQL file checks; but not why a record a run cut short did
+        not write is missing."""
         r = self.on_machines()
         w = r['warnings']['step11']['items'][-1]
         for words in ('step 11 says', 'Step 2 reads', "'Tag provenance'",
@@ -8161,6 +8176,16 @@ class TheSummaryPage(_Folder):
                 with self.assertRaisesRegex(AssertionError, 'a part of the '
                                             'text, not of the page'):
                     self.page(r, load=False)
+        r = self.on_machines()
+        r['step11']['sql']['not_checked'].append({
+            'names': ['sv_SE'], 'why': 'step 11 says', 'about': 'order'})
+        with self.assertRaisesRegex(AssertionError, 'a part of the text, not '
+                                    'of the page'):
+            self.page(r, load=False)
+        r = self.on_machines()
+        r['step11'] = {'state': 'not reported', 'why': 'step 11 wrote nothing'}
+        self.assertIn('NOT REPORTED - step 11 wrote nothing',
+                      self.page(r, load=False))
 
     def test_parts_not_done(self):
         """A part the run did not do or could not know, in the states no
@@ -10581,6 +10606,19 @@ class TheSummaryPage(_Folder):
                      'on_cv_unknown', 'on_rules', 'on_rules_unlisted',
                      'on_unread', 'on_unread_none_gone'):
             add(base, base)
+
+        def one_byte(r):
+            # The rules of each byte compared in one locale and the same,
+            # beside what else changed.
+            c = r['step11']['checks']
+            c['ctype']['byte_groups'] = []
+            c['ctype']['lines']['sv_SE'] = 'other encoding'
+            c['postgres_use']['lines']['sv_SE'] = 'one byte'
+            w = r['warnings']['step11']
+            w['items'] = [x for x in w['items']
+                          if x['kind'] != 'ctype_bytes_changed']
+        add('machines, each byte the same', 'on_every_kind', one_byte,
+            load=False)
         add('on_every_kind', 'on_every_kind', load=False)
         for what, path in (('step11', ['step11']),
                            ('characters', ['step11', 'characters']),

@@ -6,9 +6,9 @@
    tree. This run compares nothing: it would compare that tree against itself.
    The two builds hold the same locale sources and the same code under
    locale/. What can still differ is what this tool does not read of a build,
-   which the run prints under 'Not checked for these builds'.
-   sql/c_utf8_probe.sql and docs/confirming-on-a-real-system.md check the
-   order on the machines themselves.
+   which a warning of its own says. sql/c_utf8_probe.sql and
+   docs/confirming-on-a-real-system.md check the order on the machines
+   themselves.
 Tag provenance (this audit reads a third-party mirror; a tag is a mutable
 pointer):
   UNCHECKED glibc-2.34 = ae37d06c7d12  gpg is not installed; the signature was
@@ -74,9 +74,9 @@ localedata/ and locale/ from its source RPM, as one commit of the clone):
    tree. This run compares nothing: it would compare that tree against itself.
    The two builds hold the same locale sources and the same code under
    locale/. What can still differ is what this tool does not read of a build,
-   which the run prints under 'Not checked for these builds'.
-   sql/c_utf8_probe.sql and docs/confirming-on-a-real-system.md check the
-   order on the machines themselves.
+   which a warning of its own says. sql/c_utf8_probe.sql and
+   docs/confirming-on-a-real-system.md check the order on the machines
+   themselves.
 Rules: not compared, the two builds are two commits of one source tree.
 Character sets and transliterations: not compared, the two builds are two
    commits of one source tree.
@@ -110,9 +110,9 @@ Character sets and transliterations: not compared, the two builds are two
    tree. This run compares nothing: it would compare that tree against itself.
    The two builds hold the same locale sources and the same code under
    locale/. What can still differ is what this tool does not read of a build,
-   which the run prints under 'Not checked for these builds'.
-   sql/c_utf8_probe.sql and docs/confirming-on-a-real-system.md check the
-   order on the machines themselves.
+   which a warning of its own says. sql/c_utf8_probe.sql and
+   docs/confirming-on-a-real-system.md check the order on the machines
+   themselves.
 !! Signatures NOT checked for glibc-2.34. The commit ids this run gives are
    what was read; compare them against a source you trust
    (sourceware.org/git/glibc.git) if it matters.

@@ -52,7 +52,8 @@ that a check can hold the page to its data, report_data.read()'s
     rules changed say "(none among the locales compared)" where something
     of them was not compared (ctype_left);
   - a block the run did not do or could not know shows its state in
-    capitals, with its reason where the data gives one, never a 0 or
+    capitals (step 11 not run, as NOT MEASURED: state_words), with its
+    reason where the data gives one, never a 0 or
     an empty list. (A locale step 2 found new and could not spell is a
     state of that locale, shown in lower case beside its name.)
   - a group of locales whose sort order changed is a part of kind
@@ -63,9 +64,10 @@ that a check can hold the page to its data, report_data.read()'s
     place), and each group of the locales whose character rules changed
     (a part of kind ctype#<its place among step 11's warnings>).
 With no machine's file the page opens with the two sides and, where the
-sort rules were compared, in which locales they changed (rules_answer).
-No sentence of it names a step of the run or a heading of the text, which
-the page has none of: the check refuses one.
+sort rules were compared, in which locales they changed, or in how many
+(rules_answer). No sentence of it names a step of the run or a heading of
+the text, which the page has none of: the check refuses one, but for why a
+record a run cut short did not write is missing.
 The page's <title> and its <h1> are the tool's name; under them, when
 the page was written (local time, with its offset from UTC), the one
 value of the page that is not in the data, marked
@@ -1289,7 +1291,7 @@ def run_cell(a, b, named=False):
 
 def marked_points(st):
     """The code points past ASCII that a group's sort table ST marks as
-    changed, each on its own: those its locale files move."""
+    changed, each on its own."""
     out = set()
     for kind, tok in st.get('naming', {}).get('items', ()):
         a, _, b = tok.partition('..')
@@ -1389,14 +1391,17 @@ def rules_said(r, g):
     """Whether the sort rules of group G's locales changed too, in glibc's
     locale files: one sentence, or one per answer with its locales where
     they differ. Where step 2 did not compare the two machines' own files,
-    that it is not known."""
+    that it is not known; where those are one tree, that they are the same:
+    nothing of one locale, whose own file may be none of theirs."""
     by, beside = r['step2']['rules_by_name'], r['step11']['rules_beside']
     one_tree = by['state'] == 'reported' and by['machines'] and \
         by['nothing']['state'] != 'something compared'
     if beside['state'] != 'set beside':
         if one_tree:
-            return [rule_said({'rules': 'same', 'charmap': '-'},
-                              by['charmaps']['state'])]
+            return ['The locale files read from the two machines are the '
+                    'same, so no change in them explains the new order.'
+                    + (RULES_LEFT['not compared'] if
+                       by['charmaps']['state'] == 'not read' else '')]
         return ["Whether its sort rules in glibc's locale files changed is "
                 "not known: this run did not compare the two machines' own "
                 'locale files.']
@@ -1959,6 +1964,19 @@ def ctype_cards(r):
                        or WARN_HOME.get(w['kind']) == 'ctype'))
 
 
+def one_byte_compared(r):
+    """How many locales of an encoding of one byte per character had the
+    rules of each byte compared: those step 11 says PostgreSQL reads by
+    the byte, C and POSIX aside; 0 where it did not check that on both
+    machines."""
+    use = r['step11']['checks']['postgres_use']
+    if use['state'] != 'checked':
+        return 0
+    lines = r['step11']['checks']['ctype'].get('lines', {})
+    return sum(v == 'one byte' and lines.get(k) == 'other encoding'
+               for k, v in use['lines'].items())
+
+
 def ctype_section(r):
     """The locales whose character rules (LC_CTYPE) changed: each group
     step 11 drew of them (ctype_group), in its order, and the cards of
@@ -2005,9 +2023,7 @@ def ctype_section(r):
         out += [ctype_group(r, i, w, d) for i, w, d in groups]
         cards = homed(r, 'ctype')
         out.append(cards)
-        c = s11['checks']['ctype']
-        n = sum(v in ('utf8', 'other encoding', 'euc')
-                for v in c.get('lines', {}).values())
+        c, n = s11['checks']['ctype'], one_byte_compared(r)
         if (groups or cards) and n and not c['byte_groups']:
             out.append(part('ctype:bytes', (
                 '<p class="hint">In a database of one byte per character '
@@ -2076,7 +2092,8 @@ def sources(r):
     the page's title for it (RULES_TITLE), in the words it prints them: its
     totals (and, in the page's own words, what their "not compared"
     counts), what it does not compare and that of its comparison of the
-    character sets only its warnings are on this page, each group of
+    character sets only its warnings are on this page, with no machine's
+    file how a reader finds a locale and when PostgreSQL warns, each group of
     locales whose rules differ with the characters of the changed rules,
     and the entries of a machine's sources it did not read, each with its
     reason; or its state and reason where it compared nothing or its

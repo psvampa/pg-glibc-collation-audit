@@ -667,7 +667,7 @@ C_NO_VERSION = (
     "machines, compares its order inside PostgreSQL.")
 # The same once step 11 has compared the machines' measurements in this run
 # (c_utf8_bang's STEP11: under audit.sh from the run's facts; never by
-# hand, g.STEP11_MEASURES' comment): it says what step 11 measures, never
+# hand, g.STEP11_MEASURES' comment): it says what measuring shows, never
 # what step 11 found for C.utf8, which its own report says; the probe
 # stays, the one check of C.UTF-8's order inside PostgreSQL wherever the
 # SQL step 11 writes tests none of it.

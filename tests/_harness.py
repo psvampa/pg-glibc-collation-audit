@@ -1471,21 +1471,25 @@ PAGE_RULES_SAID = {
 def page_rules_beside(r, g):
     """The sentences of group G on its locales' sort rules: one where step
     2 answers them alike, else one per answer with its locales. Not known
-    where step 2 did not compare the two machines' own files; not changed
-    where it found them one tree."""
+    where step 2 did not compare the two machines' own files; where it
+    found them one tree, that they are the same."""
     by = r['step2']['rules_by_name']
     own = by['state'] == 'reported' and by['machines']
     if not own:
         return ["Whether its sort rules in glibc's locale files changed is "
                 "not known: this run did not compare the two machines' own "
                 'locale files.']
+    if by['nothing']['state'] != 'something compared':
+        # One tree: what it holds is the same, whatever file each locale
+        # was built from.
+        return ['The locale files read from the two machines are the same, so '
+                'no change in them explains the new order.'
+                + (' Its character set was not compared.'
+                   if by['charmaps']['state'] == 'not read' else '')]
     unread = by['charmaps']['state'] in ('not run', 'not read')
 
     def said(name):
-        if by['nothing']['state'] != 'something compared':
-            x = {'rules': 'same', 'charmap': '-'}
-        else:
-            x = by['locales']['by_name'][name]
+        x = by['locales']['by_name'][name]
         if x['rules'] == 'built in':
             return ('It has no sort rules in a locale file: it is built into '
                     'glibc.')
@@ -2477,7 +2481,7 @@ PAGE_STATES = {
     'step2/removed/rows#/how': {'deleted': 'done', 'renamed': 'done'},
     'step11/verdicts#/verdict': {
         'changed': 'done', 'firm': 'done', 'far': [],
-        'unmeasured': ['words'], 'refused': 'done', 'only old': 'done',
+        'unmeasured': [], 'refused': 'done', 'only old': 'done',
         'only new': 'done'},
     'step11/findings/groups#/found_by': {'step 11': 'done',
                                          'its sort table alone': 'done'},
@@ -2566,12 +2570,16 @@ PAGE_STATE_SITES = {
 PAGE_STATES_STORED = {'step11/checks/ctype': 'CTYPE_STATES'}
 # Every other _stated/_one_of of report_data: a record the summary page does
 # not read (measured: no render of the pages of
-# test_the_state_table_is_closed reads it, and report_html names none of
-# them but step 11's counts and findings, whose values it shows and whose
-# one state it never reads), and, where the text or the characters file
+# test_the_state_table_is_closed reads it; of step 11's counts and
+# findings, step 2's rules by name and a machine's PostgreSQL processes the
+# page shows values, and never reads the state), and, where the text or the characters file
 # shows it, which.
 _LATER = 'not on the summary page'
 _TEXT = 'not on the summary page; the text and its warnings say it'
+_BY_STEP11 = ("'reported' exactly where step 11's rules_beside is 'set "
+              "beside', which the page reads; a group says their rules")
+_CLEAN = ("the page reads a machine's result, which only one checked has, "
+          'and shows it where clean; the warnings say any other')
 _FILE = ("not on the summary page; the characters file gives each pair's "
          'relation and reasons')
 _ONE = ("one state, 'reported', wherever step 11 is: its counts are drawn "
@@ -2584,7 +2592,7 @@ PAGE_NOT_READ = {
     ('held', 'run.order'): _TEXT,
     ('held', "'step2.listed'"): _TEXT,
     ('by_name', "f'{where}.compared'"): _TEXT,
-    ('by_name', "f'{where}.locales'"): _TEXT,
+    ('by_name', "f'{where}.locales'"): _BY_STEP11,
     ('removed', "f'{where}.between'"): _TEXT,
     ('_rules', "f'{where}.unbuilt'"): _TEXT,
     ('_character_sets', "f'{where}.state'"): _LATER,
@@ -2597,7 +2605,7 @@ PAGE_NOT_READ = {
     ('s11', "f'{where}.counts'"): _ONE,
     ('s11', "f'{where}.findings'"): _GROUPS,
     ('_checks', "f'{w}.side'"): _LATER,
-    ('_checks', "f'{w}.{side}'"): _LATER,
+    ('_checks', "f'{w}.{side}'"): _CLEAN,
     ('_use_shape', "f'{where}.earlier'"): _LATER,
     ('_use_shape', "f'{at}.kind'"): _LATER,
     ('_finding', "f'{where}.listed'", ('runs', 'too many')): _TEXT,
@@ -3282,14 +3290,17 @@ def page_yours_tree(key):
 
 
 def page_bytes_same(r):
-    """In how many locales step 11 compared the character rules of each
-    byte, where no group of them changed; 0 where one did or none was
-    compared."""
-    c = r['step11']['checks']['ctype']
-    if c['state'] != 'compared' or c['byte_groups']:
+    """In how many locales of one byte per character (_use_shape's line
+    'one byte') step 11 compared the character rules of each byte, where no
+    group of them changed; 0 where one did, none was compared, or which
+    are of one byte was not checked on both machines."""
+    c, u = (r['step11']['checks'][k] for k in ('ctype', 'postgres_use'))
+    if c['state'] != 'compared' or c['byte_groups'] or \
+            u['state'] != 'checked':
         return 0
-    return len([v for v in c['lines'].values()
-                if v not in ('refused', 'not checked', 'built in')])
+    left = {k for k, v in c['lines'].items()
+            if v in ('refused', 'not checked', 'built in')}
+    return len({k for k, v in u['lines'].items() if v == 'one byte'} - left)
 
 
 def page_clean_postgres(r, side):
@@ -3900,8 +3911,9 @@ def report_page_held(path, r):
       with (PAGE_ATTRS, PAGE_CLASSES), and the <title> is the tool's name.
     - Every value marked data-p in the body is the value at its place in
       `r`, in the page's spelling: a whole number with thousands
-      separators; a state in capitals; step 2's file C as C.UTF-8; a
-      warning's text without its `!!` margin; a closed word (data-v) in
+      separators; a state in capitals, but step 11 not run as NOT
+      MEASURED; step 2's file C as C.UTF-8; a warning's text without its
+      `!!` margin and with the characters file by its name alone; a closed word (data-v) in
       the words this check gives it, but a tag's signature, held by the
       colour of its badge in the list of tags and by the words NOT
       VERIFIED in its entry of Not verified; a name a map is keyed by
@@ -4351,12 +4363,16 @@ def report_page_held(path, r):
         fail(f'{p.stack[-1]["tag"]} never closed')
     # No sentence sends a reader to a step of the run or to a heading of
     # the text, which the page has none of; but why a record a run cut
-    # short did not write is missing.
+    # short did not write, 'not reported', is missing.
+    def but_cut_short(m):
+        return '' if _place_value(r, html.unescape(m[2])).get(
+            'state') == 'not reported' else m[0]
     said = html.unescape(re.sub(r'<[^>]+>', ' ', re.sub(
-        r'<(\w+) data-p="[^"]*/why(?:#\d+)?">.*?</\1>|<style>.*?</style>', '',
-        page, flags=re.S)))
+        r'<(\w+) data-p="([^"]*)/why(?:#\d+)?">.*?</\1>', but_cut_short,
+        re.sub(r'<style>.*?</style>', '', page, flags=re.S), flags=re.S)))
     named = re.search(r"\b[Ss]teps?\s+\d+|Tag\s+provenance|What\s+was\s+"
-                      r'compared|in\s+the\s+summary', said)
+                      r'compared|in\s+the\s+summary|the\s+run\s+prints',
+                      said)
     if named:
         fail('a part of the text, not of the page: '
              + repr(said[max(0, named.start() - 60):named.end() + 40]))
